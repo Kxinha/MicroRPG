@@ -8,8 +8,8 @@ extends Node
 ## (No class_name: packs mount after the engine has read its class list.)
 
 const BootScript := preload("res://boot.gd")
-const PACK_N := 1
-const PACK_SHA := "df11b1634dc19adea1711294b159e81b3046029b5d8f4d47a1fc49ea9a2c17ef"
+const PACK_N := 2
+const PACK_SHA := "80f630c3068e1ead4ede842308fec8cdfccad5f05abde6821c584b27b4848665"
 const DIR := "user://audio/"
 const RETRY := 60.0
 const FADE := 2.0        ## seconds of crossfade between two tracks
@@ -17,8 +17,12 @@ const VOICES := 16
 const HEAR := 9.0        ## tiles
 
 ## Themes: each place plays its tracks in turn.
-const BIOMES := [["crypt", "crypt2"], ["goblin", "goblin2"], ["frozen", "frozen2"], ["obsidian"], ["volcanic", "volcanic2"], ["abyss"]]
-const LOOPS := ["volcanic2", "boss", "boss2", "boss3", "reaper"] # cut to loop without a seam
+## One line per biome, in the order of World.BIOMES.
+const BIOMES := [
+	["crypt", "crypt2"], ["goblin", "goblin2"], ["mire", "mire2"], ["tomb", "tomb2"], ["frozen", "frozen2"],
+	["crystal", "crystal2"], ["obsidian", "obsidian2"], ["volcanic", "volcanic2"], ["flesh"], ["abyss"]
+]
+const LOOPS := ["boss", "boss2", "boss3", "reaper"] # cut to loop without a seam
 
 ## sound: [volume dB, shortest gap in seconds, pitch]
 const MIX := {
@@ -59,7 +63,7 @@ var _low: AudioEffectLowPassFilter
 
 var _mus: Array[AudioStreamPlayer] = []
 var _cur := 0            # which of the two music players is the loud one
-var _theme := ""         # "menu", "b0".."b5", "safe", "boss", "boss2", "boss3", "reaper"
+var _theme := ""         # "menu", "b0".."b9", "safe", "boss", "boss2", "boss3", "reaper"
 var _list: Array = []
 var _idx := 0
 var _want := ""          # track being loaded
@@ -249,7 +253,7 @@ func _tracks(theme: String) -> Array:
 	match theme:
 		"menu": return ["menu", "menu2"]
 		"safe": return ["sanctuary", "sanctuary2"]
-	if theme.length() == 2 and theme[0] == "b": return BIOMES[clampi(int(theme[1]), 0, BIOMES.size() - 1)]
+	if theme.length() == 2 and theme[0] == "b": return BIOMES[int(theme[1])] # "b0".."b9"
 	return [theme]
 
 func _tick_music(dt: float) -> void:
@@ -383,7 +387,7 @@ func _watch_hero(me: Dictionary) -> void:
 	if moved < 1.5: _step += moved
 	if _step > 1.15:
 		_step = 0.0
-		play("step_snow" if world.biome_idx() == 2 and not world.is_safe else "step")
+		play("step_snow" if world.biome_idx() == 4 and not world.is_safe else "step")
 	if float(me["dash_cd"]) > float(old["dash_cd"]) + 0.5: play("dash")
 	if int(me["pot"]) < int(old["pot"]): play("drink")
 	if int(me["lv"]) > int(old["lv"]): play("levelup")
@@ -431,10 +435,11 @@ func _on_shot(p: Dictionary) -> void:
 
 func _on_text(t: String, col: String, x: float, y: float) -> void:
 	if t.begins_with("-"):
-		if t.ends_with("LAVA"): at("fire", x, y)
+		if t.ends_with(world.liquid()): at("fire", x, y)
 		elif t.ends_with("BRN") or t.ends_with("PSN"): pass
 		elif col == "err": at("hurt", x, y)
 		else: at("hit", x, y)
+	elif t == "BRAZIER LIT": at("fire", x, y, 4.0)
 	elif t.begins_with("CRIT"): at("hit", x, y, 3.0, 0.9); at("blade", x, y)
 	elif t == "BLOCK": at("block", x, y)
 	elif t.begins_with("CHEST"): at("chest", x, y); at("coins", x, y)

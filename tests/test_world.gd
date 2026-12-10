@@ -22,6 +22,7 @@ func _init() -> void:
 	test_bugfixes_connectivity_and_no_softlock()
 	test_save_load_slots_isolated()
 	test_v4_weapons_loot_bosses()
+	test_biomes_and_light()
 	test_v4_inventory_and_ranking()
 	test_coop_revive_and_wipe()
 	test_spawn_positions()
@@ -394,6 +395,63 @@ func test_v4_weapons_loot_bosses() -> void:
 		lw.gen_floor()
 		for row in lw.grid: lava += row.count("=")
 	_assert(lava > 0, "Volcanic floors generate lava pools (%d tiles)" % lava)
+
+func test_biomes_and_light() -> void:
+	var w := World.new()
+	w.init_game(77)
+	w.add_player("1", "A", "Ranger")
+	var p: Dictionary = w.players["1"]
+	var names := {}
+	var bosses := {}
+	for fl in range(1, 101):
+		w.floor_num = fl
+		names[w.biome_idx()] = true
+		_assert_quiet(w.biome_idx() == int((fl - 1) / 10), "floor %d is in its biome" % fl)
+		if fl % 10 == 5:
+			w.gen_floor()
+			_assert_quiet(not w.dark, "boss floors are lit")
+			for e in w.enemies:
+				if e["k"] == "B": bosses[str(e["name"]).replace("Ancient ", "")] = true
+	_assert(names.size() == 10 and bosses.size() == 10, "Ten biomes, ten bosses (%d, %d)" % [names.size(), bosses.size()])
+	w.floor_num = 101
+	_assert(w.biome_name() == "T2 Damp Crypt", "The biomes come again, deeper")
+	w.floor_num = 3; w.gen_floor()
+	_assert(w.dark, "Floor 3 is dark")
+	var unlit := 0
+	for row in w.grid: unlit += row.count("b")
+	_assert(unlit > 0, "Dark floors have braziers (%d)" % unlit)
+	var d: Dictionary = JSON.parse_string(JSON.stringify(w.to_dict()))
+	var w2 := World.new(); w2.from_dict(d)
+	_assert(w2.dark, "The darkness survives saves and reaches clients")
+	_assert(w.sight(p) < int(p["vis"]), "Sight is shorter in the dark")
+	for y in w.h:
+		var x: int = w.grid[y].find("b")
+		if x < 0: continue
+		for e in w.enemies: e["x"] = -50.0
+		p["x"] = x + 0.5; p["y"] = y + 0.5; p["invuln"] = 9.0
+		w.tick(0.02); w.tick(0.02)
+		_assert(w.grid[y][x] == "B" and Vector2i(x, y) in w._lit, "Walking over a brazier lights it")
+		p["x"] = w.spawn_pt.x + 0.5; p["y"] = w.spawn_pt.y + 0.5
+		w.tick(0.02)
+		if absi(w.spawn_pt.x - x) < 30 and absi(w.spawn_pt.y - y) < 24: _assert(w.is_tile_visible(x, y), "A lit brazier stays in sight")
+		break
+	var seen := [0, 0]
+	for sd in 60:
+		w.map_seed = sd; w.floor_num = 12; w.gen_floor()
+		seen[1 if w.dark else 0] += 1
+	_assert(seen[0] > 20 and seen[1] > 8, "Lit and dark floors both show up %s" % str(seen))
+	# The new sight agrees with the straight line test nearly everywhere
+	w.map_seed = 5; w.floor_num = 1; w.gen_floor()
+	var miss := 0; var total := 0
+	for y in w.h:
+		for x in w.w:
+			if not w.is_tile_visible(x, y) or w._solid(w._tile(x, y)): continue
+			total += 1
+			if not w.has_los(p["x"], p["y"], x + 0.5, y + 0.5): miss += 1
+	_assert(total > 20 and miss * 8 < total, "Nothing is seen through walls (%d of %d)" % [miss, total])
+
+func _assert_quiet(c: bool, m: String) -> void:
+	if not c: _assert(false, m)
 
 func test_v4_inventory_and_ranking() -> void:
 	var w := World.new()
