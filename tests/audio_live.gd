@@ -61,7 +61,7 @@ func _physics_process(dt: float) -> bool:
 		rec.set_recording_active(false)
 		var rr := rec.get_recording()
 		if rr: rr.save_to_wav("/tmp/mrpg-audio.wav")
-		for n in ["menu", "goblin", "frozen", "obsidian", "volcanic", "abyss", "boss"]:
+		for n in ["menu", "goblin", "tomb", "crystal", "volcanic", "abyss", "boss"]:
 			_ok(themes.keys().any(func(k): return str(k).begins_with(n)), "theme " + n + " was heard")
 		_ok(themes.keys().any(func(k): return str(k).begins_with("sanctuary")), "theme sanctuary was heard")
 		for n in ["swing", "hit", "hurt", "step", "dash", "coin"]: _ok(heard.has(n), "sound " + n + " was heard")

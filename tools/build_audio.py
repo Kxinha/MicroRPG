@@ -4,7 +4,7 @@
   tools/build_audio.py SRC_DIR N
 
 SRC_DIR holds the original downloads, unpacked as listed in AUDIO_CREDITS.md:
-SRC_DIR/dl (music files) and SRC_DIR/x (unpacked sound packs). Nothing here is
+SRC_DIR/dl and dl2 (music files) and SRC_DIR/x (unpacked sound packs). Nothing here is
 synthesized: files are only trimmed, levelled and encoded to Ogg Vorbis.
 Afterwards set PACK_N and PACK_SHA in game_audio.gd.
 """
@@ -17,25 +17,34 @@ TMP = tempfile.mkdtemp(prefix="mrpg-audio.")
 DL, X = os.path.join(SRC, "dl/"), os.path.join(SRC, "x/")
 
 # name: (file, seamless loop). The others crossfade into the next track.
+D2 = os.path.join(SRC, "dl2/")
 MUSIC = {
     "menu": (X + "FantasyChoir24bit/Fantasy Choir 2.wav", False),
-    "menu2": (DL + "The_Bards_Tale.mp3", False),
+    "menu2": (D2 + "x/A Dream of First Flight MP3/A Dream of First Flight MP3.mp3", False),
     "crypt": (DL + "GameMusic_ForestTheme_24_0.mp3", False),
-    "crypt2": (DL + "Exploration_0.mp3", False),
-    "goblin": (DL + "Minstrel_Dance_0.mp3", False),
-    "goblin2": (DL + "Loop_Market_Day_0.mp3", False),
-    "frozen": (DL + "019_seven_and_eight_7-8_combined_0.mp3", False),
-    "frozen2": (DL + "song18_0.mp3", False),
+    "crypt2": (DL + "dungeon002_0.ogg", False),
+    "goblin": (D2 + "elyvilon_-_drums_in_the_deepwood_-_04_peikon_luola.mp3", False),
+    "goblin2": (D2 + "the_grumpy_goblin.mp3", False),
+    "mire": (D2 + "the_swamps_0.mp3", False),
+    "mire2": (D2 + "elyvilon_-_drums_in_the_deepwood_-_05_what_broods_under_deepening_cloudmurk.mp3", False),
+    "tomb": (D2 + "x/Heated Lands MP3/Heated Lands - MP3.mp3", False),
+    "tomb2": (D2 + "caravan.ogg.ogg", False),
+    "frozen": (D2 + "x/Cold Sanctuary MP3/Cold Sanctuary MP3.mp3", False),
+    "frozen2": (DL + "019_seven_and_eight_7-8_combined_0.mp3", False),
+    "crystal": (DL + "song18_0.mp3", False),
+    "crystal2": (DL + "song21_0.mp3", False),
     "obsidian": (DL + "The_Dark_Amulet_0.mp3", False),
-    "volcanic": (DL + "battleThemeA.mp3", False),
-    "volcanic2": (DL + "determined_pursuit_loop.wav", True),
+    "obsidian2": (D2 + "Of Far Different Nature - In Darkness (CC-BY).wav", False),
+    "volcanic": (D2 + "LavaLand - One Loop_0.ogg", False),
+    "volcanic2": (D2 + "Shrine to the Smoldering Volcano_0.mp3", False),
+    "flesh": (D2 + "retro_spooky_soundscape_the_whispering_shadows_dungeon_clement_panchout_2016_1.wav", False),
     "abyss": (DL + "Dark_Descent_0.mp3", False),
     "sanctuary": (DL + "The_Old_Tower_Inn.mp3", False),
     "sanctuary2": (DL + "TownTheme.mp3", False),
     "boss": (DL + "Juhani_Junkala_-_Epic_Boss_Battle_[Seamlessly_Looping].wav", True),
     "boss2": (DL + "CleytonRX_-_Battle_RPG_Theme_Var_0.ogg", True),
     "boss3": (X + "boss_battle_2_metal_pack/boss_battle_#2_metal_loop.wav", True),
-    "reaper": (DL + "evil_temple.ogg", True),
+    "reaper": (DL + "determined_pursuit_loop.wav", True),
     "victory": (X + "Lively_Meadow_Collection_0/Lively Meadow Collection/Lively Meadow Victory Fanfare.wav", False),
 }
 K, R, C, H = X + "RPGsounds_Kenney/OGG/", X + "80-CC0-RPG-SFX_0/", X + "80-CC0-creature-SFX_0/", X + "100-CC0-SFX_0/"
@@ -104,12 +113,14 @@ TRIM = "silenceremove=start_periods=1:start_threshold=%s,areverse,silenceremove=
 
 def music(item):
     name, (src, loop) = item
-    pre = "" if loop else TRIM % ("-45dB", "-45dB") + ","
+    quiet = float(re.findall(r"I:\s+(-?[\d.]+) LUFS", ff("-i", src, "-af", "ebur128", "-f", "null", "-").stderr)[-1])
+    edge = "%ddB" % min(-45, quiet - 27)  # soft pieces keep their soft start
+    pre = "" if loop else TRIM % (edge, edge) + ","
     log = ff("-i", src, "-af", pre + "ebur128=peak=true", "-f", "null", "-").stderr
     lufs = float(re.findall(r"I:\s+(-?[\d.]+) LUFS", log)[-1])
     out = "%s/music/%s.ogg" % (TMP, name)
     ff("-i", src, "-vn", "-map_metadata", "-1", "-af", pre + "volume=%.2fdB,alimiter=limit=0.89:level=0" % (-18.0 - lufs),
-       "-ar", "44100", "-ac", "2", "-c:a", "libvorbis", "-q:a", "2.5", out)
+       "-ar", "44100", "-ac", "2", "-c:a", "libvorbis", "-q:a", "2", out)
 
 def sfx(item):
     out, src = item

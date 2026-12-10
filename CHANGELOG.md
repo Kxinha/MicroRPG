@@ -2,6 +2,13 @@
 
 Full releases include platform downloads. Subsequent code updates can ship through the in-game menu.
 
+## 4.3.0 (2026-12-10)
+- The camera is farther away and the rooms are bigger. The mouse wheel zooms.
+- Ten dungeon biomes with their own tiles, monsters, boss and pools. The place changes after every sanctuary.
+- Lit floors and dark floors. In the dark you see little, so find the braziers and light them.
+- Every music track was reviewed. Each biome plays music written for that kind of place, battle music is only for bosses and the Reaper.
+- The difficulty climbs little by little from the first floors on.
+
 ## 4.2.0 (2026-12-10)
 - Music themes for the menu, every biome, the sanctuary and the bosses, by real composers.
 - Recorded sound effects for weapons, monsters, doors, loot, skills and steps.

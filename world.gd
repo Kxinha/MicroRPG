@@ -79,13 +79,33 @@ const UNIQUES := {
 	"ring":   ["Eye of the Deep", "Band of Echoes", "Seal of Ten Floors", "Coil of Hunger", "Lucky Knot"]
 }
 const BAG_SIZE := 20
+# One biome every ten floors, each with its tiles (main.gd), its music (game_audio.gd), its
+# natives (half of the enemies, once the floor is deep enough for them), its boss, the liquid
+# that fills its pools ("=") and how often a floor is dark. After floor 100 they come again.
+const BIOMES := [
+	{"name": "Damp Crypt", "natives": ["A", "S"], "liquid": "", "dark": 0.35},
+	{"name": "Goblin Warren", "natives": ["G", "G", "O"], "liquid": "", "dark": 0.30},
+	{"name": "Drowned Mire", "natives": ["S", "J", "R"], "liquid": "ACID", "dark": 0.45},
+	{"name": "Sunken Tomb", "natives": ["A", "N", "H"], "liquid": "TAR", "dark": 0.40},
+	{"name": "Frozen Catacombs", "natives": ["X", "R"], "liquid": "FROST", "dark": 0.30},
+	{"name": "Crystal Caverns", "natives": ["T", "K", "W"], "liquid": "ACID", "dark": 0.40},
+	{"name": "Obsidian Vault", "natives": ["N", "T", "K"], "liquid": "LAVA", "dark": 0.45},
+	{"name": "Volcanic Core", "natives": ["E", "D", "O"], "liquid": "LAVA", "dark": 0.35},
+	{"name": "Flesh Pits", "natives": ["V", "J", "D"], "liquid": "ACID", "dark": 0.50},
+	{"name": "Abyssal Depths", "natives": ["Z", "L", "R"], "liquid": "VOID", "dark": 0.60}
+]
+
 # One unique boss per biome (every 5 floors), with its own minions and special attack
 const BOSS_KINDS := [
 	{"name": "Bone Tyrant",       "minion": "A", "special": "summon", "zone": "rain"},
 	{"name": "Goblin Warlord",    "minion": "G", "special": "charge", "zone": "line"},
+	{"name": "Rot Mother",        "minion": "J", "special": "summon", "zone": "meteor"},
+	{"name": "Buried King",       "minion": "N", "special": "spiral", "zone": "cross"},
 	{"name": "Frost Matriarch",   "minion": "R", "special": "nova", "zone": "ring"},
+	{"name": "Prism Widow",       "minion": "K", "special": "blink", "zone": "ring"},
 	{"name": "Obsidian Colossus", "minion": "T", "special": "shock", "zone": "slam"},
 	{"name": "Magma Lord",        "minion": "W", "special": "spiral", "zone": "meteor"},
+	{"name": "Flesh Titan",       "minion": "V", "special": "charge", "zone": "slam"},
 	{"name": "Abyss Herald",      "minion": "Z", "special": "blink", "zone": "cross"}
 ]
 
@@ -125,6 +145,11 @@ const MUTATORS := {
 }
 const DEEP_MUTATORS := ["Brittle", "Ironhide"]
 var mutator := ""
+var dark := false # see _pick_dark
+const LIT_MAX := 14
+const BRAZIER_RAD := 5
+var _lit: Array[Vector2i] = [] # braziers that burn
+var _sight_cache := {} # what each hero and brazier sees, until a tile changes
 var map_rev := 0 # changes whenever a new map exists (network and minimap use it)
 var tile_log: Array = [] # tiles changed after generation: [x, y, ch], flushed by Net
 var _log_tiles := false
@@ -163,16 +188,29 @@ func realm_tier() -> int:
 func biome_name() -> String:
 	var t := "T%d " % realm_tier() if realm_tier() > 1 else ""
 	if is_safe: return t + "Sanctuary"
-	return t + ["Damp Crypt", "Goblin Warren", "Frozen Catacombs", "Obsidian Vault", "Volcanic Core", "Abyssal Depths"][biome_idx()]
+	return t + str(BIOMES[biome_idx()]["name"])
 
+# Ten floors each: the place changes right after every sanctuary
 func biome_idx() -> int:
-	var sub := (floor_num - 1) % 100
-	if sub < 17: return 0
-	if sub < 34: return 1
-	if sub < 50: return 2
-	if sub < 67: return 3
-	if sub < 84: return 4
-	return 5
+	return int((floor_num - 1) / 10) % BIOMES.size()
+
+func liquid() -> String:
+	var l := str(BIOMES[biome_idx()]["liquid"])
+	return l if l != "" else "LAVA"
+
+# Dark floors: short sight, braziers "b" to light on the way (a lit one is "B"). Lit floors:
+# the rooms are seen whole. Comes from the seed, so saves and clients agree without sending it.
+func _pick_dark() -> bool:
+	if is_safe or floor_num < 3 or floor_num % 5 == 0: return false
+	if mutator == "Darkness" or floor_num == 3: return true
+	var lr := RandomNumberGenerator.new()
+	lr.seed = map_seed * 43 + floor_num * 32452843
+	return lr.randf() < float(BIOMES[biome_idx()]["dark"])
+
+func sight(p: Dictionary) -> int:
+	var v := int(p["vis"])
+	if mutator == "Darkness": return maxi(2, v - 2)
+	return maxi(3, v - 1) if dark else mini(LIT_MAX, v + 5)
 
 func weapon_type(p: Dictionary) -> String:
 	var wt := str(p["gear"]["weapon"].get("wt", ""))
@@ -280,9 +318,9 @@ func ascend_player(pid: String) -> bool:
 # Endless growth: fast until floor 20, then it never stops (slower and slower)
 func floor_size(fl: int) -> Vector2i:
 	if is_safe_floor(fl): return Vector2i(18, 12)
-	if fl <= 20: return Vector2i(clampi(24 + fl * 2, 24, 64), clampi(18 + fl, 18, 44))
+	if fl <= 20: return Vector2i(40 + fl * 2, 30 + fl)
 	var g := sqrt(float(fl - 20))
-	return Vector2i(mini(320, 64 + int(g * 5.0)), mini(220, 44 + int(g * 3.6)))
+	return Vector2i(mini(320, 80 + int(g * 5.0)), mini(220, 50 + int(g * 3.6)))
 
 # Share of the floor that must die before the stairs open. Huge floors ask for less than everything.
 func kill_quota(fl: int) -> float:
@@ -330,6 +368,7 @@ func gen_floor() -> void:
 	clear_awarded = is_safe
 	mutator = ""
 	layout = ""
+	dark = false
 	if not is_safe and floor_num >= 4 and floor_num % 5 != 0 and rng.randf() < clampf(0.3 + (floor_num - 100) * 0.003, 0.3, 0.6):
 		var mk: Array = MUTATORS.keys()
 		if floor_num < 100: mk = mk.filter(func(m): return not m in DEEP_MUTATORS)
@@ -354,10 +393,10 @@ func gen_floor() -> void:
 		var rooms: Array[Rect2i] = []
 		var max_rooms := clampi(7 + int(floor_num / 2), 7, 20)
 		var big_map := floor_num > 20
-		if big_map: max_rooms = 20 + int((w * h - 2816) / 150.0)
+		if big_map: max_rooms = 20 + int((w * h - 4000) / 210.0)
 		for _i in max_rooms * 4:
-			var rw := rng.randi_range(3, 11 if big_map and rng.randf() < 0.3 else 7)
-			var rh := rng.randi_range(3, 9 if big_map and rng.randf() < 0.3 else 6)
+			var rw := rng.randi_range(6, 15 if big_map and rng.randf() < 0.3 else 11)
+			var rh := rng.randi_range(5, 11 if big_map and rng.randf() < 0.3 else 8)
 			var rx := rng.randi_range(1, w - rw - 2)
 			var ry := rng.randi_range(1, h - rh - 2)
 			var r := Rect2i(rx, ry, rw, rh)
@@ -392,16 +431,18 @@ func gen_floor() -> void:
 			var b := rooms[rng.randi() % rooms.size()]
 			if big_map and a.get_center().distance_to(b.get_center()) > 40.0: continue
 			if a != b: _carve_corridor(a.get_center(), b.get_center())
+		_widen()
 
 		spawn_c = rooms[0].get_center()
 		st = rooms[-1].get_center()
 		stairs = Vector2(st.x + 0.5, st.y + 0.5)
 		_set_tile(st.x, st.y, ">")
+		dark = _pick_dark()
 		layout = _pick_layout()
 		if layout == "": _place_doors(rooms)
 		else: _carve_layout(rooms)
 		# Room shapes: pillars and lava pools (never on room centers, never blocking)
-		var lava_biome := biome_idx() >= 4
+		var pools := str(BIOMES[biome_idx()]["liquid"]) != ""
 		for i in range(1, rooms.size()):
 			var r := rooms[i]
 			var c := r.get_center()
@@ -411,18 +452,18 @@ func gen_floor() -> void:
 					for px in range(r.position.x + 1, r.end.x - 1, 2):
 						if Vector2i(px, py).distance_to(c) >= 1.5 and _tile(px, py) == ".":
 							_set_tile(px, py, "#")
-			elif (lava_biome or floor_num >= 30) and roll_s < 0.6 and r.size.x >= 4 and r.size.y >= 4:
-				var lx := rng.randi_range(r.position.x, r.end.x - 2)
+			elif pools and roll_s < 0.6 and r.size.x >= 4 and r.size.y >= 4:
+				var lx := rng.randi_range(r.position.x, r.end.x - 3)
 				var ly := rng.randi_range(r.position.y, r.end.y - 2)
 				for oy in 2:
-					for ox in 2:
+					for ox in 3:
 						var q := Vector2i(lx + ox, ly + oy)
 						if q.distance_to(c) >= 1.5 and _tile(q.x, q.y) == ".":
 							_set_tile(q.x, q.y, "=")
 
 		for i in range(1, rooms.size()):
 			var r := rooms[i]
-			var count := 1 + (1 if floor_num >= 3 and rng.randf() < 0.5 else 0) + (1 if floor_num >= 20 and rng.randf() < 0.35 else 0) + (2 if mutator == "Swarm" else 0)
+			var count := 1 + (1 if floor_num >= 3 and rng.randf() < 0.5 else 0) + (1 if floor_num >= 20 and rng.randf() < 0.35 else 0) + (2 if mutator == "Swarm" else 0) + int(r.get_area() / 60)
 			# Boss floors: one boss, two after floor 100, three after floor 200
 			var lords := mini(3, 1 + int(floor_num / 100)) if is_boss_floor and i == rooms.size() - 1 else 0
 			for c in maxi(count, lords):
@@ -453,6 +494,7 @@ func gen_floor() -> void:
 				var mp_p := r.get_center()
 				if mp_p != st and _tile(mp_p.x, mp_p.y) == ".":
 					_set_tile(mp_p.x, mp_p.y, "~")
+		_place_braziers(rooms)
 		_place_secrets(rooms)
 		need_kills = ceili(enemies.size() * kill_quota(floor_num))
 		_place_guardians()
@@ -468,7 +510,7 @@ func gen_floor() -> void:
 		if mutator != "":
 			log_line = "MUTATOR %s: %s" % [mutator.to_upper(), MUTATORS[mutator]]
 		else:
-			log_line = "%s F%d - Search dark rooms, clear enemies & reach LV %d" % [biome_name(), floor_num, req_level_for_next()]
+			log_line = "%s F%d - " % [biome_name(), floor_num] + ("It is dark. Light the braziers" if dark else "Search the rooms") + ", clear enemies & reach LV %d" % req_level_for_next()
 
 	spawn_pt = spawn_c
 	var idx := 0
@@ -484,6 +526,37 @@ func gen_floor() -> void:
 		idx += 1
 	update_visibility()
 	_log_tiles = true
+
+# Some corridors are two tiles wide, so the floor feels less like a maze of pipes
+func _widen() -> void:
+	var add: Array[Vector2i] = []
+	for y in range(2, h - 2):
+		for x in range(2, w - 2):
+			if grid[y][x] != ".": continue
+			# a whole stretch of corridor is widened or none of it
+			if (int(x / 9) * 7 + int(y / 9) * 13 + map_seed + floor_num) % 2 == 0: continue
+			if grid[y][x - 1] == "#" and grid[y][x + 1] == "#" and grid[y - 1][x] == "." and grid[y + 1][x] == ".": add.append(Vector2i(x + 1, y))
+			elif grid[y - 1][x] == "#" and grid[y + 1][x] == "#" and grid[y][x - 1] == "." and grid[y][x + 1] == ".": add.append(Vector2i(x, y + 1))
+	for q in add: _set_tile(q.x, q.y, ".")
+
+func _place_braziers(rooms: Array[Rect2i]) -> void:
+	_lit.clear()
+	if not dark: return
+	var lr := RandomNumberGenerator.new()
+	lr.seed = map_seed * 53 + floor_num * 49979687
+	for i in range(1, rooms.size()):
+		if lr.randf() < 0.3: continue
+		for _t in 8:
+			var q := Vector2i(lr.randi_range(rooms[i].position.x, rooms[i].end.x - 1), lr.randi_range(rooms[i].position.y, rooms[i].end.y - 1))
+			if _tile(q.x, q.y) == "." and q != rooms[i].get_center():
+				_set_tile(q.x, q.y, "b"); break
+
+func _find_lit() -> void:
+	_lit.clear()
+	for y in grid.size():
+		var x := grid[y].find("B")
+		while x >= 0:
+			_lit.append(Vector2i(x, y)); x = grid[y].find("B", x + 1)
 
 # Own generator, so choosing a layout never shifts the other random rolls of the floor
 func _pick_layout() -> String:
@@ -797,7 +870,7 @@ func _break_cracks(x: float, y: float, rad: float) -> void:
 			log_line = "You found a secret vault!"
 
 # Enemies far from every hero sleep: no AI cost, so huge floors stay light
-const WAKE_DIST := 18.0
+const WAKE_DIST := 20.0
 func _update_sleep(e: Dictionary) -> void:
 	var near := false
 	for pid in players.keys():
@@ -831,7 +904,7 @@ func deep_heal() -> float:
 
 # Armor never blocks everything on deep floors
 func chip_damage() -> float:
-	return clampf(float(floor_num - 10) * 0.004, 0.0, 0.35)
+	return clampf(0.08 + float(floor_num) * 0.0045, 0.08, 0.35)
 
 func is_tank(p: Dictionary) -> bool:
 	return str(ROLES.get(p["cls"], "")) == "TANK"
@@ -868,6 +941,11 @@ func _enemy_pool() -> Array[String]:
 	if fl >= 6: pool.append("E")
 	if fl >= 8: pool.append("J")
 	if fl >= 14: pool.append("N")
+	# Half of the enemies are natives of the biome
+	var home: Array = BIOMES[biome_idx()]["natives"].filter(func(k): return k in pool)
+	var n := pool.size()
+	for i in n:
+		if not home.is_empty(): pool.append(str(home[i % home.size()]))
 	return pool
 
 func _spawn_enemy(ep: Vector2i, boss: bool) -> void:
@@ -878,9 +956,10 @@ func _spawn_enemy(ep: Vector2i, boss: bool) -> void:
 		k = pool[rng.randi() % pool.size()]
 	var d: Dictionary = ENEMY_DEFS[k]
 	var scale := hp_scale() # exponential but gentle: gear and levels keep up
+	var grow := 1.0 + 0.35 * clampf(float(fl - 4) / 16.0, 0.0, 1.0) # heroes outgrew floors 5 to 30
 	var is_elite := (not boss) and floor_num >= 10 and rng.randf() < (minf(0.45, 0.12 + floor_num * 0.005) if floor_num <= 100 else minf(0.75, 0.45 + (floor_num - 100) * 0.0005))
 	var affix: String = str(AFFIXES[rng.randi() % AFFIXES.size()]) if is_elite else ""
-	var hp := int(round((float(d["hp"]) + fl * (6 if boss else 2.5)) * scale * (1.8 if is_elite else 1.0) * party_hp()))
+	var hp := int(round((float(d["hp"]) + fl * (6 if boss else 2.5)) * scale * grow * (1.8 if is_elite else 1.0) * party_hp()))
 	var atk := int(round(deep_atk(float(d["atk"]), 1.1, 0.025) * (1.35 if is_elite else 1.0) * party_atk()))
 	var spd := float(d["spd"]) * (1.25 if affix == "Swift" else 1.0) * (1.25 if mutator == "Frenzy" else 1.0)
 	if mutator == "Swarm" and not boss: hp = maxi(1, int(hp * 0.65))
@@ -1152,10 +1231,15 @@ func tick(dt: float) -> void:
 		elif _tile(pt_x, pt_y) == "=" and p["dash_t"] <= 0.0 and int(time_s * 2.0) != int((time_s - dt) * 2.0):
 			var lava_dmg: int = 1 + int(floor_num / 6)
 			p["hp"] -= lava_dmg; p["flash"] = 0.12
-			_spawn_float(p["x"], p["y"], "-%d LAVA" % lava_dmg, "err")
+			_spawn_float(p["x"], p["y"], "-%d %s" % [lava_dmg, liquid()], "err")
 			if p["hp"] <= 0:
-				p["hp"] = 0; p["alive"] = false; log_line = "%s melted in lava!" % p["name"]
+				p["hp"] = 0; p["alive"] = false; log_line = "%s was lost to the %s!" % [p["name"], liquid().to_lower()]
 				continue
+		elif _tile(pt_x, pt_y) == "b":
+			_set_tile(pt_x, pt_y, "B")
+			_vis_key = ""
+			_spawn_float(p["x"], p["y"], "BRAZIER LIT", "gold")
+			log_line = "%s lit a brazier" % p["name"]
 		elif _tile(pt_x, pt_y) == "&":
 			_set_tile(pt_x, pt_y, ".")
 			_activate_shrine(p)
@@ -2099,19 +2183,58 @@ func update_visibility() -> void:
 	if is_safe:
 		explored.fill(1); visible_map.fill(1); return
 	visible_map.fill(0)
+	_sight_cache.clear()
+	_see_all()
+
+func _see_all() -> void:
+	var old := _sight_cache
+	_sight_cache = {}
+	var from: Array = []
 	for pid in players.keys():
 		var p: Dictionary = players[pid]
-		if not p["alive"]: continue
-		var px := int(p["x"]); var py := int(p["y"]); var rad := maxi(2, int(p["vis"]) - (2 if mutator == "Darkness" else 0))
-		for dy in range(-rad, rad + 1):
-			for dx in range(-rad, rad + 1):
-				if dx * dx + dy * dy > rad * rad: continue
-				var tx := px + dx; var ty := py + dy
-				if tx < 0 or ty < 0 or tx >= w or ty >= h: continue
-				if has_los(p["x"], p["y"], tx + 0.5, ty + 0.5):
-					var idx := ty * w + tx
-					visible_map[idx] = 1
-					explored[idx] = 1
+		if p["alive"]: from.append(Vector3i(int(p["x"]), int(p["y"]), sight(p)))
+	var heroes := from.size()
+	for q in _lit:
+		for i in heroes:
+			if absi(q.x - from[i].x) < 30 and absi(q.y - from[i].y) < 24:
+				from.append(Vector3i(q.x, q.y, BRAZIER_RAD)); break
+	for k in from:
+		var seen: PackedInt32Array = old[k] if old.has(k) else _see_from(k.x, k.y, k.z)
+		_sight_cache[k] = seen
+		for i in seen:
+			visible_map[i] = 1
+			explored[i] = 1
+
+# Recursive shadow casting: every tile is looked at about once, however far the hero sees
+const OCTANTS := [[1, 0, 0, 1], [0, 1, 1, 0], [0, -1, 1, 0], [-1, 0, 0, 1], [-1, 0, 0, -1], [0, -1, -1, 0], [0, 1, -1, 0], [1, 0, 0, -1]]
+func _see_from(cx: int, cy: int, rad: int) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	if cx < 0 or cy < 0 or cx >= w or cy >= h: return out
+	out.append(cy * w + cx)
+	for o in OCTANTS: _cast(out, cx, cy, rad, 1, 1.0, 0.0, o)
+	return out
+
+func _cast(out: PackedInt32Array, cx: int, cy: int, rad: int, row: int, start: float, end: float, o: Array) -> void:
+	if start < end: return
+	var stop := false
+	var next := start
+	for d in range(row, rad + 1):
+		if stop: return
+		for dx in range(-d, 1):
+			var l := (dx - 0.5) / (-d + 0.5); var r := (dx + 0.5) / (-d - 0.5)
+			if start < r: continue
+			if end > l: break
+			var x: int = cx + dx * int(o[0]) - d * int(o[1]); var y: int = cy + dx * int(o[2]) - d * int(o[3])
+			var out_of := x < 0 or y < 0 or x >= w or y >= h
+			if not out_of and dx * dx + d * d <= rad * rad + rad: out.append(y * w + x)
+			var wall := out_of or _solid(grid[y][x])
+			if stop:
+				if wall: next = r
+				else: stop = false; start = next
+			elif wall and d < rad:
+				stop = true
+				_cast(out, cx, cy, rad, d + 1, start, l, o)
+				next = r
 
 func has_los(x0: float, y0: float, x1: float, y1: float) -> bool:
 	var diff := Vector2(x1 - x0, y1 - y0)
@@ -2197,7 +2320,7 @@ func to_dict() -> Dictionary:
 	}
 
 const NET_ENEMY_KEYS := ["id", "k", "name", "affix", "x", "y", "hp", "max_hp", "state", "flash", "tele_t", "chg_dx", "chg_dy", "burn_t", "fuse", "face_x", "face_y", "enr", "bk", "cr_t", "cr_id"]
-const NET_RANGE := 14.0
+const NET_RANGE := 17.0
 
 func _near_any_player(x: float, y: float) -> bool:
 	for pid in players.keys():
@@ -2246,8 +2369,16 @@ func refresh_visibility() -> void:
 		var p: Dictionary = players[pid]
 		key += "%d,%d,%d,%s;" % [int(p["x"]), int(p["y"]), int(p["vis"]), p["alive"]]
 	if key == _vis_key: return
+	if _vis_key == "":
+		_find_lit()
+		_vis_key = key
+		update_visibility()
+		return
 	_vis_key = key
-	update_visibility()
+	vis_rev += 1
+	if is_safe: return
+	visible_map.fill(0)
+	_see_all()
 
 func from_dict(d: Dictionary) -> void:
 	map_seed = int(d.get("seed", 1337))
@@ -2282,6 +2413,8 @@ func from_dict(d: Dictionary) -> void:
 	var st: Array = d.get("st", [1.5, 1.5])
 	stairs = Vector2(float(st[0]), float(st[1]))
 	log_line = str(d.get("log", ""))
+	dark = _pick_dark()
+	_find_lit()
 	_migrate_loaded_state()
 	update_visibility()
 

@@ -2,15 +2,9 @@ extends Node2D
 
 const TILE := 36.0
 const CLASS_LIST := ["Warrior", "Rogue", "Mage", "Paladin", "Ranger", "Shaman", "Summoner", "Cleric"]
-const BIOME_PAL := {
-	"Damp Crypt":       [Color(0.11, 0.13, 0.17), Color(0.21, 0.24, 0.31), Color(0.15, 0.17, 0.23)],
-	"Goblin Warren":    [Color(0.13, 0.14, 0.11), Color(0.24, 0.22, 0.17), Color(0.17, 0.16, 0.12)],
-	"Frozen Catacombs": [Color(0.10, 0.16, 0.22), Color(0.22, 0.34, 0.44), Color(0.14, 0.24, 0.32)],
-	"Obsidian Vault":   [Color(0.12, 0.10, 0.16), Color(0.23, 0.18, 0.30), Color(0.16, 0.13, 0.22)],
-	"Volcanic Core":    [Color(0.17, 0.10, 0.08), Color(0.32, 0.16, 0.11), Color(0.23, 0.11, 0.08)],
-	"Abyssal Depths":   [Color(0.15, 0.09, 0.11), Color(0.28, 0.15, 0.18), Color(0.20, 0.11, 0.13)],
-	"Sanctuary":        [Color(0.10, 0.17, 0.19), Color(0.20, 0.30, 0.33), Color(0.14, 0.22, 0.25)]
-}
+const TILES := preload("res://tiles.png") # tools/build_tiles.py: a row per biome, then the special tiles
+const LIQUIDS := {"ACID": [4, Color(0.4, 1.0, 0.3)], "TAR": [5, Color(0.75, 0.6, 0.35)], "FROST": [6, Color(0.5, 0.85, 1.0)], "LAVA": [7, Color(1.0, 0.55, 0.15)], "VOID": [8, Color(0.6, 0.35, 1.0)]}
+var zoom := 0.7 # how big the dungeon is drawn, mouse wheel
 
 var world := World.new()
 var net := Net.new()
@@ -161,6 +155,9 @@ func _physics_process(dt: float) -> void:
 func _unhandled_input(ev: InputEvent) -> void:
 	if ev is InputEventMouseMotion: _hover_at(ev.position)
 	elif ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT: _click(ev.position)
+	elif ev is InputEventMouseButton and ev.pressed and screen == "PLAY" and ev.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+		zoom = clampf(zoom + (0.05 if ev.button_index == MOUSE_BUTTON_WHEEL_UP else -0.05), 0.65, 1.0)
+		_save_settings(); queue_redraw()
 
 func _unhandled_key_input(ev: InputEvent) -> void:
 	if ev is InputEventKey and ev.keycode == KEY_NONE: ev.keycode = ev.physical_keycode
@@ -385,7 +382,7 @@ func _start_with_class(cls: String) -> void:
 		screen = "PLAY"; pause_open = false; status_msg = "Slot %d (%s)" % [selected_slot, cls]
 
 func _cam_offset() -> Vector2:
-	var vs := get_viewport_rect().size
+	var vs := get_viewport_rect().size / zoom
 	var jitter := Vector2(randf_range(-5.0, 5.0), randf_range(-5.0, 5.0)) if shake_t > 0.0 else Vector2.ZERO
 	if world.players.has(net.my_pid):
 		var p: Dictionary = world.players[net.my_pid]
@@ -413,24 +410,24 @@ func _draw() -> void:
 	if screen == "JOIN": _draw_join(vs, font); return
 
 	var off := _cam_offset()
-	var bname := world.biome_name()
-	for k in BIOME_PAL.keys():
-		if bname.ends_with(k): bname = k; break
-	var pal: Array = BIOME_PAL.get(bname, BIOME_PAL["Damp Crypt"])
 	var px_me := 0.0; var py_me := 0.0; var vis_rad := 5.0
 	if world.players.has(net.my_pid):
 		px_me = float(world.players[net.my_pid]["x"]); py_me = float(world.players[net.my_pid]["y"])
 		vis_rad = float(world.players[net.my_pid]["vis"])
 
 	# The ground is its own layer, redrawn only when the fog, a tile or the view really changes
-	_ground.position = off; _ground.visible = true
-	var gkey := [world.vis_rev, world.map_rev, world.map_seed, world.floor_num, world.stairs_unlocked(), int(floor(px_me)), int(floor(py_me)), int(vis_rad), vs]
+	var screen_size := vs
+	vs /= zoom
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2(zoom, zoom)) # the world, the screens on top of it are drawn at full size
+	_ground.position = off * zoom; _ground.scale = Vector2(zoom, zoom); _ground.visible = true
+	var gkey := [world.vis_rev, world.map_rev, world.map_seed, world.floor_num, world.stairs_unlocked(), int(floor(px_me)), int(floor(py_me)), int(vis_rad), vs, gfx_high()]
 	if gkey != _ground_key:
 		_ground_key = gkey
-		_gpal = pal; _ground.queue_redraw()
+		_ground.queue_redraw()
 	if gfx_high():
 		for an in _ground_anim:
-			_circ(off + an[0], an[1] + sin(world.time_s * an[2] + an[0].x) * 1.6, an[3])
+			if an.size() > 4: _glow(off + an[0], an[1] + sin(world.time_s * an[2] + an[0].x) * 4.0, an[3])
+			else: _circ(off + an[0], an[1] + sin(world.time_s * an[2] + an[0].x) * 1.6, an[3])
 
 	# Boss ground attacks: the circle fills up and hits when it is full
 	for z in world.zones:
@@ -442,7 +439,7 @@ func _draw() -> void:
 			_circ(zc, zr, Color(1.0, 0.82, 0.3, 0.22))
 			draw_arc(zc, zr, 0.0, TAU, 28, UI_GOLD, 3.0)
 			draw_arc(zc, zr * (1.0 - zf), 0.0, TAU, 24, Color(1, 1, 1, 0.8), 2.0)
-			_to(zc + Vector2(-70, -zr - 6.0), "SHARE THE BURDEN", 13, UI_GOLD, 140, 1)
+			_to(zc + Vector2(-70, -zr - 6.0), "SHARE THE BURDEN", 17, UI_GOLD, 140, 1)
 			continue
 		var zcol := Color(0.4, 0.8, 1.0) if z.get("slow", false) else Color(1.0, 0.25, 0.15)
 		_circ(zc, zr, Color(zcol, 0.16))
@@ -469,7 +466,7 @@ func _draw() -> void:
 		draw_line(rc + Vector2(-8, 9), rc + Vector2(8, 9), rcol, 2.5)
 		if rst == 0:
 			if float(ru["chg"]) > 0.0: draw_arc(rc, 21.0, -PI * 0.5, -PI * 0.5 + TAU * float(ru["chg"]) / World.RUNE_CHARGE, 20, UI_GOLD, 3.0)
-			elif world.is_tile_visible(int(ru["x"]), int(ru["y"])): _to(rc + Vector2(-60, -24), "Stand here to wake", 11, rcol, 120, 1)
+			elif world.is_tile_visible(int(ru["x"]), int(ru["y"])): _to(rc + Vector2(-80, -24), "Stand here to wake", 15, rcol, 160, 1)
 	if not world.trial.is_empty() and world.is_tile_explored(int(world.trial["x"]), int(world.trial["y"])):
 		var ac := off + Vector2(world.trial["x"], world.trial["y"]) * TILE
 		var acol := Color(1.0, 0.3, 0.3) if world.trial_active() else Color(0.78, 0.5, 1.0)
@@ -481,8 +478,8 @@ func _draw() -> void:
 			var chg := float(world.trial["chg"]) / World.TRIAL_CHARGE
 			if chg > 0.0:
 				draw_arc(ac, 22.0, -PI * 0.5, -PI * 0.5 + TAU * chg, 24, Color(1.0, 0.9, 0.4), 4.0)
-			draw_string_outline(font, ac + Vector2(-60, -26), "TRIAL: stand here", HORIZONTAL_ALIGNMENT_CENTER, 120, 12, 4, Color.BLACK)
-			draw_string(font, ac + Vector2(-60, -26), "TRIAL: stand here", HORIZONTAL_ALIGNMENT_CENTER, 120, 12, Color(0.9, 0.75, 1.0))
+			draw_string_outline(font, ac + Vector2(-80, -26), "TRIAL: stand here", HORIZONTAL_ALIGNMENT_CENTER, 160, 16, 4, Color.BLACK)
+			draw_string(font, ac + Vector2(-80, -26), "TRIAL: stand here", HORIZONTAL_ALIGNMENT_CENTER, 160, 16, Color(0.9, 0.75, 1.0))
 
 	# Items (visible only)
 	for it in world.items:
@@ -552,10 +549,10 @@ func _draw() -> void:
 			draw_arc(c, 1.8 * TILE, 0.0, TAU, 28, Color(1.0, 0.3, 0.1, 0.7), 2.0)
 		if e["k"] in ["S", "J"]:
 			var sq := 1.0 + sin(world.time_s * 6.0 + ph) * 0.08
-			draw_set_transform(c, 0.0, Vector2(1.0 / sq, sq))
+			draw_set_transform(c * zoom, 0.0, Vector2(1.0 / sq, sq) * zoom)
 			_circ(Vector2.ZERO, sz * 0.48 + 2.0, Color(0, 0, 0, 0.85))
 			_circ(Vector2.ZERO, sz * 0.48, ecol)
-			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2(zoom, zoom))
 		else:
 			_rect(Rect2(c - Vector2(sz * 0.5 + 2, sz * 0.5 + 2), Vector2(sz + 4, sz + 4)), Color(0, 0, 0, 0.85))
 			_rect(Rect2(c - Vector2(sz * 0.5, sz * 0.5), Vector2(sz, sz)), ecol)
@@ -584,7 +581,7 @@ func _draw() -> void:
 		letters.append([c + Vector2(-5, sz * 0.38), str(e["k"]), Color.BLACK if float(e.get("flash", 0.0)) > 0.0 else Color.WHITE])
 		_draw_hp(c - Vector2(sz * 0.5, sz * 0.5 + 7), sz, float(e["hp"]) / maxf(1.0, float(e["max_hp"])))
 
-	for lt in letters: draw_string(font, lt[0], lt[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, lt[2])
+	for lt in letters: draw_string(font, lt[0], lt[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 15, lt[2])
 
 	# Crush: a beam to the victim, red for the soft ones and blue when a tank holds it
 	for e in world.enemies:
@@ -595,7 +592,7 @@ func _draw() -> void:
 		var ccol := Color(0.4, 0.75, 1.0) if held else Color(1.0, 0.25, 0.2)
 		draw_line(off + Vector2(e["x"], e["y"]) * TILE, cb, Color(ccol, 0.55), 9.0 - 2.5 * float(e["cr_t"]))
 		draw_arc(cb, 18.0 + 26.0 * float(e["cr_t"]) / World.CRUSH_T, 0.0, TAU, 24, ccol, 3.0)
-		_to(cb + Vector2(-70, -46), "TANK HOLDS" if held else "CRUSH!", 14, ccol, 140, 1)
+		_to(cb + Vector2(-70, -46), "TANK HOLDS" if held else "CRUSH!", 18, ccol, 140, 1)
 
 	# Spirit Totems (Shaman): pole + pulsing ring showing heal range
 	for t in world.totems:
@@ -646,14 +643,14 @@ func _draw() -> void:
 		_circ(c, 12.0, col)
 		if float(p.get("doom_t", 0.0)) > 0.0:
 			draw_arc(c, 19.0, 0.0, TAU * clampf(float(p["doom_t"]) / World.DOOM_T, 0.05, 1.0), 20, UI_VIOLET, 4.0)
-			_to(c + Vector2(-40, -36), "HEAL ME", 11, UI_VIOLET, 80, 1)
+			_to(c + Vector2(-40, -36), "HEAL ME", 15, UI_VIOLET, 80, 1)
 		if float(p.get("invuln", 0.0)) > 0.0:
 			draw_arc(c, 16.0, 0.0, TAU, 16, Color(0.45, 0.92, 1.0, 0.8), 2.0)
 		draw_line(c, c + Vector2(p["fx"], p["fy"]) * 15.0, Color.WHITE, 2.0)
 		draw_string(font, c + Vector2(-5, 5), "@" if is_me else "P", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color.BLACK)
 		_draw_hp(c - Vector2(12, 19), 24.0, float(p["hp"]) / maxf(1.0, float(p["max_hp"])))
 		if world.players.size() > 1:
-			draw_string(font, c + Vector2(-18, -23), "%s L%d" % [str(p["name"]).substr(0, 6), int(p["lv"])], HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.85, 0.92, 1.0))
+			draw_string(font, c + Vector2(-18, -23), "%s L%d" % [str(p["name"]).substr(0, 6), int(p["lv"])], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.85, 0.92, 1.0))
 
 	# The Reaper is seen even through walls and fog
 	if world.reaper.get("on", false):
@@ -672,10 +669,12 @@ func _draw() -> void:
 	for fl in world.floats:
 		var c := off + Vector2(fl["x"] * TILE, fl["y"] * TILE)
 		var col := Color(1.0, 0.9, 0.25) if fl["col"] == "crit" else (Color(0.35, 0.95, 0.55) if fl["col"] == "ok" else (Color(1.0, 0.35, 0.35) if fl["col"] == "err" else (Color(1.0, 0.85, 0.3) if fl["col"] == "gold" else Color.WHITE)))
-		var fsz := 14 + (4 if float(fl["t"]) > 0.68 else 0)
+		var fsz := 18 + (4 if float(fl["t"]) > 0.68 else 0)
 		draw_string_outline(font, c, str(fl["txt"]), HORIZONTAL_ALIGNMENT_LEFT, -1, fsz, 4, Color(0, 0, 0, 0.8))
 		draw_string(font, c, str(fl["txt"]), HORIZONTAL_ALIGNMENT_LEFT, -1, fsz, col)
 
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	vs = screen_size
 	_draw_minimap(vs)
 	_draw_boss_bar(vs, font)
 	_draw_floor_banner(vs, font)
@@ -706,7 +705,9 @@ func _map_px(x: int, y: int) -> void:
 			"#", "%": pass
 			"+": col = Color(0.6, 0.38, 0.18)
 			"&": col = Color(0.25, 0.9, 0.95)
-			"=": col = Color(0.75, 0.3, 0.1)
+			"=": col = Color(LIQUIDS[world.liquid()][1]).darkened(0.35)
+			"b": col = Color(0.75, 0.5, 0.2)
+			"B": col = Color(1.0, 0.75, 0.25)
 			_: col = Color(0.30, 0.37, 0.48) if world.is_tile_visible(x, y) else Color(0.16, 0.19, 0.26)
 	_map_img.set_pixel(x, y, col)
 
@@ -724,8 +725,8 @@ func _update_map_tex() -> void:
 		_map_t = now; _map_vis = world.vis_rev
 		for pid in world.players.keys():
 			var cx := int(world.players[pid]["x"]); var cy := int(world.players[pid]["y"])
-			for y in range(maxi(0, cy - 11), mini(world.h, cy + 12)):
-				for x in range(maxi(0, cx - 11), mini(world.w, cx + 12)): _map_px(x, y)
+			for y in range(maxi(0, cy - 16), mini(world.h, cy + 17)):
+				for x in range(maxi(0, cx - 16), mini(world.w, cx + 17)): _map_px(x, y)
 		_map_tex.update(_map_img)
 
 # Markers shared by the minimap and the big map. view = part of the map shown, in tiles
@@ -808,7 +809,6 @@ var _slow_t := 0.0
 var _ground: Node2D
 var _ground_key: Array = []
 var _ground_anim: Array = [] # [map pos, radius, speed, color] of the living tiles on screen
-var _gpal: Array = []
 var _dot: ImageTexture  # left half solid, right half a circle: shapes sharing it are drawn in one go
 
 func gfx_high() -> bool:
@@ -819,18 +819,23 @@ func _gfx_name() -> String:
 
 func _gfx_setup() -> void:
 	RenderingServer.set_default_clear_color(Color(0.03, 0.04, 0.06))
-	var img := Image.create(128, 64, false, Image.FORMAT_RGBA8)
+	var img := Image.create(192, 64, false, Image.FORMAT_RGBA8)
 	for y in 64:
 		for x in 128:
 			var inside := x < 62 or Vector2(x - 95.5, y - 31.5).length() <= 31.5
 			img.set_pixel(x, y, Color.WHITE if inside and x != 62 and x != 63 else Color(1, 1, 1, 0))
+	for y in 64:
+		for x in 64:
+			var g := clampf(1.0 - Vector2(x - 31.5, y - 31.5).length() / 31.0, 0.0, 1.0)
+			img.set_pixel(128 + x, y, Color(1, 1, 1, g * g * (3.0 - 2.0 * g)))
 	_dot = ImageTexture.create_from_image(img)
-	_ground = Node2D.new(); _ground.show_behind_parent = true; _ground.visible = false
+	_ground = Node2D.new(); _ground.show_behind_parent = true; _ground.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR; _ground.visible = false
 	add_child(_ground)
 	_ground.draw.connect(_draw_ground)
 	var cf := ConfigFile.new()
 	if cf.load("user://settings.cfg") == OK:
 		gfx_mode = clampi(int(cf.get_value("video", "gfx", 0)), 0, 2)
+		zoom = clampf(float(cf.get_value("video", "zoom", 0.7)), 0.65, 1.0)
 		vsync_on = bool(cf.get_value("video", "vsync", false))
 		var dk := int(cf.get_value("input", "door", KEY_R))
 		if dk in DOOR_KEYS: door_key = dk
@@ -850,7 +855,7 @@ func _apply_gfx() -> void:
 
 func _save_settings() -> void:
 	var cf := ConfigFile.new()
-	cf.set_value("video", "gfx", gfx_mode); cf.set_value("video", "vsync", vsync_on)
+	cf.set_value("video", "gfx", gfx_mode); cf.set_value("video", "vsync", vsync_on); cf.set_value("video", "zoom", zoom)
 	cf.set_value("input", "door", door_key)
 	cf.set_value("audio", "music", audio.music_vol); cf.set_value("audio", "sound", audio.sound_vol)
 	cf.save("user://settings.cfg")
@@ -872,81 +877,124 @@ func _gfx_watch(dt: float) -> void:
 func _circ(c: Vector2, rad: float, col: Color) -> void:
 	draw_texture_rect_region(_dot, Rect2(c - Vector2(rad, rad), Vector2(rad, rad) * 2.0), Rect2(64, 0, 64, 64), col)
 
+func _glow(c: Vector2, rad: float, col: Color) -> void:
+	draw_texture_rect_region(_dot, Rect2(c - Vector2(rad, rad), Vector2(rad, rad) * 2.0), Rect2(128, 0, 64, 64), col)
+
 func _rect(rc: Rect2, col: Color) -> void:
 	draw_texture_rect_region(_dot, rc, Rect2(8, 8, 40, 40), col)
 
+func _cell(col: int, row: int) -> Rect2:
+	return Rect2(col * 34 + 1, row * 34 + 1, 32, 32)
+
 func _draw_ground() -> void:
 	_ground_anim.clear()
-	if _gpal.is_empty() or world.grid.is_empty(): return
-	var c := _ground; var pal := _gpal; var font := ThemeDB.fallback_font
-	var px_me := w_center().x; var py_me := w_center().y; var vis_rad := 5.0
-	if world.players.has(net.my_pid): vis_rad = float(world.players[net.my_pid]["vis"])
+	if world.grid.is_empty(): return
+	var c := _ground; var font := ThemeDB.fallback_font
+	var hi := gfx_high()
+	var row_n := World.BIOMES.size() if world.is_safe else world.biome_idx()
+	var special := World.BIOMES.size() + 1
+	var tint: Color = [Color.WHITE, Color(1.12, 0.86, 0.94), Color(0.84, 1.1, 0.92), Color(1.14, 1.04, 0.78), Color(0.86, 0.94, 1.2)][(world.realm_tier() - 1) % 5]
+	var liq: Array = LIQUIDS[world.liquid()]
+	var dark := world.dark or world.mutator == "Darkness"
+	var px_me := w_center().x; var py_me := w_center().y; var rad := 8.0
+	if world.players.has(net.my_pid): rad = float(world.sight(world.players[net.my_pid]))
 	# Only the tiles on screen are visited, so the map size costs nothing
-	var half := get_viewport_rect().size * 0.5 / TILE
+	var half := get_viewport_rect().size * 0.5 / (TILE * zoom)
 	var tx0 := maxi(0, int(px_me - half.x) - 2); var tx1 := mini(world.w, int(px_me + half.x) + 3)
 	var ty0 := maxi(0, int(py_me - half.y) - 2); var ty1 := mini(world.grid.size(), int(py_me + half.y) + 3)
+	var fires: Array = []
+	if dark:
+		for q in world._lit:
+			if q.x > tx0 - 7 and q.x < tx1 + 7 and q.y > ty0 - 7 and q.y < ty1 + 7: fires.append(Vector2(q.x + 0.5, q.y + 0.5))
+	var over: Array = [] # text and shapes, drawn after the tiles so those share one batch
 	for y in range(ty0, ty1):
 		var row := world.grid[y]
 		for x in range(tx0, tx1):
-			if not world.is_tile_explored(x, y):
-				continue
-			var pos := Vector2(x * TILE, y * TILE)
+			if not world.is_tile_explored(x, y): continue
+			var pos := Vector2(x * TILE, y * TILE); var mid := pos + Vector2(TILE, TILE) * 0.5
+			var at := Vector2(x + 0.5, y + 0.5)
 			var vis := world.is_tile_visible(x, y)
-			var dist := Vector2(x + 0.5 - px_me, y + 0.5 - py_me).length()
-			var light := clampf(1.15 - (dist / maxf(1.0, vis_rad + 1.5)) * 0.55, 0.55, 1.15) if vis else 0.34
+			var light := 0.6
+			var warm := 0.0
+			if dark:
+				light = 0.22
+				if vis:
+					var near := clampf(1.0 - at.distance_to(Vector2(px_me, py_me)) / (rad + 1.0), 0.0, 1.0)
+					for q in fires: near = maxf(near, clampf(1.1 - at.distance_to(q) / (World.BRAZIER_RAD + 1.5), 0.0, 1.0))
+					light = 0.42 + near * 1.15; warm = near * 0.3
+			elif vis: light = clampf(1.75 - at.distance_to(Vector2(px_me, py_me)) / (rad + 1.0) * 0.5, 1.2, 1.7)
+			var lc := Color(light * (1.0 + warm * 0.5), light, light * (1.0 - warm)) * tint; lc.a = 1.0
 			var ch := row[x]
+			var hs := x * 374761393 + y * 668265263
+			hs = ((hs ^ (hs >> 13)) * 1274126177) & 0x7fffffff
+			hs = (hs ^ (hs >> 16)) & 0xffffff
+			var rc := Rect2(pos, Vector2(TILE, TILE))
 			if ch == "#" or ch == "%":
-				var wtop: Color = pal[1] * light; wtop.a = 1.0
-				var wside: Color = pal[2] * light; wside.a = 1.0
-				c.draw_rect(Rect2(pos, Vector2(TILE, TILE)), wside)
-				c.draw_rect(Rect2(pos + Vector2(1, 1), Vector2(TILE - 2, TILE - 8)), wtop)
-			else:
-				var checker := 1.05 if (x + y) % 2 == 0 else 0.96
-				var fcol: Color = pal[0] * light * checker; fcol.a = 1.0
-				c.draw_rect(Rect2(pos, Vector2(TILE - 1, TILE - 1)), fcol)
-			if ch == "%" and vis:
-				# Cracked wall: a hint for the attentive player
-				var ck := Color(0, 0, 0, 0.45)
-				c.draw_polyline(PackedVector2Array([pos + Vector2(9, 3), pos + Vector2(16, 11), pos + Vector2(12, 18), pos + Vector2(21, 28)]), ck, 2.0)
-				c.draw_line(pos + Vector2(16, 11), pos + Vector2(26, 8), ck, 1.5)
-			if ch == ">":
-				var open := world.stairs_unlocked()
-				var scol := (Color(0.95, 0.80, 0.25) if open else Color(0.32, 0.34, 0.40)) * light
-				scol.a = 1.0
-				c.draw_rect(Rect2(pos + Vector2(5, 5), Vector2(TILE - 10, TILE - 10)), scol)
-				c.draw_rect(Rect2(pos + Vector2(9, 10), Vector2(TILE - 18, 4)), Color(0, 0, 0, 0.4))
-				c.draw_rect(Rect2(pos + Vector2(9, 17), Vector2(TILE - 18, 4)), Color(0, 0, 0, 0.4))
-				c.draw_string(font, pos + Vector2(12, 26), ">" if open else "X", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color.BLACK)
-			elif ch == "M":
+				c.draw_texture_rect_region(TILES, rc, _cell(6 + (hs % 3 if hs % 19 < 17 else 3), row_n), Color(lc.r * 0.8, lc.g * 0.8, lc.b * 0.8))
+				var front := y + 1 < world.grid.size() and not world.grid[y + 1][x] in ["#", "%"]
+				if front:
+					c.draw_texture_rect_region(_dot, Rect2(pos + Vector2(0, TILE - 7.0), Vector2(TILE, 7)), Rect2(8, 8, 40, 40), Color(0, 0, 0, 0.45))
+					# Torches hang on the walls of the lit floors
+					if not dark and not world.is_safe and hs % 9 == 0 and ch == "#" and world.is_tile_explored(x, y + 1):
+						c.draw_texture_rect_region(TILES, rc, _cell(9, special), Color.WHITE if vis else Color(0.6, 0.6, 0.6))
+						_ground_anim.append([mid + Vector2(0, 6), 62.0, 9.0, Color(1.0, 0.6, 0.2, 0.26 if vis else 0.1), true])
+				if ch == "%" and vis: over.append(["crack", pos])
+				continue
+			var fc := lc
+			var cell := _cell(hs % 3 if hs % 17 < 14 else 3 + hs % 3, row_n)
+			if ch == "=":
+				cell = _cell(liq[0], special)
+				if vis and hs % 3 == 0: _ground_anim.append([mid, 30.0, 2.0, Color(liq[1], 0.22), true])
+				elif vis: _ground_anim.append([pos + Vector2(TILE * 0.3, TILE * 0.6), 2.5, 3.0, Color(liq[1], 0.5)])
+			c.draw_texture_rect_region(TILES, rc, cell, fc)
+			if ch == "+" : c.draw_texture_rect_region(TILES, rc, _cell(0, special), lc)
+			elif ch == "/": c.draw_texture_rect_region(TILES, rc, _cell(1, special), lc)
+			elif ch == ">": c.draw_texture_rect_region(TILES, rc, _cell(2 if world.stairs_unlocked() else 3, special), Color(1.2, 1.0, 0.45) * maxf(light, 0.7) if world.stairs_unlocked() else lc)
+			# The wall above throws a shadow on the floor
+			if y > 0 and world.grid[y - 1][x] in ["#", "%"]:
+				c.draw_texture_rect_region(_dot, Rect2(pos, Vector2(TILE, 9)), Rect2(8, 8, 40, 40), Color(0, 0, 0, 0.35))
+			match ch:
+				">":
+					if world.stairs_unlocked(): _ground_anim.append([mid, 34.0, 3.0, Color(1.0, 0.85, 0.3, 0.3), true])
+					over.append([">", pos])
+				"^":
+					if vis: over.append([ch, pos])
+				"M", "&", "~", "b", "B": over.append([ch, pos])
+				_: pass
+			if ch == "B": _ground_anim.append([mid, 120.0, 7.0, Color(1.0, 0.55, 0.18, 0.30), true])
+			elif ch == "&": _ground_anim.append([mid, 30.0, 4.5, Color(0.25, 0.9, 0.95, 0.35), true])
+			elif ch == "~": _ground_anim.append([mid, 30.0, 3.8, Color(0.3, 0.55, 1.0, 0.4), true])
+	for o in over:
+		var pos: Vector2 = o[1]; var mid := pos + Vector2(TILE, TILE) * 0.5
+		match o[0]:
+			"crack": # a hint for the attentive player
+				var ck := Color(0, 0, 0, 0.75)
+				c.draw_polyline(PackedVector2Array([pos + Vector2(9, 3), pos + Vector2(16, 11), pos + Vector2(12, 18), pos + Vector2(21, 30)]), ck, 3.0)
+				c.draw_line(pos + Vector2(16, 11), pos + Vector2(27, 8), ck, 2.0)
+			">":
+				if not world.stairs_unlocked(): c.draw_string(font, pos + Vector2(12, 26), "X", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1.0, 0.45, 0.4))
+			"M":
 				c.draw_rect(Rect2(pos + Vector2(4, 4), Vector2(TILE - 8, TILE - 8)), Color(0.22, 0.78, 0.55))
 				c.draw_string(font, pos + Vector2(10, 24), "M", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color.BLACK)
-			elif ch == "+":
-				var dcol := Color(0.55, 0.34, 0.16) * light; dcol.a = 1.0
-				c.draw_rect(Rect2(pos + Vector2(3, 3), Vector2(TILE - 6, TILE - 6)), dcol)
-				c.draw_rect(Rect2(pos + Vector2(3, 3), Vector2(TILE - 6, TILE - 6)), Color(0.28, 0.16, 0.08), false, 2.0)
-				c.draw_circle(pos + Vector2(TILE - 10, TILE * 0.5), 2.5, Color(0.95, 0.82, 0.3))
-			elif ch == "/":
-				var ocol := Color(0.42, 0.26, 0.12) * light; ocol.a = 1.0
-				c.draw_rect(Rect2(pos + Vector2(2, 4), Vector2(6, TILE - 8)), ocol)
-			elif ch == "=":
-				var lp := 0.85 + sin(x * 0.7 + y) * 0.15
-				var lcol := Color(1.0, 0.38, 0.08) * light * lp; lcol.a = 1.0
-				c.draw_rect(Rect2(pos, Vector2(TILE - 1, TILE - 1)), lcol)
-				_ground_anim.append([pos + Vector2(TILE * 0.3, TILE * 0.6), 4.0, 3.0, Color(1.0, 0.85, 0.3, 0.6 * light)])
-			elif ch == "^" and vis:
-				c.draw_string(font, pos + Vector2(10, 25), "^", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(0.85, 0.35, 0.35))
-			elif ch == "&":
-				var pulse := 0.0
-				var sh_col := Color(0.25, 0.90, 0.95) * light; sh_col.a = 1.0
-				c.draw_circle(pos + Vector2(TILE * 0.5 - 1, TILE * 0.5 - 1), 10.0 + pulse, sh_col)
-				_ground_anim.append([pos + Vector2(TILE * 0.5, TILE * 0.5), 13.0, 4.5, Color(sh_col, 0.25)])
+			"^":
+				for k in 3: c.draw_colored_polygon(PackedVector2Array([pos + Vector2(5 + k * 9, 28), pos + Vector2(9 + k * 9, 11), pos + Vector2(13 + k * 9, 28)]), Color(0.72, 0.3, 0.3))
+			"&":
+				c.draw_circle(mid, 10.0, Color(0.25, 0.90, 0.95))
 				c.draw_string(font, pos + Vector2(11, 24), "&", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color.BLACK)
-			elif ch == "~":
-				var pulse := 0.0
-				var mcol := Color(0.30, 0.55, 1.0) * light; mcol.a = 1.0
-				c.draw_circle(pos + Vector2(TILE * 0.5 - 1, TILE * 0.5 - 1), 9.0 + pulse, mcol)
-				_ground_anim.append([pos + Vector2(TILE * 0.5, TILE * 0.5), 12.0, 3.8, Color(mcol, 0.25)])
+			"~":
+				c.draw_circle(mid, 9.0, Color(0.30, 0.55, 1.0))
 				c.draw_string(font, pos + Vector2(11, 24), "~", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color.WHITE)
+			_: # brazier
+				c.draw_circle(mid + Vector2(0, 4), 12.0, Color(0, 0, 0, 0.8))
+				c.draw_circle(mid + Vector2(0, 4), 10.0, Color(0.38, 0.34, 0.36))
+				c.draw_circle(mid + Vector2(0, 2), 7.0, Color(0.12, 0.10, 0.10) if o[0] == "b" else Color(1.0, 0.45, 0.1))
+				if o[0] == "B":
+					c.draw_colored_polygon(PackedVector2Array([mid + Vector2(-6, 2), mid + Vector2(0, -14), mid + Vector2(6, 2)]), Color(1.0, 0.6, 0.15))
+					c.draw_colored_polygon(PackedVector2Array([mid + Vector2(-3, 2), mid + Vector2(0, -8), mid + Vector2(3, 2)]), Color(1.0, 0.92, 0.5))
+				else: c.draw_arc(mid + Vector2(0, 4), 13.0, 0.0, TAU, 20, Color(1.0, 0.7, 0.3, 0.6), 1.5)
+	if not hi: # no moving lights on the low graphics: the same ones, still
+		for an in _ground_anim:
+			if an.size() > 4: c.draw_texture_rect_region(_dot, Rect2(an[0] - Vector2(an[1], an[1]), Vector2(an[1], an[1]) * 2.0), Rect2(128, 0, 64, 64), an[3])
 
 
 func w_center() -> Vector2:
@@ -1374,7 +1422,7 @@ func _draw_help(vs: Vector2, _font: Font) -> void:
 	_menu_back(vs)
 	var r := Rect2(vs * 0.5 - Vector2(330, 262), Vector2(660, 524))
 	_panel(r, "HELP")
-	var keys := [["WASD", "Move"], ["SPACE", "Attack (or left click)"], ["E", "Class skill (or right click)"], ["F", "Ultimate, when full"], ["DOOR", "Open or close a door (R, set in menu)"], ["SHIFT", "Dash, also crosses lava"], ["Q", "Drink potion"], ["T", "Talents"], ["I", "Inventory"], ["M", "Map"], ["TAB", "Stats and party"], ["F5-F7", "Call your party"]]
+	var keys := [["WASD", "Move"], ["SPACE", "Attack (or left click)"], ["E", "Class skill (or right click)"], ["F", "Ultimate, when full"], ["DOOR", "Open or close a door (R, set in menu)"], ["SHIFT", "Dash, also crosses lava"], ["WHEEL", "Zoom in or out"], ["Q", "Drink potion"], ["T", "Talents"], ["I", "Inventory"], ["M", "Map"], ["TAB", "Stats and party"], ["F5-F7", "Call your party"]]
 	for i in keys.size():
 		var p := r.position + Vector2(28 + (i % 2) * 310, 60 + int(i / 2) * 28)
 		_key(p, keys[i][0], 56)
@@ -1620,6 +1668,10 @@ func _draw_floor_banner(vs: Vector2, font: Font) -> void:
 	var tcol := Color(1.0, 0.35, 0.4, a) if is_boss else Color(0.9, 0.95, 1.0, a)
 	if world.floor_num in [31, 51, 101]:
 		sub = "The deep weakens potions and life steal. A tank and a healer will save you!"
+	if world.dark: sub = "It is dark in here. Find the braziers and light them"
+	if world.floor_num > 1 and world.floor_num % 10 == 1:
+		sub = "You reached a new place, its natives are tougher" if sub == "" else sub
+		tcol = Color(1.0, 0.85, 0.4, a)
 	if world.mutator != "":
 		sub = "%s: %s" % [world.mutator.to_upper(), World.MUTATORS[world.mutator]]
 		tcol = Color(1.0, 0.75, 0.3, a)
