@@ -35,6 +35,7 @@ Open `project.godot` in Godot 4.7.2 stable or run `godot --path .` from the repo
 | `world.gd` | Procedural floors, simulation, combat, items and progression |
 | `net.gd` | Host-authoritative ENet sessions, state replication and client version checks |
 | `save_mgr.gd`, `ranking.gd` | Local character slots and rankings in Godot's user data directory |
+| `game_audio.gd` | Music themes, sound effects and their one time download |
 | `ai_bridge.gd` | Local TCP interface for bot players on loopback port 7778 |
 | `boot.gd`, `updater.gd` | Mount the active code pack at startup, check mirrors and install updates |
 | `packaging/`, `tools/` | Platform layouts, package recipes, manifest generation and publication |
@@ -49,4 +50,4 @@ For ordinary game changes, edit the source on main and run the update publisher 
 tools/publish-update.sh 4.1.2 "Describe the change players will receive"
 ```
 
-Engine or bootstrap changes require new executables. The [update and release guide](docs/UPDATES.md) describes the two workflows and the tests. See the [changelog](CHANGELOG.md) for version history and [LICENSE](LICENSE) for licensing.
+Engine or bootstrap changes require new executables. The [update and release guide](docs/UPDATES.md) describes the two workflows and the tests. See the [changelog](CHANGELOG.md) for version history and [LICENSE](LICENSE) for licensing. Music and sound authors are listed in the [audio credits](AUDIO_CREDITS.md).

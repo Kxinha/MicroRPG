@@ -2181,6 +2181,13 @@ func _spawn_float(x: float, y: float, txt: String, col: String) -> void:
 				ny = float(f["y"]) - 0.5; moved = true
 	floats.append({"x": x, "y": ny, "txt": txt, "col": col, "t": 0.8})
 
+# Numbers every new effect, so the audio hears each one exactly once (the numbers travel to clients too)
+var _fx_n := 0
+func tag_fx() -> void:
+	for l in [floats, slashes, projectiles]:
+		for o in l:
+			if not o.has("n"): _fx_n += 1; o["n"] = _fx_n
+
 func to_dict() -> Dictionary:
 	return {
 		"seed": map_seed, "fl": floor_num, "w": w, "h": h, "safe": is_safe,
@@ -2199,6 +2206,7 @@ func _near_any_player(x: float, y: float) -> bool:
 
 # Light network state: no map, only things near a hero. The map itself travels once per floor.
 func to_net(with_bags: bool) -> Dictionary:
+	tag_fx()
 	var ps := {}
 	for pid in players.keys():
 		var p: Dictionary = players[pid].duplicate()
@@ -2266,6 +2274,8 @@ func from_dict(d: Dictionary) -> void:
 	layout = str(d.get("lay", ""))
 	zones = d.get("zn", [])
 	floats = d.get("flts", [])
+	for l in [floats, slashes, projectiles]:
+		for o in l: _fx_n = maxi(_fx_n, int(o.get("n", 0)))
 	clear_awarded = is_safe or enemies.is_empty()
 	map_rev = int(d.get("rev", 0)); need_kills = int(d.get("nk", 999999)); floor_kills = int(d.get("fk", 0))
 	tile_log.clear(); _log_tiles = true; _vis_key = ""

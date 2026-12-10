@@ -1,15 +1,16 @@
 {
-  "version": "4.1.1",
+  "version": "4.2.0",
   "min_build": 1,
   "date": "2026-12-10",
   "notes": [
-    "Install gameplay updates directly from the main menu on Linux and Windows.",
-    "Keep a known mandatory update pending across restarts and offline checks."
+    "Music themes for the menu, every biome, the sanctuary and the bosses, by real composers.",
+    "Recorded sound effects for weapons, monsters, doors, loot, skills and steps.",
+    "Music and sound volume in the main menu and in the pause menu. The audio downloads once, after the update."
   ],
   "pack": {
-    "file": "MicroRPG-4.1.1.zip",
-    "sha256": "49bb28a14a89f9f96cb3152f8e3f3f407750e214c1d94d1d8aac520218ca9382",
-    "size": 82835
+    "file": "MicroRPG-4.2.0.zip",
+    "sha256": "cfb3757138983e101dcbf04490507ce085174f1e68fefcc0153ca03cfb6c4a71",
+    "size": 90868
   },
   "release": {
     "version": "4.1.1",

@@ -2,6 +2,11 @@
 
 Full releases include platform downloads. Subsequent code updates can ship through the in-game menu.
 
+## 4.2.0 (2026-12-10)
+- Music themes for the menu, every biome, the sanctuary and the bosses, by real composers.
+- Recorded sound effects for weapons, monsters, doors, loot, skills and steps.
+- Music and sound volume in the main menu and in the pause menu. The audio downloads once, after the update.
+
 ## 4.1.1 (2026-12-10) — first public release
 - Install gameplay updates directly from the main menu on Linux and Windows.
 - Keep a known mandatory update pending across restarts and offline checks.

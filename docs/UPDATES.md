@@ -18,6 +18,10 @@ tools/publish-update.sh 4.1.2 "Describe the change"
 
 The publisher runs the project checks, exports a versioned ZIP under update/, updates the manifest and changelog, and pushes main to both forges. A native build and release tag are unnecessary for routine script and game-resource changes. Each mirror must serve the ZIP and manifest from the same commit.
 
+## Music and sounds
+
+All audio lives in `update/audio-<N>.zip`, outside the script pack. `game_audio.gd` downloads it once from either forge, checks it against `PACK_SHA` and keeps it in user data, so code updates stay small. Source runs read it from the checkout. To change the audio, edit `tools/build_audio.py`, run it with the next number, set `PACK_N` and `PACK_SHA` in `game_audio.gd`, delete the old ZIP and list every new work in [AUDIO_CREDITS.md](../AUDIO_CREDITS.md). `tests/audio_live.gd` plays the game without speakers and checks the themes and effects.
+
 ## Publish a new executable
 
 Use a Linux packaging environment with the matching Godot export templates, Python, Podman, makepkg, dpkg-deb, rpmbuild, rsvg-convert and authenticated gh and glab clients. The release script packages both platforms from Linux. Use a new build number when changing the engine, boot.gd, project.godot or export presets.
