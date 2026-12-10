@@ -1,0 +1,18 @@
+# Built by tools/release.sh from the already exported game (no compiler here).
+# $startdir/root holds the file tree, $startdir/VERSION the version.
+pkgname=microrpg
+pkgver=@VERSION@
+pkgrel=1
+pkgdesc="Endless procedural dungeon action RPG with co-op for up to 6 players"
+arch=('x86_64')
+url="https://github.com/Kxinha/MicroRPG"
+license=('GPL-3.0-or-later')
+# Godot loads these at run time (X11 or Wayland, OpenGL, fonts).
+depends=('glibc' 'libglvnd' 'libx11' 'libxcursor' 'libxinerama' 'libxext' 'libxrandr' 'libxrender' 'libxi' 'fontconfig')
+optdepends=('wayland: native Wayland window' 'libxkbcommon: keyboard layouts on Wayland')
+# The game data is appended to the executable: stripping it would cut it off.
+options=('!strip' '!debug')
+
+package() {
+    cp -a "$startdir/root/." "$pkgdir/"
+}

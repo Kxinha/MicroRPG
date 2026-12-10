@@ -1,0 +1,15 @@
+Package: microrpg
+Version: @VERSION@-1
+Architecture: amd64
+Maintainer: Kxinha <110578985+Kxinha@users.noreply.github.com>
+Installed-Size: @SIZE@
+Depends: libc6 (>= 2.28), libgl1, libx11-6, libxcursor1, libxinerama1, libxext6, libxrandr2, libxrender1, libxi6, libfontconfig1
+Recommends: libwayland-client0, libwayland-cursor0, libwayland-egl1, libxkbcommon0
+Section: games
+Priority: optional
+Homepage: https://github.com/Kxinha/MicroRPG
+Description: Endless procedural dungeon action RPG with co-op for up to 6 players
+ MicroRPG is a small real time dungeon crawler made in Godot. Every floor is
+ generated, the dungeon never ends and it gets harder the deeper you go. Play
+ alone or host a co-op run for up to six players. The game updates itself
+ from GitHub or GitLab.

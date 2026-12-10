@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.kxinha.MicroRPG</id>
+  <name>MicroRPG</name>
+  <summary>Endless procedural dungeon action RPG with co-op</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <developer id="io.github.kxinha">
+    <name>Kxinha</name>
+  </developer>
+  <description>
+    <p>
+      MicroRPG is a small real time dungeon crawler made in Godot. Every floor is
+      generated, the dungeon never ends and it gets harder the deeper you go.
+      Pick one of eight classes, play alone or host a co-op run for up to six
+      players over LAN, ZeroTier or Radmin VPN.
+    </p>
+    <p>
+      The game updates itself from GitHub or GitLab: small code updates download
+      in a second and the game asks for them before a run starts.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.kxinha.MicroRPG.desktop</launchable>
+  <url type="homepage">https://github.com/Kxinha/MicroRPG</url>
+  <url type="bugtracker">https://github.com/Kxinha/MicroRPG/issues</url>
+  <screenshots>
+    <screenshot type="default">
+      <image>https://raw.githubusercontent.com/Kxinha/MicroRPG/main/docs/screenshots/play.png</image>
+    </screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1">
+    <content_attribute id="violence-fantasy">mild</content_attribute>
+    <content_attribute id="social-chat">none</content_attribute>
+  </content_rating>
+  <categories>
+    <category>Game</category>
+    <category>RolePlaying</category>
+  </categories>
+</component>

@@ -1,0 +1,1015 @@
+extends SceneTree
+
+var fails := 0
+
+func _assert(cond: bool, msg: String) -> void:
+	if cond:
+		print("[PASS] ", msg)
+	else:
+		print("[FAIL] ", msg)
+		fails += 1
+
+func _init() -> void:
+	print("=== MicroRPG v4.0 Isolated Test Suite ===")
+	test_classes_and_skills()
+	test_fog_of_war_and_exit_search()
+	test_enemy_ai_archetypes()
+	test_safe_zone_and_shop()
+	test_long_term_progression()
+	test_doorways_doors_and_inventory()
+	test_chests_traps_and_new_enemies()
+	test_status_effects_and_shrines()
+	test_bugfixes_connectivity_and_no_softlock()
+	test_save_load_slots_isolated()
+	test_v4_weapons_loot_bosses()
+	test_v4_inventory_and_ranking()
+	test_coop_revive_and_wipe()
+	test_spawn_positions()
+	test_shaman_totem()
+	test_floor_mutators()
+	test_enemy_unstuck()
+	test_new_enemies()
+	test_trial_altar()
+	test_summoner_skeletons()
+	test_boss_zones()
+	test_layouts()
+	test_ultimates()
+	test_endless_floors()
+	test_secrets()
+	test_net_state()
+	test_milestones()
+	test_shrine()
+	test_guardians()
+	test_deep_mutators()
+	test_catacombs()
+	test_portals_reaper()
+	test_team_mechs()
+	test_runes()
+	test_roles_and_deep()
+	print("=== RESULT: %d failures ===" % fails)
+	quit(0 if fails == 0 else 1)
+
+func test_classes_and_skills() -> void:
+	var w := World.new()
+	w.init_game(101)
+	for cls in ["Warrior", "Rogue", "Mage", "Paladin", "Ranger", "Shaman", "Summoner", "Cleric"]:
+		var pid: String = "p_" + str(cls)
+		w.add_player(pid, cls, cls)
+		var p: Dictionary = w.players[pid]
+		_assert(p["cls"] == cls and p["max_mp"] > 0 and p["vis"] >= 5, "Class %s initialized with MP & Vision" % cls)
+		var mp_before: float = p["mp"]
+		w.set_input(pid, 0, 0, false, false, false, true)
+		w.tick(0.05)
+		_assert(float(p["mp"]) < mp_before, "Class %s skill consumed MP" % cls)
+
+func test_fog_of_war_and_exit_search() -> void:
+	var w := World.new()
+	w.init_game(202)
+	w.add_player("1", "Hero", "Warrior")
+	var p: Dictionary = w.players["1"]
+	_assert(w.is_tile_visible(int(p["x"]), int(p["y"])), "Player tile is visible")
+	var unseen := 0
+	for y in w.h:
+		for x in w.w:
+			if w.grid[y][x] != "#" and not w.is_tile_explored(x, y):
+				unseen += 1
+	_assert(unseen > 0, "Dark rooms exist (unseen floor tiles=%d)" % unseen)
+	_assert(not w.stairs_unlocked(), "Stairs locked while enemies remain")
+
+func test_enemy_ai_archetypes() -> void:
+	var w := World.new()
+	w.init_game(303)
+	w.floor_num = 5
+	w.gen_floor()
+	var has_boss := false
+	for e in w.enemies:
+		if e["k"] == "B": has_boss = true
+	_assert(has_boss, "Floor 5 spawns Dungeon Boss (B)")
+
+	# Isolated room test for Kiter & Charger AI
+	w.enemies.clear()
+	w.projectiles.clear()
+	w.grid.clear()
+	for y in w.h:
+		w.grid.append("#".repeat(w.w) if (y == 0 or y == w.h - 1) else ("#" + ".".repeat(w.w - 2) + "#"))
+	w.add_player("1", "Hero", "Warrior")
+	w.players["1"]["x"] = 6.5; w.players["1"]["y"] = 6.5
+	w._spawn_enemy(Vector2i(8, 6), false)
+	w.enemies[0]["k"] = "A"; w.enemies[0]["ai"] = "kiter"; w.enemies[0]["cd"] = 0.0
+	var start_x: float = w.enemies[0]["x"]
+	for _i in 10:
+		w.tick(0.05)
+	_assert(w.enemies[0]["x"] > start_x, "Kiter retreats when player is close")
+	_assert(w.projectiles.size() > 0 or w.players["1"]["hp"] < w.players["1"]["max_hp"], "Kiter fires ranged projectile (and hits player)")
+
+	w.enemies.clear()
+	w._spawn_enemy(Vector2i(10, 6), false)
+	w.enemies[0]["k"] = "O"; w.enemies[0]["ai"] = "charger"; w.enemies[0]["cd"] = 0.0
+	w.tick(0.05)
+	_assert(w.enemies[0]["tele_t"] > 0.0, "Orc Brute enters charge telegraph state")
+
+func test_safe_zone_and_shop() -> void:
+	var w := World.new()
+	w.init_game(404)
+	w.add_player("1", "Hero", "Warrior")
+	w.floor_num = 10
+	w.gen_floor()
+	_assert(w.is_safe and w.enemies.is_empty() and w.stairs_unlocked(), "Floor 10 is Safe Zone with open stairs")
+	w.players["1"]["gold"] = 100
+	var atk_before: int = w.players["1"]["atk"]
+	var ok := w.buy_upgrade("1", 1)
+	_assert(ok and w.players["1"]["atk"] == atk_before + 2 and w.players["1"]["gold"] < 100, "Safe Zone shop upgrade works")
+
+func test_long_term_progression() -> void:
+	var w := World.new()
+	w.init_game(606)
+	w.add_player("1", "Hero", "Rogue")
+	_assert(w.xp_for_next(100) > w.xp_for_next(10) * 50, "Exponential XP curve scales for long-term play (LV100=%d)" % w.xp_for_next(100))
+	_assert(w.xp_for_next(500) > 1000000, "High-level XP reaches millions (LV500=%d)" % w.xp_for_next(500))
+	w.floor_num = 100
+	w.gen_floor()
+	_assert(w.is_safe and w.realm_tier() == 1, "Floor 100 is Safe Zone")
+	var asc_ok := w.ascend_player("1")
+	_assert(asc_ok and int(w.players["1"]["asc"]) == 1 and w.floor_num == 1, "Ascension resets to Floor 1 with permanent Tier 1 bonus")
+	w.floor_num = 120
+	w._roll_gear_drop(w.players["1"], true)
+	var g: Dictionary = w.players["1"]["gear"]
+	var total_g: int = int(g["weapon"]["v"]) + int(g["armor"]["v"]) + int(g["ring"]["v"])
+	_assert(total_g > 0, "Procedural gear drop equipped (total bonus=+%d)" % total_g)
+	# Talent tree spending
+	w.players["1"]["tp"] = 2
+	var atk_b: int = w.players["1"]["atk"]
+	var hp_b: int = w.players["1"]["max_hp"]
+	_assert(w.spend_talent("1", 1) and w.players["1"]["atk"] == atk_b + 1, "Talent Might (+1 ATK, +2% CRIT) works")
+	_assert(w.spend_talent("1", 2) and w.players["1"]["max_hp"] == hp_b + 5 and int(w.players["1"]["tp"]) == 0, "Talent Fortitude (+5 HP, +1 DEF) works")
+	w.players["1"]["tp"] = 1
+	w.apply_ai_cmd("1", "TALENT 3")
+	_assert(int(w.players["1"]["t_arc"]) == 1 and int(w.players["1"]["tp"]) == 0, "AI command TALENT 3 invests Talent Point")
+	# Boss relic drop
+	w._award_boss_relic(w.players["1"])
+	_assert(int(w.players["1"]["relics"]) == 1, "Boss relic permanently granted to player")
+	# Kill combo stacks and decays
+	w._award_enemy_kill(w.players["1"], {"k": "S", "name": "Slime", "x": 2.0, "y": 2.0, "affix": ""})
+	w._award_enemy_kill(w.players["1"], {"k": "S", "name": "Slime", "x": 2.0, "y": 2.0, "affix": ""})
+	_assert(int(w.players["1"]["combo"]) == 2, "Consecutive kills build Kill Combo (x2)")
+
+func test_doorways_doors_and_inventory() -> void:
+	var w := World.new()
+	w.init_game(707)
+	w.w = 8; w.h = 6
+	w.grid = PackedStringArray([
+		"########",
+		"#..#...#",
+		"#..+...#",
+		"#..#...#",
+		"#..#...#",
+		"########"
+	])
+	w.explored = PackedByteArray(); w.explored.resize(w.w * w.h)
+	w.visible_map = PackedByteArray(); w.visible_map.resize(w.w * w.h)
+	w.add_player("1", "Hero", "Warrior")
+	# Closed door blocks LOS
+	w.players["1"]["x"] = 1.5; w.players["1"]["y"] = 2.5
+	w.update_visibility()
+	_assert(not w.is_tile_visible(5, 2), "Closed door (+) blocks Line of Sight")
+	_assert(w.is_tile_visible(3, 2), "The closed door itself is seen before passing it")
+	# Walking into a closed door does not open it, it blocks
+	w.players["1"]["x"] = 2.5; w.players["1"]["y"] = 2.74
+	w.set_input("1", 1.0, 0.0, false, false)
+	for _i in 12: w.tick(0.05)
+	_assert(w._tile(3, 2) == "+" and w.players["1"]["x"] < 3.0, "A closed door blocks the hero")
+	# A monster on the other side can not open it
+	w._spawn_enemy(Vector2i(4, 2), false); w.enemies[-1]["state"] = "CHASE"
+	for _i in 20: w.tick(0.05)
+	_assert(w._tile(3, 2) == "+" and w.enemies[-1]["x"] > 3.9, "Monsters can not open or cross a closed door")
+	w.enemies.clear()
+	# The door key opens it
+	w.use_door("1")
+	_assert(w._tile(3, 2) == "/", "Door key opens the door")
+	for _i in 12: w.tick(0.05)
+	_assert(w.players["1"]["x"] > 3.0, "Corner-nudging prevents doorway snagging (x=%.2f)" % w.players["1"]["x"])
+	_assert(w.is_tile_visible(5, 2), "Open door (/) restores Line of Sight")
+	# Standing in the doorway the door can not close; one step away it can
+	w.players["1"]["x"] = 3.5; w.players["1"]["y"] = 2.5; w.use_door("1")
+	_assert(w._tile(3, 2) == "/", "Door never closes on someone")
+	w.players["1"]["x"] = 4.6; w.use_door("1")
+	_assert(w._tile(3, 2) == "+", "Door key closes the door")
+	# Inventory equip & sell
+	w.players["1"]["inv"] = [{"slot": "weapon", "name": "Epic Blade", "r": "Epic", "v": 15}]
+	_assert(w.equip_inv_item("1", 0) and int(w.players["1"]["gear"]["weapon"]["v"]) == 15, "Inventory equip swaps weapon")
+	var earned := w.sell_all_inv("1")
+	_assert(earned > 0 and w.players["1"]["inv"].is_empty(), "Selling spare gear clears bag and awards gold (+%dG)" % earned)
+
+func test_chests_traps_and_new_enemies() -> void:
+	var w := World.new()
+	w.init_game(808)
+	w.w = 8; w.h = 6
+	w.grid = PackedStringArray(["########", "#..#...#", "#..#...#", "#.^#...#", "#..#...#", "########"])
+	w.explored = PackedByteArray(); w.explored.resize(w.w * w.h)
+	w.visible_map = PackedByteArray(); w.visible_map.resize(w.w * w.h)
+	w.enemies.clear(); w.items.clear()
+	w.add_player("1", "Hero", "Warrior")
+	# Spike trap damages player
+	w.players["1"]["x"] = 2.5; w.players["1"]["y"] = 3.5; w.players["1"]["invuln"] = 0.0
+	var hp0: int = w.players["1"]["hp"]
+	w.tick(0.05)
+	_assert(w.players["1"]["hp"] < hp0, "Spike trap (^) damages player on contact")
+	# Chest awards gold + gear
+	w.players["1"]["x"] = 1.5; w.players["1"]["y"] = 1.5
+	w.items.append({"k": "C", "x": 1.6, "y": 1.5, "v": 25})
+	w.tick(0.05)
+	_assert(w.players["1"]["gold"] >= 25, "Treasure Chest (C) awards gold & gear")
+	# Wraith phases through walls
+	w._spawn_enemy(Vector2i(5, 2), false)
+	w.enemies[0]["k"] = "R"; w.enemies[0]["ai"] = "phase"; w.enemies[0]["spd"] = 2.0; w.enemies[0]["state"] = "CHASE"
+	w._move_enemy(w.enemies[0], Vector2(-1, 0), 1.0)
+	_assert(w.enemies[0]["x"] < 4.0, "Wraith (R) phases through solid walls (x=%.2f)" % w.enemies[0]["x"])
+	# Vampire lifesteals on hit
+	w.enemies.clear()
+	w._spawn_enemy(Vector2i(1, 1), false)
+	w.enemies[0]["k"] = "V"; w.enemies[0]["ai"] = "vamp"; w.enemies[0]["hp"] = 5; w.enemies[0]["max_hp"] = 20; w.enemies[0]["cd"] = 0.0
+	w.players["1"]["invuln"] = 0.0
+	w.tick(0.05)
+	_assert(w.enemies[0]["hp"] > 5, "Vampire (V) heals itself on melee hit")
+	# Lich casts 4-way cross barrage
+	w.enemies.clear(); w.projectiles.clear()
+	w._spawn_enemy(Vector2i(5, 2), false)
+	w.enemies[0]["k"] = "L"; w.enemies[0]["ai"] = "lich"; w.enemies[0]["cd"] = 0.0
+	w.players["1"]["x"] = 2.5; w.players["1"]["y"] = 2.5
+	w.grid[2] = "#......#"
+	w.tick(0.05)
+	_assert(w.projectiles.size() == 4, "Lich (L) casts 4-way cross projectile barrage")
+
+func test_status_effects_and_shrines() -> void:
+	var w := World.new()
+	w.init_game(909)
+	w.w = 8; w.h = 6
+	w.grid = PackedStringArray(["########", "#.&....#", "#......#", "#......#", "#......#", "########"])
+	w.explored = PackedByteArray(); w.explored.resize(w.w * w.h)
+	w.visible_map = PackedByteArray(); w.visible_map.resize(w.w * w.h)
+	w.enemies.clear(); w.items.clear()
+	w.add_player("1", "Hero", "Mage")
+	# Poison ticks damage and Potion cures it
+	w.players["1"]["x"] = 4.5; w.players["1"]["y"] = 2.5
+	w.players["1"]["poison_t"] = 3.0
+	var hp0: int = w.players["1"]["hp"]
+	w.tick(1.05)
+	_assert(w.players["1"]["hp"] < hp0, "Poison deals periodic damage")
+	w.set_input("1", 0, 0, false, true)
+	_assert(float(w.players["1"]["poison_t"]) == 0.0, "Potion cures Poison status")
+	# Burn damages enemies
+	w._spawn_enemy(Vector2i(6, 2), false)
+	w.enemies[0]["burn_t"] = 2.5; var ehp0: int = w.enemies[0]["hp"]
+	w.tick(0.95)
+	_assert(w.enemies[0]["hp"] < ehp0, "Burn deals periodic damage to enemies")
+	# Shrine activates and disappears
+	w.players["1"]["x"] = 2.5; w.players["1"]["y"] = 1.5
+	w.tick(0.05)
+	_assert(w._tile(2, 1) == ".", "Shrine (&) activates on contact and is consumed")
+	# Mana Spring restores full MP
+	w._set_tile(3, 1, "~")
+	w.players["1"]["mp"] = 0.0
+	w.players["1"]["x"] = 3.5; w.players["1"]["y"] = 1.5
+	w.tick(0.05)
+	_assert(float(w.players["1"]["mp"]) == float(w.players["1"]["max_mp"]) and w._tile(3, 1) == ".", "Mana Spring (~) restores full MP")
+
+func test_bugfixes_connectivity_and_no_softlock() -> void:
+	# 1. No softlock: clearing all enemies ALWAYS unlocks stairs even if LV 1 on floor 15
+	var w := World.new()
+	w.init_game(1001)
+	w.add_player("1", "Hero", "Warrior")
+	w.floor_num = 15
+	w.gen_floor()
+	w.enemies.clear()
+	_assert(w.stairs_unlocked(), "No softlock: clearing all enemies ALWAYS unlocks stairs even at LV 1")
+
+	# 2. Burn kill awards XP and Gold
+	w.players["1"]["xp"] = 0; w.players["1"]["gold"] = 0
+	w._spawn_enemy(Vector2i(int(w.players["1"]["x"]) + 1, int(w.players["1"]["y"])), false)
+	w.enemies[0]["hp"] = 1; w.enemies[0]["burn_t"] = 2.0; w.enemies[0]["k"] = "S"
+	w.tick(0.95)
+	_assert(w.enemies.is_empty() and int(w.players["1"]["xp"]) > 0 and int(w.players["1"]["gold"]) > 0, "Burn kill awards XP & Gold cleanly")
+
+	# 3. 20-seed BFS connectivity check: stairs always reachable from spawn
+	var all_ok := true
+	for s in range(1, 21):
+		var wt := World.new()
+		wt.init_game(s * 73)
+		wt.floor_num = (s % 9) + 1
+		wt.gen_floor()
+		wt.add_player("1", "Hero", "Warrior")
+		var start := Vector2i(int(wt.players["1"]["x"]), int(wt.players["1"]["y"]))
+		var goal := Vector2i(int(wt.stairs.x), int(wt.stairs.y))
+		var vis := {start: true}
+		var q: Array[Vector2i] = [start]
+		var found := false
+		while not q.is_empty():
+			var cur: Vector2i = q.pop_front()
+			if cur == goal: found = true; break
+			for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				var nb: Vector2i = cur + d
+				if not vis.has(nb) and wt._tile(nb.x, nb.y) != "#":
+					vis[nb] = true; q.append(nb)
+		if not found:
+			all_ok = false; break
+	_assert(all_ok, "20-seed BFS map connectivity: stairs 100% reachable from spawn")
+
+	# 4. Legacy save migration (missing inv/gear/status keys + JSON floats)
+	var wl := World.new()
+	wl.from_dict({
+		"seed": 42.0, "fl": 3.0, "w": 6.0, "h": 6.0, "g": ["######", "#....#", "#....#", "#....#", "#....#", "######"],
+		"p": {"1": {"name": "OldHero", "x": 2.5, "y": 2.5, "hp": 10.0, "max_hp": 12.0, "lv": 2.0, "alive": true}},
+		"e": [{"id": 1.0, "k": "S", "name": "Slime", "x": 4.5, "y": 2.5, "hp": 5.0, "max_hp": 5.0, "atk": 2.0, "spd": 1.4, "ai": "chase", "cd": 0.0, "flash": 0.0, "state": "PATROL", "mem_x": 4.5, "mem_y": 2.5, "mem_t": 0.0, "tele_t": 0.0, "chg_t": 0.0, "chg_dx": 0.0, "chg_dy": 0.0, "pat_t": 0.0, "pat_dx": 0.0, "pat_dy": 0.0}]
+	})
+	_assert(wl.players["1"].has("inv") and wl.players["1"].has("gear") and typeof(wl.players["1"]["lv"]) == TYPE_INT, "Legacy save migrated safely with typed ints & gear/inv")
+
+	# 5. Full bag auto-sells loot into Gold
+	var p1: Dictionary = wl.players["1"]
+	p1["gear"]["weapon"]["v"] = 999; p1["gear"]["armor"]["v"] = 999; p1["gear"]["ring"]["v"] = 999
+	p1["inv"] = []
+	for _k in World.BAG_SIZE: p1["inv"].append({"slot": "ring", "r": "Common", "v": 1, "mods": {}, "name": "x"})
+	var g0: int = p1["gold"]
+	wl._roll_gear_drop(p1, true)
+	_assert(p1["gold"] > g0, "Full bag auto-sells extra gear drops into Gold")
+
+func test_save_load_slots_isolated() -> void:
+	var tmp_dir := "/tmp/microrpg_test_saves/"
+	DirAccess.make_dir_recursive_absolute(tmp_dir)
+	var w1 := World.new()
+	w1.init_game(505)
+	w1.add_player("1", "Hero", "Mage")
+	w1.players["1"]["gold"] = 77
+	w1.players["1"]["lv"] = 4
+	_assert(SaveMgr.save_slot(2, w1, "1", tmp_dir), "SaveMgr saves Slot 2 in isolated dir")
+	var meta := SaveMgr.get_slot_meta(2, tmp_dir)
+	_assert(meta.get("cls", "") == "Mage" and int(meta.get("gold", 0)) == 77, "Slot 2 metadata matches")
+	var w2 := World.new()
+	_assert(SaveMgr.load_slot(2, w2, tmp_dir), "SaveMgr loads Slot 2 into fresh World")
+	_assert(w2.players["1"]["cls"] == "Mage" and int(w2.players["1"]["gold"]) == 77 and int(w2.players["1"]["lv"]) == 4, "Loaded World state matches saved state")
+	SaveMgr.delete_slot(2, tmp_dir)
+
+func test_v4_weapons_loot_bosses() -> void:
+	var w := World.new()
+	w.init_game(404)
+	w.add_player("1", "Hero", "Rogue")
+	var p: Dictionary = w.players["1"]
+	_assert(w.weapon_type(p) == "Dagger", "Rogue starts with a Dagger")
+	w.set_input("1", 0, 0, true, false)
+	w.tick(0.02)
+	_assert(absf(float(p["cd"]) - float(World.WEAPONS["Dagger"]["cd"])) < 0.05, "Attack cooldown comes from weapon type")
+	w.floor_num = 40
+	var it := w.make_item("weapon", 6, "Warrior")
+	_assert(it["mods"].size() >= 1 and World.WEAPONS.has(it["wt"]), "Ancient weapon has weapon type and bonus mods")
+	_assert(not str(it["name"]).begins_with("Ancient"), "Mythic/Ancient items get unique names")
+	p["gear"]["ring"] = {"slot": "ring", "r": "Rare", "v": 1, "mods": {"crit": 10, "gold": 20}, "name": "r"}
+	_assert(is_equal_approx(w.gear_mod(p, "gold"), 20.0), "gear_mod sums equipped mods")
+	# Boss floors: unique boss per biome, enrage at half HP summons minions
+	var bw := World.new()
+	bw.init_game(505)
+	bw.floor_num = 5
+	bw.gen_floor()
+	bw.add_player("1", "Hero", "Warrior")
+	var boss: Dictionary = {}
+	for e in bw.enemies:
+		if e["k"] == "B": boss = e
+	_assert(not boss.is_empty() and str(boss["name"]) == "Bone Tyrant", "Floor 5 boss is the Damp Crypt unique boss")
+	var hero: Dictionary = bw.players["1"]
+	hero["x"] = boss["x"] - 2.0; hero["y"] = boss["y"]; hero["invuln"] = 99.0
+	boss["hp"] = int(boss["max_hp"] / 2) - 1
+	var n0 := bw.enemies.size()
+	bw.update_visibility()
+	bw._boss_phase(boss, hero, Vector2(1, 0), 0.05)
+	_assert(boss["enr"] and bw.enemies.size() >= n0 + 2, "Boss enrages under 50% HP and summons minions")
+	# Boss loot is shared with the whole party
+	bw.add_player("2", "Buddy", "Mage")
+	var r0 := int(bw.players["2"].get("relics", 0))
+	bw._award_enemy_kill(hero, boss)
+	_assert(int(bw.players["2"]["relics"]) == r0 + 1, "Boss relic is shared with every living hero")
+	# Lava exists on volcanic floors and hurts
+	var lw := World.new()
+	var lava := 0
+	for sd in 8:
+		lw.init_game(600 + sd)
+		lw.floor_num = 71
+		lw.gen_floor()
+		for row in lw.grid: lava += row.count("=")
+	_assert(lava > 0, "Volcanic floors generate lava pools (%d tiles)" % lava)
+
+func test_v4_inventory_and_ranking() -> void:
+	var w := World.new()
+	w.init_game(707)
+	w.add_player("1", "Hero", "Warrior")
+	var p: Dictionary = w.players["1"]
+	p["gear"]["armor"]["v"] = 50
+	p["inv"] = [
+		{"slot": "armor", "r": "Common", "v": 1, "mods": {}, "name": "junk"},
+		{"slot": "armor", "r": "Epic", "v": 99, "mods": {}, "name": "good"}
+	]
+	var g0: int = p["gold"]
+	w.sell_junk("1")
+	_assert(p["inv"].size() == 1 and p["inv"][0]["name"] == "good" and p["gold"] > g0, "Sell junk keeps upgrades and sells worse items")
+	w.equip_inv_item("1", 0)
+	_assert(p["gear"]["armor"]["name"] == "good" and p["inv"][0]["v"] == 50, "Equip swaps item with the equipped one")
+	var dir := "user://test_rank_tmp/"
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(dir))
+	Ranking.clear(dir)
+	Ranking.submit({"run": "a", "name": "A", "cls": "Mage", "floor": 12, "lv": 9, "kills": 40, "asc": 0}, dir)
+	Ranking.submit({"run": "b", "name": "B", "cls": "Rogue", "floor": 30, "lv": 20, "kills": 90, "asc": 0}, dir)
+	Ranking.submit({"run": "a", "name": "A", "cls": "Mage", "floor": 8, "lv": 9, "kills": 41, "asc": 0}, dir)
+	var top := Ranking.load_top(dir)
+	_assert(top.size() == 2 and top[0]["run"] == "b" and int(top[1]["floor"]) == 12, "Ranking sorts by depth and keeps each run's best")
+	Ranking.clear(dir)
+
+func test_coop_revive_and_wipe() -> void:
+	var w := World.new()
+	w.init_game(808)
+	w.enemies.clear()
+	w.add_player("1", "A", "Warrior")
+	w.add_player("2", "B", "Mage")
+	var a: Dictionary = w.players["1"]; var b: Dictionary = w.players["2"]
+	b["alive"] = false; b["hp"] = 0
+	b["x"] = a["x"]; b["y"] = a["y"]
+	for i in 60: w.tick(0.05)
+	_assert(b["alive"] and b["hp"] > 0, "Ally standing next to a downed hero revives them")
+	a["alive"] = false; b["alive"] = false
+	var fl := w.floor_num
+	for i in 100: w.tick(0.05)
+	_assert(a["alive"] and b["alive"] and w.floor_num == fl, "Full party wipe restarts the floor instead of hanging")
+
+func test_spawn_positions() -> void:
+	var w := World.new()
+	w.init_game(909)
+	w.add_player("1", "A", "Warrior")
+	w.add_player("2", "B", "Mage")
+	var a: Dictionary = w.players["1"]; var b: Dictionary = w.players["2"]
+	_assert(Vector2i(int(a["x"]), int(a["y"])) == w.spawn_pt, "First hero starts in the spawn room, not a random corner")
+	_assert(Vector2(a["x"] - b["x"], a["y"] - b["y"]).length() > 0.5 and Vector2(a["x"] - b["x"], a["y"] - b["y"]).length() < 3.0, "Second hero spawns next to the first, not on top")
+
+func test_shaman_totem() -> void:
+	var w := World.new()
+	w.init_game(1001)
+	w.add_player("1", "S", "Shaman")
+	var p: Dictionary = w.players["1"]
+	for e in w.enemies: e["x"] = 1.5; e["y"] = 1.5
+	w.enemies[0]["x"] = p["x"] + 2.0; w.enemies[0]["y"] = p["y"]
+	w.set_input("1", 0, 0, false, false, false, true)
+	w.tick(0.05)
+	_assert(w.totems.size() == 1, "Shaman skill plants a Spirit Totem")
+	var shots := false
+	for i in 10:
+		w.tick(0.05)
+		for pr in w.projectiles: if pr.get("col", "") == "spirit": shots = true
+	_assert(shots, "Totem shoots at a nearby enemy")
+	for i in 3:
+		p["skill_cd"] = 0.0; p["mp"] = 99.0
+		w.set_input("1", 0, 0, false, false, false, true); w.tick(0.05)
+	_assert(w.totems.size() == 2, "At most 2 totems per Shaman")
+
+func test_floor_mutators() -> void:
+	var w := World.new()
+	var seen := {}
+	for sd in 40:
+		w.init_game(2000 + sd)
+		w.floor_num = 7
+		w.gen_floor()
+		if w.mutator != "": seen[w.mutator] = true
+	_assert(seen.size() >= 3, "Mutators show up on normal floors (%s)" % ", ".join(seen.keys()))
+	w.floor_num = 15; w.gen_floor()
+	_assert(w.mutator == "", "Boss floors never get a mutator")
+	w.floor_num = 7; w.mutator = "Darkness"
+	w.add_player("1", "A", "Ranger")
+	w.update_visibility()
+	var p: Dictionary = w.players["1"]
+	var far := 0
+	for y in w.h:
+		for x in w.w:
+			if w.is_tile_visible(x, y) and Vector2(x + 0.5 - p["x"], y + 0.5 - p["y"]).length() > float(p["vis"]) - 1.0: far += 1
+	_assert(far == 0, "Darkness shrinks vision radius")
+	var d := w.to_dict()
+	var w2 := World.new(); w2.from_dict(d)
+	_assert(w2.mutator == "Darkness", "Mutator syncs to clients")
+
+func test_enemy_unstuck() -> void:
+	var w := World.new()
+	w.init_game(3003)
+	w.add_player("1", "A", "Warrior")
+	var e: Dictionary = w.enemies[0]
+	e["ai"] = "chase"
+	e["x"] = 0.5; e["y"] = 0.5
+	w.tick(0.05)
+	_assert(w._can_stand(e["x"], e["y"]), "Enemy stuck inside a wall is moved back to the floor")
+
+func test_new_enemies() -> void:
+	var w := World.new()
+	w.init_game(4004)
+	w.add_player("1", "A", "Warrior")
+	var p: Dictionary = w.players["1"]
+	w.enemies.clear()
+	# Splitter Jelly splits into 2 slimes
+	w._spawn_minion("J", p["x"] + 0.8, p["y"])
+	w.enemies[0].erase("minion")
+	w.enemies[0]["x"] = p["x"] + 0.8; w.enemies[0]["y"] = p["y"]
+	w.enemies[0]["hp"] = 1
+	w._hit_enemy(p, 0, 50, false, Vector2(1, 0))
+	var slimes := 0
+	for e in w.enemies:
+		if e["k"] == "S": slimes += 1
+	_assert(slimes == 2, "Splitter Jelly splits into 2 slimes")
+	# Shield Knight blocks frontal hits
+	w.enemies.clear()
+	w._spawn_minion("N", p["x"] + 0.8, p["y"])
+	var k: Dictionary = w.enemies[0]
+	k["x"] = p["x"] + 0.8; k["y"] = p["y"]; k["hp"] = 1000; k["face_x"] = -1.0; k["face_y"] = 0.0
+	w._hit_enemy(p, 0, 50, false, Vector2(1, 0))
+	var front := 1000 - int(k["hp"])
+	k["hp"] = 1000; k["face_x"] = 1.0
+	w._hit_enemy(p, 0, 50, false, Vector2(1, 0))
+	var back := 1000 - int(k["hp"])
+	_assert(front * 3 < back, "Shield Knight blocks hits from the front (%d vs %d)" % [front, back])
+	# Ember Imp explodes near you and gives no loot for suiciding
+	w.enemies.clear()
+	w._spawn_minion("E", p["x"] + 1.0, p["y"])
+	var imp: Dictionary = w.enemies[0]
+	imp["x"] = p["x"] + 1.0; imp["y"] = p["y"]
+	var hp0: int = p["hp"]; var g0: int = p["gold"]
+	p["invuln"] = 0.0; w.clear_awarded = true
+	for i in 30: w.tick(0.05)
+	_assert(w.enemies.is_empty() and p["hp"] < hp0 and p["gold"] == g0, "Ember Imp blows up, hurts, drops nothing")
+
+func test_trial_altar() -> void:
+	var found := 0
+	var blocked := 0
+	for sd in 40:
+		var g := World.new()
+		g.init_game(sd * 31 + 7)
+		g.floor_num = 4; g.gen_floor()
+		if not g.trial.is_empty():
+			found += 1
+			if not g._can_stand(g.trial["x"], g.trial["y"]): blocked += 1
+	_assert(found > 5 and blocked == 0, "Trial altars appear on free tiles (%d of 40 floors)" % found)
+	var w := World.new()
+	w.init_game(5005)
+	w.add_player("1", "A", "Warrior")
+	var p: Dictionary = w.players["1"]
+	w.floor_num = 4; w.gen_floor()
+	w.enemies.clear()
+	w.trial = {"x": p["x"], "y": p["y"], "wave": 0, "chg": 0.0}
+	_assert(w.stairs_unlocked(), "An untouched altar never locks the stairs")
+	for i in 10: w.tick(0.05)
+	_assert(not w.trial_active(), "Walking over the altar does not start it")
+	for i in 20: w.tick(0.05)
+	_assert(w.trial_active() and w.enemies.size() >= 2 and not w.stairs_unlocked(), "Standing on the altar starts wave 1 and locks the stairs")
+	var w2 := World.new()
+	w2.from_dict(JSON.parse_string(JSON.stringify(w.to_dict())))
+	_assert(w2.trial_active() and w2.enemies[0].get("trial", false), "Trial survives save and load")
+	var g0: int = p["gold"]; var waves := {}
+	for i in 400:
+		if w.trial.is_empty(): break
+		waves[int(w.trial["wave"])] = true
+		p["hp"] = p["max_hp"]
+		for e in w.enemies: e["hp"] = 0
+		w.tick(0.05)
+	_assert(waves.size() == 3 and w.trial.is_empty() and w.stairs_unlocked(), "Three waves finish the trial and reopen the stairs")
+	_assert(p["gold"] >= g0 + 44 and w.clear_awarded, "Trial pays gold and the floor bonus")
+	# Floor clear XP must level up right away
+	var v := World.new()
+	v.init_game(6006)
+	v.add_player("1", "A", "Warrior")
+	var q: Dictionary = v.players["1"]
+	q["xp"] = 24; v.enemies.clear(); v._check_floor_clear_bonus()
+	_assert(int(q["lv"]) >= 2, "Floor clear bonus XP levels up immediately")
+
+func test_summoner_skeletons() -> void:
+	var w := World.new()
+	w.init_game(7007)
+	w.add_player("1", "A", "Summoner")
+	var p: Dictionary = w.players["1"]
+	w.enemies.clear(); w.clear_awarded = true
+	for i in 4:
+		p["mp"] = 20.0; p["skill_cd"] = 0.0
+		w.set_input("1", 0, 0, false, false, false, true)
+		w.tick(0.05)
+	_assert(w.totems.size() == 3, "Summoner keeps at most 3 skeletons")
+	w._spawn_minion("O", p["x"], p["y"])
+	var e: Dictionary = w.enemies[0]
+	e["hp"] = 500; e["atk"] = 0; e["x"] = p["x"] + 0.5; e["y"] = p["y"]
+	w.set_input("1", 0, 0, false, false)
+	for i in 60:
+		p["invuln"] = 1.0
+		w.tick(0.05)
+	_assert(int(e["hp"]) < 500, "Skeletons attack enemies on their own")
+	var standing := true
+	for t in w.totems:
+		if not w._can_stand(t["x"], t["y"]): standing = false
+	_assert(standing and w.totems.size() == 3, "Skeletons stay on walkable floor")
+	var v := World.new()
+	v.from_dict(JSON.parse_string(JSON.stringify(w.to_dict())))
+	v.tick(0.05)
+	_assert(v.totems.size() == 3, "Skeletons survive save and load")
+	w.enemies.clear()
+	for i in 420: w.tick(0.05)
+	_assert(w.totems.is_empty(), "Skeletons crumble after 20 s")
+
+func test_boss_zones() -> void:
+	var w := World.new()
+	w.init_game(8008)
+	w.add_player("1", "A", "Warrior")
+	var p: Dictionary = w.players["1"]
+	w.enemies.clear(); w.clear_awarded = true
+	w._spawn_enemy(Vector2i(int(p["x"]), int(p["y"])), true)
+	var boss: Dictionary = w.enemies[0]
+	for kind in World.BOSS_KINDS:
+		w.zones.clear()
+		w._boss_zones(boss, str(kind["zone"]), Vector2(1, 0))
+		_assert(w.zones.size() > 0, "%s marks the ground (%s)" % [kind["name"], kind["zone"]])
+	w.zones.clear(); w.enemies.clear()
+	p["hp"] = p["max_hp"]; p["invuln"] = 0.0
+	w._add_zone(Vector2(p["x"], p["y"]), 1.0, 0.5, 9)
+	for i in 8: w._tick_zones(0.05)
+	_assert(p["hp"] == p["max_hp"], "Ground attack warns before it hits")
+	for i in 4: w._tick_zones(0.05)
+	_assert(p["hp"] < p["max_hp"] and w.zones.is_empty(), "Ground attack hits who stays inside")
+	p["hp"] = p["max_hp"]; p["invuln"] = 0.0
+	w._add_zone(Vector2(p["x"], p["y"]), 1.0, 0.1, 9)
+	p["x"] += 1.5
+	for i in 4: w._tick_zones(0.05)
+	_assert(p["hp"] == p["max_hp"], "Leaving the circle avoids the hit")
+	w._add_zone(Vector2(p["x"], p["y"]), 1.0, 0.1, 9)
+	w._award_enemy_kill(p, boss)
+	_assert(w.zones.is_empty(), "Boss death cancels its ground attacks")
+
+func test_layouts() -> void:
+	var seen := {}
+	var unreachable := 0
+	var floors := 0
+	for sd in 25:
+		var w := World.new()
+		w.init_game(sd * 53 + 11)
+		w.add_player("1", "A", "Warrior")
+		for fl in [3, 4, 6, 9, 14, 22, 37]:
+			w.floor_num = fl; w.gen_floor()
+			seen[w.layout] = int(seen.get(w.layout, 0)) + 1
+			floors += 1
+			var p: Dictionary = w.players["1"]
+			var start := Vector2i(int(p["x"]), int(p["y"]))
+			var reach := {start: true}
+			var open: Array = [start]
+			while not open.is_empty():
+				var q: Vector2i = open.pop_back()
+				for d in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+					var n: Vector2i = q + d
+					if reach.has(n) or (w._solid(w._tile(n.x, n.y)) and w._tile(n.x, n.y) != "+"): continue
+					reach[n] = true; open.append(n)
+			var goals: Array = [Vector2i(int(w.stairs.x), int(w.stairs.y))]
+			for e in w.enemies: goals.append(Vector2i(int(e["x"]), int(e["y"])))
+			for it in w.items:
+				if not it.get("sec", false): goals.append(Vector2i(int(it["x"]), int(it["y"])))
+			if not w.trial.is_empty(): goals.append(Vector2i(int(w.trial["x"]), int(w.trial["y"])))
+			for g in goals:
+				if not reach.has(g): unreachable += 1
+	_assert(seen.size() == 3, "Rooms, Cavern and Pillar Hall floors all appear %s" % str(seen))
+	_assert(unreachable == 0, "Stairs, enemies and loot are reachable on %d floors (%d bad)" % [floors, unreachable])
+
+func test_ultimates() -> void:
+	for cls in World.CLASSES.keys():
+		var w := World.new()
+		w.init_game(9009)
+		w.add_player("1", "A", cls)
+		var p: Dictionary = w.players["1"]
+		w.enemies.clear(); w.clear_awarded = true
+		w._spawn_minion("O", p["x"], p["y"])
+		var e: Dictionary = w.enemies[0]
+		e["hp"] = 5000; e["max_hp"] = 5000; e["atk"] = 0; e["x"] = p["x"] + 0.7; e["y"] = p["y"]
+		if not w._can_stand(e["x"], e["y"]): e["x"] = p["x"]
+		p["ult"] = 99
+		_assert(not w.cast_ult("1"), "%s ultimate needs a full bar" % cls)
+		p["ult"] = 100
+		_assert(w.cast_ult("1") and int(p["ult"]) == 0, "%s casts %s and spends the bar" % [cls, World.ULTS[cls]])
+		for i in 60:
+			p["invuln"] = 1.0
+			w.tick(0.05)
+		_assert(int(e["hp"]) < 5000, "%s ultimate hurts enemies" % cls)
+	var v := World.new()
+	v.init_game(9010)
+	v.add_player("1", "A", "Paladin"); v.add_player("2", "B", "Mage")
+	v.players["2"]["alive"] = false; v.players["2"]["hp"] = 0
+	v.players["1"]["ult"] = 100
+	v.cast_ult("1")
+	_assert(v.players["2"]["alive"] and int(v.players["2"]["hp"]) > 0, "Divine Light revives a downed ally")
+	v.enemies.clear(); v._spawn_minion("S", 3.0, 3.0)
+	v.players["1"]["ult"] = 0
+	v._hit_enemy(v.players["1"], 0, 500, false, Vector2(1, 0))
+	_assert(int(v.players["1"]["ult"]) > 0, "Hits and kills charge the ultimate")
+
+func test_endless_floors() -> void:
+	var w := World.new()
+	w.init_game(1234)
+	w.add_player("1", "A", "Warrior")
+	var last := 0
+	var grows := true; var linked := true; var sane := true
+	for fl in [21, 51, 101, 201, 501, 999, 1505]:
+		w.floor_num = fl; w.gen_floor()
+		if w.w * w.h <= last: grows = false
+		last = w.w * w.h
+		for e in w.enemies:
+			if int(e["hp"]) <= 0 or (int(e["atk"]) <= 0 and e["k"] != "Q"): sane = false
+		var p: Dictionary = w.players["1"]
+		var reach := {Vector2i(int(p["x"]), int(p["y"])): true}
+		var open: Array = reach.keys()
+		while not open.is_empty():
+			var q: Vector2i = open.pop_back()
+			for d in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+				var n: Vector2i = q + d
+				if reach.has(n) or (w._solid(w._tile(n.x, n.y)) and w._tile(n.x, n.y) != "+"): continue
+				reach[n] = true; open.append(n)
+		if not reach.has(Vector2i(int(w.stairs.x), int(w.stairs.y))): linked = false
+		for e in w.enemies:
+			if not e.get("grd", false) and not reach.has(Vector2i(int(e["x"]), int(e["y"]))): linked = false
+	_assert(grows, "Maps keep growing up to floor 1505 (%dx%d)" % [w.w, w.h])
+	_assert(linked, "Every deep floor is fully reachable")
+	_assert(sane, "Enemy numbers never overflow on deep floors")
+	w.floor_num = 101; w.gen_floor()
+	_assert(w.need_kills < w.enemies.size() and not w.stairs_unlocked(), "Deep floors ask for %d of %d kills" % [w.need_kills, w.enemies.size()])
+	w.floor_kills = w.need_kills; w.runes.clear()
+	_assert(w.stairs_unlocked(), "Kill quota opens the stairs")
+	w.enemies[0]["k"] = "B"
+	_assert(not w.stairs_unlocked(), "A living boss keeps the stairs locked")
+
+func test_secrets() -> void:
+	var w := World.new()
+	var found := 0
+	var sealed := true
+	for sd in 20:
+		w.init_game(sd * 17 + 3); w.floor_num = 30 + sd + (1 if (30 + sd) % 10 == 0 else 0); w.gen_floor()
+		for y in w.h:
+			for x in w.w:
+				if w.grid[y][x] == "%":
+					found += 1
+					if w._can_stand(x + 0.5, y + 0.5): sealed = false
+	_assert(found >= 15 and sealed, "Secret vaults exist and are sealed (%d on 20 floors)" % found)
+	w.init_game(5); w.add_player("1", "A", "Warrior"); w.enemies.clear()
+	var p: Dictionary = w.players["1"]
+	var tx := int(p["x"]) + 1; var ty := int(p["y"])
+	w._set_tile(tx, ty, "%")
+	p["y"] = ty + 0.5; p["x"] = tx - 0.4; p["fx"] = 1.0; p["fy"] = 0.0
+	w.set_input("1", 0, 0, true, false)
+	w.tick(0.05)
+	_assert(w._tile(tx, ty) == ".", "Attacking a cracked wall opens it")
+
+func test_net_state() -> void:
+	var a := World.new()
+	a.init_game(77)
+	for i in 6: a.add_player(str(i + 1), "P%d" % i, "Mage")
+	a.floor_num = 151; a.gen_floor(); a.tick(0.05)
+	var b := World.new()
+	b.from_dict(bytes_to_var(var_to_bytes(a.to_dict())))
+	for i in 10: a.tick(0.05)
+	var raw := var_to_bytes(a.to_net(true))
+	b.apply_net(bytes_to_var(raw))
+	_assert(b.players.size() == 6 and is_equal_approx(b.players["1"]["x"], a.players["1"]["x"]), "Client follows the light network state")
+	_assert(b.enemies_left() == a.enemies_left() and b.stairs_unlocked() == a.stairs_unlocked(), "Client knows the kill quota")
+	print("  net bytes floor 151: full ", var_to_bytes(a.to_dict()).compress(FileAccess.COMPRESSION_DEFLATE).size(), " light ", raw.compress(FileAccess.COMPRESSION_DEFLATE).size())
+
+func test_roles_and_deep() -> void:
+	var w := World.new()
+	w.init_game(31)
+	w.add_player("1", "T", "Warrior"); w.add_player("2", "H", "Cleric")
+	var t: Dictionary = w.players["1"]; var c: Dictionary = w.players["2"]
+	w.enemies.clear(); w.clear_awarded = true
+	# Tank takes less and draws enemies
+	t["max_hp"] = 1000; t["hp"] = 1000; c["max_hp"] = 1000; c["hp"] = 1000
+	t["def"] = 0; c["def"] = 0
+	w._damage_player(t, 100, "x"); w._damage_player(c, 100, "x")
+	_assert(1000 - int(t["hp"]) < 1000 - int(c["hp"]), "Tanks take less damage")
+	t["x"] = c["x"] + 1.0; t["y"] = c["y"]
+	if not w.has_los(c["x"], c["y"], t["x"], t["y"]): t["x"] = c["x"]
+	var ex: float = c["x"] + 0.2
+	_assert(w._nearest_visible_player(ex, c["y"], 7.5) == "2", "Without taunt the closest hero is hunted")
+	t["taunt_t"] = 4.0
+	_assert(w._nearest_visible_player(ex, c["y"], 7.5) == "1", "Taunt pulls enemies to the tank")
+	# Cleric heals
+	t["hp"] = 100
+	w.set_input("2", 0, 0, false, false, false, true); w.tick(0.05)
+	_assert(int(t["hp"]) >= 300, "Mass Heal restores allies")
+	t["hp"] = 100
+	w.projectiles.append({"x": t["x"], "y": t["y"], "vx": 0.0, "vy": 0.0, "dmg": 5, "t": 1.0, "from_player": true, "pid": "2", "col": "heal"})
+	w.tick(0.05)
+	_assert(int(t["hp"]) >= 150, "Cleric bolts heal allies")
+	# XP is shared
+	var xp0: int = c["xp"] + c["lv"] * 1000
+	w._spawn_minion("S", t["x"], t["y"])
+	w._award_enemy_kill(t, w.enemies[0])
+	_assert(c["xp"] + c["lv"] * 1000 > xp0, "Healer earns XP from the team's kills")
+	# Armor cannot make anyone immortal deep down
+	w.floor_num = 151
+	c["def"] = 99999; c["hp"] = 1000; c["invuln"] = 0.0
+	w._damage_player(c, 1000, "x")
+	_assert(int(c["hp"]) <= 650, "Armor never blocks everything on deep floors")
+	_assert(w.deep_heal() < 0.5, "Potions and life steal are weaker deep down")
+	var solo := World.new(); solo.init_game(5); solo.add_player("1", "A", "Mage")
+	var six := World.new(); six.init_game(5)
+	for i in 6: six.add_player(str(i), "A", "Mage")
+	_assert(is_equal_approx(solo.party_hp(), 1.0) and six.party_hp() > 3.0, "Enemies scale with the team size")
+
+func test_runes() -> void:
+	var w := World.new()
+	w.init_game(77); w.add_player("1", "A", "Warrior")
+	w.floor_num = 12; w.gen_floor()
+	_assert(w.runes.is_empty(), "No runes on shallow floors")
+	var ok := true
+	for fl in [26, 51, 101, 105, 151, 205, 333, 999]:
+		for sd in 3:
+			w.map_seed = 100 + sd; w.floor_num = fl; w.gen_floor()
+			if w.runes.size() != w.rune_count(fl): ok = false; print("rune count ", fl, " ", w.runes.size())
+			# Flood fill: every rune and the stairs must be reachable
+			var seen := {w.spawn_pt: true}; var q: Array = [w.spawn_pt]
+			while not q.is_empty():
+				var c: Vector2i = q.pop_back()
+				for d in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+					var n: Vector2i = c + d
+					if not seen.has(n) and not (w._solid(w._tile(n.x, n.y)) and w._tile(n.x, n.y) != "+"): seen[n] = true; q.append(n)
+			for ru in w.runes:
+				if not seen.has(Vector2i(int(ru["x"]), int(ru["y"]))): ok = false; print("unreachable rune F", fl)
+			if not seen.has(Vector2i(int(w.stairs.x), int(w.stairs.y))): ok = false; print("unreachable stairs F", fl)
+	_assert(ok, "Runes: right count, all reachable")
+	w.floor_num = 205; w.gen_floor()
+	var lords := 0
+	for e in w.enemies: if e["k"] == "B": lords += 1
+	_assert(lords == 3, "Three bosses past floor 200")
+	w.floor_num = 26; w.gen_floor(); w.enemies.clear()
+	_assert(not w.stairs_unlocked(), "Dark runes keep the stairs shut")
+	var w2 := World.new(); w2.from_dict(JSON.parse_string(JSON.stringify(w.to_dict())))
+	_assert(w2.runes_left() == 1, "Runes survive a save")
+	var p: Dictionary = w.players["1"]
+	p["x"] = w.runes[0]["x"]; p["y"] = w.runes[0]["y"]
+	for i in 35: p["hp"] = p["max_hp"]; p["invuln"] = 1.0; w.tick(0.05)
+	_assert(int(w.runes[0]["st"]) == 1 and w.enemies.size() > 0, "Standing on a rune wakes the wardens")
+	w.enemies.clear(); w.tick(0.05)
+	_assert(w.runes_left() == 0 and w.stairs_unlocked(), "Dead wardens light the rune and open the stairs")
+
+func _arena(fl: int, classes: Array) -> World:
+	var w := World.new(); w.init_game(88)
+	for i in classes.size(): w.add_player(str(i + 1), "P%d" % i, classes[i])
+	w.floor_num = fl; w.gen_floor(); w.enemies.clear(); w.runes.clear()
+	var c := w.spawn_pt
+	w._carve_room(Rect2i(c.x - 1, c.y - 1, 6, 3))
+	w._spawn_enemy(c, true)
+	var i := 0
+	for p in w.players.values():
+		p["x"] = c.x + 0.5 + i * 0.5; p["y"] = c.y + 0.5; p["max_hp"] = 1000; p["hp"] = 1000; i += 1
+	var b: Dictionary = w.enemies[0]; b["x"] = c.x + 0.5; b["y"] = c.y + 0.5
+	return w
+
+func test_team_mechs() -> void:
+	var w := _arena(25, ["Mage"])
+	_assert(w.boss_mechs().is_empty(), "No team mechanics before floor 30")
+	# Crush on a lone mage
+	w = _arena(105, ["Mage"])
+	var b: Dictionary = w.enemies[0]; var m: Dictionary = w.players["1"]
+	m["x"] = b["x"] + 2.0; b["cr_t"] = 0.1; b["cr_id"] = "1"
+	w._tick_crush(b, 0.2)
+	_assert(int(m["hp"]) < 200 and m["alive"], "Crush almost kills a full life mage (%d)" % m["hp"])
+	# Escaping
+	m["hp"] = 1000; b["cr_t"] = 0.1; b["cr_id"] = "1"; m["x"] = b["x"] + 30.0
+	w._tick_crush(b, 0.2)
+	_assert(int(m["hp"]) == 1000, "Distance breaks the crush")
+	# A tank in the path takes it
+	w = _arena(105, ["Mage", "Warrior"])
+	b = w.enemies[0]; m = w.players["1"]; var t: Dictionary = w.players["2"]
+	t["x"] = b["x"] + 1.0; m["x"] = b["x"] + 2.0; b["cr_t"] = 0.1; b["cr_id"] = "1"
+	w._tick_crush(b, 0.2)
+	_assert(int(m["hp"]) == 1000 and int(t["hp"]) < 1000 and int(t["hp"]) > 600, "A tank intercepts the crush")
+	# Doom: drains, healing cleanses
+	m["doom_t"] = 10.0; m["doom"] = 200.0
+	for i in 25: w._tick_doom(m, 0.1)
+	_assert(int(m["hp"]) < 900, "Doom drains life")
+	w._heal_hero(m, 250)
+	_assert(float(m["doom_t"]) <= 0.0, "Healing cleanses doom")
+	# Burden
+	w = _arena(105, ["Mage", "Rogue", "Ranger", "Cleric"])
+	var z := {"x": w.players["1"]["x"], "y": w.players["1"]["y"], "rad": 3.0}
+	w._burst_soak(z)
+	var all_ok := true
+	for p in w.players.values():
+		if int(p["hp"]) != 650: all_ok = false
+		p["hp"] = 1000
+	_assert(all_ok, "A shared burden is light")
+	for i in [2, 3, 4]: w.players[str(i)]["x"] += 20.0
+	w._burst_soak(z)
+	_assert(int(w.players["1"]["hp"]) <= 100, "A burden alone is crushing")
+	# Boss really uses all three through normal ticks
+	w = _arena(105, ["Mage", "Warrior"])
+	b = w.enemies[0]; b["max_hp"] = 9000000; b["hp"] = 9000000
+	var seen := {}
+	for i in 1200:
+		for p in w.players.values(): p["hp"] = p["max_hp"]; p["alive"] = true
+		w.players["1"]["x"] = b["x"] + 1.2 if w._can_stand(b["x"] + 1.2, b["y"]) else b["x"]; w.players["1"]["y"] = b["y"]
+		w.tick(0.05)
+		if float(b.get("cr_t", 0.0)) > 0.0: seen["crush"] = 1
+		for p in w.players.values(): if float(p.get("doom_t", 0.0)) > 0.0: seen["doom"] = 1
+		for q in w.zones: if q.get("soak", false): seen["soak"] = 1
+	_assert(seen.size() == 3, "Deep boss uses crush, doom and burden %s" % str(seen.keys()))
+
+func test_portals_reaper() -> void:
+	var w := World.new(); w.init_game(12); w.add_player("1", "A", "Mage")
+	w.floor_num = 12; w.gen_floor()
+	_assert(w.portals.is_empty() and w.reaper.is_empty(), "No portals nor Reaper on shallow floors")
+	w.floor_num = 151; w.gen_floor()
+	_assert(w.portals.size() == 6, "Three portal pairs on floor 151 (%d)" % w.portals.size())
+	var p: Dictionary = w.players["1"]; w.enemies.clear(); w.clear_awarded = true
+	p["x"] = w.portals[0][0]; p["y"] = w.portals[0][1]
+	w.tick(0.01); w.tick(0.01); w.tick(0.01)
+	_assert(Vector2(p["x"] - w.portals[1][0], p["y"] - w.portals[1][1]).length() < 0.1, "A portal takes you to its pair, once")
+	p["x"] += 1.0; w._tick_portal(p); p["x"] -= 1.0; w._tick_portal(p)
+	_assert(Vector2(p["x"] - w.portals[0][0], p["y"] - w.portals[0][1]).length() < 0.1, "Stepping out and in brings you back")
+	var w2 := World.new(); w2.from_dict(JSON.parse_string(JSON.stringify(w.to_dict())))
+	w2.players["1"]["ported"] = false; w2._tick_portal(w2.players["1"]); w2.tick(0.05)
+	_assert(w2.portals.size() == 6 and not w2.reaper.is_empty(), "Portals and Reaper survive a save")
+	_assert(float(w.reaper["left"]) > 400.0, "A big floor gives time (%d s)" % int(w.reaper["left"]))
+	w.reaper["left"] = 0.01; p["max_hp"] = 1000; p["hp"] = 1000; p["x"] = w.spawn_pt.x + 3.5; p["y"] = w.spawn_pt.y + 0.5
+	for i in 200: p["invuln"] = 0.0; w._tick_reaper(0.05)
+	_assert(int(p["hp"]) < 1000, "The Reaper reaches who stands still")
+	var mims := 0
+	for fl in range(15, 80):
+		w.floor_num = fl; w.gen_floor()
+		for it in w.items: if it.get("mim", false): mims += 1
+	_assert(mims > 5, "Mimics exist (%d)" % mims)
+	w.floor_num = 151; w.gen_floor(); w.enemies.clear()
+	w._wake_mimic({"x": p["x"], "y": p["y"]})
+	var bag := str(p["inv"], p["gear"])
+	w._award_enemy_kill(p, w.enemies[0])
+	_assert(w.enemies[0]["name"] == "Mimic" and str(p["inv"], p["gear"]) != bag, "A mimic fights and pays")
+
+func test_milestones() -> void:
+	var w := World.new(); w.init_game(5); w.add_player("1", "A", "Cleric")
+	var p: Dictionary = w.players["1"]; var hp0: int = p["max_hp"]
+	w.floor_num = 100; w.gen_floor(); w.floor_num = 101; w.gen_floor(); w.floor_num = 100; w.gen_floor()
+	_assert(p["ms"] == [100] and int(p["max_hp"]) > hp0, "Depth trophy once per floor milestone")
+	var w2 := World.new(); w2.from_dict(JSON.parse_string(JSON.stringify(w.to_dict())))
+	_assert(w2.players["1"]["ms"].size() == 1, "Trophies survive a save")
+	w.add_player("2", "Late", "Warrior")
+	_assert(w.players["2"].get("ms", []) == [100], "A late joiner on a trophy floor gets it")
+
+func test_shrine() -> void:
+	var w := World.new(); w.init_game(9); w.add_player("1", "A", "Cleric"); w.add_player("2", "B", "Warrior")
+	var found := 0
+	for f in [60, 61, 62, 63, 64, 65]:
+		w.floor_num = f; w.gen_floor()
+		for it in w.items: if it["k"] == "B": found += 1
+	_assert(found >= 3, "Deep floors hide secret shrines (%d)" % found)
+	w.floor_num = 10; w.gen_floor(); var low := 0
+	for it in w.items: if it["k"] == "B": low += 1
+	_assert(low == 0, "No shrine before floor 50")
+	var p: Dictionary = w.players["1"]; var q: Dictionary = w.players["2"]
+	p["hp"] = 1; q["hp"] = 2; var pot: int = q["pot"]
+	w.items.append({"k": "B", "x": p["x"], "y": p["y"], "v": 0, "sec": true})
+	w.tick(0.05)
+	_assert(q["hp"] == q["max_hp"] and q["pot"] == pot + 1, "Shrine blesses the whole party")
+
+func test_guardians() -> void:
+	var w := World.new(); w.init_game(9); w.add_player("1", "A", "Cleric")
+	var g := 0; var q := 0
+	for f in [151, 152, 153]:
+		w.floor_num = f; w.gen_floor()
+		for e in w.enemies: if e.get("grd", false): g += 1
+		q += int(w._vaults.size() > 0)
+	_assert(g >= 2 * q and q > 0, "Deep vaults are guarded (%d)" % g)
+	w.floor_num = 60; w.gen_floor(); var lo := 0
+	for e in w.enemies: if e.get("grd", false): lo += 1
+	_assert(lo == 0, "No vault guards before floor 75")
+
+func test_deep_mutators() -> void:
+	var w := World.new(); w.init_game(9); w.add_player("1", "A", "Cleric")
+	var shallow_deep := false; var seen := {}
+	for f in range(4, 99):
+		w.floor_num = f; w.gen_floor()
+		if w.mutator in World.DEEP_MUTATORS: shallow_deep = true
+	for f in range(101, 200):
+		w.floor_num = f; w.gen_floor(); seen[w.mutator] = true
+	_assert(not shallow_deep and seen.has("Brittle") and seen.has("Ironhide"), "Deep mutators only past floor 100")
+	var p: Dictionary = w.players["1"]
+	p["max_hp"] = 10000; w.mutator = "Brittle"; p["hp"] = 1; p["pot"] = 1; w.set_input("1", 0.0, 0.0, false, true)
+	var half: int = p["hp"] - 1
+	w.mutator = ""; p["hp"] = 1; p["pot"] = 1; w.set_input("1", 0.0, 0.0, false, true)
+	_assert(half * 2 <= int(p["hp"]) and half > 0, "Brittle halves potions (%d vs %d)" % [half, int(p["hp"]) - 1])
+
+func test_catacombs() -> void:
+	var w := World.new(); w.init_game(9); w.add_player("1", "A", "Cleric")
+	var n := 0; var ok := true; var low := false
+	for f in range(3, 60):
+		if w._pick_layout() == "Catacombs": low = true
+		w.floor_num = f
+	for f in range(61, 160):
+		w.floor_num = f; w.gen_floor()
+		if w.layout != "Catacombs": continue
+		n += 1
+		var p: Dictionary = w.players["1"]
+		var reach := {Vector2i(int(p["x"]), int(p["y"])): true}; var open: Array = reach.keys()
+		while not open.is_empty():
+			var q: Vector2i = open.pop_back()
+			for d in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+				var m: Vector2i = q + d
+				if reach.has(m) or (w._solid(w._tile(m.x, m.y)) and w._tile(m.x, m.y) != "+"): continue
+				reach[m] = true; open.append(m)
+		if not reach.has(Vector2i(int(w.stairs.x), int(w.stairs.y))): ok = false
+	_assert(n > 0 and ok and not low, "Catacombs only deep and always connected (%d)" % n)

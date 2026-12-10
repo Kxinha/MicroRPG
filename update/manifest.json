@@ -1,0 +1,36 @@
+{
+  "version": "4.1.1",
+  "min_build": 1,
+  "date": "2026-12-10",
+  "notes": [
+    "Install gameplay updates directly from the main menu on Linux and Windows.",
+    "Keep a known mandatory update pending across restarts and offline checks."
+  ],
+  "pack": {
+    "file": "MicroRPG-4.1.1.zip",
+    "sha256": "49bb28a14a89f9f96cb3152f8e3f3f407750e214c1d94d1d8aac520218ca9382",
+    "size": 82835
+  },
+  "release": {
+    "version": "4.1.1",
+    "build": 1,
+    "engine": "4.7.2.stable",
+    "date": "2026-12-10",
+    "assets": {
+      "MicroRPG-4.1.1-linux-x86_64.zip": "78bf2ffcef56cb86daac9697c5e1a9baaf42bae1b73b328d3a710dca46c61082",
+      "MicroRPG-4.1.1-windows-x86_64.zip": "d9cc7577b6b361b466e7bd6f00ee888c21c881154a913342b860d805612b6552",
+      "MicroRPG-4.1.1-x86_64.AppImage": "5e085303960a53c84fca7c09fdb3e5c9537d027618df8f694832bc9c99783af4",
+      "microrpg-4.1.1-1-x86_64.pkg.tar.zst": "128ccf68147e4c62cc5fd3e310460e2964368aabef3f8dffc570d405ac74b0bc",
+      "microrpg-4.1.1-1.x86_64.rpm": "1271bc704488aa4291933c609dd1809e5daa376ad56a9b9187c33c7182158843",
+      "microrpg_4.1.1-1_amd64.deb": "ca83daa7bf7c06efbaf50d8f09095fcf2945d7d1035e68617b5e58a9cf3c9b16"
+    },
+    "sizes": {
+      "MicroRPG-4.1.1-linux-x86_64.zip": 28402428,
+      "MicroRPG-4.1.1-windows-x86_64.zip": 37980251,
+      "MicroRPG-4.1.1-x86_64.AppImage": 26343928,
+      "microrpg-4.1.1-1-x86_64.pkg.tar.zst": 27265926,
+      "microrpg-4.1.1-1.x86_64.rpm": 21759781,
+      "microrpg_4.1.1-1_amd64.deb": 20296912
+    }
+  }
+}

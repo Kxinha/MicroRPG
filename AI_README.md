@@ -1,0 +1,19 @@
+# MicroRPG v4.0 (Godot 4.7, Tactical Dark-Dungeon Action RPG, No Audio, AI & Multiplayer Ready)
+
+## v4.0 additions
+- Weapons: 8 types in `World.WEAPONS` (Sword, Axe, Spear, Dagger, Hammer, Bow, Staff, Crossbow) with own cooldown, reach, area, damage; class pools in `CLASS_WEAPONS`; `weapon_type(p)`.
+- Loot: Rare+ items roll bonus mods (`crit`, `ls`, `gold`, `xp`, `spd`, `thorns`, summed by `gear_mod`); Mythic/Ancient get unique names; old gear goes to the bag on auto-equip; bag `BAG_SIZE` 20; `sell_inv_item`, `sell_junk`, `sort_inv`, `sell_value`, `item_score`.
+- Bosses: one unique boss per biome (`BOSS_KINDS`), enrage at 50% HP with minions, specials (summon, charge, nova, shock, spiral, blink), Ancient version every 25 floors, boss loot and relic shared with the party, boss HP bar.
+- Treasure Goblin (`Q`, ai `flee`): rare, runs away, escapes 12 s after being seen, drops gold x8 and 2 rare+ items.
+- Maps: bigger boss arena, extra loop corridors, pillar rooms, lava pools `=` (Volcanic/Abyssal and F30+, dash crosses safely), enemy HP scaling `1.035^floor`.
+- `ranking.gd` (`Ranking`): local top 10 in `user://ranking.json`, score = asc*100 + floor, submitted on floor change, death and leaving.
+- UI: Ranking menu entry, inventory with cursor/compare/sell (`W/S A/D E X J O`), weapon in HUD. RPC `req_inv(action, idx)`.
+- Tests: `tests/sim.gd` (bot soak to F60), `tests/shot.gd` (screenshots, run with `xvfb-run`; uses save slot 3 and deletes it).
+
+## Files
+- `world.gd` (`World`): Tactical real-time simulation (`tick(dt)`), 5 classes (`Warrior`, `Rogue`, `Mage`, `Paladin`, `Ranger`) + class skills (`MP`), 4-branch infinite Talent Tree (`T`), Boss Relics, Kill Combos (`x2..x5`), Best Floor record, Fog of War + Line of Sight + Doors (`+`/`/`) + corner-nudging, 13 enemies (`Slime`, `Goblin`, `Orc Brute`, `Skeleton Archer`, `Dark Mage`, `Shadow Assassin`, `Necromancer`, `Vampire`, `Wraith`, `Stone Golem`, `Lich`, `Demon`, `Dungeon Boss`) with FSM AI + Elite affixes, 6 biomes + Sanctuary Safe Zone every 10 floors, Status Effects (`Poison`, `Burn`, `Slow`), Chests (`C`), Traps (`^`), Shrines (`&`), Mana Springs (`~`), 7-tier procedural gear + Inventory, exponential long-term XP + Ascension at Floor 100+.
+- `save_mgr.gd` (`SaveMgr`): 3-slot JSON persistence (`save_slot_1..3.json`) with legacy migration and isolated-dir support.
+- `net.gd` (`Net`): Authoritative ENet multiplayer (`:7777`, 20 Hz sync), offline pause, auto-save, party callouts (`F5-F7`), talent/shop/inventory RPCs.
+- `ai_bridge.gd` (`AIBridge`): Local TCP server (`127.0.0.1:7778`) for external AI bots (~75 tokens/update, supports `TALENT 1-4`, `BUY 1-5`, respects Fog of War `?`).
+- `main.gd` + `main.tscn`: Mouse+Keyboard English Menu, Save Slots (`1-3`), Class Select (`1-5`), Talents (`T`), Inventory (`I`), Fullscreen Map (`M`), Help (`H`), Pause (`ESC`), VSync (`V`, default OFF), 2.5D biome graphics, torch lighting, particles, HP/MP/XP bars, multiplayer nametags, minimap chests, Exit compass.
+- `tests/test_world.gd`: 54 isolated automated tests (`godot --headless --path . --script res://tests/test_world.gd`).

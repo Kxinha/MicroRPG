@@ -1,0 +1,9 @@
+# Godot cache and local builds
+.godot/
+build/
+dist/
+*.tmp
+*.part
+# editor/OS junk
+.DS_Store
+*.swp

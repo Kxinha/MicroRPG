@@ -1,0 +1,25 @@
+; Engine configuration file.
+config_version=5
+
+[application]
+
+config/name="MicroRPG"
+run/main_scene="res://main.tscn"
+config/features=PackedStringArray("4.7", "GL Compatibility")
+config/icon="res://icon.svg"
+config/description="An endless procedural dungeon action RPG with co-op for up to 6 players."
+
+[autoload]
+
+Boot="*res://boot.gd"
+
+[display]
+
+window/size/viewport_width=800
+window/size/viewport_height=560
+window/stretch/mode="canvas_items"
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"

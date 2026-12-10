@@ -1,0 +1,1653 @@
+extends Node2D
+
+const TILE := 36.0
+const CLASS_LIST := ["Warrior", "Rogue", "Mage", "Paladin", "Ranger", "Shaman", "Summoner", "Cleric"]
+const BIOME_PAL := {
+	"Damp Crypt":       [Color(0.11, 0.13, 0.17), Color(0.21, 0.24, 0.31), Color(0.15, 0.17, 0.23)],
+	"Goblin Warren":    [Color(0.13, 0.14, 0.11), Color(0.24, 0.22, 0.17), Color(0.17, 0.16, 0.12)],
+	"Frozen Catacombs": [Color(0.10, 0.16, 0.22), Color(0.22, 0.34, 0.44), Color(0.14, 0.24, 0.32)],
+	"Obsidian Vault":   [Color(0.12, 0.10, 0.16), Color(0.23, 0.18, 0.30), Color(0.16, 0.13, 0.22)],
+	"Volcanic Core":    [Color(0.17, 0.10, 0.08), Color(0.32, 0.16, 0.11), Color(0.23, 0.11, 0.08)],
+	"Abyssal Depths":   [Color(0.15, 0.09, 0.11), Color(0.28, 0.15, 0.18), Color(0.20, 0.11, 0.13)],
+	"Sanctuary":        [Color(0.10, 0.17, 0.19), Color(0.20, 0.30, 0.33), Color(0.14, 0.22, 0.25)]
+}
+
+var world := World.new()
+var net := Net.new()
+var ai_bridge := AIBridge.new()
+var upd := Updater.new()   # update check; while blocks_play() the menu only offers Update/Quit
+var join_error := ""       # why the last join failed or ended
+var _boot_ok := false      # Boot.started_ok() sent once the menu is on screen
+var _recheck_t := 0.0
+
+var screen := "MENU" # MENU | SLOTS | CLASS | PLAY | HELP | RANK
+var inv_sel := 0
+var rank_cache: Array = []
+var dead_rank := -1
+var _seen_enemies := {} # id -> [x, y, color] for death puffs
+var help_return := "MENU"
+var menu_idx := 0
+var selected_slot := 1
+var selected_class := "Warrior"
+var pending_mode := "SOLO" # SOLO | HOST | JOIN
+var join_ip := "127.0.0.1"
+var pause_open := false
+var inv_open := false
+var map_open := false
+var talent_open := false
+var vsync_on := false
+const DOOR_KEYS := [KEY_R, KEY_E, KEY_C, KEY_X, KEY_Z, KEY_V]
+var door_key: int = KEY_R
+var shake_t := 0.0
+var particles: Array = [] # [{x,y,vx,vy,col,t,sz}]
+var _last_hp := -1
+var _last_lv := -1
+var status_msg := ""
+var _pot_was_down := false
+var _dash_was_down := false
+var _skill_was_down := false
+
+func _ready() -> void:
+	_gfx_setup()
+	OS.low_processor_usage_mode = true # only draws when something changed: weak PCs stay cool
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST # crisp minimap
+	_apply_vsync()
+	net.name = "Net" # fixed name: RPC paths must match on host and client
+	add_child(net)
+	add_child(ai_bridge)
+	net.setup(world)
+	net.state_updated.connect(queue_redraw)
+	net.session_ended.connect(_on_session_ended)
+	ai_bridge.start(world, net)
+	add_child(upd)
+	upd.changed.connect(queue_redraw)
+	var cli := OS.get_cmdline_user_args()
+	if "--update" in cli or "--check-update" in cli: upd.changed.connect(_cli_update.bind("--update" in cli))
+	upd.check()
+	if DisplayServer.get_name() != "headless": DisplayServer.window_set_title("MicroRPG " + _version_text())
+	queue_redraw()
+
+func _version_text() -> String:
+	var b := get_node_or_null("/root/Boot")
+	if b == null: return "dev"
+	return "v%s%s" % [b.version, " (source)" if b.from_source else ""]
+
+# Command line: `MicroRPG -- --check-update` prints the state and exits
+# (0 up to date, 10 update pending, 2 offline, 1 failed); `-- --update` also
+# installs a pending update and restarts with the same arguments.
+var _cli_state := -1
+func _cli_update(install: bool) -> void:
+	if upd.state == _cli_state: return
+	_cli_state = upd.state
+	var S := Updater.State
+	match upd.state:
+		S.OFF: print("update: checks are off in source runs"); get_tree().quit(0)
+		S.CURRENT: print("update: up to date (%s)%s" % [upd.current_version(), (" " + upd.note) if upd.note != "" else ""]); get_tree().quit(0)
+		S.OFFLINE: print("update: " + upd.note); get_tree().quit(2)
+		S.FAILED: print("update: failed: " + upd.error); get_tree().quit(1)
+		S.NEEDED:
+			print("update: %s %s pending (running %s)" % [upd.kind, upd.new_version(), upd.current_version()])
+			if install: upd.install()
+			else: get_tree().quit(10)
+		S.DOWNLOADING: print("update: downloading from " + upd.from_name)
+		S.INSTALLING: print("update: installing")
+		S.RESTARTING: print("update: installed, restarting")
+
+func _on_session_ended(reason: String) -> void:
+	join_error = reason
+	screen = "JOIN"; pause_open = false; inv_open = false; map_open = false; talent_open = false
+	queue_redraw()
+
+func _apply_vsync() -> void:
+	if DisplayServer.get_name() == "headless": return
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if vsync_on else DisplayServer.VSYNC_DISABLED)
+
+func _physics_process(dt: float) -> void:
+	shake_t = maxf(0.0, shake_t - dt)
+	for i in range(particles.size() - 1, -1, -1):
+		var pt: Dictionary = particles[i]
+		pt["x"] += pt["vx"] * dt; pt["y"] += pt["vy"] * dt; pt["t"] -= dt
+		if pt["t"] <= 0.0: particles.remove_at(i)
+	_recheck_t += dt
+	if _recheck_t > Updater.RECHECK_SECONDS:
+		_recheck_t = 0.0
+		upd.check(true)
+	if screen != "PLAY" or (pause_open and net.is_offline()):
+		return
+	_gfx_watch(dt)
+	_check_enemy_deaths()
+	if inv_open or map_open or talent_open:
+		net.send_input(0.0, 0.0, false, false, false, false)
+		queue_redraw(); return
+	if world.players.has(net.my_pid):
+		var me: Dictionary = world.players[net.my_pid]
+		var hp_now: int = int(me["hp"])
+		if _last_hp != -1 and hp_now < _last_hp:
+			shake_t = 0.14
+			_spawn_burst(float(me["x"]), float(me["y"]), Color(1.0, 0.3, 0.3), 8)
+		var lv_now: int = int(me["lv"])
+		if _last_lv != -1 and lv_now > _last_lv:
+			_spawn_burst(float(me["x"]), float(me["y"]), Color(1.0, 0.88, 0.25), 16)
+		_last_lv = lv_now
+		if float(me.get("dash_t", 0.0)) > 0.0:
+			_spawn_burst(float(me["x"]), float(me["y"]), Color(0.5, 0.88, 1.0), 2)
+		_last_hp = hp_now
+	var dx := float(_kp(KEY_D) or _kp(KEY_RIGHT)) - float(_kp(KEY_A) or _kp(KEY_LEFT))
+	var dy := float(_kp(KEY_S) or _kp(KEY_DOWN)) - float(_kp(KEY_W) or _kp(KEY_UP))
+	var atk := _kp(KEY_SPACE) or _kp(KEY_J) or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+	var pot_down := _kp(KEY_U) or _kp(KEY_Q)
+	var use_pot := pot_down and not _pot_was_down
+	_pot_was_down = pot_down
+	var dash_down := _kp(KEY_SHIFT) or _kp(KEY_K)
+	var use_dash := dash_down and not _dash_was_down
+	_dash_was_down = dash_down
+	var skill_down := _kp(KEY_E) or _kp(KEY_L) or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
+	# When E opens doors, E next to a door does not also cast the skill
+	if door_key == KEY_E and _kp(KEY_E) and world.players.has(net.my_pid) and world.door_near(world.players[net.my_pid]).x >= 0: skill_down = false
+	var use_skill := skill_down and not _skill_was_down
+	_skill_was_down = skill_down
+	if (atk or use_skill) and (Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)) and world.players.has(net.my_pid):
+		var mdir := (get_local_mouse_position() - get_viewport_rect().size * 0.5).normalized()
+		if mdir.length_squared() > 0.01:
+			world.players[net.my_pid]["fx"] = mdir.x
+			world.players[net.my_pid]["fy"] = mdir.y
+	net.send_input(dx, dy, atk, use_pot, use_dash, use_skill)
+	queue_redraw()
+
+func _unhandled_input(ev: InputEvent) -> void:
+	if ev is InputEventMouseMotion: _hover_at(ev.position)
+	elif ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT: _click(ev.position)
+
+func _unhandled_key_input(ev: InputEvent) -> void:
+	if ev is InputEventKey and ev.keycode == KEY_NONE: ev.keycode = ev.physical_keycode
+	if not ev.pressed or ev.echo: return
+	if screen == "HELP":
+		if ev.keycode in [KEY_ESCAPE, KEY_H, KEY_ENTER, KEY_SPACE]:
+			screen = help_return
+			if screen == "PLAY": net.paused = pause_open and net.is_offline()
+			queue_redraw()
+		return
+
+	if screen == "JOIN":
+		match ev.keycode:
+			KEY_ESCAPE: screen = "MENU"
+			KEY_ENTER, KEY_KP_ENTER: screen = "CLASS"
+			KEY_BACKSPACE: join_ip = join_ip.substr(0, maxi(0, join_ip.length() - 1))
+			_:
+				var ch := char(ev.unicode) if ev.unicode > 0 else ""
+				if ch != "" and join_ip.length() < 40 and (ch.is_valid_int() or ch == "." or ch.is_valid_identifier() or ch == "-"):
+					join_ip += ch
+		queue_redraw(); return
+
+	if screen == "RANK":
+		if ev.keycode in [KEY_ESCAPE, KEY_ENTER, KEY_SPACE, KEY_R]:
+			screen = "MENU"
+		queue_redraw(); return
+
+	if screen == "MENU" and upd.blocks_play():
+		match ev.keycode:
+			KEY_U, KEY_ENTER, KEY_KP_ENTER, KEY_SPACE: upd.install()
+			KEY_Q, KEY_ESCAPE:
+				if upd.state != Updater.State.INSTALLING: get_tree().quit()
+		queue_redraw(); return
+
+	if screen == "MENU":
+		match ev.keycode:
+			KEY_UP, KEY_W: menu_idx = posmod(menu_idx - 1, 8)
+			KEY_DOWN, KEY_S: menu_idx = posmod(menu_idx + 1, 8)
+			KEY_ENTER, KEY_SPACE: _exec_menu(menu_idx)
+			KEY_1: _exec_menu(0)
+			KEY_2: _exec_menu(1)
+			KEY_3: _exec_menu(2)
+			KEY_4, KEY_R: _exec_menu(3)
+			KEY_5, KEY_H: _exec_menu(4)
+			KEY_6, KEY_V: _exec_menu(5)
+			KEY_7, KEY_G: _exec_menu(6)
+			KEY_8: _exec_menu(7)
+		queue_redraw(); return
+
+	if screen == "SLOTS":
+		var sh := _kp(KEY_SHIFT)
+		match ev.keycode:
+			KEY_ESCAPE: screen = "MENU"
+			KEY_1:
+				if sh: SaveMgr.delete_slot(1)
+				else: _pick_slot(1)
+			KEY_2:
+				if sh: SaveMgr.delete_slot(2)
+				else: _pick_slot(2)
+			KEY_3:
+				if sh: SaveMgr.delete_slot(3)
+				else: _pick_slot(3)
+		queue_redraw(); return
+
+	if screen == "CLASS":
+		match ev.keycode:
+			KEY_ESCAPE: screen = "MENU"
+			KEY_1: _start_with_class(CLASS_LIST[0])
+			KEY_2: _start_with_class(CLASS_LIST[1])
+			KEY_3: _start_with_class(CLASS_LIST[2])
+			KEY_4: _start_with_class(CLASS_LIST[3])
+			KEY_5: _start_with_class(CLASS_LIST[4])
+			KEY_6: _start_with_class(CLASS_LIST[5])
+			KEY_7: _start_with_class(CLASS_LIST[6])
+			KEY_8: _start_with_class(CLASS_LIST[7])
+		queue_redraw(); return
+
+	# In-game
+	if ev.keycode == KEY_T and not pause_open and not inv_open and not map_open:
+		talent_open = not talent_open
+		queue_redraw(); return
+
+	if talent_open:
+		if ev.keycode == KEY_ESCAPE: talent_open = false
+		elif ev.keycode in [KEY_1, KEY_2, KEY_3, KEY_4]:
+			net.send_talent(ev.keycode - KEY_1 + 1)
+		queue_redraw(); return
+
+	if ev.keycode == KEY_M and not pause_open and not inv_open:
+		map_open = not map_open
+		queue_redraw(); return
+
+	if ev.keycode == KEY_I and not pause_open:
+		inv_open = not inv_open
+		inv_sel = 0
+		queue_redraw(); return
+
+	if inv_open:
+		var n := 0
+		if world.players.has(net.my_pid): n = world.players[net.my_pid]["inv"].size()
+		match ev.keycode:
+			KEY_ESCAPE: inv_open = false
+			KEY_UP, KEY_W: inv_sel = posmod(inv_sel - 1, maxi(1, n))
+			KEY_DOWN, KEY_S: inv_sel = posmod(inv_sel + 1, maxi(1, n))
+			KEY_LEFT, KEY_A: inv_sel = posmod(inv_sel - 10, maxi(1, n))
+			KEY_RIGHT, KEY_D: inv_sel = posmod(inv_sel + 10, maxi(1, n))
+			KEY_ENTER, KEY_E, KEY_SPACE:
+				if n > 0: net.send_equip(inv_sel)
+			KEY_X:
+				if _kp(KEY_SHIFT): net.send_sell_all()
+				elif n > 0: net.send_inv("sell", inv_sel); inv_sel = clampi(inv_sel, 0, maxi(0, n - 2))
+			KEY_J: net.send_inv("junk"); inv_sel = 0
+			KEY_O: net.send_inv("sort"); inv_sel = 0
+			_:
+				if ev.keycode >= KEY_1 and ev.keycode <= KEY_9:
+					net.send_equip(ev.keycode - KEY_1)
+		queue_redraw(); return
+
+	if ev.keycode == KEY_ESCAPE:
+		if map_open:
+			map_open = false
+			queue_redraw(); return
+		pause_open = not pause_open
+		net.paused = pause_open and net.is_offline()
+		queue_redraw(); return
+
+	if ev.keycode == KEY_H:
+		help_return = "PLAY"; screen = "HELP"; net.paused = net.is_offline()
+		queue_redraw(); return
+
+	if pause_open:
+		match ev.keycode:
+			KEY_V: _pause_act("vsync")
+			KEY_G: _pause_act("gfx")
+			KEY_S: _pause_act("save")
+			KEY_R: _pause_act("restart")
+			KEY_M: _pause_act("menu")
+		queue_redraw(); return
+
+	if world.players.has(net.my_pid) and not world.players[net.my_pid]["alive"]:
+		if ev.keycode == KEY_R and net.is_offline():
+			net.start_solo(randi() % 99999, selected_class, net.active_slot)
+		elif ev.keycode == KEY_M:
+			net.stop_session(); screen = "MENU"
+		queue_redraw(); return
+
+	if ev.keycode == door_key and world.players.has(net.my_pid) and world.door_near(world.players[net.my_pid]).x >= 0:
+		net.send_inv("door"); return
+	if ev.keycode == KEY_F: net.send_inv("ult"); return
+	if ev.keycode == KEY_F5: net.send_callout("Follow me!"); return
+	if ev.keycode == KEY_F6: net.send_callout("Need Heal!"); return
+	if ev.keycode == KEY_F7: net.send_callout("Boss here!"); return
+
+	if world.is_safe:
+		match ev.keycode:
+			KEY_1: net.send_buy(1)
+			KEY_2: net.send_buy(2)
+			KEY_3: net.send_buy(3)
+			KEY_4: net.send_buy(4)
+			KEY_5: net.send_buy(5)
+			KEY_6: net.send_buy(6)
+	queue_redraw()
+
+func _exec_menu(idx: int) -> void:
+	if idx <= 2 and upd.blocks_play(): return # no runs while an update is pending
+	match idx:
+		0: pending_mode = "SOLO"; screen = "SLOTS"
+		1: pending_mode = "HOST"; screen = "CLASS"
+		2:
+			pending_mode = "JOIN"; screen = "JOIN"; join_error = ""
+			if FileAccess.file_exists("user://last_ip.txt"):
+				join_ip = FileAccess.get_file_as_string("user://last_ip.txt").strip_edges()
+		3: rank_cache = Ranking.load_top(); screen = "RANK"
+		4: help_return = "MENU"; screen = "HELP"
+		5: vsync_on = not vsync_on; _apply_vsync(); _save_settings()
+		6: _cycle_gfx()
+		7:
+			door_key = DOOR_KEYS[(DOOR_KEYS.find(door_key) + 1) % DOOR_KEYS.size()]
+			_save_settings()
+
+func _pick_slot(slot: int) -> void:
+	selected_slot = slot
+	if not SaveMgr.get_slot_meta(slot).is_empty():
+		if net.load_solo(slot):
+			if world.players.has(net.my_pid): selected_class = str(world.players[net.my_pid]["cls"]) # retry keeps the class
+			screen = "PLAY"; pause_open = false; inv_open = false; map_open = false; talent_open = false; _last_hp = -1; _last_lv = -1; shake_t = 0.0
+			status_msg = "Loaded Slot %d" % slot
+			return
+	screen = "CLASS"
+
+func _start_with_class(cls: String) -> void:
+	selected_class = cls
+	inv_open = false; map_open = false; talent_open = false; _last_hp = -1; _last_lv = -1; shake_t = 0.0
+	if pending_mode == "JOIN":
+		var ip := join_ip if join_ip != "" else "127.0.0.1"
+		var f := FileAccess.open("user://last_ip.txt", FileAccess.WRITE)
+		if f: f.store_string(ip); f.close()
+		if net.join(ip, Net.DEFAULT_PORT, cls) == OK:
+			screen = "PLAY"; pause_open = false; status_msg = "Client -> %s:7777 (%s)" % [ip, cls]
+		else:
+			screen = "JOIN"; join_error = "Could not connect to %s" % ip
+		return
+	if pending_mode == "HOST":
+		if net.host(Net.DEFAULT_PORT, randi() % 99999, cls) == OK:
+			screen = "PLAY"; pause_open = false; status_msg = "Host :7777 | AI :7778"
+	else:
+		net.start_solo(randi() % 99999, cls, selected_slot)
+		screen = "PLAY"; pause_open = false; status_msg = "Slot %d (%s)" % [selected_slot, cls]
+
+func _cam_offset() -> Vector2:
+	var vs := get_viewport_rect().size
+	var jitter := Vector2(randf_range(-5.0, 5.0), randf_range(-5.0, 5.0)) if shake_t > 0.0 else Vector2.ZERO
+	if world.players.has(net.my_pid):
+		var p: Dictionary = world.players[net.my_pid]
+		return vs * 0.5 - Vector2(p["x"] * TILE, p["y"] * TILE) + jitter
+	return Vector2(40, 44) + jitter
+
+func _draw() -> void:
+	var vs := get_viewport_rect().size
+	var font := ThemeDB.fallback_font
+	_btns.clear()
+	_ground.visible = false
+
+	if screen == "MENU":
+		if upd.blocks_play(): _draw_update(vs)
+		else: _draw_menu(vs, font)
+		if not _boot_ok:
+			_boot_ok = true
+			var b := get_node_or_null("/root/Boot")
+			if b: b.started_ok()
+		return
+	if screen == "SLOTS": _draw_slots(vs, font); return
+	if screen == "CLASS": _draw_class_select(vs, font); return
+	if screen == "HELP": _draw_help(vs, font); return
+	if screen == "RANK": _draw_rank(vs, font); return
+	if screen == "JOIN": _draw_join(vs, font); return
+
+	var off := _cam_offset()
+	var bname := world.biome_name()
+	for k in BIOME_PAL.keys():
+		if bname.ends_with(k): bname = k; break
+	var pal: Array = BIOME_PAL.get(bname, BIOME_PAL["Damp Crypt"])
+	var px_me := 0.0; var py_me := 0.0; var vis_rad := 5.0
+	if world.players.has(net.my_pid):
+		px_me = float(world.players[net.my_pid]["x"]); py_me = float(world.players[net.my_pid]["y"])
+		vis_rad = float(world.players[net.my_pid]["vis"])
+
+	# The ground is its own layer, redrawn only when the fog, a tile or the view really changes
+	_ground.position = off; _ground.visible = true
+	var gkey := [world.vis_rev, world.map_rev, world.map_seed, world.floor_num, world.stairs_unlocked(), int(floor(px_me)), int(floor(py_me)), int(vis_rad), vs]
+	if gkey != _ground_key:
+		_ground_key = gkey
+		_gpal = pal; _ground.queue_redraw()
+	if gfx_high():
+		for an in _ground_anim:
+			_circ(off + an[0], an[1] + sin(world.time_s * an[2] + an[0].x) * 1.6, an[3])
+
+	# Boss ground attacks: the circle fills up and hits when it is full
+	for z in world.zones:
+		if not world.is_tile_explored(int(z["x"]), int(z["y"])): continue
+		var zc := off + Vector2(z["x"], z["y"]) * TILE
+		var zr := float(z["rad"]) * TILE
+		var zf := clampf(1.0 - float(z["t"]) / maxf(0.01, float(z["max"])), 0.0, 1.0)
+		if z.get("soak", false):
+			_circ(zc, zr, Color(1.0, 0.82, 0.3, 0.22))
+			draw_arc(zc, zr, 0.0, TAU, 28, UI_GOLD, 3.0)
+			draw_arc(zc, zr * (1.0 - zf), 0.0, TAU, 24, Color(1, 1, 1, 0.8), 2.0)
+			_to(zc + Vector2(-70, -zr - 6.0), "SHARE THE BURDEN", 13, UI_GOLD, 140, 1)
+			continue
+		var zcol := Color(0.4, 0.8, 1.0) if z.get("slow", false) else Color(1.0, 0.25, 0.15)
+		_circ(zc, zr, Color(zcol, 0.16))
+		_circ(zc, zr * zf, Color(zcol, 0.32))
+		draw_arc(zc, zr, 0.0, TAU, 28, Color(zcol, 0.95), 2.0)
+
+	# Trial Altar: violet stone with a charging ring, red while its waves are on
+	for po in world.portals:
+		if not world.is_tile_explored(int(po[0]), int(po[1])): continue
+		var pp := off + Vector2(po[0], po[1]) * TILE
+		if pp.x < -40.0 or pp.y < -40.0 or pp.x > vs.x + 40.0 or pp.y > vs.y + 40.0: continue
+		var pcol2: Color = [Color(0.3, 0.8, 1.0), Color(1.0, 0.6, 0.2), Color(0.85, 0.4, 1.0)][int(po[2]) % 3]
+		_circ(pp, 15.0, Color(0, 0, 0, 0.7)); _circ(pp, 12.0, Color(pcol2, 0.45))
+		for k in 3: draw_arc(pp, 6.0 + k * 4.0, world.time_s * (3.0 - k) + k, world.time_s * (3.0 - k) + k + 4.0, 10, pcol2, 2.0)
+	for ru in world.runes:
+		if not world.is_tile_explored(int(ru["x"]), int(ru["y"])): continue
+		var rc := off + Vector2(ru["x"], ru["y"]) * TILE
+		if rc.x < -60.0 or rc.y < -60.0 or rc.x > vs.x + 60.0 or rc.y > vs.y + 60.0: continue
+		var rst := int(ru["st"])
+		var rcol: Color = [Color(0.45, 0.62, 0.85), Color(1.0, 0.3, 0.3), Color(0.35, 1.0, 0.85)][rst]
+		_circ(rc, 17.0, Color(0, 0, 0, 0.5))
+		draw_arc(rc, 16.0, 0.0, TAU, 8, rcol, 2.0)
+		draw_colored_polygon(PackedVector2Array([rc + Vector2(0, -13), rc + Vector2(7, 5), rc + Vector2(-7, 5)]), rcol.darkened(0.25 if rst == 0 else 0.0))
+		draw_line(rc + Vector2(-8, 9), rc + Vector2(8, 9), rcol, 2.5)
+		if rst == 0:
+			if float(ru["chg"]) > 0.0: draw_arc(rc, 21.0, -PI * 0.5, -PI * 0.5 + TAU * float(ru["chg"]) / World.RUNE_CHARGE, 20, UI_GOLD, 3.0)
+			elif world.is_tile_visible(int(ru["x"]), int(ru["y"])): _to(rc + Vector2(-60, -24), "Stand here to wake", 11, rcol, 120, 1)
+	if not world.trial.is_empty() and world.is_tile_explored(int(world.trial["x"]), int(world.trial["y"])):
+		var ac := off + Vector2(world.trial["x"], world.trial["y"]) * TILE
+		var acol := Color(1.0, 0.3, 0.3) if world.trial_active() else Color(0.78, 0.5, 1.0)
+		var ap := sin(world.time_s * 4.0) * 2.0
+		_circ(ac, 16.0 + ap, Color(acol, 0.22))
+		draw_colored_polygon(PackedVector2Array([ac + Vector2(0, -13), ac + Vector2(11, 0), ac + Vector2(0, 13), ac + Vector2(-11, 0)]), Color.BLACK)
+		draw_colored_polygon(PackedVector2Array([ac + Vector2(0, -10), ac + Vector2(8, 0), ac + Vector2(0, 10), ac + Vector2(-8, 0)]), acol)
+		if not world.trial_active() and world.is_tile_visible(int(world.trial["x"]), int(world.trial["y"])):
+			var chg := float(world.trial["chg"]) / World.TRIAL_CHARGE
+			if chg > 0.0:
+				draw_arc(ac, 22.0, -PI * 0.5, -PI * 0.5 + TAU * chg, 24, Color(1.0, 0.9, 0.4), 4.0)
+			draw_string_outline(font, ac + Vector2(-60, -26), "TRIAL: stand here", HORIZONTAL_ALIGNMENT_CENTER, 120, 12, 4, Color.BLACK)
+			draw_string(font, ac + Vector2(-60, -26), "TRIAL: stand here", HORIZONTAL_ALIGNMENT_CENTER, 120, 12, Color(0.9, 0.75, 1.0))
+
+	# Items (visible only)
+	for it in world.items:
+		if not world.is_tile_visible(int(it["x"]), int(it["y"])): continue
+		var c := off + Vector2(it["x"] * TILE, it["y"] * TILE)
+		if it["k"] == "C":
+			var glow := 12.0 + sin(world.time_s * 5.0) * 2.0
+			var mim: bool = it.get("mim", false)
+			if not mim: _circ(c, glow, Color(1.0, 0.85, 0.2, 0.18))
+			elif fmod(world.time_s + it["x"], 4.0) < 0.25: c.x += 2.0 # a nervous little twitch
+			_rect(Rect2(c - Vector2(10, 8), Vector2(20, 16)), Color(0.95, 0.72, 0.18))
+			draw_rect(Rect2(c - Vector2(10, 8), Vector2(20, 16)), Color(0.45, 0.28, 0.05), false, 1.5)
+			draw_string(font, c + Vector2(-5, 5), "C", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color.BLACK)
+		else:
+			if it["k"] == "B":
+				var pulse := 13.0 + sin(world.time_s * 3.0) * 3.0
+				_circ(c, pulse, Color(0.75, 0.55, 1.0, 0.22))
+				_circ(c, 9.0, Color(0.78, 0.6, 1.0))
+				draw_string(font, c + Vector2(-4, 5), "+", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color.BLACK)
+				continue
+			var col := Color(0.3, 0.85, 0.55) if it["k"] == "!" else Color(0.95, 0.82, 0.2)
+			_circ(c, 8.0, col)
+			draw_string(font, c + Vector2(-4, 5), str(it["k"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color.BLACK)
+
+	# Projectiles & Slashes
+	for pr in world.projectiles:
+		if not world.is_tile_visible(int(pr["x"]), int(pr["y"])): continue
+		var pcol := Color(0.35, 0.85, 1.0) if pr.get("col", "") == "arc" else (Color(0.75, 0.95, 1.0) if pr.get("col", "") == "ice" else Color(0.45, 1.0, 0.7) if pr.get("col", "") == "spirit" else Color(0.5, 1.0, 0.45) if pr.get("col", "") == "heal" else Color(1.0, 0.42, 0.15))
+		var pc := off + Vector2(pr["x"] * TILE, pr["y"] * TILE)
+		if pr.get("wt", "") in ["Bow", "Crossbow"]:
+			draw_line(pc - Vector2(pr["vx"], pr["vy"]).normalized() * 9.0, pc, Color(0.95, 0.9, 0.7), 2.5)
+		else:
+			_circ(pc, 6.5 if pr.get("crit", false) else 5.0, pcol)
+	for sl in world.slashes:
+		var scol := Color(1.0, 0.78, 0.25, clampf(sl["t"] * 5.0, 0.1, 0.75)) if sl.get("crit", false) else Color(1.0, 0.95, 0.75, clampf(sl["t"] * 5.0, 0.1, 0.6))
+		var srad := float(sl.get("rad", 0.6)) * TILE * 0.55
+		_circ(off + Vector2(sl["x"] * TILE, sl["y"] * TILE), srad * (1.3 if sl.get("crit", false) else 1.0), scol)
+
+	# Enemies (visible only + charge telegraph!)
+	var letters: Array = [] # drawn after every body, so the bodies share one batch
+	for e in world.enemies:
+		if not world.is_tile_visible(int(e["x"]), int(e["y"])): continue
+		var c := off + Vector2(e["x"] * TILE, e["y"] * TILE)
+		var is_b: bool = (e["k"] == "B")
+		var sz := 30.0 if is_b else 24.0
+		# Simple animation: idle bob, hit squash, chase wobble (all math, no textures)
+		var ph := float(e["id"]) * 1.7
+		var bob := sin(world.time_s * (7.0 if e.get("state", "") == "CHASE" else 3.0) + ph) * (2.0 if e.get("state", "") == "CHASE" else 1.0)
+		if float(e.get("flash", 0.0)) > 0.0: sz *= 1.15
+		c.y += bob
+		if float(e.get("tele_t", 0.0)) > 0.0:
+			draw_line(c, c + Vector2(e["chg_dx"], e["chg_dy"]) * 70.0, Color(1.0, 0.2, 0.2, 0.85), 3.0)
+		if e["k"] == "Q":
+			_circ(c, 15.0 + sin(world.time_s * 8.0) * 2.0, Color(1.0, 0.85, 0.2, 0.3))
+		var ecol := Color.WHITE if float(e.get("flash", 0.0)) > 0.0 else (
+			Color(0.95, 0.78, 0.15) if e["k"] == "Q" else (Color(1.0, 0.5, 0.1) if e["k"] == "E" else (Color(0.3, 0.85, 0.75, 0.85) if e["k"] == "J" else (Color(0.62, 0.66, 0.75) if e["k"] == "N" else (Color(1.0, 0.2, 0.2) if is_b and e.get("enr", false) else (
+			Color(0.75, 0.15, 0.45) if is_b else (
+			Color(0.45, 0.75, 0.95, 0.72) if e["k"] in ["R", "X"] else (
+			Color(0.55, 0.58, 0.62) if e["k"] == "T" else (
+			Color(0.72, 0.12, 0.22) if e["k"] in ["V", "D"] else (
+			Color(0.65, 0.25, 0.85) if e["k"] in ["W", "H", "L", "Z"] else (
+			Color(0.9, 0.55, 0.2) if e["k"] == "A" else Color(0.85, 0.28, 0.3))))))))))))
+		_circ(c + Vector2(0, sz * 0.45), sz * 0.42, Color(0, 0, 0, 0.35))
+		_seen_enemies[int(e["id"])] = [float(e["x"]), float(e["y"]), ecol]
+		if float(e.get("fuse", 0.0)) > 0.0 and int(world.time_s * 12.0) % 2 == 0:
+			ecol = Color.WHITE
+			draw_arc(c, 1.8 * TILE, 0.0, TAU, 28, Color(1.0, 0.3, 0.1, 0.7), 2.0)
+		if e["k"] in ["S", "J"]:
+			var sq := 1.0 + sin(world.time_s * 6.0 + ph) * 0.08
+			draw_set_transform(c, 0.0, Vector2(1.0 / sq, sq))
+			_circ(Vector2.ZERO, sz * 0.48 + 2.0, Color(0, 0, 0, 0.85))
+			_circ(Vector2.ZERO, sz * 0.48, ecol)
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		else:
+			_rect(Rect2(c - Vector2(sz * 0.5 + 2, sz * 0.5 + 2), Vector2(sz + 4, sz + 4)), Color(0, 0, 0, 0.85))
+			_rect(Rect2(c - Vector2(sz * 0.5, sz * 0.5), Vector2(sz, sz)), ecol)
+		if e["k"] == "N":
+			var fdir := Vector2(float(e.get("face_x", 1.0)), float(e.get("face_y", 0.0)))
+			var sc := c + fdir * sz * 0.6
+			var sp := Vector2(-fdir.y, fdir.x) * sz * 0.5
+			draw_line(sc - sp, sc + sp, Color(0, 0, 0), 7.0)
+			draw_line(sc - sp, sc + sp, Color(0.85, 0.75, 0.3), 4.0)
+		# Eyes look at your hero and turn red while chasing, so you can read who is hunting you
+		if world.players.has(net.my_pid) and gfx_high():
+			var mep: Dictionary = world.players[net.my_pid]
+			var look := Vector2(mep["x"] - e["x"], mep["y"] - e["y"]).normalized() * 2.5
+			for ex in [-0.2, 0.2]:
+				var eye: Vector2 = c + Vector2(sz * ex, -sz * 0.22) + look
+				_circ(eye, 2.6, Color(1, 1, 1, 0.95))
+				_circ(eye + look * 0.4, 1.2, Color(0.9, 0.1, 0.1) if e.get("state", "") == "CHASE" else Color.BLACK)
+		if is_b:
+			var bpulse := 20.0 + sin(world.time_s * 5.0) * 3.0
+			draw_arc(c, bpulse, 0.0, TAU, 20, Color(0.95, 0.25, 0.65, 0.55), 2.0)
+			_rect(Rect2(c - Vector2(10, sz * 0.5 + 4), Vector2(20, 4)), Color(1.0, 0.85, 0.2))
+		if str(e.get("affix", "")) != "":
+			draw_rect(Rect2(c - Vector2(sz * 0.5, sz * 0.5), Vector2(sz, sz)), Color(1.0, 0.85, 0.25), false, 2.0)
+		if float(e.get("burn_t", 0.0)) > 0.0:
+			draw_rect(Rect2(c - Vector2(sz * 0.5 + 2, sz * 0.5 + 2), Vector2(sz + 4, sz + 4)), Color(1.0, 0.45, 0.1), false, 1.5)
+		letters.append([c + Vector2(-5, sz * 0.38), str(e["k"]), Color.BLACK if float(e.get("flash", 0.0)) > 0.0 else Color.WHITE])
+		_draw_hp(c - Vector2(sz * 0.5, sz * 0.5 + 7), sz, float(e["hp"]) / maxf(1.0, float(e["max_hp"])))
+
+	for lt in letters: draw_string(font, lt[0], lt[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, lt[2])
+
+	# Crush: a beam to the victim, red for the soft ones and blue when a tank holds it
+	for e in world.enemies:
+		if e["k"] != "B" or float(e.get("cr_t", 0.0)) <= 0.0 or not world.players.has(str(e.get("cr_id", ""))): continue
+		var cv: Dictionary = world.players[str(e["cr_id"])]
+		var cb := off + Vector2(cv["x"], cv["y"]) * TILE
+		var held := world.is_tank(cv)
+		var ccol := Color(0.4, 0.75, 1.0) if held else Color(1.0, 0.25, 0.2)
+		draw_line(off + Vector2(e["x"], e["y"]) * TILE, cb, Color(ccol, 0.55), 9.0 - 2.5 * float(e["cr_t"]))
+		draw_arc(cb, 18.0 + 26.0 * float(e["cr_t"]) / World.CRUSH_T, 0.0, TAU, 24, ccol, 3.0)
+		_to(cb + Vector2(-70, -46), "TANK HOLDS" if held else "CRUSH!", 14, ccol, 140, 1)
+
+	# Spirit Totems (Shaman): pole + pulsing ring showing heal range
+	for t in world.totems:
+		var tc := off + Vector2(t["x"] * TILE, t["y"] * TILE)
+		var fade := clampf(float(t["t"]) / 1.5, 0.3, 1.0)
+		if t.get("kind", "") == "skel":
+			# Summoner skeleton: skull with green eyes (allies), hops while moving, lunges on hit
+			var bone := Color(0.92, 0.92, 0.82, fade)
+			var hop := absf(sin(world.time_s * 9.0 + float(t["x"]) * 2.0 + float(t["y"]) * 2.0)) * 2.0 + (4.0 if float(t.get("hit_t", 0.0)) > 0.0 else 0.0)
+			_circ(tc + Vector2(0, 9), 7.0, Color(0, 0, 0, 0.3))
+			var sk := tc - Vector2(0, 3.0 + hop)
+			_circ(sk, 9.5, Color(0, 0, 0, fade))
+			_rect(Rect2(sk + Vector2(-5, 5), Vector2(10, 7)), Color(0, 0, 0, fade))
+			_circ(sk, 8.0, bone)
+			_rect(Rect2(sk + Vector2(-3.5, 5), Vector2(7, 5)), bone)
+			for ex in [-3.0, 3.0]:
+				_circ(sk + Vector2(ex, 0), 2.6, Color(0.05, 0.1, 0.08, fade))
+				_circ(sk + Vector2(ex, 0), 1.4, Color(0.35, 1.0, 0.55, fade))
+			_rect(Rect2(tc + Vector2(-9, 13), Vector2(18.0 * clampf(float(t["t"]) / World.SKEL_LIFE, 0.0, 1.0), 2)), Color(0.35, 1.0, 0.55))
+			continue
+		draw_arc(tc, 2.0 * TILE, 0.0, TAU, 32, Color(0.4, 1.0, 0.7, 0.18 * fade), 2.0)
+		_rect(Rect2(tc - Vector2(5, 16), Vector2(10, 26)), Color(0, 0, 0, 0.85))
+		_rect(Rect2(tc - Vector2(3, 14), Vector2(6, 22)), Color(0.55, 0.35, 0.2))
+		_circ(tc - Vector2(0, 16), 6.0 + sin(world.time_s * 6.0) * 1.2, Color(0.4, 1.0, 0.75, fade))
+
+	# Players
+	for pid in world.players.keys():
+		var p: Dictionary = world.players[pid]
+		if not p["alive"]:
+			# Downed hero: grey marker + revive ring so allies know where to stand
+			var dc := off + Vector2(p["x"] * TILE, p["y"] * TILE)
+			_circ(dc, 11.0, Color(0.35, 0.35, 0.4))
+			draw_string(font, dc + Vector2(-5, 5), "+", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1.0, 0.4, 0.4))
+			var rv := clampf(float(p.get("rev_t", 0.0)) / 2.5, 0.0, 1.0)
+			draw_arc(dc, 1.3 * TILE, 0.0, TAU, 28, Color(0.4, 0.95, 0.55, 0.35), 1.5)
+			if rv > 0.0: draw_arc(dc, 16.0, -PI * 0.5, -PI * 0.5 + TAU * rv, 24, Color(0.4, 0.95, 0.55), 3.0)
+			continue
+		var c := off + Vector2(p["x"] * TILE, p["y"] * TILE)
+		var is_me: bool = (str(pid) == net.my_pid)
+		var base_col := Color(0.3, 0.65, 1.0) if is_me else (Color(0.75, 0.45, 0.95) if str(pid).begins_with("ai_") else Color(0.35, 0.9, 0.85))
+		var col := Color.WHITE if float(p.get("flash", 0.0)) > 0.0 else (Color(0.65, 0.9, 1.0) if float(p.get("dash_t", 0.0)) > 0.0 else base_col)
+		_circ(c + Vector2(0, 10), 11.0, Color(0, 0, 0, 0.38))
+		var moving := absf(float(p.get("ix", 0.0))) + absf(float(p.get("iy", 0.0))) > 0.1
+		if moving: c.y += -absf(sin(world.time_s * 11.0)) * 3.0
+		var wcd := float(World.WEAPONS[world.weapon_type(p)]["cd"])
+		if float(p.get("cd", 0.0)) > wcd - 0.12: c += Vector2(p["fx"], p["fy"]) * 5.0 # attack lunge
+		_circ(c, 14.0, Color(0, 0, 0, 0.85))
+		_circ(c, 12.0, col)
+		if float(p.get("doom_t", 0.0)) > 0.0:
+			draw_arc(c, 19.0, 0.0, TAU * clampf(float(p["doom_t"]) / World.DOOM_T, 0.05, 1.0), 20, UI_VIOLET, 4.0)
+			_to(c + Vector2(-40, -36), "HEAL ME", 11, UI_VIOLET, 80, 1)
+		if float(p.get("invuln", 0.0)) > 0.0:
+			draw_arc(c, 16.0, 0.0, TAU, 16, Color(0.45, 0.92, 1.0, 0.8), 2.0)
+		draw_line(c, c + Vector2(p["fx"], p["fy"]) * 15.0, Color.WHITE, 2.0)
+		draw_string(font, c + Vector2(-5, 5), "@" if is_me else "P", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color.BLACK)
+		_draw_hp(c - Vector2(12, 19), 24.0, float(p["hp"]) / maxf(1.0, float(p["max_hp"])))
+		if world.players.size() > 1:
+			draw_string(font, c + Vector2(-18, -23), "%s L%d" % [str(p["name"]).substr(0, 6), int(p["lv"])], HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.85, 0.92, 1.0))
+
+	# The Reaper is seen even through walls and fog
+	if world.reaper.get("on", false):
+		var gp := off + Vector2(world.reaper["x"], world.reaper["y"]) * TILE + Vector2(0, sin(world.time_s * 2.5) * 4.0)
+		_circ(gp, 34.0, Color(0.5, 0.0, 0.1, 0.25))
+		draw_colored_polygon(PackedVector2Array([gp + Vector2(0, -26), gp + Vector2(15, -8), gp + Vector2(19, 22), gp + Vector2(8, 15), gp + Vector2(0, 24), gp + Vector2(-8, 15), gp + Vector2(-19, 22), gp + Vector2(-15, -8)]), Color(0.02, 0.0, 0.03, 0.95))
+		_circ(gp + Vector2(-5, -9), 2.5, Color(1, 0.1, 0.1)); _circ(gp + Vector2(5, -9), 2.5, Color(1, 0.1, 0.1))
+		draw_line(gp + Vector2(19, -22), gp + Vector2(15, 24), Color(0.45, 0.38, 0.3), 2.5)
+		draw_arc(gp + Vector2(8, -16), 14.0, -PI * 0.95, -PI * 0.1, 10, Color(0.8, 0.82, 0.9), 3.0)
+
+	# Floating damage numbers & particles
+	for pt in particles:
+		var pc := off + Vector2(pt["x"] * TILE, pt["y"] * TILE)
+		var pcol: Color = pt["col"]; pcol.a = clampf(pt["t"] * 2.5, 0.0, 0.9)
+		_circ(pc, float(pt["sz"]), pcol)
+	for fl in world.floats:
+		var c := off + Vector2(fl["x"] * TILE, fl["y"] * TILE)
+		var col := Color(1.0, 0.9, 0.25) if fl["col"] == "crit" else (Color(0.35, 0.95, 0.55) if fl["col"] == "ok" else (Color(1.0, 0.35, 0.35) if fl["col"] == "err" else (Color(1.0, 0.85, 0.3) if fl["col"] == "gold" else Color.WHITE)))
+		var fsz := 14 + (4 if float(fl["t"]) > 0.68 else 0)
+		draw_string_outline(font, c, str(fl["txt"]), HORIZONTAL_ALIGNMENT_LEFT, -1, fsz, 4, Color(0, 0, 0, 0.8))
+		draw_string(font, c, str(fl["txt"]), HORIZONTAL_ALIGNMENT_LEFT, -1, fsz, col)
+
+	_draw_minimap(vs)
+	_draw_boss_bar(vs, font)
+	_draw_floor_banner(vs, font)
+	_draw_enemy_radar(vs, font)
+
+	_draw_hud(vs)
+
+	if talent_open: _draw_talents(vs, font)
+	if map_open: _draw_big_map(vs, font)
+	if inv_open: _draw_inventory(vs, font)
+	if _kp(KEY_TAB) or force_tab: _draw_tab_panel(vs, font)
+	if world.players.has(net.my_pid) and not world.players[net.my_pid]["alive"]:
+		if dead_rank == -1: dead_rank = net.submit_rank()
+		_draw_dead(vs, font)
+	else:
+		dead_rank = -1
+	if pause_open and not (world.players.has(net.my_pid) and not world.players[net.my_pid]["alive"]): _draw_pause(vs, font)
+
+# The map is one small image, repainted only around the heroes: cheap even on giant floors
+var _map_img: Image
+var _map_tex: ImageTexture
+var _map_key := ""
+var _map_t := 0.0
+func _map_px(x: int, y: int) -> void:
+	var col := Color(0, 0, 0, 0)
+	if world.is_tile_explored(x, y):
+		match world.grid[y][x]:
+			"#", "%": pass
+			"+": col = Color(0.6, 0.38, 0.18)
+			"&": col = Color(0.25, 0.9, 0.95)
+			"=": col = Color(0.75, 0.3, 0.1)
+			_: col = Color(0.30, 0.37, 0.48) if world.is_tile_visible(x, y) else Color(0.16, 0.19, 0.26)
+	_map_img.set_pixel(x, y, col)
+
+var _map_vis := -1
+func _update_map_tex() -> void:
+	var key := "%d/%d/%d/%d" % [world.map_rev, world.w, world.h, world.map_seed]
+	var now := Time.get_ticks_msec() / 1000.0
+	if key != _map_key or _map_img == null:
+		_map_key = key; _map_t = now
+		_map_img = Image.create(world.w, world.h, false, Image.FORMAT_RGBA8)
+		for y in world.h:
+			for x in world.w: _map_px(x, y)
+		_map_tex = ImageTexture.create_from_image(_map_img)
+	elif now - _map_t > 0.2 and _map_vis != world.vis_rev:
+		_map_t = now; _map_vis = world.vis_rev
+		for pid in world.players.keys():
+			var cx := int(world.players[pid]["x"]); var cy := int(world.players[pid]["y"])
+			for y in range(maxi(0, cy - 11), mini(world.h, cy + 12)):
+				for x in range(maxi(0, cx - 11), mini(world.w, cx + 12)): _map_px(x, y)
+		_map_tex.update(_map_img)
+
+# Markers shared by the minimap and the big map. view = part of the map shown, in tiles
+func _draw_map_marks(o: Vector2, view: Rect2, s: float, m: float) -> void:
+	var marks: Array = []
+	if world.is_tile_explored(int(world.stairs.x), int(world.stairs.y)):
+		marks.append([world.stairs, 2.2, Color(0.95, 0.8, 0.25) if world.stairs_unlocked() else Color(0.6, 0.6, 0.65)])
+	for it in world.items:
+		if it["k"] == "C" and world.is_tile_explored(int(it["x"]), int(it["y"])): marks.append([Vector2(it["x"], it["y"]), 1.6, Color(1.0, 0.85, 0.2)])
+		elif it["k"] == "B" and world.is_tile_explored(int(it["x"]), int(it["y"])): marks.append([Vector2(it["x"], it["y"]), 2.2, UI_VIOLET])
+	for po in world.portals:
+		if world.is_tile_explored(int(po[0]), int(po[1])): marks.append([Vector2(po[0], po[1]), 2.0, [Color(0.3, 0.8, 1.0), Color(1.0, 0.6, 0.2), Color(0.85, 0.4, 1.0)][int(po[2]) % 3]])
+	if world.reaper.get("on", false): marks.append([Vector2(world.reaper["x"], world.reaper["y"]), 3.0, Color.BLACK]); marks.append([Vector2(world.reaper["x"], world.reaper["y"]), 1.8, Color(1, 0, 0)])
+	for ru in world.runes:
+		if world.is_tile_explored(int(ru["x"]), int(ru["y"])): marks.append([Vector2(ru["x"], ru["y"]), 2.2, Color(0.35, 1.0, 0.85) if int(ru["st"]) == 2 else Color(0.5, 0.7, 1.0)])
+	if not world.trial.is_empty() and world.is_tile_explored(int(world.trial["x"]), int(world.trial["y"])):
+		marks.append([Vector2(world.trial["x"], world.trial["y"]), 2.0, Color(0.78, 0.5, 1.0)])
+	for e in world.enemies:
+		if world.is_tile_visible(int(e["x"]), int(e["y"])) or _radar_on(): marks.append([Vector2(e["x"], e["y"]), 1.6, Color(0.95, 0.25, 0.3)])
+	for pid in world.players.keys():
+		var p: Dictionary = world.players[pid]
+		marks.append([Vector2(p["x"], p["y"]), 2.2, Color(0.3, 0.75, 1.0) if pid == net.my_pid else (Color(0.35, 1.0, 0.55) if p["alive"] else Color(0.6, 0.6, 0.6))])
+	for k in marks:
+		if not view.has_point(k[0]): continue
+		var c: Vector2 = o + (k[0] - view.position) * s
+		var hs: float = k[1] * m
+		draw_rect(Rect2(c - Vector2(hs, hs), Vector2(hs, hs) * 2.0), k[2])
+
+func _draw_minimap(vs: Vector2) -> void:
+	_update_map_tex()
+	var s := 3.0
+	var view := Rect2(0, 0, minf(world.w, 60), minf(world.h, 42))
+	if world.players.has(net.my_pid):
+		var me: Dictionary = world.players[net.my_pid]
+		view.position = Vector2(clampf(floorf(me["x"] - view.size.x * 0.5), 0, world.w - view.size.x), clampf(floorf(me["y"] - view.size.y * 0.5), 0, world.h - view.size.y))
+	var sz := view.size * s
+	var o := Vector2(vs.x - sz.x - 12, 12)
+	draw_rect(Rect2(o - Vector2(4, 4), sz + Vector2(8, 8)), Color(0.03, 0.04, 0.07, 0.85))
+	draw_texture_rect_region(_map_tex, Rect2(o, sz), view)
+	_draw_map_marks(o, view, s, 1.0)
+
+func _draw_big_map(vs: Vector2, font: Font) -> void:
+	var s := minf((vs.x - 120.0) / maxf(1.0, float(world.w)), (vs.y - 140.0) / maxf(1.0, float(world.h)))
+	var mw := world.w * s; var mh := world.h * s
+	var ox := (vs.x - mw) * 0.5; var oy := (vs.y - mh) * 0.5
+	draw_rect(Rect2(Vector2(ox - 12, oy - 30), Vector2(mw + 24, mh + 44)), Color(0.03, 0.04, 0.07, 0.94))
+	draw_rect(Rect2(Vector2(ox - 12, oy - 30), Vector2(mw + 24, mh + 44)), Color(0.3, 0.45, 0.65), false, 2.0)
+	draw_string(font, Vector2(ox, oy - 10), "FLOOR %d MAP (%s) - Press M to close" % [world.floor_num, world.biome_name()], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.4, 0.82, 1.0))
+	_update_map_tex()
+	draw_texture_rect(_map_tex, Rect2(Vector2(ox, oy), Vector2(mw, mh)), false)
+	_draw_map_marks(Vector2(ox, oy), Rect2(0, 0, world.w, world.h), s, clampf(s * 0.35, 1.0, 2.2))
+
+func _rarity_col(r: String) -> Color:
+	match r:
+		"Uncommon": return Color(0.35, 0.90, 0.45)
+		"Rare": return Color(0.35, 0.65, 1.0)
+		"Epic": return Color(0.75, 0.40, 1.0)
+		"Legendary": return Color(1.0, 0.65, 0.15)
+		"Mythic": return Color(1.0, 0.25, 0.45)
+		"Ancient": return Color(1.0, 0.92, 0.35)
+	return Color(0.82, 0.84, 0.88)
+
+func _mods_text(it: Dictionary) -> String:
+	var parts: Array = []
+	var mods = it.get("mods", {})
+	if typeof(mods) != TYPE_DICTIONARY: return ""
+	var labels := {"crit": "+%d%% Crit", "ls": "+%d%% Lifesteal", "gold": "+%d%% Gold", "xp": "+%d%% XP", "spd": "+%d%% Speed", "thorns": "Thorns %d"}
+	for k in mods.keys():
+		parts.append(str(labels.get(k, k + " %d")) % int(mods[k]))
+	return ", ".join(parts)
+
+func _item_line(it: Dictionary) -> String:
+	var wt := (" " + str(it["wt"])) if it.has("wt") and not str(it["name"]).contains(str(it["wt"])) else ""
+	return "%s%s +%d" % [it.get("name", "?"), wt, int(it.get("v", 0))]
+
+# ---------- Graphics level: 0 auto, 1 high, 2 low ----------
+var gfx_mode := 0
+var _gfx_low := false   # what auto decided
+var _slow_t := 0.0
+var _ground: Node2D
+var _ground_key: Array = []
+var _ground_anim: Array = [] # [map pos, radius, speed, color] of the living tiles on screen
+var _gpal: Array = []
+var _dot: ImageTexture  # left half solid, right half a circle: shapes sharing it are drawn in one go
+
+func gfx_high() -> bool:
+	return gfx_mode == 1 or (gfx_mode == 0 and not _gfx_low)
+
+func _gfx_name() -> String:
+	return ["AUTO (%s)" % ("HIGH" if gfx_high() else "LOW"), "HIGH", "LOW"][gfx_mode]
+
+func _gfx_setup() -> void:
+	RenderingServer.set_default_clear_color(Color(0.03, 0.04, 0.06))
+	var img := Image.create(128, 64, false, Image.FORMAT_RGBA8)
+	for y in 64:
+		for x in 128:
+			var inside := x < 62 or Vector2(x - 95.5, y - 31.5).length() <= 31.5
+			img.set_pixel(x, y, Color.WHITE if inside and x != 62 and x != 63 else Color(1, 1, 1, 0))
+	_dot = ImageTexture.create_from_image(img)
+	_ground = Node2D.new(); _ground.show_behind_parent = true; _ground.visible = false
+	add_child(_ground)
+	_ground.draw.connect(_draw_ground)
+	var cf := ConfigFile.new()
+	if cf.load("user://settings.cfg") == OK:
+		gfx_mode = clampi(int(cf.get_value("video", "gfx", 0)), 0, 2)
+		vsync_on = bool(cf.get_value("video", "vsync", false))
+		var dk := int(cf.get_value("input", "door", KEY_R))
+		if dk in DOOR_KEYS: door_key = dk
+	_apply_gfx()
+
+func _apply_gfx() -> void:
+	var hi := gfx_high()
+	Engine.max_fps = 60 if hi else 30
+	Engine.physics_ticks_per_second = 60 if hi else 30
+	if not hi: particles.clear()
+	# Low paints 800x560 and lets the screen enlarge it: the weakest GPUs fill far fewer pixels
+	get_window().content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS if hi else Window.CONTENT_SCALE_MODE_VIEWPORT
+	_ground_key = []
+	queue_redraw()
+
+func _save_settings() -> void:
+	var cf := ConfigFile.new()
+	cf.set_value("video", "gfx", gfx_mode); cf.set_value("video", "vsync", vsync_on)
+	cf.set_value("input", "door", door_key)
+	cf.save("user://settings.cfg")
+
+func _cycle_gfx() -> void:
+	gfx_mode = (gfx_mode + 1) % 3
+	_gfx_low = false; _slow_t = 0.0
+	_apply_gfx(); _save_settings()
+
+# Auto: six seconds in a row under 40 FPS during play turn the low graphics on
+func _gfx_watch(dt: float) -> void:
+	if gfx_mode != 0 or _gfx_low or not get_window().has_focus(): return
+	_slow_t = _slow_t + dt if Engine.get_frames_per_second() < 40.0 else 0.0
+	if _slow_t > 6.0:
+		_gfx_low = true
+		world.log_line = "Slow PC found: low graphics on"
+		_apply_gfx()
+
+func _circ(c: Vector2, rad: float, col: Color) -> void:
+	draw_texture_rect_region(_dot, Rect2(c - Vector2(rad, rad), Vector2(rad, rad) * 2.0), Rect2(64, 0, 64, 64), col)
+
+func _rect(rc: Rect2, col: Color) -> void:
+	draw_texture_rect_region(_dot, rc, Rect2(8, 8, 40, 40), col)
+
+func _draw_ground() -> void:
+	_ground_anim.clear()
+	if _gpal.is_empty() or world.grid.is_empty(): return
+	var c := _ground; var pal := _gpal; var font := ThemeDB.fallback_font
+	var px_me := w_center().x; var py_me := w_center().y; var vis_rad := 5.0
+	if world.players.has(net.my_pid): vis_rad = float(world.players[net.my_pid]["vis"])
+	# Only the tiles on screen are visited, so the map size costs nothing
+	var half := get_viewport_rect().size * 0.5 / TILE
+	var tx0 := maxi(0, int(px_me - half.x) - 2); var tx1 := mini(world.w, int(px_me + half.x) + 3)
+	var ty0 := maxi(0, int(py_me - half.y) - 2); var ty1 := mini(world.grid.size(), int(py_me + half.y) + 3)
+	for y in range(ty0, ty1):
+		var row := world.grid[y]
+		for x in range(tx0, tx1):
+			if not world.is_tile_explored(x, y):
+				continue
+			var pos := Vector2(x * TILE, y * TILE)
+			var vis := world.is_tile_visible(x, y)
+			var dist := Vector2(x + 0.5 - px_me, y + 0.5 - py_me).length()
+			var light := clampf(1.15 - (dist / maxf(1.0, vis_rad + 1.5)) * 0.55, 0.55, 1.15) if vis else 0.34
+			var ch := row[x]
+			if ch == "#" or ch == "%":
+				var wtop: Color = pal[1] * light; wtop.a = 1.0
+				var wside: Color = pal[2] * light; wside.a = 1.0
+				c.draw_rect(Rect2(pos, Vector2(TILE, TILE)), wside)
+				c.draw_rect(Rect2(pos + Vector2(1, 1), Vector2(TILE - 2, TILE - 8)), wtop)
+			else:
+				var checker := 1.05 if (x + y) % 2 == 0 else 0.96
+				var fcol: Color = pal[0] * light * checker; fcol.a = 1.0
+				c.draw_rect(Rect2(pos, Vector2(TILE - 1, TILE - 1)), fcol)
+			if ch == "%" and vis:
+				# Cracked wall: a hint for the attentive player
+				var ck := Color(0, 0, 0, 0.45)
+				c.draw_polyline(PackedVector2Array([pos + Vector2(9, 3), pos + Vector2(16, 11), pos + Vector2(12, 18), pos + Vector2(21, 28)]), ck, 2.0)
+				c.draw_line(pos + Vector2(16, 11), pos + Vector2(26, 8), ck, 1.5)
+			if ch == ">":
+				var open := world.stairs_unlocked()
+				var scol := (Color(0.95, 0.80, 0.25) if open else Color(0.32, 0.34, 0.40)) * light
+				scol.a = 1.0
+				c.draw_rect(Rect2(pos + Vector2(5, 5), Vector2(TILE - 10, TILE - 10)), scol)
+				c.draw_rect(Rect2(pos + Vector2(9, 10), Vector2(TILE - 18, 4)), Color(0, 0, 0, 0.4))
+				c.draw_rect(Rect2(pos + Vector2(9, 17), Vector2(TILE - 18, 4)), Color(0, 0, 0, 0.4))
+				c.draw_string(font, pos + Vector2(12, 26), ">" if open else "X", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color.BLACK)
+			elif ch == "M":
+				c.draw_rect(Rect2(pos + Vector2(4, 4), Vector2(TILE - 8, TILE - 8)), Color(0.22, 0.78, 0.55))
+				c.draw_string(font, pos + Vector2(10, 24), "M", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color.BLACK)
+			elif ch == "+":
+				var dcol := Color(0.55, 0.34, 0.16) * light; dcol.a = 1.0
+				c.draw_rect(Rect2(pos + Vector2(3, 3), Vector2(TILE - 6, TILE - 6)), dcol)
+				c.draw_rect(Rect2(pos + Vector2(3, 3), Vector2(TILE - 6, TILE - 6)), Color(0.28, 0.16, 0.08), false, 2.0)
+				c.draw_circle(pos + Vector2(TILE - 10, TILE * 0.5), 2.5, Color(0.95, 0.82, 0.3))
+			elif ch == "/":
+				var ocol := Color(0.42, 0.26, 0.12) * light; ocol.a = 1.0
+				c.draw_rect(Rect2(pos + Vector2(2, 4), Vector2(6, TILE - 8)), ocol)
+			elif ch == "=":
+				var lp := 0.85 + sin(x * 0.7 + y) * 0.15
+				var lcol := Color(1.0, 0.38, 0.08) * light * lp; lcol.a = 1.0
+				c.draw_rect(Rect2(pos, Vector2(TILE - 1, TILE - 1)), lcol)
+				_ground_anim.append([pos + Vector2(TILE * 0.3, TILE * 0.6), 4.0, 3.0, Color(1.0, 0.85, 0.3, 0.6 * light)])
+			elif ch == "^" and vis:
+				c.draw_string(font, pos + Vector2(10, 25), "^", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(0.85, 0.35, 0.35))
+			elif ch == "&":
+				var pulse := 0.0
+				var sh_col := Color(0.25, 0.90, 0.95) * light; sh_col.a = 1.0
+				c.draw_circle(pos + Vector2(TILE * 0.5 - 1, TILE * 0.5 - 1), 10.0 + pulse, sh_col)
+				_ground_anim.append([pos + Vector2(TILE * 0.5, TILE * 0.5), 13.0, 4.5, Color(sh_col, 0.25)])
+				c.draw_string(font, pos + Vector2(11, 24), "&", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color.BLACK)
+			elif ch == "~":
+				var pulse := 0.0
+				var mcol := Color(0.30, 0.55, 1.0) * light; mcol.a = 1.0
+				c.draw_circle(pos + Vector2(TILE * 0.5 - 1, TILE * 0.5 - 1), 9.0 + pulse, mcol)
+				_ground_anim.append([pos + Vector2(TILE * 0.5, TILE * 0.5), 12.0, 3.8, Color(mcol, 0.25)])
+				c.draw_string(font, pos + Vector2(11, 24), "~", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color.WHITE)
+
+
+func w_center() -> Vector2:
+	if not world.players.has(net.my_pid): return Vector2(10, 7)
+	return Vector2(floor(world.players[net.my_pid]["x"]) + 0.5, floor(world.players[net.my_pid]["y"]) + 0.5)
+
+# ---------- UI kit: cheap boxes, bars and buttons shared by every screen ----------
+const UI_BG := Color(0.055, 0.07, 0.11, 0.95)
+const UI_CARD := Color(0.10, 0.125, 0.18, 0.96)
+const UI_HOVER := Color(0.16, 0.22, 0.33, 0.98)
+const UI_LINE := Color(0.24, 0.31, 0.44)
+const UI_TEXT := Color(0.93, 0.95, 0.98)
+const UI_DIM := Color(0.62, 0.69, 0.80)
+const UI_BLUE := Color(0.40, 0.78, 1.0)
+const UI_GOLD := Color(1.0, 0.82, 0.32)
+const UI_GREEN := Color(0.40, 0.92, 0.55)
+const UI_RED := Color(1.0, 0.40, 0.42)
+const UI_VIOLET := Color(0.68, 0.45, 1.0)
+const CLS_COL := {
+	"Warrior": Color(0.90, 0.42, 0.32), "Rogue": Color(0.72, 0.80, 0.40), "Mage": Color(0.45, 0.58, 1.0), "Paladin": Color(1.0, 0.82, 0.40),
+	"Ranger": Color(0.40, 0.82, 0.45), "Shaman": Color(0.30, 0.82, 0.80), "Summoner": Color(0.72, 0.48, 0.95), "Cleric": Color(0.96, 0.94, 0.80)
+}
+var _btns: Array = []   # [Rect2, Callable] of the last drawn frame: click areas always match the drawing
+var _hover := -1
+var _boxes := {}        # StyleBoxFlat cache
+
+func _box(r: Rect2, bg: Color, line := Color(0, 0, 0, 0), rad := 6, bw := 1) -> void:
+	var key := hash([bg, line, rad, bw])
+	if not _boxes.has(key):
+		if _boxes.size() > 80: _boxes.clear()
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = bg; sb.set_corner_radius_all(rad); sb.corner_detail = 3; sb.anti_aliasing = false
+		if line.a > 0.0:
+			sb.border_color = line; sb.set_border_width_all(bw)
+		_boxes[key] = sb
+	draw_style_box(_boxes[key], r)
+
+# Text at baseline p. al: 0 left, 1 center, 2 right (inside width w)
+func _t(p: Vector2, s: String, size := 13, col := UI_TEXT, w := -1.0, al := 0) -> void:
+	draw_string(ThemeDB.fallback_font, p, s, [HORIZONTAL_ALIGNMENT_LEFT, HORIZONTAL_ALIGNMENT_CENTER, HORIZONTAL_ALIGNMENT_RIGHT][al], w, size, col)
+
+func _to(p: Vector2, s: String, size := 13, col := UI_TEXT, w := -1.0, al := 0) -> void:
+	draw_string_outline(ThemeDB.fallback_font, p, s, [HORIZONTAL_ALIGNMENT_LEFT, HORIZONTAL_ALIGNMENT_CENTER, HORIZONTAL_ALIGNMENT_RIGHT][al], w, size, 4, Color(0, 0, 0, 0.85 * col.a))
+	_t(p, s, size, col, w, al)
+
+func _bar(r: Rect2, ratio: float, col: Color, label := "") -> void:
+	draw_rect(r, Color(0, 0, 0, 0.65))
+	var f := Rect2(r.position + Vector2(1, 1), Vector2((r.size.x - 2.0) * clampf(ratio, 0.0, 1.0), r.size.y - 2.0))
+	draw_rect(f, col)
+	if r.size.y >= 8.0: draw_rect(Rect2(f.position, Vector2(f.size.x, f.size.y * 0.4)), Color(1, 1, 1, 0.18))
+	if label != "": _to(Vector2(r.position.x, r.position.y + r.size.y * 0.5 + 4.0), label, 11, UI_TEXT, r.size.x, 1)
+
+func _btn(r: Rect2, act: Callable, sel := false, accent := UI_BLUE) -> bool:
+	_btns.append([r, act])
+	var hov := r.has_point(get_local_mouse_position())
+	_box(r, UI_HOVER if hov or sel else UI_CARD, accent if hov or sel else UI_LINE, 6, 2 if hov or sel else 1)
+	return hov
+
+func _btn_text(r: Rect2, key: String, label: String, act: Callable, sel := false, accent := UI_BLUE, extra := "") -> void:
+	_btn(r, act, sel, accent)
+	var my := r.position.y + r.size.y * 0.5 + 5.0
+	_key(Vector2(r.position.x + 10, r.position.y + r.size.y * 0.5 - 9), key)
+	_t(Vector2(r.position.x + 52, my), label, 15, UI_TEXT)
+	if extra != "": _t(Vector2(r.position.x, my), extra, 12, UI_DIM, r.size.x - 14, 2)
+
+# A little keyboard key
+func _key(p: Vector2, k: String, w := 32.0) -> void:
+	_box(Rect2(p, Vector2(w, 18)), Color(0.03, 0.04, 0.07, 0.95), UI_LINE, 4)
+	_t(p + Vector2(0, 13), k, 11, UI_GOLD, w, 1)
+
+func _panel(r: Rect2, title: String, accent := UI_BLUE, dim := 0.0) -> void:
+	if dim > 0.0: draw_rect(get_viewport_rect(), Color(0, 0, 0, dim))
+	_box(r, UI_BG, UI_LINE, 10, 2)
+	_box(Rect2(r.position + Vector2(16, 14), Vector2(4, 22)), accent, Color(0, 0, 0, 0), 2)
+	_t(r.position + Vector2(28, 32), title, 19, accent)
+
+func _click(mp: Vector2) -> bool:
+	for i in range(_btns.size() - 1, -1, -1):
+		if _btns[i][0].has_point(mp):
+			_btns[i][1].call(); queue_redraw()
+			return true
+	return false
+
+func _hover_at(mp: Vector2) -> void:
+	var h := -1
+	for i in _btns.size():
+		if _btns[i][0].has_point(mp): h = i
+	if h != _hover:
+		_hover = h; queue_redraw()
+
+func _role_col(cls: String) -> Color:
+	match World.ROLES.get(cls, "DAMAGE"):
+		"TANK": return Color(0.45, 0.7, 1.0)
+		"HEALER", "SUPPORT": return UI_GREEN
+	return UI_RED
+
+func _short(n: int) -> String:
+	if n >= 1000000: return "%.1fM" % (n / 1000000.0)
+	if n >= 10000: return "%.1fk" % (n / 1000.0)
+	return str(n)
+
+func _hp_col(r: float) -> Color:
+	return Color(0.22, 0.75, 0.36) if r > 0.5 else (Color(0.90, 0.62, 0.15) if r > 0.25 else Color(0.90, 0.22, 0.24))
+
+# ---------- HUD ----------
+var force_tab := false
+func _overlay_open() -> bool:
+	return pause_open or inv_open or map_open or talent_open or _kp(KEY_TAB)
+
+func _draw_hud(vs: Vector2) -> void:
+	if not world.players.has(net.my_pid): return
+	var me: Dictionary = world.players[net.my_pid]
+	_draw_hero_card(me)
+	_draw_party()
+	_draw_objective(vs, me)
+	if _overlay_open() or not me["alive"]: return
+	if world.is_safe: _draw_shop(vs, me)
+	_draw_action_bar(vs, me)
+	# Door prompt over the hero
+	if me["alive"]:
+		var dq := world.door_near(me)
+		if dq.x >= 0:
+			var txt := "%s  %s door" % [OS.get_keycode_string(door_key), "Open" if world._tile(dq.x, dq.y) == "+" else "Close"]
+			var bw := ThemeDB.fallback_font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 18.0
+			var bp := Vector2(vs.x * 0.5 - bw * 0.5, vs.y * 0.5 - 52)
+			_box(Rect2(bp, Vector2(bw, 20)), Color(0.04, 0.05, 0.08, 0.85), UI_GOLD, 8)
+			_t(bp + Vector2(0, 15), txt, 12, UI_GOLD, bw, 1)
+	if world.log_line != "":
+		_to(Vector2(10, vs.y - (164 if world.is_safe else 66)), world.log_line, 13, Color(0.86, 0.90, 0.96, 0.95), vs.x - 20, 1)
+	if upd.state == Updater.State.NEEDED:
+		_to(Vector2(10, 18), "MicroRPG %s is out. It installs from the main menu." % upd.new_version(), 12, UI_GOLD, vs.x - 20, 1)
+
+func _draw_hero_card(me: Dictionary) -> void:
+	var col: Color = CLS_COL.get(me["cls"], UI_BLUE)
+	_box(Rect2(8, 8, 250, 74), Color(0.04, 0.05, 0.08, 0.82), UI_LINE, 8)
+	_box(Rect2(14, 14, 34, 34), col.darkened(0.45), col, 6, 2)
+	_t(Vector2(14, 38), str(me["cls"]).substr(0, 1), 20, UI_TEXT, 34, 1)
+	_t(Vector2(14, 64), "LV", 9, UI_DIM, 34, 1)
+	_t(Vector2(14, 76), str(int(me["lv"])), 13, UI_GOLD, 34, 1)
+	var hp_r := float(me["hp"]) / maxf(1.0, float(me["max_hp"]))
+	var hc := _hp_col(hp_r)
+	if hp_r <= 0.25: hc = hc.lightened(0.25 + sin(world.time_s * 8.0) * 0.25)
+	_bar(Rect2(54, 14, 198, 18), hp_r, hc, "%s / %s" % [_short(int(me["hp"])), _short(int(me["max_hp"]))])
+	_bar(Rect2(54, 35, 198, 13), float(me["mp"]) / maxf(1.0, float(me["max_mp"])), Color(0.22, 0.48, 0.95), "%d / %d" % [int(me["mp"]), int(me["max_mp"])])
+	_bar(Rect2(54, 51, 198, 5), float(me["xp"]) / maxf(1.0, float(world.xp_for_next(me["lv"]))), UI_GOLD)
+	_t(Vector2(54, 74), "ATK %s   DEF %s" % [_short(int(me["atk"])), _short(int(me["def"]))], 12, UI_DIM)
+	_t(Vector2(54, 74), "%s G" % _short(int(me["gold"])), 12, UI_GOLD, 196, 2)
+	# Status badges
+	var x := 8.0
+	for b in [["POISON", float(me.get("poison_t", 0.0)) > 0.0, Color(0.45, 0.85, 0.30)], ["DOOMED", float(me.get("doom_t", 0.0)) > 0.0, UI_VIOLET], ["SLOW", float(me.get("slow_t", 0.0)) > 0.0, Color(0.45, 0.70, 1.0)], ["COMBO x%d" % int(me.get("combo", 0)), int(me.get("combo", 0)) >= 2, Color(1.0, 0.62, 0.25)], ["T  %d TALENTS" % int(me.get("tp", 0)), int(me.get("tp", 0)) > 0, UI_GOLD]]:
+		if not b[1]: continue
+		var bw := 16.0 + str(b[0]).length() * 7.0
+		_box(Rect2(x, 86, bw, 18), Color(0.04, 0.05, 0.08, 0.85), b[2], 8)
+		_t(Vector2(x, 99), b[0], 10, b[2], bw, 1)
+		x += bw + 4.0
+
+# Allies at a glance: the healer's most important window
+func _draw_party() -> void:
+	var y := 110.0
+	# Deep floors: warn when the living party has no tank or no healer
+	if world.floor_num >= 100 and not world.is_safe:
+		var has := {}
+		for pid in world.players.keys():
+			var q: Dictionary = world.players[pid]
+			if q["alive"]: has[str(World.ROLES.get(q["cls"], "DAMAGE"))] = true
+		var cx := 8.0
+		for need in [["TANK", "NO TANK"], ["HEALER", "NO HEALER"]]:
+			if has.has(need[0]) or (need[0] == "HEALER" and has.has("SUPPORT")): continue
+			_box(Rect2(cx, 87, 76, 17), Color(0.15, 0.0, 0.02, 0.85), UI_RED, 8)
+			_t(Vector2(cx, 100), need[1], 10, UI_RED, 76, 1)
+			cx += 82.0
+	for pid in world.players.keys():
+		if str(pid) == net.my_pid: continue
+		var p: Dictionary = world.players[pid]
+		var alive: bool = p["alive"]
+		var r := float(p["hp"]) / maxf(1.0, float(p["max_hp"]))
+		var doomed: bool = alive and float(p.get("doom_t", 0.0)) > 0.0
+		var warn: bool = not alive or r <= 0.35
+		_box(Rect2(8, y, 158, 34), Color(0.04, 0.05, 0.08, 0.80), UI_VIOLET if doomed else (UI_RED if warn else UI_LINE), 6, 2 if doomed else 1)
+		draw_rect(Rect2(8, y + 4, 4, 26), CLS_COL.get(p["cls"], UI_BLUE))
+		_t(Vector2(18, y + 14), "%s  %d" % [str(p["name"]).substr(0, 9), int(p["lv"])], 11, UI_TEXT if alive else UI_DIM)
+		_t(Vector2(18, y + 14), str(World.ROLES.get(p["cls"], "DAMAGE")), 9, _role_col(p["cls"]), 142, 2)
+		if alive:
+			_bar(Rect2(18, y + 18, 142, 11), r, UI_VIOLET if doomed else _hp_col(r), "HEAL!  %s" % _short(int(p["hp"])) if doomed else _short(int(p["hp"])))
+		else:
+			_bar(Rect2(18, y + 18, 142, 11), float(p.get("rev_t", 0.0)) / 2.5, UI_GREEN, "DOWN! stand close")
+		y += 38.0
+
+func _compass(d: Vector2) -> String:
+	return ("S" if d.y > 1.5 else ("N" if d.y < -1.5 else "")) + ("E" if d.x > 1.5 else ("W" if d.x < -1.5 else ""))
+
+const MUT_SHORT := {"Darkness": "less sight", "Swarm": "many weak foes", "Gold Rush": "2x gold", "Frenzy": "fast foes", "Cursed": "no regen, more loot", "Brittle": "potions heal half", "Ironhide": "foes +50% HP"}
+func _draw_objective(vs: Vector2, me: Dictionary) -> void:
+	var x0 := 264.0
+	var wd := minf(vs.x - 12.0 - minf(world.w, 60) * 3.0 - 10.0 - x0, 420.0)
+	_box(Rect2(x0, 8, wd, 44), Color(0.04, 0.05, 0.08, 0.80), UI_LINE, 8)
+	var title := "FLOOR %d   %s" % [world.floor_num, world.biome_name()]
+	_t(Vector2(x0 + 8, 25), title, 13, UI_TEXT, wd - 16, 1)
+	var mw := 0.0
+	if world.mutator != "":
+		var mt: String = world.mutator.to_upper() + "  " + str(MUT_SHORT.get(world.mutator, ""))
+		mw = ThemeDB.fallback_font.get_string_size(mt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 16.0
+		_box(Rect2(x0, 56, mw, 17), Color(0.04, 0.05, 0.08, 0.85), Color(1.0, 0.65, 0.3), 8)
+		_t(Vector2(x0, 69), mt, 10, Color(1.0, 0.65, 0.3), mw, 1)
+	# Hint that this floor hides a party shrine behind a cracked wall
+	for it in world.items:
+		if it["k"] == "B":
+			var sx := x0 + (mw + 6.0 if mw > 0.0 else 0.0)
+			_box(Rect2(sx, 56, 112, 17), Color(0.06, 0.03, 0.12, 0.85), UI_VIOLET, 8)
+			_t(Vector2(sx, 69), "SHRINE HIDDEN", 10, UI_VIOLET, 112, 1)
+			break
+	if not world.reaper.is_empty() and float(world.reaper["left"]) < 90.0:
+		var rt := "THE REAPER HUNTS YOU" if world.reaper["on"] else "REAPER IN %d s" % int(world.reaper["left"])
+		_box(Rect2(x0 + wd - 170, 56, 170, 17), Color(0.15, 0.0, 0.02, 0.9), UI_RED, 8)
+		_t(Vector2(x0 + wd - 170, 69), rt, 11, UI_RED, 170, 1)
+	var obj := ""; var col := UI_DIM
+	if world.is_safe:
+		obj = "Sanctuary"; col = UI_GREEN
+	elif world.trial_active():
+		obj = "Trial wave %d/%d, %d left" % [world.trial["wave"], World.TRIAL_WAVES, world.enemies.size()]; col = UI_VIOLET
+	elif world.stairs_unlocked():
+		obj = "Stairs open"; col = UI_GREEN
+	elif world.boss_alive() and world.enemies_left() <= 1:
+		obj = "Defeat the boss"; col = UI_RED
+	else:
+		obj = "Defeat %d more" % world.enemies_left()
+	var left := world.runes_left()
+	if left > 0 and not world.trial_active() and world.enemies_left() > 0:
+		obj += ", %d/%d runes" % [world.runes.size() - left, world.runes.size()]
+	elif left > 0 and not world.trial_active():
+		# Nothing else to do: point at the closest rune still dark
+		var bd := Vector2.ZERO; var bl := INF
+		for ru in world.runes:
+			var rd := Vector2(ru["x"] - float(me["x"]), ru["y"] - float(me["y"]))
+			if int(ru["st"]) < 2 and rd.length() < bl: bl = rd.length(); bd = rd
+		obj = "Light the runes %d/%d   %s %dm" % [world.runes.size() - left, world.runes.size(), _compass(bd), int(bl)]; col = UI_BLUE
+	if left == 0 and world.is_tile_explored(int(world.stairs.x), int(world.stairs.y)):
+		var dir := _compass(Vector2(world.stairs.x - float(me["x"]), world.stairs.y - float(me["y"])))
+		obj += "   Exit " + (dir if dir != "" else "here")
+	_t(Vector2(x0 + 8, 44), obj, 13, col, wd - 16, 1)
+
+# One ability slot: icon, key and a shade that shrinks with the cooldown
+func _slot(p: Vector2, key: String, kind: String, col: Color, ratio: float, ok: bool, note := "") -> void:
+	var r := Rect2(p, Vector2(46, 46))
+	var ready := ok and ratio <= 0.0
+	_box(r, Color(0.05, 0.06, 0.10, 0.88), col if ready else UI_LINE, 8, 2 if ready else 1)
+	var c := p + Vector2(23, 22); var ic := col if ready else Color(0.45, 0.48, 0.55)
+	match kind:
+		"skill":
+			for i in 4:
+				var a := Vector2.from_angle(i * PI / 4.0)
+				draw_line(c - a * (11.0 if i % 2 == 0 else 7.0), c + a * (11.0 if i % 2 == 0 else 7.0), ic, 2.5)
+		"dash":
+			for dx in [-8.0, 2.0]:
+				draw_polyline(PackedVector2Array([c + Vector2(dx, -8), c + Vector2(dx + 7, 0), c + Vector2(dx, 8)]), ic, 3.0)
+		"pot":
+			draw_circle(c + Vector2(0, 4), 9.0, ic)
+			draw_rect(Rect2(c + Vector2(-3, -12), Vector2(6, 9)), ic.lightened(0.3))
+		"ult":
+			draw_colored_polygon(PackedVector2Array([c + Vector2(0, -13), c + Vector2(10, 0), c + Vector2(0, 13), c + Vector2(-10, 0)]), ic)
+		"bag":
+			draw_rect(Rect2(c + Vector2(-9, -4), Vector2(18, 14)), ic)
+			draw_arc(c + Vector2(0, -4), 6.0, PI, TAU, 8, ic, 2.0)
+		"map":
+			draw_rect(Rect2(c + Vector2(-10, -8), Vector2(20, 16)), ic, false, 2.0)
+			draw_line(c + Vector2(-3, -8), c + Vector2(-3, 8), ic, 1.5); draw_line(c + Vector2(4, -8), c + Vector2(4, 8), ic, 1.5)
+	if ratio > 0.0:
+		var h := 44.0 * clampf(ratio, 0.0, 1.0)
+		draw_rect(Rect2(p + Vector2(1, 1 + 44.0 - h), Vector2(44, h)), Color(0, 0, 0, 0.6))
+	if note != "": _to(p + Vector2(0, 14), note, 11, UI_TEXT, 43, 2)
+	_to(p + Vector2(0, 43), key, 10, UI_GOLD, 46, 1)
+
+func _draw_action_bar(vs: Vector2, me: Dictionary) -> void:
+	var y := vs.y - 54.0; var x := vs.x * 0.5 - 151.0
+	var cost := int(World.CLASSES[me["cls"]]["mp_cost"])
+	_slot(Vector2(x, y), "E", "skill", UI_BLUE, float(me.get("skill_cd", 0.0)) / 2.8, float(me["mp"]) >= cost, "%d" % cost)
+	_slot(Vector2(x + 51, y), "SHIFT", "dash", Color(0.55, 0.9, 1.0), float(me.get("dash_cd", 0.0)) / 1.4, true)
+	_slot(Vector2(x + 102, y), "Q", "pot", Color(0.95, 0.30, 0.40), 0.0, int(me["pot"]) > 0, "x%d" % int(me["pot"]))
+	var ur := clampf(float(me.get("ult", 0)) / float(World.ULT_MAX), 0.0, 1.0)
+	_slot(Vector2(x + 153, y), "F", "ult", UI_GOLD if ur >= 1.0 else UI_VIOLET, 1.0 - ur, true, "" if ur >= 1.0 else "%d%%" % int(ur * 100.0))
+	if ur >= 1.0:
+		draw_arc(Vector2(x + 176, y + 23), 25.0 + sin(world.time_s * 6.0) * 2.0, 0.0, TAU, 20, Color(1.0, 0.82, 0.32, 0.7), 2.0)
+	_slot(Vector2(x + 205, y), "I", "bag", Color(0.80, 0.65, 0.45), 0.0, true, "%d" % me["inv"].size())
+	_slot(Vector2(x + 256, y), "M", "map", Color(0.65, 0.80, 0.65), 0.0, true)
+	_to(Vector2(vs.x - 170, vs.y - 12), "TAB info   H help   ESC menu", 11, UI_DIM, 160, 2)
+
+func _draw_shop(vs: Vector2, me: Dictionary) -> void:
+	var goods := [["Weapon", "+2 attack"], ["Vitality", "+6 life"], ["Armor", "+1 defense"], ["Boots", "speed, sight"], ["Potion", "+1 potion"]]
+	var cnt := 6 if world.floor_num >= 100 else 5
+	if cnt == 6: goods.append(["ASCEND", "start over"])
+	var cw := 116.0
+	var x := vs.x * 0.5 - cnt * cw * 0.5 + 3.0; var y := vs.y - 150.0
+	for i in cnt:
+		var r := Rect2(x + i * cw, y, cw - 6.0, 82)
+		var cost := world.shop_cost(net.my_pid, i + 1) if i < 5 else 0
+		var can := int(me["gold"]) >= cost
+		_btn(r, net.send_buy.bind(i + 1), false, UI_GOLD)
+		_key(r.position + Vector2(8, 8), str(i + 1), 20)
+		_t(r.position + Vector2(34, 22), goods[i][0], 13, UI_TEXT)
+		_t(r.position + Vector2(10, 48), goods[i][1], 12, UI_GREEN)
+		_t(r.position + Vector2(10, 70), "%s G" % _short(cost) if i < 5 else "forever +15%", 13, UI_GOLD if can else UI_RED)
+
+# ---------- Screens ----------
+func _menu_back(vs: Vector2) -> void:
+	# A quiet dungeon wall behind the menus (static, about 60 rects)
+	var bw := 80.0
+	for j in int(vs.y / 48.0) + 1:
+		for i in range(-1, int(vs.x / bw) + 1):
+			var k := float((i * 7 + j * 13) % 5) * 0.005
+			draw_rect(Rect2(i * bw + (40.0 if j % 2 == 0 else 0.0), j * 48.0, bw - 2.0, 46.0), Color(0.045 + k, 0.055 + k, 0.08 + k))
+
+func _draw_menu(vs: Vector2, _font: Font) -> void:
+	_menu_back(vs)
+	var r := Rect2(vs * 0.5 - Vector2(210, 262), Vector2(420, 524))
+	_box(r, UI_BG, UI_LINE, 10, 2)
+	var x := r.position.x
+	_t(Vector2(x, r.position.y + 54), "MICRO RPG", 40, UI_BLUE, 420, 1)
+	_t(Vector2(x, r.position.y + 78), "An endless dungeon. How deep can you go?", 13, UI_DIM, 420, 1)
+	var opts := [["Play Solo", "3 save slots"], ["Host Game", "up to 6 heroes"], ["Join Game", "type the host IP"], ["Ranking", "top 10"], ["Help", "controls"], ["VSync", "ON" if vsync_on else "OFF"], ["Graphics", _gfx_name()], ["Door key", OS.get_keycode_string(door_key)]]
+	for i in opts.size():
+		_btn_text(Rect2(x + 30, r.position.y + 96 + i * 46, 360, 40), str(i + 1), opts[i][0], _menu_click.bind(i), i == menu_idx, UI_BLUE, opts[i][1])
+	_t(Vector2(x, r.end.y - 18), "Mouse, arrows + Enter or keys 1 to 8", 11, UI_DIM, 420, 1)
+	var vline := _version_text()
+	if upd.state == Updater.State.CURRENT and upd.note == "": vline += ", up to date"
+	_t(Vector2(0, vs.y - 10), vline, 11, UI_DIM, vs.x - 10, 2)
+	if upd.note != "": _t(Vector2(10, vs.y - 10), upd.note, 11, UI_GOLD, vs.x - 160)
+
+func _menu_click(i: int) -> void:
+	menu_idx = i; _exec_menu(i)
+
+static func _size_text(n: int) -> String:
+	if n >= 1048576: return "%.1f MB" % (n / 1048576.0)
+	return "%d KB" % maxi(1, int(ceil(n / 1024.0)))
+
+# Shown instead of the main menu while Updater.blocks_play(): no run can start
+# until the update is installed. Keys: U / Enter update, Q / ESC quit.
+func _draw_update(vs: Vector2) -> void:
+	_menu_back(vs)
+	var S := Updater.State
+	var r := Rect2(vs * 0.5 - Vector2(240, 180), Vector2(480, 360))
+	var title := "UPDATE REQUIRED"
+	if upd.state == S.CHECKING: title = "CHECKING FOR UPDATES"
+	elif upd.state == S.FAILED: title = "UPDATE FAILED"
+	_panel(r, title, UI_RED if upd.state == S.FAILED else UI_GOLD)
+	var x := r.position.x + 28; var w := r.size.x - 56; var y := r.position.y + 72
+	var font := ThemeDB.fallback_font
+	if upd.state == S.CHECKING:
+		_t(Vector2(x, y + 10), "Asking GitHub and GitLab for the newest version.", 14, UI_TEXT, w)
+		_t(Vector2(x, y + 34), "This takes a second.", 13, UI_DIM, w)
+		_btn_text(Rect2(x, r.end.y - 62, w, 40), "Q", "Quit", get_tree().quit, false, UI_RED)
+	elif upd.state in [S.NEEDED, S.FAILED]:
+		_t(Vector2(x, y), "MicroRPG %s is out. You have %s." % [upd.new_version(), upd.current_version()], 16, UI_TEXT, w)
+		_t(Vector2(x, y + 22), "Update to keep playing and to join friends.", 13, UI_DIM, w)
+		var what := "Small code update" if upd.kind == "pack" else "New game build"
+		var size := upd.download_size()
+		_t(Vector2(x, y + 44), what + (", " + _size_text(size) if size > 0 else ""), 13, UI_BLUE, w)
+		var ny := y + 74.0
+		if upd.state == S.FAILED:
+			draw_multiline_string(font, Vector2(x, ny), upd.error, HORIZONTAL_ALIGNMENT_LEFT, w, 13, 4, UI_RED)
+		else:
+			var notes: Variant = upd.manifest.get("notes", [])
+			if notes is Array:
+				for i in mini(notes.size(), 4):
+					draw_multiline_string(font, Vector2(x, ny), "* " + str(notes[i]), HORIZONTAL_ALIGNMENT_LEFT, w, 13, 2, UI_TEXT)
+					ny += 20.0 * mini(2, 1 + int(font.get_string_size(str(notes[i]), HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x / w))
+		var bw := (w - 12.0) * 0.5
+		_btn_text(Rect2(x, r.end.y - 62, bw, 40), "U", "Try again" if upd.state == S.FAILED else "Update now", upd.install, true, UI_GREEN)
+		_btn_text(Rect2(x + bw + 12, r.end.y - 62, bw, 40), "Q", "Quit", get_tree().quit, false, UI_RED)
+	elif upd.state == S.DOWNLOADING:
+		_t(Vector2(x, y + 10), "Downloading MicroRPG %s from %s" % [upd.new_version(), upd.from_name], 14, UI_TEXT, w)
+		var ratio := float(upd.done_bytes) / float(upd.total_bytes) if upd.total_bytes > 0 else 0.0
+		var lbl := _size_text(upd.done_bytes) + (" of " + _size_text(upd.total_bytes) if upd.total_bytes > 0 else "")
+		_bar(Rect2(x, y + 34, w, 20), ratio, UI_GREEN, lbl)
+		_t(Vector2(x, y + 82), "The file is checked (SHA-256) before it is used.", 12, UI_DIM, w)
+	elif upd.state == S.INSTALLING:
+		_t(Vector2(x, y + 10), "Installing the new build.", 15, UI_TEXT, w)
+		_t(Vector2(x, y + 34), "Type your password in the system prompt.", 13, UI_GOLD, w)
+	elif upd.state == S.RESTARTING:
+		_t(Vector2(x, y + 10), "Update installed. Restarting MicroRPG.", 15, UI_GREEN, w)
+	_t(Vector2(0, vs.y - 10), _version_text(), 11, UI_DIM, vs.x - 10, 2)
+
+func _draw_slots(vs: Vector2, _font: Font) -> void:
+	_menu_back(vs)
+	var r := Rect2(vs * 0.5 - Vector2(230, 160), Vector2(460, 320))
+	_panel(r, "CHOOSE A SAVE")
+	for s in range(1, 4):
+		var meta := SaveMgr.get_slot_meta(s)
+		var b := Rect2(r.position.x + 20, r.position.y + 52 + (s - 1) * 72, 420, 64)
+		_btn(b, _pick_slot.bind(s))
+		_key(b.position + Vector2(12, 23), str(s))
+		if meta.is_empty():
+			_t(b.position + Vector2(58, 37), "New adventure", 16, UI_DIM)
+		else:
+			_t(b.position + Vector2(58, 28), "%s   LV %d" % [meta["cls"], int(meta["lv"])], 16, CLS_COL.get(meta["cls"], UI_TEXT))
+			_t(b.position + Vector2(58, 49), "Floor %d, %s" % [int(meta["floor"]), meta["biome"]], 13, UI_TEXT)
+			_t(b.position + Vector2(0, 28), "%s G" % _short(int(meta["gold"])), 14, UI_GOLD, 404, 2)
+	_t(Vector2(r.position.x, r.end.y - 18), "Shift + 1, 2, 3 deletes a save   |   ESC back", 12, UI_DIM, 460, 1)
+
+func _draw_class_select(vs: Vector2, _font: Font) -> void:
+	_menu_back(vs)
+	var r := Rect2(vs * 0.5 - Vector2(386, 266), Vector2(772, 532))
+	_panel(r, "CHOOSE YOUR CLASS")
+	for i in CLASS_LIST.size():
+		var cname: String = CLASS_LIST[i]
+		var c: Dictionary = World.CLASSES[cname]
+		var b := Rect2(r.position.x + 16 + (i % 2) * 374, r.position.y + 48 + int(i / 2) * 113, 366, 106)
+		var col: Color = CLS_COL[cname]
+		_btn(b, _start_with_class.bind(cname), false, col)
+		_box(Rect2(b.position + Vector2(10, 10), Vector2(44, 44)), col.darkened(0.45), col, 8, 2)
+		_t(b.position + Vector2(10, 41), cname.substr(0, 1), 26, UI_TEXT, 44, 1)
+		_key(b.position + Vector2(16, 70), str(i + 1))
+		_t(b.position + Vector2(66, 27), cname, 17, col)
+		_t(b.position + Vector2(0, 26), "%s, %s" % [World.ROLES.get(cname, "DAMAGE"), "ranged" if c["ranged"] else "melee"], 11, _role_col(cname), 354, 2)
+		_t(b.position + Vector2(66, 47), "E  %s" % c["skill"], 12, UI_BLUE)
+		_t(b.position + Vector2(206, 47), "F  %s" % World.ULTS[cname], 12, UI_GOLD)
+		var st := [["Life", c["hp"] / 24.0, Color(0.25, 0.75, 0.38)], ["Mana", c["mp"] / 26.0, Color(0.25, 0.50, 0.95)], ["Attack", c["atk"] / 4.0, Color(0.92, 0.40, 0.35)], ["Defense", c["def"] / 2.0, Color(0.62, 0.66, 0.75)], ["Speed", (c["spd"] - 3.0) / 1.3, Color(0.45, 0.85, 0.90)], ["Crit", c["crit"] / 0.28, UI_GOLD]]
+		for k in st.size():
+			var sp := b.position + Vector2(66 + (k % 2) * 146, 58 + int(k / 2) * 15)
+			_t(sp + Vector2(0, 9), st[k][0], 10, UI_DIM)
+			_bar(Rect2(sp + Vector2(46, 2), Vector2(86, 7)), st[k][1], st[k][2])
+	_t(Vector2(r.position.x, r.end.y - 14), "Click or keys 1 to 8   |   ESC back   |   deep floors want a tank and a healer", 12, UI_DIM, 772, 1)
+
+func _draw_help(vs: Vector2, _font: Font) -> void:
+	_menu_back(vs)
+	var r := Rect2(vs * 0.5 - Vector2(330, 250), Vector2(660, 500))
+	_panel(r, "HELP")
+	var keys := [["WASD", "Move"], ["SPACE", "Attack (or left click)"], ["E", "Class skill (or right click)"], ["F", "Ultimate, when full"], ["DOOR", "Open or close a door (R, set in menu)"], ["SHIFT", "Dash, also crosses lava"], ["Q", "Drink potion"], ["T", "Talents"], ["I", "Inventory"], ["M", "Map"], ["TAB", "Stats and party"], ["F5-F7", "Call your party"]]
+	for i in keys.size():
+		var p := r.position + Vector2(28 + (i % 2) * 310, 60 + int(i / 2) * 28)
+		_key(p, keys[i][0], 56)
+		_t(p + Vector2(68, 14), keys[i][1], 13)
+	var y := r.position.y + 244
+	for l in [["Kill enough enemies to open the stairs. The deeper the floor, the bigger the map.", UI_TEXT], ["Floors get larger forever. Cracked walls hide vaults, hit them.", UI_TEXT], ["Every 5 floors a boss waits. Every 10 there is a sanctuary with a shop.", UI_GREEN], ["Below floor 25, wake the runes and slay their wardens to open the stairs.", UI_BLUE], ["Violet altars start a trial: survive 3 waves for a prize.", UI_VIOLET], ["A fallen ally rises if you stand next to them for 2.5 seconds.", UI_GREEN], ["Below floor 30 the Reaper comes for the slow. Below 40, portals link far rooms.", UI_VIOLET], ["In the deep, potions and life steal fade. Bring a tank and a healer.", UI_RED], ["Deep bosses: tanks block the CRUSH beam, healers cure DOOM, all share the gold circle.", UI_RED], ["Rare gear rolls bonus stats. Mythic and Ancient have their own names.", UI_GOLD], ["Solo games save by themselves on every new floor.", UI_DIM]]:
+		_t(Vector2(r.position.x + 28, y), l[0], 13, l[1]); y += 22
+	_t(Vector2(r.position.x, r.end.y - 16), "ESC, H or Enter to go back", 12, UI_DIM, 660, 1)
+
+func _pause_act(a: String) -> void:
+	match a:
+		"resume": pause_open = false; net.paused = false
+		"help": help_return = "PLAY"; screen = "HELP"; net.paused = net.is_offline()
+		"vsync": vsync_on = not vsync_on; _apply_vsync(); _save_settings()
+		"gfx": _cycle_gfx()
+		"save":
+			if net.is_offline():
+				SaveMgr.save_slot(net.active_slot, world, net.my_pid)
+				status_msg = "Saved Slot %d!" % net.active_slot
+		"restart":
+			if net.is_offline():
+				pause_open = false
+				net.start_solo(randi() % 99999, selected_class, net.active_slot)
+				status_msg = "Slot %d (New Run)" % net.active_slot
+		"menu":
+			upd.check_if_stale()
+			net.stop_session(); screen = "MENU"; pause_open = false; inv_open = false; map_open = false; talent_open = false; _last_hp = -1; _last_lv = -1; shake_t = 0.0
+
+func _draw_pause(vs: Vector2, _font: Font) -> void:
+	var opts := [["ESC", "Resume", "resume", ""], ["H", "Help", "help", ""], ["V", "VSync", "vsync", "ON" if vsync_on else "OFF"], ["G", "Graphics", "gfx", _gfx_name()]]
+	if net.is_offline():
+		opts.append(["S", "Save", "save", status_msg if status_msg.begins_with("Saved") else "slot %d" % net.active_slot])
+		opts.append(["R", "New run", "restart", "same class"])
+	opts.append(["M", "Main menu", "menu", ""])
+	var h := 70.0 + opts.size() * 46.0
+	var r := Rect2(vs * 0.5 - Vector2(170, h * 0.5), Vector2(340, h))
+	_panel(r, "PAUSED" if net.is_offline() else "MENU (the game goes on)", UI_GOLD, 0.6)
+	for i in opts.size():
+		_btn_text(Rect2(r.position.x + 20, r.position.y + 50 + i * 46, 300, 40), opts[i][0], opts[i][1], _pause_act.bind(opts[i][2]), false, UI_RED if opts[i][2] in ["menu", "restart"] else UI_BLUE, opts[i][3])
+
+func _retry() -> void:
+	if net.is_offline(): net.start_solo(randi() % 99999, selected_class, net.active_slot)
+
+func _draw_dead(vs: Vector2, _font: Font) -> void:
+	var me: Dictionary = world.players[net.my_pid]
+	draw_rect(Rect2(Vector2.ZERO, vs), Color(0.12, 0.02, 0.03, 0.55))
+	var r := Rect2(vs * 0.5 - Vector2(190, 115), Vector2(380, 230))
+	_box(r, UI_BG, UI_RED, 10, 2)
+	var x := r.position.x; var y := r.position.y
+	_t(Vector2(x, y + 46), "YOU FELL", 30, UI_RED, 380, 1)
+	_t(Vector2(x, y + 76), "Floor %d, %s" % [world.floor_num, world.biome_name()], 15, UI_TEXT, 380, 1)
+	_t(Vector2(x, y + 98), "%s LV %d   |   best floor %d" % [me["cls"], int(me["lv"]), int(me.get("best_fl", world.floor_num))], 13, UI_DIM, 380, 1)
+	if dead_rank > 0: _t(Vector2(x, y + 122), "Number %d of the Top 10!" % dead_rank, 14, UI_GOLD, 380, 1)
+	if net.is_offline():
+		_btn_text(Rect2(x + 20, y + 172, 165, 40), "R", "Try again", _retry, false, UI_GREEN)
+		_btn_text(Rect2(x + 195, y + 172, 165, 40), "M", "Menu", _pause_act.bind("menu"), false, UI_RED)
+	else:
+		_bar(Rect2(x + 40, y + 160, 300, 14), float(me.get("rev_t", 0.0)) / 2.5, UI_GREEN)
+		_t(Vector2(x, y + 196), "An ally next to you for 2.5 s brings you back", 13, UI_GOLD, 380, 1)
+
+func _next_trophy() -> String:
+	for m in World.MILESTONES:
+		if m > world.floor_num: return str(m)
+	return "none"
+
+func _draw_tab_panel(vs: Vector2, _font: Font) -> void:
+	var r := Rect2(vs.x * 0.5 - 300, 84, 600, 196 + world.players.size() * 30)
+	_panel(r, "FLOOR %d   %s" % [world.floor_num, world.biome_name()])
+	_t(r.position + Vector2(0, 32), "%d FPS" % Engine.get_frames_per_second(), 12, UI_DIM, 522, 2)
+	var x := r.position.x + 20; var y := r.position.y + 62
+	_t(Vector2(x, y), "Map %d x %d    Enemies left %d    Sanctuary on floor %d    Next trophy floor %s" % [world.w, world.h, world.enemies_left(), (int(world.floor_num / 10) + 1) * 10, _next_trophy()], 12, UI_DIM)
+	if world.players.has(net.my_pid):
+		var me: Dictionary = world.players[net.my_pid]
+		var tiles := [["ATTACK", _short(int(me["atk"]))], ["DEFENSE", _short(int(me["def"]))], ["SPEED", "%.1f" % me["spd"]], ["CRIT", "%d%%" % int(float(me["crit"]) * 100)], ["SIGHT", str(int(me["vis"]))], ["XP", "%d%%" % int(100.0 * float(me["xp"]) / maxf(1.0, world.xp_for_next(me["lv"])))], ["RELICS", str(int(me.get("relics", 0)))], ["TROPHY", str(me.get("ms", []).size())]]
+		for i in tiles.size():
+			var b := Rect2(x + i * 72, y + 12, 66, 44)
+			_box(b, UI_CARD, UI_LINE)
+			_t(b.position + Vector2(0, 16), tiles[i][0], 10, UI_DIM, 66, 1)
+			_t(b.position + Vector2(0, 36), tiles[i][1], 16, UI_TEXT, 66, 1)
+	y += 82
+	_t(Vector2(x, y), "PARTY", 13, UI_BLUE); y += 8
+	for pid in world.players.keys():
+		var p: Dictionary = world.players[pid]
+		_t(Vector2(x, y + 17), str(p["name"]).substr(0, 12), 13, CLS_COL.get(p["cls"], UI_TEXT) if p["alive"] else UI_DIM)
+		_t(Vector2(x + 110, y + 17), "%s LV %d" % [p["cls"], int(p["lv"])], 12)
+		_t(Vector2(x + 230, y + 17), World.ROLES.get(p["cls"], "DAMAGE"), 11, _role_col(p["cls"]))
+		_bar(Rect2(x + 310, y + 5, 130, 14), float(p["hp"]) / maxf(1.0, float(p["max_hp"])), _hp_col(float(p["hp"]) / maxf(1.0, float(p["max_hp"]))), "%s" % _short(int(p["hp"])) if p["alive"] else "DOWN")
+		_t(Vector2(x, y + 17), "%s G" % _short(int(p["gold"])), 12, UI_GOLD, 500, 2)
+		y += 30
+
+func _draw_talents(vs: Vector2, _font: Font) -> void:
+	if not world.players.has(net.my_pid): return
+	var me: Dictionary = world.players[net.my_pid]
+	var pts := int(me.get("tp", 0))
+	var r := Rect2(vs * 0.5 - Vector2(240, 180), Vector2(480, 360))
+	_panel(r, "TALENTS", UI_GOLD, 0.45)
+	_t(r.position + Vector2(0, 32), "%d to spend" % pts, 15, UI_GOLD if pts > 0 else UI_DIM, 460, 2)
+	var rows := [["Might", "t_might", "+1 attack and +2% crit", UI_RED], ["Fortitude", "t_fort", "+5 life and +1 defense", UI_GREEN], ["Arcana", "t_arc", "+3 mana, +5% life steal every 5", UI_BLUE], ["Scouting", "t_scout", "+speed, +5% XP and gold, +sight every 5", UI_GOLD]]
+	for i in 4:
+		var b := Rect2(r.position.x + 20, r.position.y + 52 + i * 66, 440, 58)
+		var n := int(me.get(rows[i][1], 0))
+		_btn(b, net.send_talent.bind(i + 1), false, rows[i][3])
+		_key(b.position + Vector2(12, 20), str(i + 1))
+		_t(b.position + Vector2(58, 24), rows[i][0], 16, rows[i][3])
+		_t(b.position + Vector2(58, 42), rows[i][2], 12, UI_DIM)
+		_t(b.position + Vector2(0, 28), str(n), 18, UI_TEXT, 426, 2)
+		for k in 5: draw_rect(Rect2(b.position + Vector2(338 + k * 18, 40), Vector2(14, 6)), rows[i][3] if k < (n % 5 if n % 5 != 0 or n == 0 else 5) else Color(0, 0, 0, 0.5))
+	_t(Vector2(r.position.x, r.end.y - 16), "Click or keys 1 to 4   |   T or ESC closes", 12, UI_DIM, 480, 1)
+
+func _inv_click(i: int) -> void:
+	if inv_sel == i: net.send_equip(i)
+	else: inv_sel = i
+
+func _inv_do(a: String) -> void:
+	match a:
+		"equip": net.send_equip(inv_sel)
+		"sell": net.send_inv("sell", inv_sel)
+		"junk", "sort": net.send_inv(a); inv_sel = 0
+
+func _draw_inventory(vs: Vector2, _font: Font) -> void:
+	if not world.players.has(net.my_pid): return
+	var me: Dictionary = world.players[net.my_pid]
+	var r := Rect2(vs * 0.5 - Vector2(380, 262), Vector2(760, 524))
+	_panel(r, "INVENTORY   %d / %d" % [me["inv"].size(), World.BAG_SIZE], UI_BLUE, 0.45)
+	_t(r.position + Vector2(0, 32), "%s G" % _short(int(me["gold"])), 16, UI_GOLD, 740, 2)
+	var x := r.position.x + 20; var y := r.position.y + 48
+	var g: Dictionary = me["gear"]
+	var si := 0
+	for sk in ["weapon", "armor", "ring"]:
+		var gi: Dictionary = g[sk]; var col := _rarity_col(str(gi["r"]))
+		var b := Rect2(x + si * 243, y, 234, 64)
+		_box(b, UI_CARD, col, 6, 2)
+		_t(b.position + Vector2(10, 17), sk.to_upper(), 10, UI_DIM)
+		_t(b.position + Vector2(0, 17), str(gi["r"]), 10, col, 224, 2)
+		_t(b.position + Vector2(10, 36), _item_line(gi), 13, col, 216)
+		_t(b.position + Vector2(10, 54), _mods_text(gi), 10, UI_DIM, 216)
+		si += 1
+	y += 76
+	var inv: Array = me["inv"]
+	inv_sel = clampi(inv_sel, 0, maxi(0, inv.size() - 1))
+	for i in maxi(inv.size(), World.BAG_SIZE):
+		var b := Rect2(x + (364.0 if i >= 10 else 0.0), y + (i % 10) * 27, 356, 24)
+		if i >= inv.size():
+			_box(b, Color(0.04, 0.05, 0.08, 0.7), Color(0, 0, 0, 0), 4)
+			continue
+		var it: Dictionary = inv[i]; var col := _rarity_col(str(it["r"]))
+		_btn(b, _inv_click.bind(i), i == inv_sel, col)
+		draw_rect(Rect2(b.position + Vector2(2, 4), Vector2(4, 16)), col)
+		if i < 9: _t(b.position + Vector2(8, 16), str(i + 1), 10, UI_DIM, 14, 1)
+		_t(b.position + Vector2(26, 17), _item_line(it), 13, col, 270)
+		var delta := world.item_score(it) - world.item_score(g[it["slot"]])
+		var tp := b.position + Vector2(340, 12)
+		if delta > 0.01: draw_colored_polygon(PackedVector2Array([tp + Vector2(-5, 4), tp + Vector2(5, 4), tp + Vector2(0, -5)]), UI_GREEN)
+		elif delta < -0.01: draw_colored_polygon(PackedVector2Array([tp + Vector2(-5, -4), tp + Vector2(5, -4), tp + Vector2(0, 5)]), UI_RED)
+		_t(b.position + Vector2(0, 16), str(it["slot"]), 10, UI_DIM, 326, 2)
+	if inv.is_empty():
+		_t(Vector2(x, y + 130), "Your bag is empty. Elites, bosses and chests drop gear.", 14, UI_DIM, 720, 1)
+	var dy := r.end.y - 122
+	draw_line(Vector2(x, dy), Vector2(r.end.x - 20, dy), UI_LINE, 1.0)
+	if not inv.is_empty():
+		var sel: Dictionary = inv[inv_sel]; var cur: Dictionary = g[sel["slot"]]
+		_t(Vector2(x, dy + 20), "%s   %s" % [_item_line(sel), str(sel["r"])], 15, _rarity_col(str(sel["r"])))
+		var info := _mods_text(sel)
+		if sel.has("wt"):
+			var wd: Dictionary = World.WEAPONS[sel["wt"]]
+			info = "%s %s, damage x%.2f, every %.2f s%s" % [sel["wt"], "ranged" if wd["ranged"] else "melee", wd["mult"], wd["cd"], (", " + info) if info != "" else ""]
+		_t(Vector2(x, dy + 39), info if info != "" else "No bonus stats", 12, UI_TEXT, 720)
+		_t(Vector2(x, dy + 57), "Now using %s   %s" % [_item_line(cur), _mods_text(cur)], 12, UI_DIM, 720)
+	var bts := [["E", "Equip", "equip"], ["X", "Sell %dG" % (world.sell_value(inv[inv_sel]) if not inv.is_empty() else 0), "sell"], ["J", "Sell junk", "junk"], ["O", "Sort", "sort"]]
+	for i in bts.size():
+		_btn_text(Rect2(x + i * 148, dy + 68, 142, 34), bts[i][0], bts[i][1], _inv_do.bind(bts[i][2]))
+	_t(Vector2(x, dy + 89), "Shift+X sells all", 11, UI_DIM, 720, 2)
+	_t(Vector2(x, r.end.y - 6), "", 11)
+
+func _draw_join(vs: Vector2, _font: Font) -> void:
+	_menu_back(vs)
+	var r := Rect2(vs * 0.5 - Vector2(230, 130), Vector2(460, 260))
+	_panel(r, "JOIN A GAME")
+	var x := r.position.x + 26; var y := r.position.y + 40
+	_t(Vector2(x, y + 30), "Host address (LAN, ZeroTier, Radmin)", 13, UI_DIM)
+	var b := Rect2(x, y + 42, 408, 38)
+	_box(b, Color(0.03, 0.04, 0.07), UI_BLUE, 6, 2)
+	_t(b.position + Vector2(12, 25), join_ip + ("_" if int(Time.get_ticks_msec() / 500) % 2 == 0 else ""), 17)
+	_btn_text(Rect2(x, y + 100, 408, 40), "ENT", "Choose class", func(): screen = "CLASS", false, UI_GREEN)
+	if join_error != "": draw_multiline_string(ThemeDB.fallback_font, Vector2(x, y + 160), join_error, HORIZONTAL_ALIGNMENT_LEFT, 408, 13, 3, UI_RED)
+	_t(Vector2(x, r.end.y - 18), "ESC back   |   port 7777", 12, UI_DIM, 408, 2)
+
+func _draw_rank(vs: Vector2, _font: Font) -> void:
+	_menu_back(vs)
+	var r := Rect2(vs * 0.5 - Vector2(320, 225), Vector2(640, 450))
+	_panel(r, "DEEPEST RUNS", UI_GOLD)
+	var x := r.position.x + 24; var y := r.position.y + 66
+	var xs := [8, 44, 140, 240, 320, 376, 440, 510]
+	var heads := ["", "NAME", "CLASS", "FLOOR", "LV", "KILLS", "BOSSES", "DATE"]
+	for c in heads.size(): _t(Vector2(x + xs[c], y), heads[c], 11, UI_DIM)
+	if rank_cache.is_empty():
+		_t(Vector2(r.position.x, y + 120), "No runs yet. Go down and come back with a story.", 14, UI_DIM, 640, 1)
+	for i in rank_cache.size():
+		var e: Dictionary = rank_cache[i]
+		var by := y + 10 + i * 32
+		_box(Rect2(x, by, 592, 28), UI_CARD, UI_GOLD if i == 0 else UI_LINE, 5)
+		var fl_txt := ("A%d " % int(e.get("asc", 0)) if int(e.get("asc", 0)) > 0 else "") + str(int(e.get("floor", 1)))
+		var cols := [str(i + 1), str(e.get("name", "?")).substr(0, 11), str(e.get("cls", "")), fl_txt, str(int(e.get("lv", 1))), str(int(e.get("kills", 0))), str(int(e.get("bosses", 0))), str(e.get("date", ""))]
+		for c in cols.size():
+			_t(Vector2(x + xs[c], by + 19), cols[c], 13, UI_GOLD if i == 0 or c == 3 else (CLS_COL.get(cols[2], UI_TEXT) if c == 2 else UI_TEXT))
+	_t(Vector2(r.position.x, r.end.y - 14), "Each ascension is worth 100 floors   |   ESC back", 12, UI_DIM, 640, 1)
+
+# When only a few enemies are left, point to them so nobody wanders the fog looking for the last one
+func _radar_on() -> bool:
+	return not world.is_safe and world.enemies.size() > 0 and (world.enemies.size() <= 3 or (world.enemies_left() in [1, 2, 3] and world.enemies.size() <= 12))
+
+func _draw_enemy_radar(vs: Vector2, font: Font) -> void:
+	if not _radar_on() or not world.players.has(net.my_pid): return
+	var me: Dictionary = world.players[net.my_pid]
+	var center := vs * 0.5
+	for e in world.enemies:
+		if world.is_tile_visible(int(e["x"]), int(e["y"])): continue
+		var d := Vector2(e["x"] - me["x"], e["y"] - me["y"])
+		var dir := d.normalized()
+		var edge := center + dir * minf(vs.x * 0.5 - 30.0, vs.y * 0.5 - 60.0)
+		var pulse := 0.6 + sin(world.time_s * 5.0) * 0.4
+		var tip := edge + dir * 12.0
+		var side := Vector2(-dir.y, dir.x) * 8.0
+		draw_colored_polygon(PackedVector2Array([tip + dir * 2.0, edge - side * 1.3, edge + side * 1.3]), Color(0, 0, 0, 0.8))
+		draw_colored_polygon(PackedVector2Array([tip, edge - side, edge + side]), Color(1.0, 0.3, 0.3, pulse))
+		draw_string_outline(font, edge - dir * 18.0 + Vector2(-8, 5), "%dm" % int(d.length()), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 3, Color.BLACK)
+		draw_string(font, edge - dir * 18.0 + Vector2(-8, 5), "%dm" % int(d.length()), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.75, 0.75))
+
+var _banner_floor := -1
+var _banner_start := 0.0
+func _draw_floor_banner(vs: Vector2, font: Font) -> void:
+	var now := Time.get_ticks_msec() / 1000.0
+	if world.floor_num != _banner_floor:
+		_banner_floor = world.floor_num; _banner_start = now
+	var age := now - _banner_start
+	if age > 3.2: return
+	var a := clampf(minf(age * 4.0, (3.2 - age) * 2.0), 0.0, 1.0)
+	var is_boss := world.floor_num % 5 == 0 and not world.is_safe
+	var title := "FLOOR %d  |  %s" % [world.floor_num, world.biome_name()]
+	if world.layout != "": title += "  |  " + world.layout
+	var sub := "BOSS FLOOR" if is_boss else ("Safe Zone: shop & full restore" if world.is_safe else "")
+	var tcol := Color(1.0, 0.35, 0.4, a) if is_boss else Color(0.9, 0.95, 1.0, a)
+	if world.floor_num in [31, 51, 101]:
+		sub = "The deep weakens potions and life steal. A tank and a healer will save you!"
+	if world.mutator != "":
+		sub = "%s: %s" % [world.mutator.to_upper(), World.MUTATORS[world.mutator]]
+		tcol = Color(1.0, 0.75, 0.3, a)
+	var y := vs.y * 0.32
+	draw_rect(Rect2(Vector2(0, y - 34), Vector2(vs.x, 62 if sub != "" else 44)), Color(0, 0, 0, 0.55 * a))
+	draw_string_outline(font, Vector2(0, y), title, HORIZONTAL_ALIGNMENT_CENTER, vs.x, 24, 5, Color(0, 0, 0, a))
+	draw_string(font, Vector2(0, y), title, HORIZONTAL_ALIGNMENT_CENTER, vs.x, 24, tcol)
+	if sub != "":
+		draw_string(font, Vector2(0, y + 22), sub, HORIZONTAL_ALIGNMENT_CENTER, vs.x, 14, Color(1.0, 0.88, 0.6, a))
+
+func _draw_boss_bar(vs: Vector2, font: Font) -> void:
+	var row := 0
+	for e in world.enemies:
+		if e["k"] != "B": continue
+		if not world.is_tile_explored(int(e["x"]), int(e["y"])): continue
+		var bw := vs.x - 268.0 - 210.0
+		var pos := Vector2(268.0, (80 if world.mutator != "" or float(world.reaper.get("left", 999.0)) < 90.0 else 62) + row * 34)
+		row += 1
+		var ratio := clampf(float(e["hp"]) / maxf(1.0, float(e["max_hp"])), 0.0, 1.0)
+		draw_rect(Rect2(pos - Vector2(2, 2), Vector2(bw + 4, 16)), Color(0, 0, 0, 0.8))
+		draw_rect(Rect2(pos, Vector2(bw, 12)), Color(0.25, 0.05, 0.08))
+		draw_rect(Rect2(pos, Vector2(bw * ratio, 12)), Color(1.0, 0.2, 0.2) if e.get("enr", false) else Color(0.8, 0.2, 0.55))
+		draw_line(pos + Vector2(bw * 0.5, 0), pos + Vector2(bw * 0.5, 12), Color(1, 1, 1, 0.5), 1.0)
+		draw_string(font, pos + Vector2(4, 28), "%s%s  %d/%d" % [e["name"], "  (ENRAGED)" if e.get("enr", false) else "", e["hp"], e["max_hp"]], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 0.85, 0.85))
+
+var _puff_floor := -1
+func _check_enemy_deaths() -> void:
+	if world.floor_num != _puff_floor:
+		_puff_floor = world.floor_num; _seen_enemies.clear()
+	var alive := {}
+	for e in world.enemies: alive[int(e["id"])] = true
+	for id in _seen_enemies.keys():
+		if not alive.has(id):
+			var d: Array = _seen_enemies[id]
+			if world.is_tile_visible(int(d[0]), int(d[1])):
+				_spawn_burst(d[0], d[1], d[2], 14)
+				_spawn_burst(d[0], d[1], Color(1, 1, 1), 4)
+			_seen_enemies.erase(id)
+
+func _spawn_burst(x: float, y: float, col: Color, count: int) -> void:
+	if not gfx_high(): return
+	for _i in count:
+		var a := randf() * TAU
+		var s := randf_range(0.8, 2.8)
+		particles.append({"x": x, "y": y, "vx": cos(a) * s, "vy": sin(a) * s, "col": col, "t": randf_range(0.18, 0.42), "sz": randf_range(2.0, 4.0)})
+
+func _draw_hp(pos: Vector2, w: float, ratio: float) -> void:
+	_rect(Rect2(pos, Vector2(w, 4)), Color(0.2, 0.05, 0.05))
+	_rect(Rect2(pos, Vector2(w * clampf(ratio, 0.0, 1.0), 4)), Color(0.25, 0.9, 0.4))
+
+# Remote desktop tools and other keyboard layouts may send only the key label or only the
+# physical key: accept either one
+func _kp(k: Key) -> bool:
+	return Input.is_key_pressed(k) or Input.is_physical_key_pressed(k)

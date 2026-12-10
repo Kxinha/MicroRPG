@@ -1,0 +1,52 @@
+# MicroRPG
+
+MicroRPG is a procedural dungeon action RPG written in GDScript for Godot 4.7.2. Play solo or host a cooperative run for up to six players. The host simulates the world. Clients send actions and receive world snapshots.
+
+![MicroRPG running a dungeon encounter](docs/screenshots/play.png)
+
+## Install
+
+Choose a file from [GitHub Releases](https://github.com/Kxinha/MicroRPG/releases/latest) or [GitLab Releases](https://gitlab.com/kxinha/MicroRPG/-/releases/permalink/latest). The downloads target x86-64.
+
+| System | Download | Start the game |
+| --- | --- | --- |
+| Windows 10 or 11 | Windows ZIP | Extract the folder somewhere writable and open MicroRPG.exe. |
+| Debian, Ubuntu and derivatives | .deb | Install with apt, then launch MicroRPG from the applications menu. |
+| Fedora, openSUSE and derivatives | .rpm | Install with dnf or zypper, then open MicroRPG. |
+| Arch Linux and derivatives | .pkg.tar.zst | Install the local file with pacman -U, then open MicroRPG. |
+| Other compatible Linux distributions | .AppImage or Linux ZIP | Mark the AppImage executable and run it, or extract the ZIP and launch MicroRPG.x86_64. |
+
+Each release includes SHA256SUMS. On Linux, place it beside your downloaded asset and run `sha256sum -c --ignore-missing SHA256SUMS`.
+
+## Updates from the menu
+
+The installed game checks GitHub and GitLab for a version manifest. When a newer version is required, the menu blocks starting or joining a run. Choose **Update now** to download, verify and install the update. The game restarts automatically. A known pending update stays mandatory across offline restarts. A fresh installation can start offline if it has never discovered an update.
+
+![Required update in the main menu](docs/screenshots/update.png)
+![Update download progress](docs/screenshots/update-downloading.png)
+
+## Working on the code
+
+Open `project.godot` in Godot 4.7.2 stable or run `godot --path .` from the repository root. Development runs use the working tree directly. Install matching export templates to build packages or exercise the exported updater.
+
+| Entry point | Responsibility |
+| --- | --- |
+| `main.tscn`, `main.gd` | Input, menus, rendering, session transitions and update controls |
+| `world.gd` | Procedural floors, simulation, combat, items and progression |
+| `net.gd` | Host-authoritative ENet sessions, state replication and client version checks |
+| `save_mgr.gd`, `ranking.gd` | Local character slots and rankings in Godot's user data directory |
+| `ai_bridge.gd` | Local TCP interface for bot players on loopback port 7778 |
+| `boot.gd`, `updater.gd` | Mount the active code pack at startup, check mirrors and install updates |
+| `packaging/`, `tools/` | Platform layouts, package recipes, manifest generation and publication |
+
+For co-op, the host opens **Host Game**. Other players choose **Join Game** and enter the host's address. Allow UDP port 7777 on the host and use the same game version on every machine.
+
+## Publishing changes
+
+For ordinary game changes, edit the source on main and run the update publisher with a new version and an English release note. It exports the small script pack, writes its digest and pushes both repositories. Existing installations pick it up from the menu. Editing source alone does not change the version clients see.
+
+```sh
+tools/publish-update.sh 4.1.2 "Describe the change players will receive"
+```
+
+Engine or bootstrap changes require new executables. The [update and release guide](docs/UPDATES.md) describes the two workflows and the tests. See the [changelog](CHANGELOG.md) for version history and [LICENSE](LICENSE) for licensing.
