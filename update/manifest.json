@@ -1,18 +1,19 @@
 {
-  "version": "4.3.0",
+  "version": "4.4.0",
   "min_build": 1,
   "date": "2026-12-10",
   "notes": [
-    "The camera is farther away and the rooms are bigger. The mouse wheel zooms.",
-    "Ten dungeon biomes with their own tiles, monsters, boss and pools. The place changes after every sanctuary.",
-    "Lit floors and dark floors. In the dark you see little, so find the braziers and light them.",
-    "Every music track was reviewed. Each biome plays music written for that kind of place, battle music is only for bosses and the Reaper.",
-    "The difficulty climbs little by little from the first floors on."
+    "Floors start small and every floor is a little larger than the last, with more rooms and more enemies",
+    "The difficulty follows the floors: no more easy stretch, no more sudden jumps in enemies to kill",
+    "Gear is rare now: enemies seldom drop it, elites and chests sometimes, bosses always",
+    "New item catalog (C in the game, 4 in the menu): 70 items with their own names and icons, what each rarity means and the real chance of every drop",
+    "Legendary, Mythic and Ancient gear has a power: fire, ricochet, stun, a second life and more",
+    "A card shows every new find, and chests, potions and gold have real art"
   ],
   "pack": {
-    "file": "MicroRPG-4.3.0.zip",
-    "sha256": "a89bb80525b97810769b479f217c286417ff16a9852c81563f093a14be720e82",
-    "size": 239065
+    "file": "MicroRPG-4.4.0.zip",
+    "sha256": "9f576c57d372efbd33e78dc8729463292fb30f458e649e63ac13964aedd525a0",
+    "size": 278116
   },
   "release": {
     "version": "4.1.1",

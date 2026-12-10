@@ -44,7 +44,7 @@ run_tests() {
     for t in tests/test_world.gd tests/test_updater.gd tests/test_net_version.gd; do
         local out
         out="$(XDG_DATA_HOME="$data" timeout 600 "$GODOT" --headless --path . --script "res://$t" 2>&1)" || true
-        if ! printf '%s\n' "$out" | grep -q '=== RESULT: 0 failures ==='; then
+        if printf '%s\n' "$out" | grep -qE 'Parse Error|Compile Error' || ! printf '%s\n' "$out" | grep -q '=== RESULT: 0 failures ==='; then
             printf '%s\n' "$out" | grep -E 'FAIL|ERROR' | head -n 30 >&2
             die "$t failed"
         fi

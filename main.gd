@@ -12,6 +12,9 @@ var ai_bridge := AIBridge.new()
 var upd := Updater.new()   # update check; while blocks_play() the menu only offers Update/Quit
 const GameAudio := preload("res://game_audio.gd")
 var audio := GameAudio.new() # music and sounds
+const Items := preload("res://items.gd")
+const Catalog := preload("res://catalog.gd")
+var cat: Catalog # item catalog and the gear found so far
 var join_error := ""       # why the last join failed or ended
 var _boot_ok := false      # Boot.started_ok() sent once the menu is on screen
 var _recheck_t := 0.0
@@ -45,6 +48,7 @@ var _skill_was_down := false
 
 func _ready() -> void:
 	_gfx_setup()
+	cat = Catalog.new(self)
 	OS.low_processor_usage_mode = true # only draws when something changed: weak PCs stay cool
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST # crisp minimap
 	_apply_vsync()
@@ -113,6 +117,7 @@ func _physics_process(dt: float) -> void:
 	if screen != "PLAY" or (pause_open and net.is_offline()):
 		return
 	_gfx_watch(dt)
+	cat.watch(dt, world, net.my_pid)
 	_check_enemy_deaths()
 	if inv_open or map_open or talent_open:
 		net.send_input(0.0, 0.0, false, false, false, false)
@@ -169,6 +174,10 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 			queue_redraw()
 		return
 
+	if screen == "CATALOG":
+		if not cat.key(ev.keycode): _close_catalog()
+		queue_redraw(); return
+
 	if screen == "JOIN":
 		match ev.keycode:
 			KEY_ESCAPE: screen = "MENU"
@@ -194,21 +203,22 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 
 	if screen == "MENU":
 		match ev.keycode:
-			KEY_UP, KEY_W: menu_idx = posmod(menu_idx - 1, 10)
-			KEY_DOWN, KEY_S: menu_idx = posmod(menu_idx + 1, 10)
+			KEY_UP, KEY_W: menu_idx = posmod(menu_idx - 1, 11)
+			KEY_DOWN, KEY_S: menu_idx = posmod(menu_idx + 1, 11)
 			KEY_ENTER, KEY_SPACE: _exec_menu(menu_idx)
 			KEY_1: _exec_menu(0)
 			KEY_2: _exec_menu(1)
 			KEY_3: _exec_menu(2)
-			KEY_4, KEY_R: _exec_menu(3)
-			KEY_5, KEY_H: _exec_menu(4)
-			KEY_6, KEY_V: _exec_menu(5)
-			KEY_7, KEY_G: _exec_menu(6)
-			KEY_8: _exec_menu(7)
+			KEY_4, KEY_C: _exec_menu(3)
+			KEY_5, KEY_R: _exec_menu(4)
+			KEY_6, KEY_H: _exec_menu(5)
+			KEY_7, KEY_V: _exec_menu(6)
+			KEY_8, KEY_G: _exec_menu(7)
 			KEY_9: _exec_menu(8)
 			KEY_0: _exec_menu(9)
+			KEY_MINUS, KEY_KP_SUBTRACT: _exec_menu(10)
 			KEY_LEFT, KEY_A, KEY_RIGHT, KEY_D:
-				if menu_idx >= 8: _set_volume("music" if menu_idx == 8 else "sound", -1 if ev.keycode in [KEY_LEFT, KEY_A] else 1)
+				if menu_idx >= 9: _set_volume("music" if menu_idx == 9 else "sound", -1 if ev.keycode in [KEY_LEFT, KEY_A] else 1)
 		queue_redraw(); return
 
 	if screen == "SLOTS":
@@ -275,6 +285,7 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 				elif n > 0: net.send_inv("sell", inv_sel); inv_sel = clampi(inv_sel, 0, maxi(0, n - 2))
 			KEY_J: net.send_inv("junk"); inv_sel = 0
 			KEY_O: net.send_inv("sort"); inv_sel = 0
+			KEY_C: _inv_do("catalog")
 			_:
 				if ev.keycode >= KEY_1 and ev.keycode <= KEY_9:
 					net.send_equip(ev.keycode - KEY_1)
@@ -294,6 +305,7 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 
 	if pause_open:
 		match ev.keycode:
+			KEY_C: _pause_act("catalog")
 			KEY_V: _pause_act("vsync")
 			KEY_G: _pause_act("gfx")
 			KEY_N: _pause_act("music")
@@ -312,6 +324,7 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 
 	if ev.keycode == door_key and world.players.has(net.my_pid) and world.door_near(world.players[net.my_pid]).x >= 0:
 		net.send_inv("door"); return
+	if ev.keycode == KEY_C: cat.open("PLAY"); queue_redraw(); return
 	if ev.keycode == KEY_F: net.send_inv("ult"); return
 	if ev.keycode == KEY_F5: net.send_callout("Follow me!"); return
 	if ev.keycode == KEY_F6: net.send_callout("Need Heal!"); return
@@ -336,15 +349,20 @@ func _exec_menu(idx: int) -> void:
 			pending_mode = "JOIN"; screen = "JOIN"; join_error = ""
 			if FileAccess.file_exists("user://last_ip.txt"):
 				join_ip = FileAccess.get_file_as_string("user://last_ip.txt").strip_edges()
-		3: rank_cache = Ranking.load_top(); screen = "RANK"
-		4: help_return = "MENU"; screen = "HELP"
-		5: vsync_on = not vsync_on; _apply_vsync(); _save_settings()
-		6: _cycle_gfx()
-		7:
+		3: cat.open("MENU")
+		4: rank_cache = Ranking.load_top(); screen = "RANK"
+		5: help_return = "MENU"; screen = "HELP"
+		6: vsync_on = not vsync_on; _apply_vsync(); _save_settings()
+		7: _cycle_gfx()
+		8:
 			door_key = DOOR_KEYS[(DOOR_KEYS.find(door_key) + 1) % DOOR_KEYS.size()]
 			_save_settings()
-		8: _set_volume("music")
-		9: _set_volume("sound")
+		9: _set_volume("music")
+		10: _set_volume("sound")
+
+func _close_catalog() -> void:
+	screen = help_return
+	if screen == "PLAY": net.paused = pause_open and net.is_offline()
 
 func _set_volume(which: String, dir := 0) -> void:
 	audio.change(which, dir); _save_settings()
@@ -407,6 +425,7 @@ func _draw() -> void:
 	if screen == "CLASS": _draw_class_select(vs, font); return
 	if screen == "HELP": _draw_help(vs, font); return
 	if screen == "RANK": _draw_rank(vs, font); return
+	if screen == "CATALOG": cat.draw(vs); return
 	if screen == "JOIN": _draw_join(vs, font); return
 
 	var off := _cam_offset()
@@ -490,9 +509,7 @@ func _draw() -> void:
 			var mim: bool = it.get("mim", false)
 			if not mim: _circ(c, glow, Color(1.0, 0.85, 0.2, 0.18))
 			elif fmod(world.time_s + it["x"], 4.0) < 0.25: c.x += 2.0 # a nervous little twitch
-			_rect(Rect2(c - Vector2(10, 8), Vector2(20, 16)), Color(0.95, 0.72, 0.18))
-			draw_rect(Rect2(c - Vector2(10, 8), Vector2(20, 16)), Color(0.45, 0.28, 0.05), false, 1.5)
-			draw_string(font, c + Vector2(-5, 5), "C", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color.BLACK)
+			draw_texture_rect_region(Catalog.ICONS, Rect2(c - Vector2(15, 18), Vector2(32, 32)), Rect2(69, 341, 32, 32))
 		else:
 			if it["k"] == "B":
 				var pulse := 13.0 + sin(world.time_s * 3.0) * 3.0
@@ -500,9 +517,7 @@ func _draw() -> void:
 				_circ(c, 9.0, Color(0.78, 0.6, 1.0))
 				draw_string(font, c + Vector2(-4, 5), "+", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color.BLACK)
 				continue
-			var col := Color(0.3, 0.85, 0.55) if it["k"] == "!" else Color(0.95, 0.82, 0.2)
-			_circ(c, 8.0, col)
-			draw_string(font, c + Vector2(-4, 5), str(it["k"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color.BLACK)
+			draw_texture_rect_region(Catalog.ICONS, Rect2(c - Vector2(14, 14), Vector2(28, 28)), Rect2(1 if it["k"] == "!" else 35, 341, 32, 32))
 
 	# Projectiles & Slashes
 	for pr in world.projectiles:
@@ -682,6 +697,7 @@ func _draw() -> void:
 
 	_draw_hud(vs)
 
+	cat.draw_card(vs)
 	if talent_open: _draw_talents(vs, font)
 	if map_open: _draw_big_map(vs, font)
 	if inv_open: _draw_inventory(vs, font)
@@ -1313,9 +1329,9 @@ func _draw_menu(vs: Vector2, _font: Font) -> void:
 	var x := r.position.x
 	_t(Vector2(x, r.position.y + 54), "MICRO RPG", 40, UI_BLUE, 420, 1)
 	_t(Vector2(x, r.position.y + 78), "An endless dungeon. How deep can you go?", 13, UI_DIM, 420, 1)
-	var opts := [["Play Solo", "3 save slots"], ["Host Game", "up to 6 heroes"], ["Join Game", "type the host IP"], ["Ranking", "top 10"], ["Help", "controls"], ["VSync", "ON" if vsync_on else "OFF"], ["Graphics", _gfx_name()], ["Door key", OS.get_keycode_string(door_key)], ["Music", _vol_name(audio.music_vol)], ["Sounds", _vol_name(audio.sound_vol)]]
+	var opts := [["Play Solo", "3 save slots"], ["Host Game", "up to 6 heroes"], ["Join Game", "type the host IP"], ["Item Catalog", "%d of 70 found" % cat.found.size()], ["Ranking", "top 10"], ["Help", "controls"], ["VSync", "ON" if vsync_on else "OFF"], ["Graphics", _gfx_name()], ["Door key", OS.get_keycode_string(door_key)], ["Music", _vol_name(audio.music_vol)], ["Sounds", _vol_name(audio.sound_vol)]]
 	for i in opts.size():
-		_btn_text(Rect2(x + 30, r.position.y + 92 + i * 40, 360, 35), str((i + 1) % 10), opts[i][0], _menu_click.bind(i), i == menu_idx, UI_BLUE, opts[i][1])
+		_btn_text(Rect2(x + 30, r.position.y + 92 + i * 37, 360, 33), "-" if i == 10 else str((i + 1) % 10), opts[i][0], _menu_click.bind(i), i == menu_idx, UI_BLUE, opts[i][1])
 	_t(Vector2(x, r.end.y - 18), "Mouse, arrows + Enter or the number keys", 11, UI_DIM, 420, 1)
 	var vline := _version_text()
 	if upd.state == Updater.State.CURRENT and upd.note == "": vline += ", up to date"
@@ -1422,13 +1438,13 @@ func _draw_help(vs: Vector2, _font: Font) -> void:
 	_menu_back(vs)
 	var r := Rect2(vs * 0.5 - Vector2(330, 262), Vector2(660, 524))
 	_panel(r, "HELP")
-	var keys := [["WASD", "Move"], ["SPACE", "Attack (or left click)"], ["E", "Class skill (or right click)"], ["F", "Ultimate, when full"], ["DOOR", "Open or close a door (R, set in menu)"], ["SHIFT", "Dash, also crosses lava"], ["WHEEL", "Zoom in or out"], ["Q", "Drink potion"], ["T", "Talents"], ["I", "Inventory"], ["M", "Map"], ["TAB", "Stats and party"], ["F5-F7", "Call your party"]]
+	var keys := [["WASD", "Move"], ["SPACE", "Attack (or left click)"], ["E", "Class skill (or right click)"], ["F", "Ultimate, when full"], ["DOOR", "Open or close a door (R, set in menu)"], ["SHIFT", "Dash, also crosses lava"], ["WHEEL", "Zoom in or out"], ["Q", "Drink potion"], ["T", "Talents"], ["I", "Inventory"], ["M", "Map"], ["C", "Item catalog"], ["TAB", "Stats and party"], ["F5-F7", "Call your party"]]
 	for i in keys.size():
 		var p := r.position + Vector2(28 + (i % 2) * 310, 60 + int(i / 2) * 28)
 		_key(p, keys[i][0], 56)
 		_t(p + Vector2(68, 14), keys[i][1], 13)
 	var y := r.position.y + 244
-	for l in [["Kill enough enemies to open the stairs. The deeper the floor, the bigger the map.", UI_TEXT], ["Floors get larger forever. Cracked walls hide vaults, hit them.", UI_TEXT], ["Every 5 floors a boss waits. Every 10 there is a sanctuary with a shop.", UI_GREEN], ["Below floor 25, wake the runes and slay their wardens to open the stairs.", UI_BLUE], ["Violet altars start a trial: survive 3 waves for a prize.", UI_VIOLET], ["A fallen ally rises if you stand next to them for 2.5 seconds.", UI_GREEN], ["Below floor 30 the Reaper comes for the slow. Below 40, portals link far rooms.", UI_VIOLET], ["In the deep, potions and life steal fade. Bring a tank and a healer.", UI_RED], ["Deep bosses: tanks block the CRUSH beam, healers cure DOOM, all share the gold circle.", UI_RED], ["Rare gear rolls bonus stats. Mythic and Ancient have their own names.", UI_GOLD], ["Solo games save by themselves on every new floor.", UI_DIM], ["Music: Matthew Pablo (CC-BY 3.0), cynicmusic, RandomMind, Juhani Junkala and others.", UI_DIM]]:
+	for l in [["Kill enough enemies to open the stairs. The deeper the floor, the bigger the map.", UI_TEXT], ["Floors get larger forever. Cracked walls hide vaults, hit them.", UI_TEXT], ["Every 5 floors a boss waits. Every 10 there is a sanctuary with a shop.", UI_GREEN], ["Below floor 25, wake the runes and slay their wardens to open the stairs.", UI_BLUE], ["Violet altars start a trial: survive 3 waves for a prize.", UI_VIOLET], ["A fallen ally rises if you stand next to them for 2.5 seconds.", UI_GREEN], ["Below floor 30 the Reaper comes for the slow. Below 40, portals link far rooms.", UI_VIOLET], ["In the deep, potions and life steal fade. Bring a tank and a healer.", UI_RED], ["Deep bosses: tanks block the CRUSH beam, healers cure DOOM, all share the gold circle.", UI_RED], ["Gear is rare. From Legendary up it has a power, see the item catalog.", UI_GOLD], ["Solo games save by themselves on every new floor.", UI_DIM], ["Music: Matthew Pablo (CC-BY 3.0), cynicmusic, RandomMind, Juhani Junkala and others.", UI_DIM]]:
 		_t(Vector2(r.position.x + 28, y), l[0], 13, l[1]); y += 22
 	_t(Vector2(r.position.x, r.end.y - 16), "ESC, H or Enter to go back", 12, UI_DIM, 660, 1)
 
@@ -1436,6 +1452,7 @@ func _pause_act(a: String) -> void:
 	match a:
 		"resume": pause_open = false; net.paused = false
 		"help": help_return = "PLAY"; screen = "HELP"; net.paused = net.is_offline()
+		"catalog": cat.open("PLAY")
 		"vsync": vsync_on = not vsync_on; _apply_vsync(); _save_settings()
 		"gfx": _cycle_gfx()
 		"music", "sound": _set_volume(a)
@@ -1453,7 +1470,7 @@ func _pause_act(a: String) -> void:
 			net.stop_session(); screen = "MENU"; pause_open = false; inv_open = false; map_open = false; talent_open = false; _last_hp = -1; _last_lv = -1; shake_t = 0.0
 
 func _draw_pause(vs: Vector2, _font: Font) -> void:
-	var opts := [["ESC", "Resume", "resume", ""], ["H", "Help", "help", ""], ["V", "VSync", "vsync", "ON" if vsync_on else "OFF"], ["G", "Graphics", "gfx", _gfx_name()], ["N", "Music", "music", _vol_name(audio.music_vol)], ["B", "Sounds", "sound", _vol_name(audio.sound_vol)]]
+	var opts := [["ESC", "Resume", "resume", ""], ["H", "Help", "help", ""], ["C", "Item catalog", "catalog", "%d of 70" % cat.found.size()], ["V", "VSync", "vsync", "ON" if vsync_on else "OFF"], ["G", "Graphics", "gfx", _gfx_name()], ["N", "Music", "music", _vol_name(audio.music_vol)], ["B", "Sounds", "sound", _vol_name(audio.sound_vol)]]
 	if net.is_offline():
 		opts.append(["S", "Save", "save", status_msg if status_msg.begins_with("Saved") else "slot %d" % net.active_slot])
 		opts.append(["R", "New run", "restart", "same class"])
@@ -1539,6 +1556,12 @@ func _inv_click(i: int) -> void:
 
 func _inv_do(a: String) -> void:
 	match a:
+		"catalog":
+			if world.players.has(net.my_pid):
+				var inv: Array = world.players[net.my_pid]["inv"]
+				var it: Dictionary = inv[inv_sel] if inv_sel < inv.size() else world.players[net.my_pid]["gear"]["weapon"]
+				cat.page = 0; cat.sel = Vector2i(Items.tier_of(it), Items.KINDS.find(Items.kind_of(it)))
+			cat.open("PLAY")
 		"equip": net.send_equip(inv_sel)
 		"sell": net.send_inv("sell", inv_sel)
 		"junk", "sort": net.send_inv(a); inv_sel = 0
@@ -1556,10 +1579,11 @@ func _draw_inventory(vs: Vector2, _font: Font) -> void:
 		var gi: Dictionary = g[sk]; var col := _rarity_col(str(gi["r"]))
 		var b := Rect2(x + si * 243, y, 234, 64)
 		_box(b, UI_CARD, col, 6, 2)
+		cat.item_icon(b.position + Vector2(8, 22), 36, gi)
 		_t(b.position + Vector2(10, 17), sk.to_upper(), 10, UI_DIM)
 		_t(b.position + Vector2(0, 17), str(gi["r"]), 10, col, 224, 2)
-		_t(b.position + Vector2(10, 36), _item_line(gi), 13, col, 216)
-		_t(b.position + Vector2(10, 54), _mods_text(gi), 10, UI_DIM, 216)
+		_t(b.position + Vector2(50, 37), _item_line(gi), 13, col, 180)
+		_t(b.position + Vector2(50, 54), _mods_text(gi), 10, UI_DIM, 180)
 		si += 1
 	y += 76
 	var inv: Array = me["inv"]
@@ -1573,14 +1597,15 @@ func _draw_inventory(vs: Vector2, _font: Font) -> void:
 		_btn(b, _inv_click.bind(i), i == inv_sel, col)
 		draw_rect(Rect2(b.position + Vector2(2, 4), Vector2(4, 16)), col)
 		if i < 9: _t(b.position + Vector2(8, 16), str(i + 1), 10, UI_DIM, 14, 1)
-		_t(b.position + Vector2(26, 17), _item_line(it), 13, col, 270)
+		cat.item_icon(b.position + Vector2(24, 0), 24, it)
+		_t(b.position + Vector2(52, 17), _item_line(it), 13, col, 236)
 		var delta := world.item_score(it) - world.item_score(g[it["slot"]])
 		var tp := b.position + Vector2(340, 12)
 		if delta > 0.01: draw_colored_polygon(PackedVector2Array([tp + Vector2(-5, 4), tp + Vector2(5, 4), tp + Vector2(0, -5)]), UI_GREEN)
 		elif delta < -0.01: draw_colored_polygon(PackedVector2Array([tp + Vector2(-5, -4), tp + Vector2(5, -4), tp + Vector2(0, 5)]), UI_RED)
 		_t(b.position + Vector2(0, 16), str(it["slot"]), 10, UI_DIM, 326, 2)
 	if inv.is_empty():
-		_t(Vector2(x, y + 130), "Your bag is empty. Elites, bosses and chests drop gear.", 14, UI_DIM, 720, 1)
+		_t(Vector2(x, y + 130), "Your bag is empty. Gear is rare. Bosses always drop some.", 14, UI_DIM, 720, 1)
 	var dy := r.end.y - 122
 	draw_line(Vector2(x, dy), Vector2(r.end.x - 20, dy), UI_LINE, 1.0)
 	if not inv.is_empty():
@@ -1591,12 +1616,13 @@ func _draw_inventory(vs: Vector2, _font: Font) -> void:
 			var wd: Dictionary = World.WEAPONS[sel["wt"]]
 			info = "%s %s, damage x%.2f, every %.2f s%s" % [sel["wt"], "ranged" if wd["ranged"] else "melee", wd["mult"], wd["cd"], (", " + info) if info != "" else ""]
 		_t(Vector2(x, dy + 39), info if info != "" else "No bonus stats", 12, UI_TEXT, 720)
+		var pw := Items.power_text(Items.kind_of(sel), Items.tier_of(sel))
+		if pw != "": _t(Vector2(x, dy + 20), "%s. %s" % [Items.POWERS[Items.kind_of(sel)][0], pw], 12, UI_GOLD, 720, 2)
 		_t(Vector2(x, dy + 57), "Now using %s   %s" % [_item_line(cur), _mods_text(cur)], 12, UI_DIM, 720)
-	var bts := [["E", "Equip", "equip"], ["X", "Sell %dG" % (world.sell_value(inv[inv_sel]) if not inv.is_empty() else 0), "sell"], ["J", "Sell junk", "junk"], ["O", "Sort", "sort"]]
+	var bts := [["E", "Equip", "equip"], ["X", "Sell %dG" % (world.sell_value(inv[inv_sel]) if not inv.is_empty() else 0), "sell"], ["J", "Sell junk", "junk"], ["O", "Sort", "sort"], ["C", "Catalog", "catalog"]]
 	for i in bts.size():
-		_btn_text(Rect2(x + i * 148, dy + 68, 142, 34), bts[i][0], bts[i][1], _inv_do.bind(bts[i][2]))
-	_t(Vector2(x, dy + 89), "Shift+X sells all", 11, UI_DIM, 720, 2)
-	_t(Vector2(x, r.end.y - 6), "", 11)
+		_btn_text(Rect2(x + i * 145, dy + 68, 139, 34), bts[i][0], bts[i][1], _inv_do.bind(bts[i][2]))
+	_t(Vector2(x, dy + 115), "Shift+X sells all", 11, UI_DIM, 720, 2)
 
 func _draw_join(vs: Vector2, _font: Font) -> void:
 	_menu_back(vs)

@@ -17,3 +17,7 @@
 - `ai_bridge.gd` (`AIBridge`): Local TCP server (`127.0.0.1:7778`) for external AI bots (~75 tokens/update, supports `TALENT 1-4`, `BUY 1-5`, respects Fog of War `?`).
 - `main.gd` + `main.tscn`: Mouse+Keyboard English Menu, Save Slots (`1-3`), Class Select (`1-5`), Talents (`T`), Inventory (`I`), Fullscreen Map (`M`), Help (`H`), Pause (`ESC`), VSync (`V`, default OFF), tile art per biome (`tiles.png`, built by `tools/build_tiles.py`), lit and dark floors, mouse wheel zoom, particles, HP/MP/XP bars, multiplayer nametags, minimap chests, Exit compass.
 - `tests/test_world.gd`: 54 isolated automated tests (`godot --headless --path . --script res://tests/test_world.gd`).
+
+## Gear and rarity
+
+`items.gd` owns names, powers, drop sources and `odds()`. `world.gd` rolls with it and `catalog.gd` (the item catalog, found gear in `user://codex.json`) shows the same numbers. Icons are `items.png`, built by `tools/build_items.py` from the CC0 Dungeon Crawl tiles. Floor growth is `floor_size`, `room_count` and `room_enemies` in `world.gd`; check changes with `tests/balance.gd`.

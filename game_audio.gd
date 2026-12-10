@@ -320,7 +320,7 @@ func _physics_process(dt: float) -> void:
 		if _retry_t < 0.0 and _zip == "" and _http == null: _download()
 	if _http and _http.get_body_size() > 0:
 		status = "Downloading music and sounds: %d%%" % int(100.0 * _http.get_downloaded_bytes() / _http.get_body_size())
-	var playing: bool = main.screen == "PLAY" or (main.screen == "HELP" and main.help_return == "PLAY")
+	var playing: bool = main.screen == "PLAY" or (main.screen in ["HELP", "CATALOG"] and main.help_return == "PLAY")
 	if playing and world.players.has(net.my_pid):
 		_watch(dt)
 	else:

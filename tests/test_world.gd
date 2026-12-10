@@ -43,6 +43,7 @@ func _init() -> void:
 	test_guardians()
 	test_deep_mutators()
 	test_catacombs()
+	test_growth_and_rarity()
 	test_portals_reaper()
 	test_team_mechs()
 	test_runes()
@@ -133,7 +134,7 @@ func test_long_term_progression() -> void:
 	var asc_ok := w.ascend_player("1")
 	_assert(asc_ok and int(w.players["1"]["asc"]) == 1 and w.floor_num == 1, "Ascension resets to Floor 1 with permanent Tier 1 bonus")
 	w.floor_num = 120
-	w._roll_gear_drop(w.players["1"], true)
+	w._roll_gear_drop(w.players["1"], "boss")
 	var g: Dictionary = w.players["1"]["gear"]
 	var total_g: int = int(g["weapon"]["v"]) + int(g["armor"]["v"]) + int(g["ring"]["v"])
 	_assert(total_g > 0, "Procedural gear drop equipped (total bonus=+%d)" % total_g)
@@ -330,7 +331,7 @@ func test_bugfixes_connectivity_and_no_softlock() -> void:
 	p1["inv"] = []
 	for _k in World.BAG_SIZE: p1["inv"].append({"slot": "ring", "r": "Common", "v": 1, "mods": {}, "name": "x"})
 	var g0: int = p1["gold"]
-	wl._roll_gear_drop(p1, true)
+	wl._roll_gear_drop(p1, "boss")
 	_assert(p1["gold"] > g0, "Full bag auto-sells extra gear drops into Gold")
 
 func test_save_load_slots_isolated() -> void:
@@ -1050,6 +1051,66 @@ func test_deep_mutators() -> void:
 	var half: int = p["hp"] - 1
 	w.mutator = ""; p["hp"] = 1; p["pot"] = 1; w.set_input("1", 0.0, 0.0, false, true)
 	_assert(half * 2 <= int(p["hp"]) and half > 0, "Brittle halves potions (%d vs %d)" % [half, int(p["hp"]) - 1])
+
+func test_growth_and_rarity() -> void:
+	var Items := preload("res://items.gd")
+	var w := World.new(); w.init_game(77); w.add_player("1", "A", "Warrior")
+	# Floors and fights grow little by little
+	var smooth := true; var area := 0
+	for fl in range(1, 300):
+		if w.is_safe_floor(fl): continue
+		var sz := w.floor_size(fl); var a := sz.x * sz.y
+		if area > 0 and (a < area or a > area * 1.25): smooth = false
+		area = a
+	_assert(smooth and w.floor_size(1).x < 36, "Floors start small and grow with no jumps")
+	var first := 0; var deep := 0; var paths := true
+	for s in 12:
+		w.map_seed = 500 + s
+		w.floor_num = 1; w.gen_floor(); first += w.need_kills
+		if w.need_kills < 2: paths = false
+		w.floor_num = 18; w.gen_floor(); deep += w.need_kills
+	_assert(first / 12 <= 8 and deep > first * 2 and paths, "Floor 1 asks for %d kills, floor 18 for %d" % [first / 12, deep / 12])
+	# The odds are real odds
+	var good := true
+	for src in Items.SOURCES:
+		for fl in [1, 10, 25, 50, 100, 500]:
+			var o := Items.odds(src, fl); var sum := 0.0
+			for i in 7:
+				sum += o[i]
+				if o[i] > 0.0 and fl < Items.FIRST_FLOOR[i]: good = false
+				if i > 0 and src == "enemy" and o[i] > o[i - 1]: good = false
+			if absf(sum - 1.0) > 0.001: good = false
+	_assert(good, "Every source has honest odds and each rarity is rarer than the last")
+	w.mutator = ""; w.floor_num = 30; w.rng.seed = 4
+	var drops := 0; var fancy := 0
+	for _i in 4000:
+		w.players["1"]["inv"] = []
+		if w._try_gear_drop(w.players["1"], "enemy"): drops += 1
+	for _i in 4000:
+		if Items.pick(Items.odds("enemy", 30), w.rng.randf()) >= 4: fancy += 1
+	_assert(drops > 60 and drops < 145 and fancy < 60, "Enemies rarely drop gear (%d of 4000)" % drops)
+	for k in Items.KINDS:
+		if Items.NAMES[k].size() != 7 or not Items.POWERS.has(k): good = false
+	_assert(good and Items.KINDS.size() == World.WEAPONS.size() + 2, "The catalog covers every kind of gear")
+	# Powers
+	var p: Dictionary = w.players["1"]
+	p["gear"]["armor"] = {"slot": "armor", "r": "Legendary", "v": 1, "mods": {}, "name": "x"}
+	p["hp"] = 5; p["invuln"] = 0.0; w._damage_player(p, 99999, "t")
+	_assert(p["alive"] and int(p["hp"]) == maxi(1, int(p["max_hp"]) * 20 / 100), "Phoenix armor saves once")
+	p["invuln"] = 0.0; w._damage_player(p, 99999, "t")
+	_assert(not p["alive"], "and only once per floor")
+	p["alive"] = true; p["hp"] = 5
+	p["gear"]["weapon"] = {"slot": "weapon", "wt": "Axe", "r": "Ancient", "v": 1, "mods": {}, "name": "x"}
+	var foe := {"k": "O", "hp": 10, "max_hp": 100}
+	_assert(w._weapon_power(p, foe, "Axe", 70, 100, false) == 170 and w._weapon_power(p, {"k": "O", "hp": 90, "max_hp": 100}, "Axe", 70, 100, false) == 100, "Executioner only hurts the weak more")
+	w.enemies.clear(); w._spawn_minion("O", p["x"], p["y"]); w._spawn_minion("O", p["x"], p["y"])
+	for e in w.enemies: e["x"] = p["x"]; e["y"] = p["y"]; e["max_hp"] = 5000; e["hp"] = 5000
+	p["gear"]["weapon"]["wt"] = "Bow"
+	w._hit_enemy(p, 0, 50, false, Vector2.RIGHT)
+	_assert(int(w.enemies[1]["hp"]) < 5000, "Ricochet reaches a second enemy")
+	p["gear"]["ring"] = {"slot": "ring", "r": "Mythic", "v": 1, "mods": {}, "name": "x"}; p["ult"] = 0
+	for _i in 20: w._charge_ult(p, 1)
+	_assert(int(p["ult"]) in [26, 27], "Resonance charges the ultimate faster (%d)" % int(p["ult"]))
 
 func test_catacombs() -> void:
 	var w := World.new(); w.init_game(9); w.add_player("1", "A", "Cleric")
