@@ -2,6 +2,14 @@
 
 Full releases include platform downloads. Subsequent code updates can ship through the in-game menu.
 
+## 4.4.0 (2026-12-10)
+- Floors start small and every floor is a little larger than the last, with more rooms and more enemies
+- The difficulty follows the floors: no more easy stretch, no more sudden jumps in enemies to kill
+- Gear is rare now: enemies seldom drop it, elites and chests sometimes, bosses always
+- New item catalog (C in the game, 4 in the menu): 70 items with their own names and icons, what each rarity means and the real chance of every drop
+- Legendary, Mythic and Ancient gear has a power: fire, ricochet, stun, a second life and more
+- A card shows every new find, and chests, potions and gold have real art
+
 ## 4.3.0 (2026-12-10)
 - The camera is farther away and the rooms are bigger. The mouse wheel zooms.
 - Ten dungeon biomes with their own tiles, monsters, boss and pools. The place changes after every sanctuary.

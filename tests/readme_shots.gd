@@ -22,7 +22,10 @@ func _init() -> void:
 		[32, func(): _save("play")],
 		[34, func(): main.inv_open = true],
 		[40, func(): _save("inventory")],
-		[42, func(): main.inv_open = false; main.map_open = true],
+		[42, func(): main.inv_open = false; main.cat.sel = Vector2i(4, 0); main.cat.open("PLAY")],
+		[44, func(): _save("catalog")],
+		[45, func(): main.cat.page = 1],
+		[46, func(): _save("rarity"); main.screen = "PLAY"; main.net.paused = true; main.map_open = true],
 		[48, func(): _save("map")],
 		[50, func(): main.map_open = false; main.talent_open = true],
 		[56, func(): _save("talents")],
@@ -40,7 +43,9 @@ func _setup_run() -> void:
 	w.floor_num = 14; w.gen_floor()
 	var p: Dictionary = w.players["1"]
 	p["name"] = "Kxinha"; p["lv"] = 23; p["gold"] = 4820
-	for k in 6: w._roll_gear_drop(p, true, 0.6)
+	w.floor_num = 60
+	for k in 9: w._roll_gear_drop(p, "ancient")
+	w.floor_num = 14
 	# two friends, like a co-op run
 	w.add_player("2", "Ana", "Cleric"); w.add_player("3", "Rui", "Ranger")
 	for pid in ["2", "3"]:
@@ -58,6 +63,8 @@ func _setup_run() -> void:
 	w.log_line = "Ana: Need Heal!"
 	main._banner_floor = w.floor_num
 	main._banner_start = -100.0
+	for id in ["Sword:0", "Sword:1", "Sword:2", "Axe:0", "Axe:1", "Spear:0", "Dagger:1", "Hammer:0", "Hammer:2", "Bow:0", "Bow:1", "Staff:0", "Staff:3", "armor:0", "armor:1", "armor:2", "ring:0", "ring:1", "Sword:4"]: main.cat.found[id] = 3 + randi() % 9
+	main.cat._run = "%d/1" % w.map_seed
 	main.net.paused = true
 
 func _setup_update() -> void:

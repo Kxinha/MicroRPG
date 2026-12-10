@@ -44,7 +44,8 @@ const ENEMY_DEFS := {
 	"B": {"name": "Dungeon Boss",    "hp": 26, "atk": 4, "spd": 1.8, "ai": "boss"}
 }
 
-const RARITIES := ["Common", "Uncommon", "Rare", "Epic", "Legendary", "Mythic", "Ancient"]
+const Items := preload("res://items.gd") # names, powers and rarity of all gear
+const RARITIES := Items.RARITIES
 const TRIAL_WAVES := 3
 const TRIAL_CHARGE := 1.2 # seconds standing on the altar to start it
 const AFFIXES := ["Vampiric", "Swift", "Armored", "Berserk", "Arcane"]
@@ -73,11 +74,6 @@ const CLASS_WEAPONS := {
 # Bonus stats rolled on Rare+ gear (values are percent, thorns is flat)
 const MOD_KEYS := ["crit", "ls", "gold", "xp", "spd", "thorns"]
 const MOD_COUNT := {"Common": 0, "Uncommon": 0, "Rare": 1, "Epic": 1, "Legendary": 2, "Mythic": 2, "Ancient": 3}
-const UNIQUES := {
-	"weapon": ["Ashen Oath", "Gravewhisper", "Starfall Edge", "Emberheart", "Voidfang", "Last Lantern"],
-	"armor":  ["Bulwark of Dusk", "Mantle of Embers", "Wyrmscale Aegis", "Shroud of Quiet", "Deepforged Shell"],
-	"ring":   ["Eye of the Deep", "Band of Echoes", "Seal of Ten Floors", "Coil of Hunger", "Lucky Knot"]
-}
 const BAG_SIZE := 20
 # One biome every ten floors, each with its tiles (main.gd), its music (game_audio.gd), its
 # natives (half of the enemies, once the floor is deep enough for them), its boss, the liquid
@@ -254,7 +250,7 @@ func shop_cost(pid: String, slot: int) -> int:
 		2: return 15 + int(p["u_hp"]) * 12  # +6 MAX HP
 		3: return 20 + int(p["u_def"]) * 15 # +1 DEF
 		4: return 25 + int(p["u_spd"]) * 20 # +0.4 SPD & +1 VISION
-		5: return 10                        # +1 Potion
+		5: return 10 + floor_num            # +1 Potion
 	return 999
 
 func spend_talent(pid: String, branch: int) -> bool:
@@ -315,12 +311,21 @@ func ascend_player(pid: String) -> bool:
 	log_line = "%s ASCENDED (Tier %d)! +15%% XP/Gold forever" % [p["name"], p["asc"]]
 	return true
 
-# Endless growth: fast until floor 20, then it never stops (slower and slower)
+# Endless growth: floor 1 is a handful of rooms and every floor is a little larger than the last
 func floor_size(fl: int) -> Vector2i:
 	if is_safe_floor(fl): return Vector2i(18, 12)
-	if fl <= 20: return Vector2i(40 + fl * 2, 30 + fl)
-	var g := sqrt(float(fl - 20))
-	return Vector2i(mini(320, 80 + int(g * 5.0)), mini(220, 50 + int(g * 3.6)))
+	var g := pow(clampf(fl, 1.0, 100.0), 0.75)
+	if fl > 100: g += 1.1 * (sqrt(fl - 95.0) - sqrt(5.0)) # slower and slower, but it never stops
+	return Vector2i(mini(320, 27 + int(g * 3.1)), mini(220, 20 + int(g * 2.1)))
+
+# About how many rooms fit a floor
+func room_count(fl: int) -> int:
+	var sz := floor_size(fl)
+	return maxi(4, roundi(2.0 + sz.x * sz.y / 190.0))
+
+# Enemies per room: one at the start, a bit more on every floor
+func room_enemies(fl: int) -> float:
+	return 1.0 + 1.3 * (1.0 - exp(-float(fl - 1) / 30.0))
 
 # Share of the floor that must die before the stairs open. Huge floors ask for less than everything.
 func kill_quota(fl: int) -> float:
@@ -391,12 +396,11 @@ func gen_floor() -> void:
 		log_line = "Sanctuary Floor %d - Full Restore! Press 1-5 to buy upgrades" % floor_num
 	else:
 		var rooms: Array[Rect2i] = []
-		var max_rooms := clampi(7 + int(floor_num / 2), 7, 20)
-		var big_map := floor_num > 20
-		if big_map: max_rooms = 20 + int((w * h - 4000) / 210.0)
-		for _i in max_rooms * 4:
-			var rw := rng.randi_range(6, 15 if big_map and rng.randf() < 0.3 else 11)
-			var rh := rng.randi_range(5, 11 if big_map and rng.randf() < 0.3 else 8)
+		var max_rooms := room_count(floor_num)
+		var hall := clampf(float(floor_num - 8) * 0.015, 0.0, 0.3) # chance of a large hall
+		for _i in max_rooms * 8:
+			var rw := rng.randi_range(5, 15 if rng.randf() < hall else mini(11, 8 + int(floor_num / 5)))
+			var rh := rng.randi_range(4, 11 if rng.randf() < hall else mini(8, 6 + int(floor_num / 8)))
 			var rx := rng.randi_range(1, w - rw - 2)
 			var ry := rng.randi_range(1, h - rh - 2)
 			var r := Rect2i(rx, ry, rw, rh)
@@ -406,7 +410,7 @@ func gen_floor() -> void:
 			if ok:
 				_carve_room(r)
 				if rooms.size() > 0:
-					_carve_corridor((_nearest_room(rooms, r) if big_map else rooms[-1]).get_center(), r.get_center())
+					_carve_corridor(_nearest_room(rooms, r).get_center(), r.get_center())
 				rooms.append(r)
 			if rooms.size() >= max_rooms: break
 		if rooms.is_empty():
@@ -414,7 +418,7 @@ func gen_floor() -> void:
 			_carve_room(fb); rooms.append(fb)
 
 		var is_boss_floor := (floor_num % 5 == 0)
-		if big_map and rooms.size() > 2:
+		if rooms.size() > 2:
 			# The stairs go to the room farthest from the start
 			var far := 1
 			for i in range(1, rooms.size()):
@@ -426,10 +430,10 @@ func gen_floor() -> void:
 			_carve_room(big)
 			rooms[-1] = big
 		# Extra loop corridors so the map is not a single line
-		for _l in (rooms.size() / 3 if big_map else mini(rooms.size() / 3, 4)):
+		for _l in rooms.size() / 3:
 			var a := rooms[rng.randi() % rooms.size()]
 			var b := rooms[rng.randi() % rooms.size()]
-			if big_map and a.get_center().distance_to(b.get_center()) > 40.0: continue
+			if a.get_center().distance_to(b.get_center()) > 40.0: continue
 			if a != b: _carve_corridor(a.get_center(), b.get_center())
 		_widen()
 
@@ -463,7 +467,7 @@ func gen_floor() -> void:
 
 		for i in range(1, rooms.size()):
 			var r := rooms[i]
-			var count := 1 + (1 if floor_num >= 3 and rng.randf() < 0.5 else 0) + (1 if floor_num >= 20 and rng.randf() < 0.35 else 0) + (2 if mutator == "Swarm" else 0) + int(r.get_area() / 60)
+			var count := int(room_enemies(floor_num) + rng.randf()) + (1 if mutator == "Swarm" else 0) + int(r.get_area() / 60)
 			# Boss floors: one boss, two after floor 100, three after floor 200
 			var lords := mini(3, 1 + int(floor_num / 100)) if is_boss_floor and i == rooms.size() - 1 else 0
 			for c in maxi(count, lords):
@@ -472,13 +476,13 @@ func gen_floor() -> void:
 					_spawn_enemy(ep, c < lords)
 			if floor_num >= 3 and rng.randf() < 0.035:
 				_spawn_treasure_goblin(_rand_floor_in(r))
-			if rng.randf() < 0.65:
+			if rng.randf() < 0.55:
 				var ip := _rand_floor_in(r)
 				if ip != st:
 					var roll := rng.randf()
-					if roll < 0.22:
+					if roll < 0.12:
 						items.append({"k": "C", "x": ip.x + 0.5, "y": ip.y + 0.5, "v": 10 + floor_num * 4})
-					elif roll < 0.58:
+					elif roll < 0.46:
 						items.append({"k": "!", "x": ip.x + 0.5, "y": ip.y + 0.5, "v": 8})
 					else:
 						items.append({"k": "$", "x": ip.x + 0.5, "y": ip.y + 0.5, "v": 4 + floor_num * 3})
@@ -904,7 +908,7 @@ func deep_heal() -> float:
 
 # Armor never blocks everything on deep floors
 func chip_damage() -> float:
-	return clampf(0.08 + float(floor_num) * 0.0045, 0.08, 0.35)
+	return clampf(0.25 + float(floor_num) * 0.0015, 0.25, 0.38)
 
 func is_tank(p: Dictionary) -> bool:
 	return str(ROLES.get(p["cls"], "")) == "TANK"
@@ -956,8 +960,8 @@ func _spawn_enemy(ep: Vector2i, boss: bool) -> void:
 		k = pool[rng.randi() % pool.size()]
 	var d: Dictionary = ENEMY_DEFS[k]
 	var scale := hp_scale() # exponential but gentle: gear and levels keep up
-	var grow := 1.0 + 0.35 * clampf(float(fl - 4) / 16.0, 0.0, 1.0) # heroes outgrew floors 5 to 30
-	var is_elite := (not boss) and floor_num >= 10 and rng.randf() < (minf(0.45, 0.12 + floor_num * 0.005) if floor_num <= 100 else minf(0.75, 0.45 + (floor_num - 100) * 0.0005))
+	var grow := 1.0 + 0.65 * clampf(float(fl - 1) / 24.0, 0.0, 1.0) # heroes outgrow the first floors
+	var is_elite := (not boss) and floor_num >= 4 and rng.randf() < (minf(0.45, (floor_num - 3) * 0.009) if floor_num <= 100 else minf(0.75, 0.45 + (floor_num - 100) * 0.0005))
 	var affix: String = str(AFFIXES[rng.randi() % AFFIXES.size()]) if is_elite else ""
 	var hp := int(round((float(d["hp"]) + fl * (6 if boss else 2.5)) * scale * grow * (1.8 if is_elite else 1.0) * party_hp()))
 	var atk := int(round(deep_atk(float(d["atk"]), 1.1, 0.025) * (1.35 if is_elite else 1.0) * party_atk()))
@@ -1221,7 +1225,7 @@ func tick(dt: float) -> void:
 				elif it.get("mim", false): _wake_mimic(it)
 				elif it["k"] == "C":
 					p["gold"] += it["v"]; _spawn_float(p["x"], p["y"], "CHEST +%dG!" % it["v"], "gold")
-					_roll_gear_drop(p, true)
+					_try_gear_drop(p, "vault" if it.get("sec", false) else "chest")
 				else: p["gold"] += it["v"]; _spawn_float(p["x"], p["y"], "+%dG" % it["v"], "gold")
 				items.remove_at(ii)
 
@@ -1442,6 +1446,10 @@ func _cast_class_skill(pid: String, p: Dictionary) -> void:
 # Ultimate: fills with hits and kills, kept between floors, spent all at once (key F)
 func _charge_ult(p: Dictionary, amount: int) -> void:
 	var before := int(p.get("ult", 0))
+	var reso := Items.item_power(p["gear"]["ring"], "ring")
+	if reso > 0: # whole points now, the rest is kept for the next hit
+		var f := float(p.get("ult_f", 0.0)) + amount * reso / 100.0
+		amount += int(f); p["ult_f"] = f - int(f)
 	p["ult"] = mini(ULT_MAX, before + amount)
 	if before < ULT_MAX and int(p["ult"]) >= ULT_MAX:
 		_spawn_float(p["x"], p["y"] - 0.8, "ULTIMATE READY!", "crit")
@@ -1518,6 +1526,9 @@ func _hit_enemy(p: Dictionary, ei: int, dmg: int, is_crit: bool, kb: Vector2) ->
 	var eff_dmg: int = dmg + int(p["gear"]["weapon"]["v"]) + int(p["m_atk"]) - 1
 	if e.get("affix", "") == "Armored":
 		eff_dmg = max(1, int(eff_dmg * 0.7))
+	var wkind := Items.kind_of(p["gear"]["weapon"])
+	var pow_v := Items.item_power(p["gear"]["weapon"], wkind)
+	if pow_v > 0: eff_dmg = _weapon_power(p, e, wkind, pow_v, eff_dmg, is_crit)
 	if e["k"] == "N":
 		# Shield Knight blocks hits that come from the side it is facing
 		var face := Vector2(float(e.get("face_x", 0.0)), float(e.get("face_y", 0.0)))
@@ -1548,6 +1559,32 @@ func _hit_enemy(p: Dictionary, ei: int, dmg: int, is_crit: bool, kb: Vector2) ->
 		enemies.remove_at(ei)
 		_count_kill(e)
 		_check_floor_clear_bonus()
+
+# Legendary and better weapons (items.gd POWERS). Returns the damage of the hit.
+func _weapon_power(p: Dictionary, e: Dictionary, kind: String, v: int, dmg: int, is_crit: bool) -> int:
+	match kind:
+		"Sword":
+			if rng.randi() % 100 < v: e["burn_t"] = 3.0
+		"Axe":
+			if float(e["hp"]) < float(e["max_hp"]) * 0.4: return dmg + dmg * v / 100
+		"Spear":
+			if e["k"] == "B" or str(e.get("affix", "")) != "": return dmg + dmg * v / 100
+		"Dagger":
+			if is_crit: p["hp"] = mini(int(p["max_hp"]), int(p["hp"]) + maxi(1, int(v * deep_heal())))
+		"Hammer":
+			if e["k"] != "B" and rng.randi() % 100 < v:
+				e["cd"] = maxf(float(e["cd"]), 1.2)
+				_spawn_float(e["x"], e["y"] - 0.4, "STUN", "dmg")
+		"Crossbow":
+			if int(e["hp"]) >= int(e["max_hp"]): return dmg + dmg * v / 100
+		"Bow":
+			for o in enemies:
+				if o["id"] == e["id"] or int(o["hp"]) <= 0 or Vector2(o["x"] - e["x"], o["y"] - e["y"]).length() > 2.5: continue
+				var hurt := maxi(1, dmg * v / 100)
+				o["hp"] -= hurt; o["flash"] = 0.14 # the dead are swept at the start of the next enemy tick
+				_spawn_float(o["x"], o["y"], "-%d" % hurt, "dmg")
+				break
+	return dmg
 
 func _check_floor_clear_bonus() -> void:
 	if clear_awarded or is_safe or not enemies.is_empty() or trial_active(): return
@@ -1605,13 +1642,13 @@ func _finish_trial() -> void:
 		p["gold"] += gold
 		p["hp"] = mini(int(p["max_hp"]), int(p["hp"]) + int(p["max_hp"] * 0.4))
 		_spawn_float(p["x"], p["y"] - 0.6, "TRIAL WON +%dG!" % gold, "gold")
-		_roll_gear_drop(p, true, 0.25)
-	log_line = "Trial complete! Rare loot for every living hero"
+		_roll_gear_drop(p, "prize")
+	log_line = "Trial complete! A prize for every living hero"
 	_check_floor_clear_bonus()
 
 func _award_enemy_kill(p: Dictionary, e: Dictionary) -> void:
 	if e.get("mim", false):
-		for _k in 2: _roll_gear_drop(p, true, 0.25)
+		_roll_gear_drop(p, "prize")
 	var is_b: bool = (e["k"] == "B")
 	var is_gob: bool = (e["k"] == "Q")
 	var is_min: bool = bool(e.get("minion", false))
@@ -1643,18 +1680,18 @@ func _award_enemy_kill(p: Dictionary, e: Dictionary) -> void:
 		o["gold"] += int(ceil(g_gain * 0.6))
 	_spawn_float(gx, gy - 0.3, "+%dG" % g_gain, "gold")
 	if is_b:
-		# Boss loot is shared: every living hero gets a rare+ drop and a relic
+		# Boss loot is shared: every living hero gets an item and a relic
 		for qid in players.keys():
 			var q: Dictionary = players[qid]
 			if not q["alive"]: continue
-			_roll_gear_drop(q, true, 0.45 if floor_num % 25 == 0 else 0.0)
+			_roll_gear_drop(q, "ancient" if floor_num % 25 == 0 else "boss")
 			_award_boss_relic(q)
 			if q != p: _grant_xp(q, int(xp_gain * 0.6))
 	elif is_gob:
-		_roll_gear_drop(p, true, 0.25)
-		_roll_gear_drop(p, true)
-	elif is_el or (not is_min and rng.randf() < (0.36 if mutator == "Cursed" else 0.18)):
-		_roll_gear_drop(p, is_el)
+		_roll_gear_drop(p, "prize")
+	elif not is_min: _try_gear_drop(p, "elite" if is_el else "enemy")
+	var well := Items.item_power(p["gear"]["weapon"], "Staff")
+	if well > 0: p["mp"] = minf(float(p["max_mp"]), float(p["mp"]) + well)
 	log_line = "%s defeated %s (+%dXP)" % [p["name"], e["name"], xp_gain]
 
 func _grant_xp(p: Dictionary, amount: int) -> void:
@@ -1679,34 +1716,27 @@ func _award_boss_relic(p: Dictionary) -> void:
 
 func make_item(slot: String, r_idx: int, cls: String = "Warrior") -> Dictionary:
 	var rar: String = RARITIES[r_idx]
-	var val: int = max(1, int(round((1.0 + float(floor_num) * 0.4) * (1.0 + float(r_idx) * 0.65))))
+	var val := Items.base_value(floor_num, r_idx)
 	var it := {"slot": slot, "r": rar, "v": val, "mods": {}}
-	var base := "Plate" if slot == "armor" else "Ring"
 	if slot == "weapon":
-		var pool: Array = CLASS_WEAPONS.get(cls, ["Sword"]) if rng.randf() < 0.8 else WEAPONS.keys()
+		var pool: Array = CLASS_WEAPONS.get(cls, ["Sword"]) if rng.randf() < 0.9 else WEAPONS.keys()
 		it["wt"] = str(pool[rng.randi() % pool.size()])
-		base = it["wt"]
 	for _m in MOD_COUNT[rar]:
 		var mk: String = MOD_KEYS[rng.randi() % MOD_KEYS.size()]
 		var mv := rng.randi_range(3, 6) + r_idx * 2 + int(floor_num / 15)
 		if mk == "thorns": mv = 1 + r_idx + int(floor_num / 8)
 		it["mods"][mk] = int(it["mods"].get(mk, 0)) + mv
-	if r_idx >= 5:
-		var names: Array = UNIQUES[slot]
-		it["name"] = "%s (%s)" % [names[rng.randi() % names.size()], base]
-	else:
-		it["name"] = "%s %s" % [rar, base]
+	it["name"] = str(Items.NAMES[Items.kind_of(it)][r_idx])
 	return it
 
-func _roll_gear_drop(p: Dictionary, guaranteed_rare: bool, extra_luck: float = 0.0) -> void:
-	var r_idx := 0
-	var roll := rng.randf() + float(floor_num) * 0.004 + (0.35 if guaranteed_rare else 0.0) + extra_luck + (0.15 if mutator == "Cursed" else 0.0)
-	if roll > 1.35: r_idx = 6
-	elif roll > 1.15: r_idx = 5
-	elif roll > 0.98: r_idx = 4
-	elif roll > 0.80: r_idx = 3
-	elif roll > 0.60: r_idx = 2
-	elif roll > 0.35: r_idx = 1
+func _try_gear_drop(p: Dictionary, source: String) -> bool:
+	if rng.randf() >= Items.drop_chance(source, mutator == "Cursed"): return false
+	_roll_gear_drop(p, source)
+	return true
+
+# Gives one piece of gear. How good it may be depends on where it came from and how deep.
+func _roll_gear_drop(p: Dictionary, source: String) -> void:
+	var r_idx := Items.pick(Items.odds(source, floor_num, mutator == "Cursed"), rng.randf())
 	var slot_keys := ["weapon", "armor", "ring"]
 	var slot: String = slot_keys[rng.randi() % slot_keys.size()]
 	var item := make_item(slot, r_idx, str(p.get("cls", "Warrior")))
@@ -1715,7 +1745,8 @@ func _roll_gear_drop(p: Dictionary, guaranteed_rare: bool, extra_luck: float = 0
 		log_line = "*** %s found %s %s! ***" % [p["name"], RARITIES[r_idx].to_upper(), item_name]
 		_spawn_float(p["x"], p["y"] - 0.9, "* %s DROP! *" % RARITIES[r_idx].to_upper(), "crit")
 	var cur: Dictionary = p["gear"][slot]
-	var same_type := slot != "weapon" or str(item.get("wt", "")) == weapon_type(p)
+	# Weapons of another type play differently, so they wait in the bag. The rusty starter is dropped for any of the class.
+	var same_type: bool = slot != "weapon" or str(item.get("wt", "")) == weapon_type(p) or (int(cur.get("v", 0)) == 0 and str(item["wt"]) in CLASS_WEAPONS.get(p["cls"], []))
 	if same_type and item_score(item) > item_score(cur):
 		p["gear"][slot] = item
 		_spawn_float(p["x"], p["y"] - 0.5, "EQUIP %s +%d!" % [item_name, item["v"]], "crit")
@@ -2276,6 +2307,11 @@ func _damage_player(p: Dictionary, raw: int, src: String) -> void:
 				enemies[ei]["hp"] -= thorns
 				_spawn_float(enemies[ei]["x"], enemies[ei]["y"], "-%d THORN" % thorns, "dmg")
 				break # killed enemies are cleaned up at the start of the next enemy tick
+	var px := Items.item_power(p["gear"]["armor"], "armor")
+	if p["hp"] <= 0 and px > 0 and int(p.get("phx", 0)) != floor_num:
+		p["phx"] = floor_num; p["invuln"] = 1.5
+		p["hp"] = maxi(1, int(p["max_hp"]) * px / 100)
+		_spawn_float(p["x"], p["y"] - 0.8, "PHOENIX!", "crit")
 	if p["hp"] <= 0:
 		p["hp"] = 0; p["alive"] = false
 		log_line = "%s was defeated!" % p["name"]

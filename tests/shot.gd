@@ -15,7 +15,7 @@ func _process(_dt: float) -> bool:
 		var w: World = main.world
 		w.floor_num = 6; w.gen_floor()
 		var p: Dictionary = w.players["1"]
-		for k in 3: w._roll_gear_drop(p, true, 0.3)
+		for k in 3: w._roll_gear_drop(p, "boss")
 		var b: Dictionary = {}
 		w.floor_num = 6
 		w._spawn_enemy(Vector2i(int(p["x"]), int(p["y"]) + 2), true)
