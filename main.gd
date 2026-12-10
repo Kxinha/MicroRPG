@@ -16,6 +16,8 @@ var world := World.new()
 var net := Net.new()
 var ai_bridge := AIBridge.new()
 var upd := Updater.new()   # update check; while blocks_play() the menu only offers Update/Quit
+const GameAudio := preload("res://game_audio.gd")
+var audio := GameAudio.new() # music and sounds
 var join_error := ""       # why the last join failed or ended
 var _boot_ok := false      # Boot.started_ok() sent once the menu is on screen
 var _recheck_t := 0.0
@@ -64,6 +66,8 @@ func _ready() -> void:
 	var cli := OS.get_cmdline_user_args()
 	if "--update" in cli or "--check-update" in cli: upd.changed.connect(_cli_update.bind("--update" in cli))
 	upd.check()
+	add_child(audio)
+	if not ("--update" in cli or "--check-update" in cli): audio.setup(self)
 	if DisplayServer.get_name() != "headless": DisplayServer.window_set_title("MicroRPG " + _version_text())
 	queue_redraw()
 
@@ -193,8 +197,8 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 
 	if screen == "MENU":
 		match ev.keycode:
-			KEY_UP, KEY_W: menu_idx = posmod(menu_idx - 1, 8)
-			KEY_DOWN, KEY_S: menu_idx = posmod(menu_idx + 1, 8)
+			KEY_UP, KEY_W: menu_idx = posmod(menu_idx - 1, 10)
+			KEY_DOWN, KEY_S: menu_idx = posmod(menu_idx + 1, 10)
 			KEY_ENTER, KEY_SPACE: _exec_menu(menu_idx)
 			KEY_1: _exec_menu(0)
 			KEY_2: _exec_menu(1)
@@ -204,6 +208,10 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 			KEY_6, KEY_V: _exec_menu(5)
 			KEY_7, KEY_G: _exec_menu(6)
 			KEY_8: _exec_menu(7)
+			KEY_9: _exec_menu(8)
+			KEY_0: _exec_menu(9)
+			KEY_LEFT, KEY_A, KEY_RIGHT, KEY_D:
+				if menu_idx >= 8: _set_volume("music" if menu_idx == 8 else "sound", -1 if ev.keycode in [KEY_LEFT, KEY_A] else 1)
 		queue_redraw(); return
 
 	if screen == "SLOTS":
@@ -291,6 +299,8 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 		match ev.keycode:
 			KEY_V: _pause_act("vsync")
 			KEY_G: _pause_act("gfx")
+			KEY_N: _pause_act("music")
+			KEY_B: _pause_act("sound")
 			KEY_S: _pause_act("save")
 			KEY_R: _pause_act("restart")
 			KEY_M: _pause_act("menu")
@@ -336,6 +346,14 @@ func _exec_menu(idx: int) -> void:
 		7:
 			door_key = DOOR_KEYS[(DOOR_KEYS.find(door_key) + 1) % DOOR_KEYS.size()]
 			_save_settings()
+		8: _set_volume("music")
+		9: _set_volume("sound")
+
+func _set_volume(which: String, dir := 0) -> void:
+	audio.change(which, dir); _save_settings()
+
+func _vol_name(v: int) -> String:
+	return "%d%%" % v if v > 0 else "OFF"
 
 func _pick_slot(slot: int) -> void:
 	selected_slot = slot
@@ -816,6 +834,8 @@ func _gfx_setup() -> void:
 		vsync_on = bool(cf.get_value("video", "vsync", false))
 		var dk := int(cf.get_value("input", "door", KEY_R))
 		if dk in DOOR_KEYS: door_key = dk
+		audio.music_vol = clampi(int(cf.get_value("audio", "music", 60)), 0, 100)
+		audio.sound_vol = clampi(int(cf.get_value("audio", "sound", 80)), 0, 100)
 	_apply_gfx()
 
 func _apply_gfx() -> void:
@@ -832,6 +852,7 @@ func _save_settings() -> void:
 	var cf := ConfigFile.new()
 	cf.set_value("video", "gfx", gfx_mode); cf.set_value("video", "vsync", vsync_on)
 	cf.set_value("input", "door", door_key)
+	cf.set_value("audio", "music", audio.music_vol); cf.set_value("audio", "sound", audio.sound_vol)
 	cf.save("user://settings.cfg")
 
 func _cycle_gfx() -> void:
@@ -1244,14 +1265,15 @@ func _draw_menu(vs: Vector2, _font: Font) -> void:
 	var x := r.position.x
 	_t(Vector2(x, r.position.y + 54), "MICRO RPG", 40, UI_BLUE, 420, 1)
 	_t(Vector2(x, r.position.y + 78), "An endless dungeon. How deep can you go?", 13, UI_DIM, 420, 1)
-	var opts := [["Play Solo", "3 save slots"], ["Host Game", "up to 6 heroes"], ["Join Game", "type the host IP"], ["Ranking", "top 10"], ["Help", "controls"], ["VSync", "ON" if vsync_on else "OFF"], ["Graphics", _gfx_name()], ["Door key", OS.get_keycode_string(door_key)]]
+	var opts := [["Play Solo", "3 save slots"], ["Host Game", "up to 6 heroes"], ["Join Game", "type the host IP"], ["Ranking", "top 10"], ["Help", "controls"], ["VSync", "ON" if vsync_on else "OFF"], ["Graphics", _gfx_name()], ["Door key", OS.get_keycode_string(door_key)], ["Music", _vol_name(audio.music_vol)], ["Sounds", _vol_name(audio.sound_vol)]]
 	for i in opts.size():
-		_btn_text(Rect2(x + 30, r.position.y + 96 + i * 46, 360, 40), str(i + 1), opts[i][0], _menu_click.bind(i), i == menu_idx, UI_BLUE, opts[i][1])
-	_t(Vector2(x, r.end.y - 18), "Mouse, arrows + Enter or keys 1 to 8", 11, UI_DIM, 420, 1)
+		_btn_text(Rect2(x + 30, r.position.y + 92 + i * 40, 360, 35), str((i + 1) % 10), opts[i][0], _menu_click.bind(i), i == menu_idx, UI_BLUE, opts[i][1])
+	_t(Vector2(x, r.end.y - 18), "Mouse, arrows + Enter or the number keys", 11, UI_DIM, 420, 1)
 	var vline := _version_text()
 	if upd.state == Updater.State.CURRENT and upd.note == "": vline += ", up to date"
 	_t(Vector2(0, vs.y - 10), vline, 11, UI_DIM, vs.x - 10, 2)
 	if upd.note != "": _t(Vector2(10, vs.y - 10), upd.note, 11, UI_GOLD, vs.x - 160)
+	elif audio.status != "": _t(Vector2(10, vs.y - 10), audio.status, 11, UI_DIM, vs.x - 160); queue_redraw()
 
 func _menu_click(i: int) -> void:
 	menu_idx = i; _exec_menu(i)
@@ -1350,7 +1372,7 @@ func _draw_class_select(vs: Vector2, _font: Font) -> void:
 
 func _draw_help(vs: Vector2, _font: Font) -> void:
 	_menu_back(vs)
-	var r := Rect2(vs * 0.5 - Vector2(330, 250), Vector2(660, 500))
+	var r := Rect2(vs * 0.5 - Vector2(330, 262), Vector2(660, 524))
 	_panel(r, "HELP")
 	var keys := [["WASD", "Move"], ["SPACE", "Attack (or left click)"], ["E", "Class skill (or right click)"], ["F", "Ultimate, when full"], ["DOOR", "Open or close a door (R, set in menu)"], ["SHIFT", "Dash, also crosses lava"], ["Q", "Drink potion"], ["T", "Talents"], ["I", "Inventory"], ["M", "Map"], ["TAB", "Stats and party"], ["F5-F7", "Call your party"]]
 	for i in keys.size():
@@ -1358,7 +1380,7 @@ func _draw_help(vs: Vector2, _font: Font) -> void:
 		_key(p, keys[i][0], 56)
 		_t(p + Vector2(68, 14), keys[i][1], 13)
 	var y := r.position.y + 244
-	for l in [["Kill enough enemies to open the stairs. The deeper the floor, the bigger the map.", UI_TEXT], ["Floors get larger forever. Cracked walls hide vaults, hit them.", UI_TEXT], ["Every 5 floors a boss waits. Every 10 there is a sanctuary with a shop.", UI_GREEN], ["Below floor 25, wake the runes and slay their wardens to open the stairs.", UI_BLUE], ["Violet altars start a trial: survive 3 waves for a prize.", UI_VIOLET], ["A fallen ally rises if you stand next to them for 2.5 seconds.", UI_GREEN], ["Below floor 30 the Reaper comes for the slow. Below 40, portals link far rooms.", UI_VIOLET], ["In the deep, potions and life steal fade. Bring a tank and a healer.", UI_RED], ["Deep bosses: tanks block the CRUSH beam, healers cure DOOM, all share the gold circle.", UI_RED], ["Rare gear rolls bonus stats. Mythic and Ancient have their own names.", UI_GOLD], ["Solo games save by themselves on every new floor.", UI_DIM]]:
+	for l in [["Kill enough enemies to open the stairs. The deeper the floor, the bigger the map.", UI_TEXT], ["Floors get larger forever. Cracked walls hide vaults, hit them.", UI_TEXT], ["Every 5 floors a boss waits. Every 10 there is a sanctuary with a shop.", UI_GREEN], ["Below floor 25, wake the runes and slay their wardens to open the stairs.", UI_BLUE], ["Violet altars start a trial: survive 3 waves for a prize.", UI_VIOLET], ["A fallen ally rises if you stand next to them for 2.5 seconds.", UI_GREEN], ["Below floor 30 the Reaper comes for the slow. Below 40, portals link far rooms.", UI_VIOLET], ["In the deep, potions and life steal fade. Bring a tank and a healer.", UI_RED], ["Deep bosses: tanks block the CRUSH beam, healers cure DOOM, all share the gold circle.", UI_RED], ["Rare gear rolls bonus stats. Mythic and Ancient have their own names.", UI_GOLD], ["Solo games save by themselves on every new floor.", UI_DIM], ["Music: Matthew Pablo (CC-BY 3.0), cynicmusic, RandomMind, Juhani Junkala and others.", UI_DIM]]:
 		_t(Vector2(r.position.x + 28, y), l[0], 13, l[1]); y += 22
 	_t(Vector2(r.position.x, r.end.y - 16), "ESC, H or Enter to go back", 12, UI_DIM, 660, 1)
 
@@ -1368,6 +1390,7 @@ func _pause_act(a: String) -> void:
 		"help": help_return = "PLAY"; screen = "HELP"; net.paused = net.is_offline()
 		"vsync": vsync_on = not vsync_on; _apply_vsync(); _save_settings()
 		"gfx": _cycle_gfx()
+		"music", "sound": _set_volume(a)
 		"save":
 			if net.is_offline():
 				SaveMgr.save_slot(net.active_slot, world, net.my_pid)
@@ -1382,7 +1405,7 @@ func _pause_act(a: String) -> void:
 			net.stop_session(); screen = "MENU"; pause_open = false; inv_open = false; map_open = false; talent_open = false; _last_hp = -1; _last_lv = -1; shake_t = 0.0
 
 func _draw_pause(vs: Vector2, _font: Font) -> void:
-	var opts := [["ESC", "Resume", "resume", ""], ["H", "Help", "help", ""], ["V", "VSync", "vsync", "ON" if vsync_on else "OFF"], ["G", "Graphics", "gfx", _gfx_name()]]
+	var opts := [["ESC", "Resume", "resume", ""], ["H", "Help", "help", ""], ["V", "VSync", "vsync", "ON" if vsync_on else "OFF"], ["G", "Graphics", "gfx", _gfx_name()], ["N", "Music", "music", _vol_name(audio.music_vol)], ["B", "Sounds", "sound", _vol_name(audio.sound_vol)]]
 	if net.is_offline():
 		opts.append(["S", "Save", "save", status_msg if status_msg.begins_with("Saved") else "slot %d" % net.active_slot])
 		opts.append(["R", "New run", "restart", "same class"])
