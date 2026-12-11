@@ -56,6 +56,7 @@ func _init() -> void:
 	test_minions()
 	test_deep()
 	test_boss_floors()
+	test_boss_strength()
 	test_mouse_aim()
 	test_fury()
 	test_passives()
@@ -1475,3 +1476,21 @@ func test_boss_floors() -> void:
 			if w.boss_alive() != (fl % 10 in [5, 9]): bad.append(fl)
 			elif w.boss_alive() and w.stairs_unlocked(): bad.append(fl)
 	_assert(bad.is_empty(), "Every floor x5 and x9 has a boss that locks the stairs, the others none %s" % [bad])
+
+func test_boss_strength() -> void:
+	var w := World.new(); w.init_game(77); w.add_player("1", "A", "Warrior")
+	var bad := []
+	for hell in [false, true]:
+		for fl in [5, 9, 25, 55, 59, 95, 109, 195, 305, 1505, 2009]:
+			if hell and fl < 51: continue
+			while w.is_hell(fl) != hell: w.map_seed += 1
+			w.floor_num = fl; w.gen_floor()
+			var boss: Dictionary = w.enemies.filter(func(e): return e["k"] == "B")[0]
+			var foes: Array = w.enemies.filter(func(e): return e["k"] != "B" and e["k"] != "Q")
+			var plain: Array = foes.filter(func(e): return e["affix"] == "" and int(e.get("rk", 0)) == 0)
+			var hps: Array = plain.map(func(e): return int(e["max_hp"])); hps.sort()
+			var atks: Array = plain.map(func(e): return int(e["atk"])); atks.sort()
+			var top: int = foes.map(func(e): return int(e["max_hp"])).max()
+			print("  F%d %s | plain %d, top %d, boss %d (x%.1f) | attack plain %d, boss %d (x%.1f) %s" % [fl, "HELL" if hell else "", hps[hps.size() / 2], top, boss["max_hp"], float(boss["max_hp"]) / hps[hps.size() / 2], atks[atks.size() / 2], boss["atk"], float(boss["atk"]) / atks[atks.size() / 2], boss["name"]])
+			if top * 2 > int(boss["max_hp"]) + 2 or int(boss["atk"]) <= atks[atks.size() / 2]: bad.append(fl)
+	_assert(bad.is_empty(), "A boss has at least twice the life of anything else on its floor %s" % [bad])

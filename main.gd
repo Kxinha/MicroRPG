@@ -2065,7 +2065,7 @@ func _draw_boss_bar(vs: Vector2, font: Font) -> void:
 		draw_rect(Rect2(pos, Vector2(bw, 12)), Color(0.25, 0.05, 0.08))
 		draw_rect(Rect2(pos, Vector2(bw * ratio, 12)), Color(1.0, 0.2, 0.2) if e.get("enr", false) else Color(0.8, 0.2, 0.55))
 		draw_line(pos + Vector2(bw * 0.5, 0), pos + Vector2(bw * 0.5, 12), Color(1, 1, 1, 0.5), 1.0)
-		draw_string(font, pos + Vector2(4, 28), "%s%s  %d/%d" % [e["name"], "  (ENRAGED)" if e.get("enr", false) else "", e["hp"], e["max_hp"]], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 0.85, 0.85))
+		draw_string(font, pos + Vector2(4, 28), "%s%s  %s/%s" % [e["name"], "  (ENRAGED)" if e.get("enr", false) else "", _short(int(e["hp"])), _short(int(e["max_hp"]))], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 0.85, 0.85))
 
 var _puff_floor := -1
 func _check_enemy_deaths() -> void:

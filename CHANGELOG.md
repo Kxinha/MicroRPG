@@ -2,6 +2,12 @@
 
 Full releases include platform downloads. Subsequent code updates can ship through the in-game menu.
 
+## 4.9.3 (2026-12-11)
+- Bosses are real bosses now. They have ten times the life of a plain enemy of their floor and hit twice as hard, with a softer start on the first floors
+- The bosses of Hell have fourteen times the life, and the Archdemon more than twenty
+- No other enemy has more than half the life of the boss of its floor
+- The Reaper waits longer on boss floors
+
 ## 4.9.2 (2026-12-11)
 - Every floor that ends in 5 or 9 now has a boss
 
