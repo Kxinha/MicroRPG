@@ -135,6 +135,13 @@ def deep():
 put("B10", M + "unique/cerebov"); put("B11", M + "demons/fiend")
 put("m_wolf", M + "animals/wolf"); put("m_golem", M + "nonliving/guardian_golem"); put("m_demon", M + "demons/hellion")
 deep()
+# Icons of the class skills (E), ultimates (F), buffs and the bar (5.0.0)
+for n, f in {"e_Warrior": "invocations/ru_draw_out_power", "e_Rogue": "invocations/ru_power_leap", "e_Mage": "spells/conjuration/iskenderuns_mystic_blast", "e_Paladin": "invocations/zin_donate",
+        "e_Ranger": "spells/conjuration/dazzling_spray", "e_Shaman": "spells/summoning/summon_elemental", "e_Summoner": "spells/necromancy/control_undead", "e_Cleric": "invocations/elyvilon_heal_other",
+        "f_Warrior": "invocations/qazlal_disaster_area", "f_Rogue": "spells/enchantment/tukimas_vorpal_blade", "f_Mage": "spells/fire/delayed_fireball", "f_Paladin": "spells/enchantment/corona",
+        "f_Ranger": "spells/conjuration/fulminant_prism", "f_Shaman": "invocations/qazlal_elemental_force", "f_Summoner": "spells/summoning/demonic_horde", "f_Cleric": "spells/necromancy/regeneration",
+        "dash": "spells/enchantment/haste", "b_haste": "spells/air/swiftness", "b_rage": "spells/enchantment/berserker_rage", "b_renew": "spells/poison/cure_poison", "b_ward": "spells/earth/stoneskin"}.items(): put("sp_" + n, "gui/" + f)
+for n, f in {"bag": "dungeon/chest_2_closed", "map": "gui/commands/display_map", "book": "item/book/gold", "potion": "item/potion/ruby", "gold": "item/gold/gold_pile_10", "anvil": "item/weapon/war_hammer"}.items(): put("sp_i_" + n, f)
 
 def find(p):
     d, stem = os.path.split(os.path.join(SRC, p))

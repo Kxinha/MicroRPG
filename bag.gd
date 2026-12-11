@@ -1,0 +1,299 @@
+extends RefCounted
+# The inventory (key I): the hero with what it wears, the bag, and the forge that upgrades, reforges and locks pieces.
+# A piece is 0 to 19 in the bag, or 100 + its place in Items.SLOTS when it is worn.
+const Items := preload("res://items.gd")
+const W := 784.0
+const H := 546.0
+const CELL := 52.0
+const COLS := 5
+const WORN := [["head", "neck"], ["armor", "back"], ["weapon", "off"], ["ring", "feet"]]
+var m: Node2D
+var sel := 0
+var _last_click := 0
+var _last_sel := -1
+
+func _init(main: Node2D) -> void:
+	m = main
+
+func _me() -> Dictionary:
+	return m.world.players[m.net.my_pid]
+
+func item(i: int) -> Dictionary:
+	return m.world.item_at(_me(), i)
+
+static func real(it: Dictionary) -> bool:
+	return not it.is_empty() and str(it.get("name", "Empty")) != "Empty"
+
+static func full_name(it: Dictionary) -> String:
+	var up := int(it.get("up", 0))
+	return str(it.get("name", "?")) + (" +%d" % up if up > 0 else "")
+
+# ---------- input ----------
+func act(a: String) -> void:
+	if not m.world.players.has(m.net.my_pid): return
+	var it := item(sel)
+	match a:
+		"equip":
+			if sel >= 100: m.net.send_inv("unequip", sel)
+			elif real(it): m.net.send_equip(sel)
+		"sell":
+			if sel < 100 and real(it): m.net.send_inv("sell", sel)
+		"upgrade", "reforge", "lock":
+			if real(it): m.net.send_inv(a, sel)
+		"junk", "sort": m.net.send_inv(a); sel = 0
+		"all": m.net.send_sell_all(); sel = 0
+		"catalog":
+			if not real(it): it = _me()["gear"]["weapon"]
+			m.cat.page = 0; m.cat.sel = Vector2i(Items.tier_of(it), maxi(0, Items.KINDS.find(Items.kind_of(it))))
+			m.cat.open("PLAY")
+
+func click(i: int) -> void:
+	var now := Time.get_ticks_msec()
+	var twice := _last_sel == i and now - _last_click < 400
+	sel = i; _last_sel = -1 if twice else i; _last_click = now
+	if twice: act("equip")
+
+## Right click: wear it or take it off at once
+func right_click(at: Vector2) -> void:
+	for c in _cells:
+		if c[0].has_point(at): sel = c[1]; act("equip"); return
+var _cells: Array = []
+
+func key(k: int, shift: bool) -> bool: # false closes it
+	match k:
+		KEY_ESCAPE: return false
+		KEY_UP, KEY_W: _move(0, -1)
+		KEY_DOWN, KEY_S: _move(0, 1)
+		KEY_LEFT, KEY_A: _move(-1, 0)
+		KEY_RIGHT, KEY_D: _move(1, 0)
+		KEY_ENTER, KEY_KP_ENTER, KEY_E, KEY_SPACE: act("equip")
+		KEY_U: act("upgrade")
+		KEY_R: act("reforge")
+		KEY_L: act("lock")
+		KEY_X: act("all" if shift else "sell")
+		KEY_J: act("junk")
+		KEY_O: act("sort")
+		KEY_C: act("catalog")
+		_:
+			if k >= KEY_1 and k <= KEY_9 and real(item(k - KEY_1)): sel = k - KEY_1; act("equip")
+	return true
+
+func _move(dx: int, dy: int) -> void:
+	if sel < 100:
+		var cx := sel % COLS; var cy := int(sel / COLS)
+		if dx < 0 and cx == 0: sel = 100 + Items.SLOTS.find(WORN[mini(cy, 3)][1]); return
+		cx = posmod(cx + dx, COLS); cy = posmod(cy + dy, 4)
+		sel = cy * COLS + cx
+		return
+	var s: String = Items.SLOTS[sel - 100]
+	for y in 4:
+		for x in 2:
+			if WORN[y][x] != s: continue
+			if dx > 0 and x == 1: sel = y * COLS; return
+			sel = 100 + Items.SLOTS.find(WORN[posmod(y + dy, 4)][clampi(x + dx, 0, 1)])
+			return
+
+# ---------- numbers ----------
+## What the hero fights with, by name. Used for the sheet and to compare two pieces
+func stats(p: Dictionary) -> Array:
+	var w: World = m.world
+	var wd: Dictionary = World.WEAPONS[w.weapon_type(p)]
+	var hit := float(p["atk"]) * float(wd["mult"]) + w.gear_stat(p, "atk") + int(p.get("m_atk", 1)) - 1
+	var crit := minf(85.0, (float(p["crit"]) + w.gear_stat(p, "crit") * 0.015 + float(wd["crit"])) * 100.0 + w.gear_mod(p, "crit") + w.gpow(p, "Hood"))
+	var rate := (1.0 + w.ev(p, "aspd") / 100.0) / float(wd["cd"])
+	return [["Damage", hit, ""], ["Per second", hit * rate * (1.0 + crit * 0.0075), ""], ["Defense", float(int(p["def"]) + w.gear_stat(p, "def") + int(p.get("m_def", 1)) - 1), ""], ["Crit", crit, "%"],
+		["Life steal", float(p["ls"]) * 100.0 + w.gear_mod(p, "ls"), "%"], ["Speed", minf(World.SPD_GEAR_MAX + w.ev(p, "spdcap"), w.gear_mod(p, "spd") + w.gear_stat(p, "spd") + w.gpow(p, "Cloak")), "%"],
+		["Mana speed", minf(300.0, w.gear_stat(p, "mana") * 2.0), "%"], ["More gold", w.gear_mod(p, "gold") + minf(100.0, w.gear_stat(p, "gold")), "%"], ["More XP", w.gear_mod(p, "xp") + minf(100.0, w.gear_stat(p, "xp")), "%"], ["Thorns", w.gear_mod(p, "thorns"), ""]]
+
+func _with(p: Dictionary, it: Dictionary) -> Dictionary:
+	var q := p.duplicate()
+	q["gear"] = p["gear"].duplicate()
+	q["gear"][it["slot"]] = it
+	return q
+
+func _num(v: float) -> String:
+	return m._short(roundi(v))
+
+# ---------- drawing ----------
+func draw(vs: Vector2) -> void:
+	var me := _me()
+	var r := Rect2((vs - Vector2(W, H)) * 0.5, Vector2(W, H))
+	if sel < 100: sel = clampi(sel, 0, World.BAG_SIZE - 1)
+	_cells.clear()
+	m._panel(r, "INVENTORY", m.UI_GOLD, 0.55)
+	m._sprite("sp_i_gold", Vector2(r.end.x - 118, r.position.y + 26), 26.0)
+	m._title(r.position + Vector2(0, 33), m._short(int(me["gold"])), 18, m.UI_GOLD, W - 24.0, 2)
+	_hero(Rect2(r.position + Vector2(14, 50), Vector2(230, 482)), me)
+	_grid(Rect2(r.position + Vector2(256, 50), Vector2(286, 290)), me)
+	_forge(Rect2(r.position + Vector2(256, 350), Vector2(286, 182)), me)
+	_detail(Rect2(r.position + Vector2(554, 50), Vector2(216, 482)), me)
+
+## One square with a piece in it
+func _cell(b: Rect2, i: int, it: Dictionary, me: Dictionary, empty := "") -> void:
+	_cells.append([b, i])
+	m._btns.append([b, click.bind(i)])
+	var has := real(it)
+	var col: Color = m._rarity_col(str(it.get("r", "Common"))) if has else Color(0.3, 0.25, 0.18)
+	var t := Items.tier_of(it) if has else 0
+	m._grad(b, col.darkened(0.55) if has else Color(0.07, 0.065, 0.08), col.darkened(0.85) if has else Color(0.04, 0.04, 0.05))
+	if has and t >= 4: m._glow(b.get_center(), 34.0 + sin(Time.get_ticks_msec() / 400.0 + i) * 3.0, Color(col, 0.45))
+	if has: m.cat.icon(b.position + (b.size - Vector2(40, 40)) * 0.5, 40.0, Items.kind_of(it), t)
+	elif empty != "": m._t(b.position + Vector2(0, b.size.y * 0.5 + 4), empty, 9, Color(0.5, 0.44, 0.36), b.size.x, 1)
+	var hov := b.has_point(m.get_local_mouse_position())
+	m._box(b, Color(0, 0, 0, 0), Color.WHITE if sel == i else (m.UI_GOLD if hov else (col if has else Color(0.22, 0.19, 0.15))), 4, 3 if sel == i else (2 if has else 1))
+	if not has: return
+	if int(it.get("up", 0)) > 0: m._to(b.position + Vector2(0, b.size.y - 5), "+%d" % int(it["up"]), 12, m.UI_GOLD, b.size.x - 5, 2)
+	if it.get("lk", false): _padlock(b.position + Vector2(10, 12))
+	if i < 100:
+		var tp := b.position + Vector2(b.size.x - 10, 10)
+		if not Items.can_use(Items.kind_of(it), str(me["cls"])):
+			m.draw_line(tp - Vector2(4, 4), tp + Vector2(4, 4), m.UI_RED, 2.5); m.draw_line(tp + Vector2(-4, 4), tp + Vector2(4, -4), m.UI_RED, 2.5)
+		else:
+			var d: float = m.world.item_score(it) - m.world.item_score(me["gear"].get(it["slot"], {}))
+			if d > 0.01: m.draw_colored_polygon(PackedVector2Array([tp + Vector2(-6, 4), tp + Vector2(6, 4), tp + Vector2(0, -5)]), m.UI_GREEN)
+			elif d < -0.01: m.draw_colored_polygon(PackedVector2Array([tp + Vector2(-6, -4), tp + Vector2(6, -4), tp + Vector2(0, 5)]), Color(m.UI_RED, 0.8))
+
+func _padlock(c: Vector2) -> void:
+	m.draw_arc(c + Vector2(0, -2), 4.0, PI, TAU, 10, Color(0, 0, 0, 0.9), 4.0)
+	m.draw_arc(c + Vector2(0, -2), 4.0, PI, TAU, 10, m.UI_GOLD, 2.0)
+	m._box(Rect2(c - Vector2(6, 2), Vector2(12, 9)), m.UI_GOLD, Color(0, 0, 0, 0.9), 2)
+
+func _hero(r: Rect2, me: Dictionary) -> void:
+	m._inset(r)
+	var cls := str(me["cls"]); var col: Color = m.CLS_COL.get(cls, m.UI_BLUE)
+	var mid := r.position.x + r.size.x * 0.5
+	for y in 4:
+		for x in 2:
+			var s: String = WORN[y][x]
+			_cell(Rect2(r.position + Vector2(8 if x == 0 else r.size.x - 8 - CELL, 10 + y * 58.0), Vector2(CELL, CELL)), 100 + Items.SLOTS.find(s), me["gear"].get(s, {}), me, str(Items.SLOT_NAME[s]))
+	m._glow(Vector2(mid, r.position.y + 130), 88.0, Color(col, 0.28))
+	m._shadow(Vector2(mid, r.position.y + 182), 40.0)
+	m._draw_doll(cls, me["gear"], Vector2(mid, r.position.y + 128), 106.0)
+	m._title(Vector2(r.position.x + 60, r.position.y + 206), str(me["name"]), 15, col, r.size.x - 120, 1)
+	m._t(Vector2(r.position.x + 60, r.position.y + 224), "%s  %d" % [cls, int(me["lv"])], 11, m.UI_DIM, r.size.x - 120, 1)
+	# The sheet
+	var y := r.position.y + 250.0
+	m._rule(Vector2(r.position.x + 10, y), r.size.x - 20)
+	y += 10.0
+	var rows: Array = [["Life", float(me["max_hp"]), ""]] + stats(me)
+	var sh: Array = []
+	for s in rows:
+		if s[0] in ["Mana speed"] and m.world.uses_fury(me): continue
+		sh.append(s)
+	for i in sh.size():
+		var yy := y + i * 19.0
+		if i % 2 == 0: m.draw_rect(Rect2(r.position.x + 8, yy, r.size.x - 16, 19), Color(1, 1, 1, 0.03))
+		m._t(Vector2(r.position.x + 14, yy + 14), str(sh[i][0]), 12, m.UI_DIM)
+		m._t(Vector2(r.position.x, yy + 14), _num(sh[i][1]) + str(sh[i][2]), 13, m.UI_TEXT, r.size.x - 14, 2)
+
+func _grid(r: Rect2, me: Dictionary) -> void:
+	m._inset(r)
+	var inv: Array = me["inv"]
+	m._t(r.position + Vector2(12, 20), "BAG", 13, m.UI_GOLD)
+	m._t(r.position + Vector2(0, 20), "%d / %d" % [inv.size(), World.BAG_SIZE], 13, m.UI_RED if inv.size() >= World.BAG_SIZE else m.UI_DIM, r.size.x - 12, 2)
+	for i in maxi(inv.size(), World.BAG_SIZE):
+		_cell(Rect2(r.position + Vector2(9 + (i % COLS) * 54.0, 28 + int(i / COLS) * 54.0), Vector2(CELL, CELL)), i, inv[i] if i < inv.size() else {}, me)
+	var bt := [["O", "Sort", "sort"], ["J", "Junk", "junk"], ["", "Sell all", "all"]]
+	for i in 3: m._btn_text(Rect2(r.position + Vector2(9 + i * 90.0, 250), Vector2(86, 32)), bt[i][0], bt[i][1], act.bind(bt[i][2]), false, m.UI_RED if i == 2 else m.UI_GOLD)
+
+## Strength of a piece in words
+func _power_line(it: Dictionary) -> String:
+	var k := Items.kind_of(it)
+	if it.get("slot", "") == "weapon": return "damage"
+	return {"atk": "damage", "def": "defense", "crit": "precision", "xp": "wisdom", "gold": "fortune", "mana": "mana speed", "spd": "speed"}.get(Items.STAT.get(k, ""), "strength")
+
+func _forge(r: Rect2, me: Dictionary) -> void:
+	m._inset(r)
+	m._sprite("sp_i_anvil", r.position + Vector2(24, 20), 26.0)
+	m._title(r.position + Vector2(42, 26), "FORGE", 15, m.UI_GOLD)
+	var it := item(sel)
+	if not real(it) or int(it.get("v", 0)) <= 0:
+		m._t(Vector2(r.position.x, r.position.y + 96), "Pick a piece to make it stronger" if not real(it) else "This piece is too plain to upgrade", 13, m.UI_DIM, r.size.x, 1)
+		return
+	var w: World = m.world
+	var up := int(it.get("up", 0)); var gold := int(me["gold"])
+	m._t(r.position + Vector2(0, 25), full_name(it), 12, m._rarity_col(str(it["r"])), r.size.x - 12, 2)
+	for k in World.UP_MAX: # ten steps, the fifth and the last give a bonus stat
+		var pr := Rect2(r.position + Vector2(12 + k * 26.4, 40), Vector2(23, 13))
+		m._box(pr, m.UI_GOLD if k < up else Color(0.03, 0.03, 0.04), Color(1.0, 0.85, 0.4) if k in [4, 9] else Color(0.42, 0.34, 0.2), 3, 2 if k in [4, 9] else 1)
+	if up < World.UP_MAX:
+		m._t(r.position + Vector2(12, 72), "Next", 12, m.UI_DIM)
+		m._t(r.position + Vector2(46, 72), "%d to %d %s" % [int(it["v"]), w.upgraded_value(it, up + 1), _power_line(it)], 13, m.UI_GREEN)
+		var nb := 5 if up < 5 else 10
+		m._t(r.position + Vector2(0, 72), "bonus stat now!" if up + 1 == nb else "bonus stat at +%d" % nb, 11, m.UI_GOLD if up + 1 == nb else m.UI_DIM, r.size.x - 12, 2)
+	else: m._t(r.position + Vector2(0, 72), "Fully upgraded", 13, m.UI_GOLD, r.size.x, 1)
+	var c := w.upgrade_cost(it)
+	_big(Rect2(r.position + Vector2(10, 84), Vector2(r.size.x - 20, 40)), "U", "Upgrade to +%d" % (up + 1) if up < World.UP_MAX else "Upgraded", "upgrade", c if up < World.UP_MAX else -1, gold >= c and up < World.UP_MAX, m.UI_GOLD)
+	var rc := w.reforge_cost(it); var can := w.can_reforge(it)
+	_big(Rect2(r.position + Vector2(10, 130), Vector2(r.size.x - 20, 40)), "R", "Reforge bonus stats" if can else "No stats to reforge", "reforge", rc if can else -1, can and gold >= rc, m.UI_VIOLET)
+
+## A wide gold button with its price
+func _big(b: Rect2, k: String, label: String, a: String, cost: int, ok: bool, accent: Color) -> void:
+	m._btns.append([b, act.bind(a)])
+	var hov := b.has_point(m.get_local_mouse_position())
+	m._grad(b, accent.darkened(0.45 if hov else 0.6) if ok else Color(0.13, 0.12, 0.13), accent.darkened(0.78) if ok else Color(0.07, 0.07, 0.08))
+	m._box(b, Color(0, 0, 0, 0), accent if ok else m.UI_LINE, 5, 2 if hov else 1)
+	var my := b.get_center().y
+	m._key(Vector2(b.position.x + 8, my - 9), k, 22)
+	m._t(Vector2(b.position.x + 38, my + 5), label, 14, Color.WHITE if ok else m.UI_DIM)
+	if cost >= 0:
+		m._sprite("sp_i_gold", Vector2(b.end.x - 66, my), 20.0)
+		m._t(Vector2(b.position.x, my + 5), m._short(cost), 14, m.UI_GOLD if ok else m.UI_RED, b.size.x - 10, 2)
+
+func _detail(r: Rect2, me: Dictionary) -> void:
+	m._inset(r)
+	var it := item(sel)
+	var x := r.position.x + 12; var w := r.size.x - 24
+	if not real(it):
+		m.draw_multiline_string(ThemeDB.fallback_font, Vector2(x, r.position.y + 90), "Click a piece to see it.\n\nDouble click or right click wears it.\n\nGear is rare. Bosses always drop some.", HORIZONTAL_ALIGNMENT_CENTER, w, 13, -1, m.UI_DIM)
+		return
+	var wl: World = m.world
+	var kind := Items.kind_of(it); var t := Items.tier_of(it); var col: Color = m._rarity_col(str(it["r"]))
+	var worn := sel >= 100
+	m._grad(Rect2(r.position + Vector2(2, 2), Vector2(r.size.x - 4, 92)), col.darkened(0.6), Color(col.darkened(0.85), 0.2))
+	var ib := Rect2(r.position + Vector2(r.size.x * 0.5 - 32, 10), Vector2(64, 64))
+	m._glow(ib.get_center(), 46.0, Color(col, 0.35))
+	m.cat.icon(ib.position, 64.0, kind, t)
+	m._title(Vector2(x, r.position.y + 96), full_name(it), 15 if full_name(it).length() < 19 else 12, col, w, 1)
+	m._t(Vector2(x, r.position.y + 114), "%s %s%s" % [it["r"], Items.kind_name(kind), ", worn" if worn else ""], 12, m.UI_DIM, w, 1)
+	var y := r.position.y + 144.0
+	m._title(Vector2(x, y), "+%d" % int(it.get("v", 0)), 22, m.UI_TEXT)
+	m._t(Vector2(x + 22 + 13 * str(int(it.get("v", 0))).length(), y - 1), _power_line(it), 13, m.UI_DIM)
+	y += 18.0
+	if it.has("wt"):
+		var wd: Dictionary = World.WEAPONS[it["wt"]]
+		m._t(Vector2(x, y), "%s, x%.2f every %.2f s" % ["Ranged" if wd["ranged"] else "Melee", wd["mult"], wd["cd"]], 11, m.UI_DIM, w); y += 17.0
+	var mods: Dictionary = it.get("mods", {})
+	for k in mods:
+		m._t(Vector2(x, y), {"crit": "+%d%% crit", "ls": "+%d%% life steal", "gold": "+%d%% gold", "xp": "+%d%% XP", "spd": "+%d%% speed", "thorns": "%d thorns"}.get(k, "%d") % int(mods[k]), 13, Color(0.55, 0.75, 1.0)); y += 17.0
+	var pw := Items.power_text(kind, t)
+	if pw != "":
+		var ph: float = ThemeDB.fallback_font.get_multiline_string_size(pw, HORIZONTAL_ALIGNMENT_LEFT, w - 12, 11).y
+		m._box(Rect2(x - 4, y - 8, w + 8, ph + 26), col.darkened(0.8), Color(col, 0.5), 5)
+		m._t(Vector2(x + 2, y + 7), str(Items.POWERS[kind][0]), 13, m.UI_GOLD)
+		m.draw_multiline_string(ThemeDB.fallback_font, Vector2(x + 2, y + 21), pw, HORIZONTAL_ALIGNMENT_LEFT, w - 12, 11, -1, m.UI_TEXT)
+		y += ph + 34.0
+	var usable := Items.can_use(kind, str(me["cls"]))
+	if not usable:
+		m.draw_multiline_string(ThemeDB.fallback_font, Vector2(x, y + 6), "Only %s" % Items.users_text(kind), HORIZONTAL_ALIGNMENT_LEFT, w, 12, 3, m.UI_RED)
+	elif not worn: # what changes if you wear it
+		y += 4.0
+		m._rule(Vector2(x, y - 8), w)
+		m._t(Vector2(x, y + 9), "IF YOU WEAR IT", 10, m.UI_GOLD); y += 26.0
+		var a := stats(me); var b := stats(_with(me, it)); var same := true
+		for i in a.size():
+			var d: float = b[i][1] - a[i][1]
+			if absf(d) < 0.5 or y > r.end.y - 164: continue
+			same = false
+			m._t(Vector2(x, y), a[i][0], 12, m.UI_TEXT)
+			m._t(Vector2(x, y), "%s%d%s" % ["+" if d > 0 else "", roundi(d), a[i][2]], 13, m.UI_GREEN if d > 0 else m.UI_RED, w, 2); y += 17.0
+		if same: m._t(Vector2(x, y), "Nothing changes", 12, m.UI_DIM)
+	elif Items.STAT.has(kind) and not it.has("wt"):
+		m.draw_multiline_string(ThemeDB.fallback_font, Vector2(x, y + 6), str(Items.STAT_TEXT[Items.STAT[kind]]), HORIZONTAL_ALIGNMENT_LEFT, w, 11, 4, m.UI_DIM)
+	var by := r.end.y - 146.0
+	var can_off: bool = worn and str(it.get("slot", "")) != "weapon" and me["inv"].size() < World.BAG_SIZE
+	if not worn: _big(Rect2(x - 4, by, w + 8, 38), "E", "Equip", "equip", -1, usable, m.UI_GREEN)
+	else: _big(Rect2(x - 4, by, w + 8, 38), "E", "Take off" if it.get("slot", "") != "weapon" else "In your hands", "equip", -1, can_off, m.UI_BLUE)
+	_big(Rect2(x - 4, by + 44, w + 8, 38), "L", "Unlock" if it.get("lk", false) else "Lock", "lock", -1, true, m.UI_GOLD)
+	if not worn and not it.get("lk", false): _big(Rect2(x - 4, by + 88, w + 8, 38), "X", "Sell", "sell", wl.sell_value(it), true, m.UI_RED)
+	else: _big(Rect2(x - 4, by + 88, w + 8, 38), "C", "See in catalog", "catalog", -1, true, m.UI_BLUE)

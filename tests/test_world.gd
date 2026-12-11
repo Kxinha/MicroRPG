@@ -64,6 +64,10 @@ func _init() -> void:
 	test_mouse_aim()
 	test_fury()
 	test_passives()
+	test_summons_stay()
+	test_support_areas()
+	test_ability_ranks()
+	test_forge()
 	print("=== RESULT: %d failures ===" % fails)
 	quit(0 if fails == 0 else 1)
 
@@ -677,11 +681,11 @@ func test_summoner_skeletons() -> void:
 	w.add_player("1", "A", "Summoner")
 	var p: Dictionary = w.players["1"]
 	w.enemies.clear(); w.clear_awarded = true
-	for i in 4:
+	for i in 8:
 		p["mp"] = 20.0; p["skill_cd"] = 0.0
 		w.set_input("1", 0, 0, false, false, false, true)
 		w.tick(0.05)
-	_assert(w.totems.size() == 3, "Summoner keeps at most 3 skeletons")
+	_assert(w.totems.size() == 6, "Summoner keeps at most 6 skeletons")
 	w._spawn_minion("O", p["x"], p["y"])
 	var e: Dictionary = w.enemies[0]
 	e["hp"] = 500; e["atk"] = 0; e["x"] = p["x"] + 0.5; e["y"] = p["y"]
@@ -693,14 +697,14 @@ func test_summoner_skeletons() -> void:
 	var standing := true
 	for t in w.totems:
 		if not w._can_stand(t["x"], t["y"]): standing = false
-	_assert(standing and w.totems.size() == 3, "Skeletons stay on walkable floor")
+	_assert(standing and w.totems.size() == 6, "Skeletons stay on walkable floor")
 	var v := World.new()
 	v.from_dict(JSON.parse_string(JSON.stringify(w.to_dict())))
 	v.tick(0.05)
-	_assert(v.totems.size() == 3, "Skeletons survive save and load")
+	_assert(v.totems.size() == 6, "Skeletons survive save and load")
 	w.enemies.clear()
-	for i in 420: w.tick(0.05)
-	_assert(w.totems.is_empty(), "Skeletons crumble after 20 s")
+	for i in 620: w.tick(0.05)
+	_assert(w.totems.is_empty(), "Skeletons crumble after 30 s")
 
 func test_boss_zones() -> void:
 	var w := World.new()
@@ -1411,7 +1415,7 @@ func test_fury() -> void:
 	w.set_input("1", 0.0, 0.0, false, false)
 	w.enemies.clear()
 	for _k in 300: w.tick(0.1)
-	_assert(float(p["mp"]) == 0.0, "Fury fades out of combat")
+	_assert(float(p["mp"]) == 80.0, "Fury stays until it is spent")
 	p["mp"] = 25.0; p["max_mp"] = 70.0
 	var v := World.new(); v.from_dict(JSON.parse_string(JSON.stringify(w.to_dict())))
 	_assert(float(v.players["1"]["max_mp"]) == 100.0, "Old saves learn fury")
@@ -1651,3 +1655,122 @@ func test_eternal() -> void:
 	p["et"] = {}; p["hp"] = p["max_hp"]; p["invuln"] = 0.0
 	w._damage_player(p, 80, "test")
 	_assert(lost < hp1 - int(p["hp"]), "Less damage taken (%d against %d)" % [lost, hp1 - int(p["hp"])])
+
+func test_summons_stay() -> void:
+	var w := World.new(); w.init_game(6); w.add_player("1", "S", "Summoner"); _walled(w)
+	var p: Dictionary = w.players["1"]; p["lv"] = 30; p["x"] = 3.5; p["y"] = 2.5; p["max_mp"] = 9999.0
+	var count := func() -> Array:
+		var plain := 0; var army := 0; var other := 0
+		for t in w.totems:
+			if str(t.get("mk", "skel")) != "skel": other += 1
+			elif t.get("army", false): army += 1
+			else: plain += 1
+		return [plain, army, other]
+	for i in [0, 3, 4]:
+		p["mp"] = 999.0; p["sp_cd"] = []; w.cast_spell("1", i)
+		for _k in 45: w.tick(0.05)
+	for _k in 8: p["mp"] = 999.0; w._class_skill("1", p)
+	_assert(count.call() == [6, 0, 3], "Raising more than 6 skeletons leaves the other minions alone")
+	p["ult"] = 100; w.cast_ult("1")
+	_assert(count.call() == [6, 6, 3], "Bone Army adds to what was summoned before")
+	p["ult"] = 100; w.cast_ult("1")
+	_assert(count.call() == [6, 6, 3], "A second army only replaces the first one")
+	w.totems.append({"kind": "rain", "x": 3.0, "y": 3.0, "t": 9.0, "cd": 0.0, "pid": "1", "dmg": 1})
+	w.floor_num = 2; w.gen_floor()
+	_assert(count.call() == [6, 6, 3] and w.totems.size() == 15, "The summons follow to the next floor, the ground spells do not")
+	var near := true
+	for t in w.totems:
+		if Vector2(t["x"] - p["x"], t["y"] - p["y"]).length() > 1.5 or not w._can_stand(t["x"], t["y"]): near = false
+	_assert(near, "They arrive next to their hero")
+	w.floor_num = 10; w.gen_floor()
+	for _k in 800: w.tick(0.05)
+	_assert(w.totems.size() == 15, "Summons rest in the sanctuary")
+	# A shaman's totems count apart too
+	w = World.new(); w.init_game(6); w.add_player("1", "S", "Shaman"); _walled(w)
+	p = w.players["1"]; p["lv"] = 30; p["x"] = 3.5; p["y"] = 2.5; p["mp"] = 999.0
+	w.cast_spell("1", 4)
+	for _k in 30: w.tick(0.05)
+	for _k in 3: w._class_skill("1", p)
+	_assert(w.totems.size() == 3 and w.totems[0]["kind"] == "stormt", "Spirit Totems leave the Storm Totem standing")
+
+func test_support_areas() -> void:
+	for cls in ["Cleric", "Paladin"]:
+		var w := World.new(); w.init_game(6); w.add_player("1", "H", cls); w.add_player("2", "F", "Warrior"); _walled(w)
+		var p: Dictionary = w.players["1"]; var q: Dictionary = w.players["2"]
+		p["lv"] = 10; p["x"] = 3.5; p["y"] = 2.5; p["mp"] = 99.0; q["x"] = 6.5; q["y"] = 2.5; q["max_hp"] = 1000; q["hp"] = 100
+		w.cast_spell("1", 1)
+		p["x"] = 7.5; p["y"] = 1.5
+		w.tick(0.05)
+		_assert(is_equal_approx(float(w.totems[0]["x"]), 7.5) and is_equal_approx(float(w.totems[0]["y"]), 1.5), "The circle of the %s walks with the hero" % cls)
+		for _k in 20: w.tick(0.05)
+		_assert(int(q["hp"]) > 100 and float(q["ward_t"]) > 0.0, "It heals and protects a friend 3 steps away")
+		q["invuln"] = 0.0; q["hp"] = 1000; w._damage_player(q, 200, "t"); var soft := 1000 - int(q["hp"])
+		for k in ["ward_t", "prot_t"]: q[k] = 0.0
+		q["invuln"] = 0.0; q["hp"] = 1000; w._damage_player(q, 200, "t")
+		_assert(soft < 1000 - int(q["hp"]), "Protected friends take less damage")
+	var w2 := World.new(); w2.init_game(6); w2.add_player("1", "H", "Cleric"); w2.add_player("2", "F", "Mage"); _walled(w2)
+	var a: Dictionary = w2.players["1"]; var b: Dictionary = w2.players["2"]
+	a["x"] = 3.5; a["y"] = 2.5; b["x"] = 6.5; b["y"] = 2.5; b["max_hp"] = 1000; b["hp"] = 500
+	_foe(w2, "T", 15.5, 7.5)
+	for _k in 60: w2.tick(0.05)
+	_assert(int(b["hp"]) >= 520 and int(b["hp"]) <= 540, "The Cleric's aura heals friends nearby (%d)" % int(b["hp"]))
+
+func test_ability_ranks() -> void:
+	var w := World.new(); w.init_game(6); w.add_player("1", "S", "Cleric"); _walled(w)
+	var p: Dictionary = w.players["1"]
+	_assert(w.ab_points(p) == 0 and not w.upgrade_ability("1", 0), "No points at level 1")
+	p["lv"] = 8
+	_assert(w.ab_points(p) == 7, "An old hero gets a point for each level it already has")
+	_assert(not w.upgrade_ability("1", 5), "A spell still locked cannot be raised")
+	_assert(w.upgrade_ability("1", 2) and w.ab_up(p, 2) == 1 and w.ab_points(p) == 6, "A rank costs a point")
+	var Sp := load("res://spells.gd")
+	p["mp"] = 99.0; w.cast_spell("1", 1)
+	_assert(float(w.totems[0]["r"]) > 3.5 and float(w.totems[0]["t"]) > 8.0, "A ranked circle is wider and lasts longer")
+	_assert(Sp.cooldown(w, p, 1) < 14.0, "And comes back sooner")
+	p["lv"] = 200
+	for _k in 30: w.upgrade_ability("1", 2)
+	_assert(w.ab_up(p, 2) == World.AB_MAX, "Rank 10 is the last")
+	var v := World.new(); v.from_dict(JSON.parse_string(JSON.stringify(w.to_dict())))
+	_assert(v.ab_up(v.players["1"], 2) == World.AB_MAX and v.ab_points(v.players["1"]) == w.ab_points(p), "Ranks survive saves")
+	for cls in World.CLASSES.keys(): # every ability of every class at rank 10
+		var z := World.new(); z.init_game(8); z.add_player("1", "A", cls); z.add_player("2", "B", "Cleric"); _walled(z)
+		var q: Dictionary = z.players["1"]; q["lv"] = 200; q["x"] = 3.5; q["y"] = 2.5; q["max_mp"] = 999.0
+		q["ab"] = [9.0, 9.0, 9.0, 9.0, 9.0, 9.0, 9.0]
+		_foe(z, "T", 5.0, 2.5); z.enemies[0]["hp"] = 999999; z.enemies[0]["max_hp"] = 999999
+		for i in 5:
+			q["mp"] = 999.0; q["sp_cd"] = []
+			_assert_quiet(z.cast_spell("1", i), "%s casts %d at rank 10" % [cls, i])
+			for _k in 60: q["hp"] = q["max_hp"]; z.tick(0.05)
+		z._class_skill("1", q); q["ult"] = 100
+		_assert(z.cast_ult("1"), "%s uses everything at rank 10" % cls)
+		for _k in 20: q["hp"] = q["max_hp"]; z.tick(0.05)
+
+func test_forge() -> void:
+	var w := World.new(); w.init_game(6); w.add_player("1", "S", "Warrior")
+	var p: Dictionary = w.players["1"]; p["gold"] = 1000000; w.floor_num = 30
+	_assert(not w.upgrade_item("1", 100), "The rusty starter cannot be upgraded")
+	var it := w.make_item("weapon", 3, "Warrior"); var v0 := int(it["v"])
+	p["inv"].append(it)
+	_assert(w.upgrade_item("1", 0) and int(it["v"]) > v0 and int(it["up"]) == 1 and int(p["gold"]) < 1000000, "Upgrading costs gold and adds strength")
+	w.equip_inv_item("1", 0)
+	for _k in 20: w.upgrade_item("1", 100)
+	_assert(int(it["up"]) == 10 and int(it["v"]) >= int(v0 * 1.6), "+10 is the last upgrade, worn pieces upgrade too")
+	var mods := 0
+	for k in it["mods"]: mods += 1
+	_assert(mods >= 1 and w.reforge_item("1", 100) and it["mods"].size() >= 1, "Reforging rolls new bonus stats")
+	_assert(w.lock_item("1", 100) and it["lk"], "Pieces can be locked")
+	p["gold"] = 0
+	_assert(not w.reforge_item("1", 100), "No gold, no reforge")
+	for _k in 60: w._roll_gear_drop(p, "ancient")
+	_assert(p["gear"]["weapon"] == it, "A locked weapon is never replaced by a drop")
+	p["inv"].clear()
+	var a := w.make_item("armor", 1, "Warrior"); var b := w.make_item("head", 1, "Warrior")
+	p["inv"].append(a); p["inv"].append(b); w.lock_item("1", 0)
+	w.sell_inv_item("1", 0); w.sell_junk("1"); w.sell_all_inv("1")
+	_assert(p["inv"].size() == 1 and p["inv"][0] == a, "Locked pieces are never sold")
+	w.equip_inv_item("1", 0); var n: int = p["inv"].size()
+	_assert(w.unequip_item("1", 101) and p["inv"].size() == n + 1 and not w.unequip_item("1", 100), "Worn pieces go back to the bag, weapons stay in hand")
+	var v := World.new(); p["inv"].append(it); v.from_dict(JSON.parse_string(JSON.stringify(w.to_dict())))
+	var li: Dictionary = v.players["1"]["inv"][-1]
+	_assert(int(li["up"]) == 10 and v.upgraded_value(li, 10) == int(it["v"]), "Upgrades survive saves")
+	for bad in [-1, 99, 108, 500]: _assert_quiet(not v.upgrade_item("1", bad) and not v.lock_item("1", bad) and not v.unequip_item("1", bad) and not v.reforge_item("1", bad), "bad piece %d" % bad)

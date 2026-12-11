@@ -508,7 +508,7 @@ func _physics_process(dt: float) -> void:
 	_tick_beds(dt)
 
 func _watch_ui() -> void:
-	var s := [main.screen, main.menu_idx, main.inv_open, main.map_open, main.talent_open, main.pause_open, main.inv_sel]
+	var s := [main.screen, main.menu_idx, main.inv_open, main.map_open, main.talent_open, main.pause_open, main.bag.sel, main.skills.tab]
 	if _ui.is_empty(): _ui = s; return
 	if s == _ui: return
 	if s[0] != _ui[0] or s[5] != _ui[5]: play("click")

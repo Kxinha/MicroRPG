@@ -15,6 +15,15 @@ var audio := GameAudio.new() # music and sounds
 const Items := preload("res://items.gd")
 const Catalog := preload("res://catalog.gd")
 const Eternal := preload("res://eternal.gd")
+const Hud := preload("res://hud.gd")
+const Bag := preload("res://bag.gd")
+const Skills := preload("res://skills.gd")
+var hud: Hud      # globes, action bar, buffs
+var bag: Bag      # inventory and forge
+var skills: Skills # abilities and talents (T)
+var click_skill := false # a click on the action bar asks for the class skill, the dash or a potion
+var click_dash := false
+var click_pot := false
 var et: Eternal # Eternal Talents and the Soul Embers of this PC
 const ACTORS_PNG := preload("res://actors.png") # tools/build_actors.py: heroes, monsters, props, effects (64 px HD)
 var ACTORS := _smooth(ACTORS_PNG)
@@ -38,7 +47,6 @@ var _boot_ok := false      # Boot.started_ok() sent once the menu is on screen
 var _recheck_t := 0.0
 
 var screen := "MENU" # MENU | SLOTS | MODE | MULTI | MPSLOTS | OPTIONS | ETERNAL | CLASS | JOIN | HEROES | PLAY | HELP | RANK | CATALOG
-var inv_sel := 0
 var rank_cache: Array = []
 var dead_rank := -1
 var _seen_enemies := {} # id -> [x, y, color] for death puffs
@@ -79,6 +87,8 @@ func _ready() -> void:
 	_gfx_setup()
 	cat = Catalog.new(self)
 	et = Eternal.new(self)
+	hud = Hud.new(self); bag = Bag.new(self); skills = Skills.new(self)
+	_load_title_font()
 	OS.low_processor_usage_mode = true # only draws when something changed: weak PCs stay cool
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST # crisp minimap
 	_apply_vsync()
@@ -169,17 +179,18 @@ func _physics_process(dt: float) -> void:
 		_last_hp = hp_now
 	var dx := float(_kp(KEY_D) or _kp(KEY_RIGHT)) - float(_kp(KEY_A) or _kp(KEY_LEFT))
 	var dy := float(_kp(KEY_S) or _kp(KEY_DOWN)) - float(_kp(KEY_W) or _kp(KEY_UP))
-	var atk := _kp(KEY_SPACE) or _kp(KEY_J) or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+	var atk := _kp(KEY_SPACE) or _kp(KEY_J) or (Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not _over_ui())
 	var pot_down := _kp(KEY_U) or _kp(KEY_Q)
-	var use_pot := pot_down and not _pot_was_down
+	var use_pot := (pot_down and not _pot_was_down) or click_pot
 	_pot_was_down = pot_down
 	var dash_down := _kp(KEY_SHIFT) or _kp(KEY_K)
-	var use_dash := dash_down and not _dash_was_down
+	var use_dash := (dash_down and not _dash_was_down) or click_dash
 	_dash_was_down = dash_down
 	var skill_down := _kp(KEY_E) or _kp(KEY_L) or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
 	# When E opens doors, E next to a door does not also cast the skill
 	if door_key == KEY_E and _kp(KEY_E) and world.players.has(net.my_pid) and world.door_near(world.players[net.my_pid]).x >= 0: skill_down = false
-	var use_skill := skill_down and not _skill_was_down
+	var use_skill := (skill_down and not _skill_was_down) or click_skill
+	click_pot = false; click_dash = false; click_skill = false
 	_skill_was_down = skill_down
 	var aim := _mouse_aim(dt)
 	if aim != Vector2.ZERO and world.players.has(net.my_pid): # a guest sees its own hero turn at once
@@ -245,6 +256,7 @@ func _unhandled_input(ev: InputEvent) -> void:
 		if ev.relative.length_squared() > 1.0: _mouse_t = 20.0
 		_hover_at(ev.position)
 	elif ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT: _click(ev.position)
+	elif ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_RIGHT and screen == "PLAY" and inv_open: bag.right_click(ev.position); queue_redraw()
 	elif ev is InputEventMouseButton and ev.pressed and screen == "PLAY" and ev.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 		zoom = clampf(zoom + (0.05 if ev.button_index == MOUSE_BUTTON_WHEEL_UP else -0.05), 0.65, 1.0)
 		_save_settings(); queue_redraw()
@@ -408,13 +420,12 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 			KEY_Q: _victory_act("quit"); return
 			KEY_ESCAPE, KEY_ENTER, KEY_SPACE: _victory_act("stay"); return
 	if ev.keycode == KEY_T and not pause_open and not inv_open and not map_open:
-		talent_open = not talent_open
+		if talent_open: talent_open = false
+		else: open_skills()
 		queue_redraw(); return
 
 	if talent_open:
-		if ev.keycode == KEY_ESCAPE: talent_open = false
-		elif ev.keycode in [KEY_1, KEY_2, KEY_3, KEY_4]:
-			net.send_talent(ev.keycode - KEY_1 + 1)
+		if not skills.key(ev.keycode): talent_open = false
 		queue_redraw(); return
 
 	if ev.keycode == KEY_M and not pause_open and not inv_open:
@@ -422,30 +433,12 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 		queue_redraw(); return
 
 	if ev.keycode == KEY_I and not pause_open:
-		inv_open = not inv_open
-		inv_sel = 0
+		if inv_open: inv_open = false
+		else: open_bag()
 		queue_redraw(); return
 
 	if inv_open:
-		var n := 0
-		if world.players.has(net.my_pid): n = world.players[net.my_pid]["inv"].size()
-		match ev.keycode:
-			KEY_ESCAPE: inv_open = false
-			KEY_UP, KEY_W: inv_sel = posmod(inv_sel - 1, maxi(1, n))
-			KEY_DOWN, KEY_S: inv_sel = posmod(inv_sel + 1, maxi(1, n))
-			KEY_LEFT, KEY_A: inv_sel = posmod(inv_sel - 10, maxi(1, n))
-			KEY_RIGHT, KEY_D: inv_sel = posmod(inv_sel + 10, maxi(1, n))
-			KEY_ENTER, KEY_E, KEY_SPACE:
-				if n > 0: net.send_equip(inv_sel)
-			KEY_X:
-				if _kp(KEY_SHIFT): net.send_sell_all()
-				elif n > 0: net.send_inv("sell", inv_sel); inv_sel = clampi(inv_sel, 0, maxi(0, n - 2))
-			KEY_J: net.send_inv("junk"); inv_sel = 0
-			KEY_O: net.send_inv("sort"); inv_sel = 0
-			KEY_C: _inv_do("catalog")
-			_:
-				if ev.keycode >= KEY_1 and ev.keycode <= KEY_9:
-					net.send_equip(ev.keycode - KEY_1)
+		if not bag.key(ev.keycode, ev.shift_pressed): inv_open = false
 		queue_redraw(); return
 
 	if ev.keycode == KEY_ESCAPE:
@@ -481,6 +474,9 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 
 	if ev.keycode == door_key and world.players.has(net.my_pid) and world.door_near(world.players[net.my_pid]).x >= 0:
 		net.send_inv("door"); return
+	if ev.ctrl_pressed:
+		var ai: int = {KEY_E: 0, KEY_1: 1, KEY_2: 2, KEY_3: 3, KEY_4: 4, KEY_5: 5, KEY_F: 6}.get(ev.keycode, -1)
+		if ai >= 0: net.send_inv("ability", ai); queue_redraw(); return
 	if ev.keycode == KEY_C: cat.open("PLAY"); queue_redraw(); return
 	if ev.keycode == KEY_F: net.send_inv("ult"); return
 	if ev.keycode == KEY_F5: net.send_callout("Follow me!"); return
@@ -956,8 +952,10 @@ func _draw_frame() -> void:
 			continue
 		match str(t.get("kind", "")):
 			"holy":
-				var hr := 2.4 * TILE
-				_glow(tc, hr * 1.1, Color(1.0, 0.85, 0.4, 0.35 * fade))
+				var hr := float(t.get("r", 3.5)) * TILE
+				_circ(tc, hr, Color(1.0, 0.85, 0.4, 0.08 * fade))
+				_glow(tc, hr * 0.7, Color(1.0, 0.85, 0.4, 0.25 * fade))
+				for k in 6: _sprite("spirit%d" % (k % 3), tc + Vector2.from_angle(world.time_s * 0.8 + k * TAU / 6.0) * hr * 0.85, 16.0, false, Color(1, 0.95, 0.7, 0.6 * fade))
 				draw_arc(tc, hr, 0.0, TAU, 40, Color(1.0, 0.88, 0.45, 0.7 * fade), 2.5)
 				draw_arc(tc, hr * 0.6, world.time_s, world.time_s + TAU * 0.8, 30, Color(1.0, 0.95, 0.7, 0.5 * fade), 1.5)
 				continue
@@ -970,26 +968,29 @@ func _draw_frame() -> void:
 				for k in 3:
 					var ba := world.time_s * 14.0 + k * TAU / 3.0
 					_sprite("Sword_1", tc + Vector2(cos(ba), sin(ba)) * 1.4 * TILE, 30.0, false, Color(1, 1, 1, 0.85))
-				draw_arc(tc, 1.8 * TILE, 0.0, TAU, 28, Color(1.0, 0.9, 0.7, 0.35), 2.0)
+				draw_arc(tc, float(t.get("r", 1.9)) * TILE, 0.0, TAU, 28, Color(1.0, 0.9, 0.7, 0.35), 2.0)
 				continue
 			"frost":
-				_circ(tc, 3.2 * TILE, Color(0.55, 0.8, 1.0, 0.14 * fade))
-				draw_arc(tc, 3.2 * TILE, 0.0, TAU, 40, Color(0.7, 0.9, 1.0, 0.55 * fade), 2.0)
+				var fr := float(t.get("r", 3.2)) * TILE
+				_circ(tc, fr, Color(0.55, 0.8, 1.0, 0.14 * fade))
+				draw_arc(tc, fr, 0.0, TAU, 40, Color(0.7, 0.9, 1.0, 0.55 * fade), 2.0)
 				for k in 5:
 					var fa := world.time_s * 1.5 + k * 1.3
-					_sprite("ice%d" % (k % 8), tc + Vector2(cos(fa * 1.7), sin(fa)) * 2.2 * TILE, 22.0, false, Color(1, 1, 1, 0.6 * fade))
+					_sprite("ice%d" % (k % 8), tc + Vector2(cos(fa * 1.7), sin(fa)) * fr * 0.7, 22.0, false, Color(1, 1, 1, 0.6 * fade))
 				continue
 			"stormt":
 				_shadow(tc + Vector2(0, 12), 10.0)
 				_glow(tc - Vector2(0, 8), 26.0 + sin(world.time_s * 9.0) * 4.0, Color(0.6, 0.5, 1.0, 0.45 * fade))
 				_sprite("totem", tc - Vector2(0, 4), 42.0, false, Color(0.8, 0.8, 1.0, fade))
-				draw_arc(tc, 6.0 * TILE, 0.0, TAU, 48, Color(0.6, 0.5, 1.0, 0.15 * fade), 1.5)
+				draw_arc(tc, float(t.get("r", 5.0)) * TILE, 0.0, TAU, 48, Color(0.6, 0.5, 1.0, 0.3 * fade), 1.5)
 				continue
 			"rain":
-				draw_arc(tc, 1.9 * TILE, 0.0, TAU, 32, Color(1.0, 0.8, 0.4, 0.5 * fade), 2.0)
-				_circ(tc, 1.9 * TILE, Color(0.9, 0.6, 0.3, 0.10))
+				draw_arc(tc, float(t.get("r", 1.9)) * TILE, 0.0, TAU, 32, Color(1.0, 0.8, 0.4, 0.5 * fade), 2.0)
+				_circ(tc, float(t.get("r", 1.9)) * TILE, Color(0.9, 0.6, 0.3, 0.10))
 				continue
-		draw_arc(tc, 2.0 * TILE, 0.0, TAU, 32, Color(0.4, 1.0, 0.7, 0.18 * fade), 2.0)
+		var sr := float(t.get("r", World.TOTEM_R)) * TILE
+		_circ(tc, sr, Color(0.4, 1.0, 0.7, 0.06 * fade))
+		draw_arc(tc, sr, 0.0, TAU, 40, Color(0.4, 1.0, 0.7, 0.35 * fade), 2.0)
 		_shadow(tc + Vector2(0, 12), 10.0)
 		_glow(tc - Vector2(0, 6), 22.0 + sin(world.time_s * 6.0) * 3.0, Color(0.4, 1.0, 0.75, 0.4 * fade))
 		_sprite("totem", tc - Vector2(0, 4), 38.0, false, Color(1, 1, 1, fade))
@@ -1076,10 +1077,10 @@ func _draw_frame() -> void:
 	_draw_hud(vs)
 
 	cat.draw_card(vs)
-	if talent_open: _draw_talents(vs, font)
+	if talent_open and world.players.has(net.my_pid): skills.draw(vs, world.players[net.my_pid])
 	if map_open: _draw_big_map(vs, font)
-	if inv_open: _draw_inventory(vs, font)
-	if _kp(KEY_TAB) or force_tab: _draw_tab_panel(vs, font)
+	if inv_open and world.players.has(net.my_pid): bag.draw(vs)
+	if (_kp(KEY_TAB) or force_tab) and not (inv_open or talent_open or pause_open): _draw_tab_panel(vs, font)
 	if world.players.has(net.my_pid) and not world.players[net.my_pid]["alive"]:
 		if dead_rank == -1: dead_rank = net.submit_rank()
 		_draw_dead(vs, font)
@@ -1516,12 +1517,12 @@ func w_center() -> Vector2:
 	return Vector2(floor(world.players[net.my_pid]["x"]) + 0.5, floor(world.players[net.my_pid]["y"]) + 0.5)
 
 # ---------- UI kit: cheap boxes, bars and buttons shared by every screen ----------
-const UI_BG := Color(0.055, 0.07, 0.11, 0.95)
-const UI_CARD := Color(0.10, 0.125, 0.18, 0.96)
-const UI_HOVER := Color(0.16, 0.22, 0.33, 0.98)
-const UI_LINE := Color(0.24, 0.31, 0.44)
-const UI_TEXT := Color(0.93, 0.95, 0.98)
-const UI_DIM := Color(0.62, 0.69, 0.80)
+const UI_BG := Color(0.06, 0.055, 0.07, 0.96)
+const UI_CARD := Color(0.11, 0.10, 0.13, 0.96)
+const UI_HOVER := Color(0.20, 0.16, 0.12, 0.98)
+const UI_LINE := Color(0.32, 0.27, 0.20)
+const UI_TEXT := Color(0.95, 0.93, 0.88)
+const UI_DIM := Color(0.68, 0.64, 0.57)
 const UI_BLUE := Color(0.40, 0.78, 1.0)
 const UI_GOLD := Color(1.0, 0.82, 0.32)
 const UI_GREEN := Color(0.40, 0.92, 0.55)
@@ -1564,8 +1565,77 @@ func _bar(r: Rect2, ratio: float, col: Color, label := "") -> void:
 func _btn(r: Rect2, act: Callable, sel := false, accent := UI_BLUE) -> bool:
 	_btns.append([r, act])
 	var hov := r.has_point(get_local_mouse_position())
-	_box(r, UI_HOVER if hov or sel else UI_CARD, accent if hov or sel else UI_LINE, 6, 2 if hov or sel else 1)
+	var on := hov or sel
+	_grad(r, UI_HOVER.lerp(accent, 0.12) if on else UI_CARD.lightened(0.04), UI_HOVER.darkened(0.5) if on else UI_CARD.darkened(0.45))
+	_box(r, Color(0, 0, 0, 0), accent if on else UI_LINE, 5, 2 if on else 1)
+	draw_rect(Rect2(r.position + Vector2(3, 1), Vector2(r.size.x - 6, 1)), Color(1, 1, 1, 0.12 if on else 0.05))
+	if sel: draw_rect(Rect2(r.position + Vector2(2, 4), Vector2(3, r.size.y - 8)), accent)
 	return hov
+
+## A vertical gradient
+func _grad(r: Rect2, top: Color, bottom: Color) -> void:
+	draw_polygon(PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]), PackedColorArray([top, top, bottom, bottom]))
+
+## A dark sunken area inside a panel
+func _inset(r: Rect2) -> void:
+	_box(r, Color(0.03, 0.028, 0.035, 0.75), Color(0.22, 0.18, 0.13), 6, 1)
+	draw_rect(Rect2(r.position + Vector2(2, 1), Vector2(r.size.x - 4, 2)), Color(0, 0, 0, 0.5))
+
+## A thin golden line with a diamond in the middle
+func _rule(p: Vector2, w: float) -> void:
+	draw_line(p, p + Vector2(w, 0), Color(0.55, 0.42, 0.2, 0.7), 1.0)
+	_diamond(p + Vector2(w * 0.5, 0), 3.5, UI_GOLD)
+
+func _diamond(c: Vector2, s: float, col: Color) -> void:
+	draw_colored_polygon(PackedVector2Array([c + Vector2(0, -s), c + Vector2(s, 0), c + Vector2(0, s), c + Vector2(-s, 0)]), col)
+
+## A framed box: dark gradient, double golden border, diamonds on the corners
+func _frame(r: Rect2, accent := UI_GOLD) -> void:
+	_box(r.grow(3), Color(0, 0, 0, 0.55), Color(0, 0, 0, 0), 9)
+	_grad(r, Color(0.10, 0.09, 0.11, 0.98), Color(0.035, 0.03, 0.04, 0.98))
+	_box(r, Color(0, 0, 0, 0), Color(0.62, 0.48, 0.24), 4, 2)
+	_box(r.grow(-4), Color(0, 0, 0, 0), Color(accent, 0.22), 3, 1)
+	for c in [r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]:
+		_diamond(c, 6.0, Color(0.1, 0.08, 0.06)); _diamond(c, 4.0, accent)
+
+var title_font: Font
+func _load_title_font() -> void:
+	title_font = ThemeDB.fallback_font
+	var ff: Variant = load("res://fonts/Cinzel.ttf") if ResourceLoader.exists("res://fonts/Cinzel.ttf") else null
+	if ff is FontFile:
+		var fv := FontVariation.new()
+		fv.base_font = ff
+		fv.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): 700}
+		fv.fallbacks = [ThemeDB.fallback_font]
+		title_font = fv
+
+## Text in the title font (Cinzel), with a dark outline
+func _title(p: Vector2, s: String, size := 20, col := UI_GOLD, w := -1.0, al := 0) -> void:
+	var a: HorizontalAlignment = [HORIZONTAL_ALIGNMENT_LEFT, HORIZONTAL_ALIGNMENT_CENTER, HORIZONTAL_ALIGNMENT_RIGHT][al]
+	draw_string_outline(title_font, p, s, a, w, size, 5, Color(0, 0, 0, 0.8 * col.a))
+	draw_string(title_font, p, s, a, w, size, col)
+
+## The mouse is over something clickable (it does not attack then)
+func _over_ui() -> bool:
+	var mp := get_local_mouse_position()
+	for b in _btns:
+		if b[0].has_point(mp): return true
+	return false
+
+func open_bag() -> void:
+	if screen != "PLAY" or pause_open: return
+	map_open = false; talent_open = false; inv_open = true; bag.sel = 0
+	queue_redraw()
+
+func open_skills() -> void:
+	if screen != "PLAY" or pause_open or not world.players.has(net.my_pid): return
+	map_open = false; inv_open = false; talent_open = true
+	skills.open(world.players[net.my_pid])
+	queue_redraw()
+
+func open_pause() -> void:
+	pause_open = true; net.paused = net.is_offline()
+	queue_redraw()
 
 func _btn_text(r: Rect2, key: String, label: String, act: Callable, sel := false, accent := UI_BLUE, extra := "") -> void:
 	_btn(r, act, sel, accent)
@@ -1576,14 +1646,17 @@ func _btn_text(r: Rect2, key: String, label: String, act: Callable, sel := false
 
 # A little keyboard key
 func _key(p: Vector2, k: String, w := 32.0) -> void:
-	_box(Rect2(p, Vector2(w, 18)), Color(0.03, 0.04, 0.07, 0.95), UI_LINE, 4)
+	_box(Rect2(p + Vector2(0, 2), Vector2(w, 18)), Color(0, 0, 0, 0.7), Color(0, 0, 0, 0), 4)
+	_box(Rect2(p, Vector2(w, 18)), Color(0.07, 0.06, 0.07, 0.98), Color(0.5, 0.4, 0.22), 4)
 	_t(p + Vector2(0, 13), k, 11, UI_GOLD, w, 1)
 
 func _panel(r: Rect2, title: String, accent := UI_BLUE, dim := 0.0) -> void:
 	if dim > 0.0: draw_rect(get_viewport_rect(), Color(0, 0, 0, dim))
-	_box(r, UI_BG, UI_LINE, 10, 2)
-	_box(Rect2(r.position + Vector2(16, 14), Vector2(4, 22)), accent, Color(0, 0, 0, 0), 2)
-	_t(r.position + Vector2(28, 32), title, 19, accent)
+	_frame(r, accent)
+	_grad(Rect2(r.position + Vector2(2, 2), Vector2(r.size.x - 4, 40)), Color(accent, 0.14), Color(accent, 0.0))
+	_title(r.position + Vector2(22, 33), title, 20, accent)
+	var tw := title_font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x
+	_diamond(r.position + Vector2(30 + tw, 25), 3.0, Color(accent, 0.7))
 
 func _click(mp: Vector2) -> bool:
 	for i in range(_btns.size() - 1, -1, -1):
@@ -1621,12 +1694,11 @@ func _overlay_open() -> bool:
 func _draw_hud(vs: Vector2) -> void:
 	if not world.players.has(net.my_pid): return
 	var me: Dictionary = world.players[net.my_pid]
-	_draw_hero_card(me)
+	hud.card(me)
 	_draw_party()
 	_draw_objective(vs, me)
 	if _overlay_open() or not me["alive"]: return
 	if world.is_safe: _draw_shop(vs, me)
-	_draw_action_bar(vs, me)
 	# Door prompt over the hero
 	if me["alive"]:
 		var dq := world.door_near(me)
@@ -1637,41 +1709,14 @@ func _draw_hud(vs: Vector2) -> void:
 			_box(Rect2(bp, Vector2(bw, 20)), Color(0.04, 0.05, 0.08, 0.85), UI_GOLD, 8)
 			_t(bp + Vector2(0, 15), txt, 12, UI_GOLD, bw, 1)
 	if world.log_line != "":
-		_to(Vector2(10, vs.y - (164 if world.is_safe else 66)), world.log_line, 13, Color(0.86, 0.90, 0.96, 0.95), vs.x - 20, 1)
+		_to(Vector2(10, vs.y - (222 if world.is_safe else 140)), world.log_line, 13, Color(0.92, 0.90, 0.84, 0.95), vs.x - 20, 1)
 	if upd.state == Updater.State.NEEDED:
 		_to(Vector2(10, 18), "MicroRPG %s is out. It installs from the main menu." % upd.new_version(), 12, UI_GOLD, vs.x - 20, 1)
-
-func _draw_hero_card(me: Dictionary) -> void:
-	var col: Color = CLS_COL.get(me["cls"], UI_BLUE)
-	_box(Rect2(8, 8, 250, 74), Color(0.04, 0.05, 0.08, 0.82), UI_LINE, 8)
-	_box(Rect2(14, 14, 34, 34), col.darkened(0.45), col, 6, 2)
-	_draw_doll(str(me["cls"]), me["gear"], Vector2(31, 30), 34.0)
-	_t(Vector2(14, 64), "LV", 9, UI_DIM, 34, 1)
-	_t(Vector2(14, 76), str(int(me["lv"])), 13, UI_GOLD, 34, 1)
-	var hp_r := float(me["hp"]) / maxf(1.0, float(me["max_hp"]))
-	var hc := _hp_col(hp_r)
-	if hp_r <= 0.25: hc = hc.lightened(0.25 + sin(world.time_s * 8.0) * 0.25)
-	_bar(Rect2(54, 14, 198, 18), hp_r, hc, "%s / %s" % [_short(int(me["hp"])), _short(int(me["max_hp"]))])
-	if world.uses_fury(me):
-		var fc := Color(0.85, 0.16, 0.10).lerp(Color(1.0, 0.55, 0.10), float(me["mp"]) / World.FURY_MAX)
-		if world.fury_full(me): fc = fc.lightened(0.2 + sin(world.time_s * 10.0) * 0.2)
-		_bar(Rect2(54, 35, 198, 13), float(me["mp"]) / World.FURY_MAX, fc, "FURY  %d" % int(me["mp"]) if not world.fury_full(me) else "FURY FULL")
-	else: _bar(Rect2(54, 35, 198, 13), float(me["mp"]) / maxf(1.0, float(me["max_mp"])), Color(0.22, 0.48, 0.95), "%d / %d" % [int(me["mp"]), int(me["max_mp"])])
-	_bar(Rect2(54, 51, 198, 5), float(me["xp"]) / maxf(1.0, float(world.xp_for_next(me["lv"]))), UI_GOLD)
-	_t(Vector2(54, 74), "ATK %s   DEF %s" % [_short(int(me["atk"])), _short(int(me["def"]))], 12, UI_DIM)
-	_t(Vector2(54, 74), "%s G" % _short(int(me["gold"])), 12, UI_GOLD, 196, 2)
-	# Status badges
-	var x := 8.0
-	for b in [["POISON", float(me.get("poison_t", 0.0)) > 0.0, Color(0.45, 0.85, 0.30)], ["DOOMED", float(me.get("doom_t", 0.0)) > 0.0, UI_VIOLET], ["SLOW", float(me.get("slow_t", 0.0)) > 0.0, Color(0.45, 0.70, 1.0)], ["COMBO x%d" % int(me.get("combo", 0)), int(me.get("combo", 0)) >= 2, Color(1.0, 0.62, 0.25)], ["T  %d TALENTS" % int(me.get("tp", 0)), int(me.get("tp", 0)) > 0, UI_GOLD]]:
-		if not b[1]: continue
-		var bw := 16.0 + str(b[0]).length() * 7.0
-		_box(Rect2(x, 86, bw, 18), Color(0.04, 0.05, 0.08, 0.85), b[2], 8)
-		_t(Vector2(x, 99), b[0], 10, b[2], bw, 1)
-		x += bw + 4.0
+	hud.draw(vs, me)
 
 # Allies at a glance: the healer's most important window
 func _draw_party() -> void:
-	var y := 110.0
+	var y := 64.0
 	# Deep floors: warn when the living party has no tank or no healer
 	if world.floor_num >= 100 and not world.is_safe:
 		var has := {}
@@ -1679,10 +1724,11 @@ func _draw_party() -> void:
 			var q: Dictionary = world.players[pid]
 			if q["alive"]: has[str(World.ROLES.get(q["cls"], "DAMAGE"))] = true
 		var cx := 8.0
+		y = 82.0
 		for need in [["TANK", "NO TANK"], ["HEALER", "NO HEALER"]]:
 			if has.has(need[0]) or (need[0] == "HEALER" and has.has("SUPPORT")): continue
-			_box(Rect2(cx, 87, 76, 17), Color(0.15, 0.0, 0.02, 0.85), UI_RED, 8)
-			_t(Vector2(cx, 100), need[1], 10, UI_RED, 76, 1)
+			_box(Rect2(cx, 60, 76, 17), Color(0.15, 0.0, 0.02, 0.85), UI_RED, 8)
+			_t(Vector2(cx, 73), need[1], 10, UI_RED, 76, 1)
 			cx += 82.0
 	for pid in world.players.keys():
 		if str(pid) == net.my_pid: continue
@@ -1707,7 +1753,7 @@ func _compass(d: Vector2) -> String:
 
 const MUT_SHORT := {"Darkness": "less sight", "Swarm": "many weak foes", "Gold Rush": "2x gold", "Frenzy": "fast foes", "Cursed": "no regen, more loot", "Brittle": "potions heal half", "Ironhide": "foes +50% HP"}
 func _draw_objective(vs: Vector2, me: Dictionary) -> void:
-	var x0 := 264.0
+	var x0 := 212.0
 	var wd := minf(vs.x - 12.0 - minf(world.w, 60) * 3.0 - 10.0 - x0, 420.0)
 	_box(Rect2(x0, 8, wd, 44), Color(0.04, 0.05, 0.08, 0.80), UI_LINE, 8)
 	var goal := world.shown_goal()
@@ -1758,83 +1804,12 @@ func _draw_objective(vs: Vector2, me: Dictionary) -> void:
 		obj += "   Exit " + (dir if dir != "" else "here")
 	_t(Vector2(x0 + 8, 44), obj, 13, col, wd - 16, 1)
 
-# One ability slot: icon, key and a shade that shrinks with the cooldown
-func _slot(p: Vector2, key: String, kind: String, col: Color, ratio: float, ok: bool, note := "") -> void:
-	var r := Rect2(p, Vector2(46, 46))
-	var ready := ok and ratio <= 0.0
-	_box(r, Color(0.05, 0.06, 0.10, 0.88), col if ready else UI_LINE, 8, 2 if ready else 1)
-	var c := p + Vector2(23, 22); var ic := col if ready else Color(0.45, 0.48, 0.55)
-	match kind:
-		"skill":
-			for i in 4:
-				var a := Vector2.from_angle(i * PI / 4.0)
-				draw_line(c - a * (11.0 if i % 2 == 0 else 7.0), c + a * (11.0 if i % 2 == 0 else 7.0), ic, 2.5)
-		"dash":
-			for dx in [-8.0, 2.0]:
-				draw_polyline(PackedVector2Array([c + Vector2(dx, -8), c + Vector2(dx + 7, 0), c + Vector2(dx, 8)]), ic, 3.0)
-		"pot":
-			draw_circle(c + Vector2(0, 4), 9.0, ic)
-			draw_rect(Rect2(c + Vector2(-3, -12), Vector2(6, 9)), ic.lightened(0.3))
-		"ult":
-			draw_colored_polygon(PackedVector2Array([c + Vector2(0, -13), c + Vector2(10, 0), c + Vector2(0, 13), c + Vector2(-10, 0)]), ic)
-		"bag":
-			draw_rect(Rect2(c + Vector2(-9, -4), Vector2(18, 14)), ic)
-			draw_arc(c + Vector2(0, -4), 6.0, PI, TAU, 8, ic, 2.0)
-		"map":
-			draw_rect(Rect2(c + Vector2(-10, -8), Vector2(20, 16)), ic, false, 2.0)
-			draw_line(c + Vector2(-3, -8), c + Vector2(-3, 8), ic, 1.5); draw_line(c + Vector2(4, -8), c + Vector2(4, 8), ic, 1.5)
-	if ratio > 0.0:
-		var h := 44.0 * clampf(ratio, 0.0, 1.0)
-		draw_rect(Rect2(p + Vector2(1, 1 + 44.0 - h), Vector2(44, h)), Color(0, 0, 0, 0.6))
-	if note != "": _to(p + Vector2(0, 14), note, 11, UI_TEXT, 43, 2)
-	_to(p + Vector2(0, 43), key, 10, UI_GOLD, 46, 1)
-
-# A spell of keys 1 to 5: its icon, the mana it costs, a lock until its level
-func _spell_slot(p: Vector2, i: int, me: Dictionary) -> void:
-	var sp: Array = Spells.of(str(me["cls"]))[i]
-	var known := Spells.known(me, i)
-	var cost := Spells.cost(world, me, i)
-	var cd := float(Spells.cds(me)[i]) if me.get("sp_cd", null) is Array else 0.0
-	var ready := known and cd <= 0.0 and float(me["mp"]) >= cost
-	var r := Rect2(p, Vector2(46, 46))
-	_box(r, Color(0.05, 0.06, 0.10, 0.88), (Color(1.0, 0.45, 0.2) if world.uses_fury(me) else UI_VIOLET) if ready else UI_LINE, 8, 2 if ready else 1)
-	_sprite(str(sp[3]), p + Vector2(23, 21), 34.0, false, Color.WHITE if known else Color(0.25, 0.25, 0.3))
-	if not known:
-		_to(p + Vector2(0, 14), "LV%d" % Spells.LEVELS[i], 12, UI_DIM, 46, 1)
-	else:
-		if cd > 0.0:
-			var h := 44.0 * clampf(cd / Spells.cooldown(world, me, i), 0.0, 1.0)
-			draw_rect(Rect2(p + Vector2(1, 1 + 44.0 - h), Vector2(44, h)), Color(0, 0, 0, 0.6))
-		_to(p + Vector2(0, 14), "%d" % ceili(cost), 11, UI_TEXT if float(me["mp"]) >= cost else UI_RED, 43, 2)
-	_to(p + Vector2(0, 43), str(i + 1), 10, UI_GOLD, 46, 1)
-	if r.has_point(get_local_mouse_position()):
-		var tip := "%s  %s" % [sp[0], sp[4]] if known else "%s  learned at level %d" % [sp[0], Spells.LEVELS[i]]
-		var tw := 12.0 + tip.length() * 6.6
-		_box(Rect2(p + Vector2(23 - tw * 0.5, -30), Vector2(tw, 24)), UI_BG, UI_VIOLET, 6, 1)
-		_to(p + Vector2(23 - tw * 0.5, -13), tip, 12, UI_TEXT, tw, 1)
-
-func _draw_action_bar(vs: Vector2, me: Dictionary) -> void:
-	var y := vs.y - 54.0; var x := vs.x * 0.5 - 331.0
-	var cost := ceili(world.skill_cost(me))
-	_slot(Vector2(x, y), "E", "skill", Color(1.0, 0.45, 0.2) if world.uses_fury(me) else UI_BLUE, float(me.get("skill_cd", 0.0)) / 2.8, float(me["mp"]) >= cost, "%d" % cost)
-	for i in Spells.N: _spell_slot(Vector2(x + 51 + i * 51, y), i, me)
-	x += 51.0 * Spells.N
-	_slot(Vector2(x + 51, y), "SHIFT", "dash", Color(0.55, 0.9, 1.0), float(me.get("dash_cd", 0.0)) / 1.4, true)
-	_slot(Vector2(x + 102, y), "Q", "pot", Color(0.95, 0.30, 0.40), 0.0, int(me["pot"]) > 0, "x%d" % int(me["pot"]))
-	var ur := clampf(float(me.get("ult", 0)) / float(World.ULT_MAX), 0.0, 1.0)
-	_slot(Vector2(x + 153, y), "F", "ult", UI_GOLD if ur >= 1.0 else UI_VIOLET, 1.0 - ur, true, "" if ur >= 1.0 else "%d%%" % int(ur * 100.0))
-	if ur >= 1.0:
-		draw_arc(Vector2(x + 176, y + 23), 25.0 + sin(world.time_s * 6.0) * 2.0, 0.0, TAU, 20, Color(1.0, 0.82, 0.32, 0.7), 2.0)
-	_slot(Vector2(x + 205, y), "I", "bag", Color(0.80, 0.65, 0.45), 0.0, true, "%d" % me["inv"].size())
-	_slot(Vector2(x + 256, y), "M", "map", Color(0.65, 0.80, 0.65), 0.0, true)
-	_to(Vector2(vs.x - 170, vs.y - 12), "TAB info   H help   ESC menu", 11, UI_DIM, 160, 2)
-
 func _draw_shop(vs: Vector2, me: Dictionary) -> void:
 	var goods := [["Weapon", "+2 attack"], ["Vitality", "+6 life"], ["Armor", "+1 defense"], ["Boots", "sight" if world.spd_full(me) else "speed, sight"], ["Potion", "+1 potion"]]
 	var cnt := 6 if world.floor_num >= 100 and world.mode == "ENDLESS" else 5
 	if cnt == 6: goods.append(["ASCEND", "start over"])
 	var cw := 116.0
-	var x := vs.x * 0.5 - cnt * cw * 0.5 + 3.0; var y := vs.y - 150.0
+	var x := vs.x * 0.5 - cnt * cw * 0.5 + 3.0; var y := vs.y - 214.0
 	for i in cnt:
 		var r := Rect2(x + i * cw, y, cw - 6.0, 82)
 		var cost := world.shop_cost(net.my_pid, i + 1) if i < 5 else 0
@@ -1847,32 +1822,62 @@ func _draw_shop(vs: Vector2, me: Dictionary) -> void:
 
 # ---------- Screens ----------
 func _menu_back(vs: Vector2) -> void:
-	# A quiet dungeon wall behind the menus (static, about 60 rects)
-	var bw := 80.0
-	for j in int(vs.y / 48.0) + 1:
-		for i in range(-1, int(vs.x / bw) + 1):
-			var k := float((i * 7 + j * 13) % 5) * 0.005
-			draw_rect(Rect2(i * bw + (40.0 if j % 2 == 0 else 0.0), j * 48.0, bw - 2.0, 46.0), Color(0.045 + k, 0.055 + k, 0.08 + k))
+	# A dungeon wall of real tiles, two braziers and a dark edge (static: about 200 small draws)
+	var ts := 48.0
+	for j in int(vs.y / ts) + 1:
+		for i in int(vs.x / ts) + 1:
+			var hs := (i * 73 + j * 151) % 23
+			var k := 0.30 + float(hs % 5) * 0.02
+			draw_texture_rect_region(TILES, Rect2(i * ts, j * ts, ts, ts), _cell(6 + (hs % 3 if hs < 20 else 3), 0), Color(k, k * 0.95, k * 1.05))
+	_grad(Rect2(0, vs.y * 0.62, vs.x, vs.y * 0.38), Color(0, 0, 0, 0), Color(0, 0, 0, 0.75))
+	_grad(Rect2(0, 0, vs.x, vs.y * 0.25), Color(0, 0, 0, 0.6), Color(0, 0, 0, 0))
+	for x in [vs.x * 0.52, vs.x - 46.0]:
+		var c := Vector2(x, vs.y * 0.3)
+		_glow(c, 150.0, Color(1.0, 0.55, 0.2, 0.22))
+		_glow(c, 60.0, Color(1.0, 0.7, 0.3, 0.35))
+		_sprite("fire0", c - Vector2(0, 8), 40.0)
+		draw_rect(Rect2(c + Vector2(-10, 12), Vector2(20, 6)), Color(0.25, 0.2, 0.15))
+		draw_rect(Rect2(c + Vector2(-3, 18), Vector2(6, 26)), Color(0.18, 0.14, 0.1))
 
 func _draw_menu(vs: Vector2, _font: Font) -> void:
 	_menu_back(vs)
-	var r := Rect2(vs * 0.5 - Vector2(210, 262), Vector2(420, 524))
-	_box(r, UI_BG, UI_LINE, 10, 2)
+	var pw := 340.0
+	var r := Rect2(22, 18, pw, vs.y - 36)
+	_frame(r, UI_GOLD)
 	var x := r.position.x
-	_t(Vector2(x, r.position.y + 54), "MICRO RPG", 40, UI_BLUE, 420, 1)
-	_t(Vector2(x, r.position.y + 78), "A dungeon with no bottom. How deep can you go?", 13, UI_DIM, 420, 1)
+	_glow(Vector2(x + pw * 0.5, r.position.y + 52), 120.0, Color(1.0, 0.6, 0.2, 0.12))
+	_title(Vector2(x, r.position.y + 62), "MICRO RPG", 42, UI_GOLD, pw, 1)
+	_rule(Vector2(x + 40, r.position.y + 78), pw - 80)
+	_t(Vector2(x, r.position.y + 98), "A dungeon with no bottom. How deep can you go?", 12, UI_DIM, pw, 1)
 	var emb := "%d Soul Ember%s" % [et.embers, "" if et.embers == 1 else "s"]
 	var opts := [["Singleplayer", "Trial, Hard, Endless", "1"], ["Multiplayer", "host or join by IP", "2"], ["Eternal Talents", emb, "T"], ["Item Catalog", "%d of %d found" % [cat.found.size(), cat.total()], "C"], ["Ranking", "top 10", "R"], ["Options", "video, sound, keys", "O"], ["Help", "controls", "H"], ["Quit", "close the game", "Q"]]
+	var top := r.position.y + 112.0
+	var step := minf(50.0, (r.end.y - 30.0 - top - 16.0) / opts.size())
 	for i in opts.size():
-		var col := UI_RED if i == 7 else (Color(1.0, 0.62, 0.25) if i == 2 else UI_BLUE)
-		_btn_text(Rect2(x + 30, r.position.y + 98 + i * 49 + (10 if i >= 2 else 0) + (10 if i == 7 else 0), 360, 42), opts[i][2], opts[i][0], _menu_click.bind(i), i == menu_idx, col, opts[i][1])
-	if et.embers > 0: et.ember_icon(Vector2(x + 236, r.position.y + 98 + 2 * 49 + 10 + 21), 7.0)
-	_t(Vector2(x, r.end.y - 18), "Mouse, arrows + Enter or the keys   |   ESC goes to Quit", 11, UI_DIM, 420, 1)
+		var col := UI_RED if i == 7 else (Color(1.0, 0.62, 0.25) if i == 2 else UI_GOLD)
+		var by := top + i * step + (8.0 if i >= 2 else 0.0) + (8.0 if i == 7 else 0.0)
+		_btn_text(Rect2(x + 18, by, pw - 36, step - 6.0), opts[i][2], opts[i][0], _menu_click.bind(i), i == menu_idx, col, opts[i][1])
+		if i == 2 and et.embers > 0: et.ember_icon(Vector2(x + 190, by + (step - 6.0) * 0.5), 6.0)
+	_t(Vector2(x, r.end.y - 12), "Mouse, arrows + Enter or the keys", 11, UI_DIM, pw, 1)
+	# The eight heroes, waiting by the fire
+	var cx := (r.end.x + vs.x) * 0.5; var fy := vs.y * 0.70
+	var span := minf(vs.x - r.end.x - 60.0, 560.0)
+	_glow(Vector2(cx, fy), span * 0.55, Color(1.0, 0.6, 0.25, 0.18))
+	var order := [6, 2, 4, 0, 3, 1, 5, 7]
+	for k in CLASS_LIST.size():
+		var cname: String = CLASS_LIST[order[k]]
+		var t := (k - 3.5) / 3.5
+		var p := Vector2(cx + t * span * 0.46, fy - (1.0 - t * t) * 34.0)
+		var sz := 64.0 + (1.0 - absf(t)) * 18.0
+		_shadow(p + Vector2(0, sz * 0.42), sz * 0.3)
+		_draw_doll(cname, world._default_gear(cname), p, sz, t > 0.0)
+		_to(Vector2(p.x - 50, p.y + sz * 0.5 + 16), cname, 11, Color(CLS_COL[cname], 0.85), 100, 1)
+	_title(Vector2(r.end.x, vs.y * 0.18), "Eight heroes. One endless dungeon.", 18, Color(1.0, 0.9, 0.7, 0.85), vs.x - r.end.x, 1)
 	var vline := _version_text()
 	if upd.state == Updater.State.CURRENT and upd.note == "": vline += ", up to date"
-	_t(Vector2(0, vs.y - 10), vline, 11, UI_DIM, vs.x - 10, 2)
-	if upd.note != "": _t(Vector2(10, vs.y - 10), upd.note, 11, UI_GOLD, vs.x - 160)
-	elif audio.status != "": _t(Vector2(10, vs.y - 10), audio.status, 11, UI_DIM, vs.x - 160); queue_redraw()
+	_to(Vector2(0, vs.y - 10), vline, 11, UI_DIM, vs.x - 10, 2)
+	if upd.note != "": _to(Vector2(r.end.x + 14, vs.y - 10), upd.note, 11, UI_GOLD, vs.x - r.end.x - 160)
+	elif audio.status != "": _to(Vector2(r.end.x + 14, vs.y - 10), audio.status, 11, UI_DIM, vs.x - r.end.x - 160); queue_redraw()
 
 func _menu_click(i: int) -> void:
 	menu_idx = i; _exec_menu(i)
@@ -2232,7 +2237,7 @@ func _draw_class_select(vs: Vector2, _font: Font) -> void:
 			_bar(Rect2(sp + Vector2(46, 2), Vector2(86, 7)), st[k][1], st[k][2])
 	var foot := "Click or keys 1 to 8   |   ESC back   |   deep floors want a tank and a healer"
 	var fcol := UI_DIM
-	var special := "Warrior, Rogue and Ranger burn FURY: it fills only by hitting, and their spells hit 2.6 times as hard"
+	var special := "Warrior, Rogue and Ranger burn FURY: it fills by hitting, stays until spent, and their spells hit 2.6 times as hard"
 	for i in CLASS_LIST.size(): # hovering a class shows its spells of keys 1 to 5
 		var hb := Rect2(r.position.x + 16 + (i % 2) * 374, r.position.y + 48 + int(i / 2) * 113, 366, 106)
 		if hb.has_point(get_local_mouse_position()):
@@ -2249,13 +2254,13 @@ func _draw_help(vs: Vector2, _font: Font) -> void:
 	_menu_back(vs)
 	var r := Rect2(vs * 0.5 - Vector2(330, 272), Vector2(660, 544))
 	_panel(r, "HELP")
-	var keys := [["WASD", "Move"], ["CLICK", "Attack where the mouse points"], ["E", "Class skill (or right click)"], ["1 to 5", "Spells, learned at levels 3, 6, 10, 16, 24"], ["F", "Ultimate, when full"], ["DOOR", "Open or close a door (R, set in menu)"], ["SHIFT", "Dash, also crosses lava"], ["WHEEL", "Zoom in or out"], ["Q", "Drink potion"], ["T", "Talents"], ["I", "Inventory"], ["M", "Map"], ["C", "Item catalog"], ["TAB", "Stats and party"], ["F5-F7", "Call your party"]]
+	var keys := [["WASD", "Move"], ["CLICK", "Attack where the mouse points"], ["E", "Class skill (or right click)"], ["1 to 5", "Spells, learned at levels 3, 6, 10, 16, 24"], ["F", "Ultimate, when full"], ["DOOR", "Open or close a door (R, set in menu)"], ["SHIFT", "Dash, also crosses lava"], ["WHEEL", "Zoom in or out"], ["Q", "Drink potion"], ["T", "Abilities and talents"], ["I", "Inventory and forge"], ["M", "Map"], ["C", "Item catalog"], ["TAB", "Stats and party"], ["F5-F7", "Call your party"], ["CTRL+KEY", "Raise that ability a rank"]]
 	for i in keys.size():
-		var p := r.position + Vector2(28 + (i % 2) * 310, 60 + int(i / 2) * 28)
+		var p := r.position + Vector2(28 + (i % 2) * 310, 58 + int(i / 2) * 25)
 		_key(p, keys[i][0], 56)
 		_t(p + Vector2(68, 14), keys[i][1], 13)
 	var y := r.position.y + 270
-	for l in [["Trial ends at floor 50, Hard at 100, Endless never. Cleared runs pay Soul Embers.", Color(1.0, 0.72, 0.3)], ["Kill enough enemies to open the stairs. The deeper the floor, the bigger the map.", UI_TEXT], ["Floors get larger forever. Cracked walls hide vaults, hit them.", UI_TEXT], ["A boss waits on floors that end in 5 or 9. Every 10 there is a sanctuary with a shop.", UI_GREEN], ["Below floor 25, wake the runes and slay their wardens to open the stairs.", UI_BLUE], ["Violet altars start a trial: the deeper, the more waves and prizes.", UI_VIOLET], ["A fallen ally rises if you stand next to them for 2.5 seconds.", UI_GREEN], ["Below floor 30 the Reaper comes for the slow. Below 40, portals link far rooms.", UI_VIOLET], ["In the deep, potions and life steal fade. Bring a tank and a healer.", UI_RED], ["Deep bosses: tanks block the CRUSH beam, healers cure DOOM, all share the gold circle.", UI_RED], ["Gear is rare. From Legendary up it has a power, see the item catalog.", UI_GOLD], ["Solo and hosted games (friends' heroes too) save on every new floor. Credits: AUDIO_CREDITS.md", UI_DIM]]:
+	for l in [["Trial ends at floor 50, Hard at 100, Endless never. Cleared runs pay Soul Embers.", Color(1.0, 0.72, 0.3)], ["Kill enough enemies to open the stairs. The deeper the floor, the bigger the map.", UI_TEXT], ["Floors get larger forever. Cracked walls hide vaults, hit them.", UI_TEXT], ["A boss waits on floors that end in 5 or 9. Every 10 there is a sanctuary with a shop.", UI_GREEN], ["Below floor 25, wake the runes and slay their wardens to open the stairs.", UI_BLUE], ["Violet altars start a trial: the deeper, the more waves and prizes.", UI_VIOLET], ["A fallen ally rises if you stand next to them for 2.5 seconds.", UI_GREEN], ["Below floor 30 the Reaper comes for the slow. Below 40, portals link far rooms.", UI_VIOLET], ["In the deep, potions and life steal fade. Bring a tank and a healer.", UI_RED], ["Deep bosses: tanks block the CRUSH beam, healers cure DOOM, all share the gold circle.", UI_RED], ["Gear is rare. Upgrade it to +10 and reforge its stats in the inventory forge.", UI_GOLD], ["Solo and hosted games (friends' heroes too) save on every new floor. Credits: AUDIO_CREDITS.md, font Cinzel (OFL)", UI_DIM]]:
 		_t(Vector2(r.position.x + 28, y), l[0], 13, l[1]); y += 21
 	_t(Vector2(r.position.x, r.end.y - 16), "ESC, H or Enter to go back", 12, UI_DIM, 660, 1)
 
@@ -2355,104 +2360,6 @@ func _draw_tab_panel(vs: Vector2, _font: Font) -> void:
 		_bar(Rect2(x + 310, y + 5, 130, 14), float(p["hp"]) / maxf(1.0, float(p["max_hp"])), _hp_col(float(p["hp"]) / maxf(1.0, float(p["max_hp"]))), "%s" % _short(int(p["hp"])) if p["alive"] else "DOWN")
 		_t(Vector2(x, y + 17), "%s G" % _short(int(p["gold"])), 12, UI_GOLD, 500, 2)
 		y += 30
-
-func _draw_talents(vs: Vector2, _font: Font) -> void:
-	if not world.players.has(net.my_pid): return
-	var me: Dictionary = world.players[net.my_pid]
-	var pts := int(me.get("tp", 0))
-	var r := Rect2(vs * 0.5 - Vector2(240, 180), Vector2(480, 360))
-	_panel(r, "TALENTS", UI_GOLD, 0.45)
-	_t(r.position + Vector2(0, 32), "%d to spend" % pts, 15, UI_GOLD if pts > 0 else UI_DIM, 460, 2)
-	var rows := [["Might", "t_might", "+1 attack and +2% crit", UI_RED], ["Fortitude", "t_fort", "+5 life and +1 defense", UI_GREEN], ["Arcana", "t_arc", "+3 mana or fury gain, +5% life steal every 5", UI_BLUE], ["Scouting", "t_scout", "+speed, +5% XP and gold, +sight every 5", UI_GOLD]]
-	for i in 4:
-		var b := Rect2(r.position.x + 20, r.position.y + 52 + i * 66, 440, 58)
-		var n := int(me.get(rows[i][1], 0))
-		_btn(b, net.send_talent.bind(i + 1), false, rows[i][3])
-		_key(b.position + Vector2(12, 20), str(i + 1))
-		_t(b.position + Vector2(58, 24), rows[i][0], 16, rows[i][3])
-		_t(b.position + Vector2(58, 42), rows[i][2], 12, UI_DIM)
-		_t(b.position + Vector2(0, 28), str(n), 18, UI_TEXT, 426, 2)
-		for k in 5: draw_rect(Rect2(b.position + Vector2(338 + k * 18, 40), Vector2(14, 6)), rows[i][3] if k < (n % 5 if n % 5 != 0 or n == 0 else 5) else Color(0, 0, 0, 0.5))
-	_t(Vector2(r.position.x, r.end.y - 16), "Click or keys 1 to 4   |   T or ESC closes", 12, UI_DIM, 480, 1)
-
-func _inv_click(i: int) -> void:
-	if inv_sel == i: net.send_equip(i)
-	else: inv_sel = i
-
-func _inv_do(a: String) -> void:
-	match a:
-		"catalog":
-			if world.players.has(net.my_pid):
-				var inv: Array = world.players[net.my_pid]["inv"]
-				var it: Dictionary = inv[inv_sel] if inv_sel < inv.size() else world.players[net.my_pid]["gear"]["weapon"]
-				cat.page = 0; cat.sel = Vector2i(Items.tier_of(it), maxi(0, Items.KINDS.find(Items.kind_of(it))))
-			cat.open("PLAY")
-		"equip": net.send_equip(inv_sel)
-		"sell": net.send_inv("sell", inv_sel)
-		"junk", "sort": net.send_inv(a); inv_sel = 0
-
-func _draw_inventory(vs: Vector2, _font: Font) -> void:
-	if not world.players.has(net.my_pid): return
-	var me: Dictionary = world.players[net.my_pid]
-	var r := Rect2(vs * 0.5 - Vector2(380, 272), Vector2(760, 544))
-	_panel(r, "INVENTORY   %d / %d" % [me["inv"].size(), World.BAG_SIZE], UI_BLUE, 0.45)
-	_t(r.position + Vector2(0, 32), "%s G" % _short(int(me["gold"])), 16, UI_GOLD, 740, 2)
-	var x := r.position.x + 20; var y := r.position.y + 48
-	var g: Dictionary = me["gear"]
-	var si := 0
-	for sk in Items.SLOTS:
-		var gi: Dictionary = g.get(sk, {}); var col := _rarity_col(str(gi.get("r", "Common")))
-		var empty := int(gi.get("v", 0)) == 0 and str(gi.get("name", "Empty")) == "Empty"
-		var b := Rect2(x + (si % 4) * 181, y + int(si / 4) * 58, 175, 53)
-		_box(b, UI_CARD if not empty else Color(0.05, 0.06, 0.09, 0.9), col if not empty else UI_LINE, 6, 2 if not empty else 1)
-		if not empty: cat.item_icon(b.position + Vector2(5, 15), 34, gi)
-		_t(b.position + Vector2(44, 14), str(Items.SLOT_NAME[sk]).to_upper(), 9, UI_DIM)
-		if not empty: _t(b.position + Vector2(0, 14), str(gi["r"]), 9, col, 168, 2)
-		_t(b.position + Vector2(44, 32), "Empty" if empty else _item_line(gi), 12, UI_DIM if empty else col, 128)
-		_t(b.position + Vector2(44, 46), _mods_text(gi), 9, UI_DIM, 128)
-		si += 1
-	y += 120
-	var inv: Array = me["inv"]
-	inv_sel = clampi(inv_sel, 0, maxi(0, inv.size() - 1))
-	for i in maxi(inv.size(), World.BAG_SIZE):
-		var b := Rect2(x + (364.0 if i >= 10 else 0.0), y + (i % 10) * 25, 356, 23)
-		if i >= inv.size():
-			_box(b, Color(0.04, 0.05, 0.08, 0.7), Color(0, 0, 0, 0), 4)
-			continue
-		var it: Dictionary = inv[i]; var col := _rarity_col(str(it["r"]))
-		_btn(b, _inv_click.bind(i), i == inv_sel, col)
-		draw_rect(Rect2(b.position + Vector2(2, 4), Vector2(4, 16)), col)
-		if i < 9: _t(b.position + Vector2(8, 16), str(i + 1), 10, UI_DIM, 14, 1)
-		cat.item_icon(b.position + Vector2(24, 0), 24, it)
-		_t(b.position + Vector2(52, 17), _item_line(it), 13, col, 236)
-		var delta := world.item_score(it) - world.item_score(g.get(it["slot"], {}))
-		var tp := b.position + Vector2(340, 12)
-		if delta > 0.01: draw_colored_polygon(PackedVector2Array([tp + Vector2(-5, 4), tp + Vector2(5, 4), tp + Vector2(0, -5)]), UI_GREEN)
-		elif delta < -0.01: draw_colored_polygon(PackedVector2Array([tp + Vector2(-5, -4), tp + Vector2(5, -4), tp + Vector2(0, 5)]), UI_RED)
-		var usable := Items.can_use(Items.kind_of(it), str(me["cls"]))
-		_t(b.position + Vector2(0, 16), str(Items.SLOT_NAME.get(it["slot"], it["slot"])) if usable else "not your class", 10, UI_DIM if usable else UI_RED, 326, 2)
-	if inv.is_empty():
-		_t(Vector2(x, y + 130), "Your bag is empty. Gear is rare. Bosses always drop some.", 14, UI_DIM, 720, 1)
-	var dy := r.end.y - 122
-	draw_line(Vector2(x, dy), Vector2(r.end.x - 20, dy), UI_LINE, 1.0)
-	if not inv.is_empty():
-		var sel: Dictionary = inv[inv_sel]; var cur: Dictionary = g.get(sel["slot"], {})
-		_t(Vector2(x, dy + 20), "%s   %s" % [_item_line(sel), str(sel["r"])], 15, _rarity_col(str(sel["r"])))
-		var info := _mods_text(sel)
-		var sk := Items.kind_of(sel)
-		if not Items.can_use(sk, str(me["cls"])): info = "Only %s can use it" % Items.users_text(sk)
-		elif not sel.has("wt") and Items.STAT.has(sk): info = str(Items.STAT_TEXT[Items.STAT[sk]]).trim_suffix(".") + ((", " + info) if info != "" else "")
-		elif sel.has("wt"):
-			var wd: Dictionary = World.WEAPONS[sel["wt"]]
-			info = "%s %s, damage x%.2f, every %.2f s%s" % [sel["wt"], "ranged" if wd["ranged"] else "melee", wd["mult"], wd["cd"], (", " + info) if info != "" else ""]
-		_t(Vector2(x, dy + 39), info if info != "" else "No bonus stats", 12, UI_TEXT, 720)
-		var pw := Items.power_text(Items.kind_of(sel), Items.tier_of(sel))
-		if pw != "": _t(Vector2(x, dy + 20), "%s. %s" % [Items.POWERS[Items.kind_of(sel)][0], pw], 12, UI_GOLD, 720, 2)
-		_t(Vector2(x, dy + 57), "Now using %s   %s" % ["nothing" if cur.is_empty() or str(cur.get("name", "")) == "Empty" else _item_line(cur), _mods_text(cur)], 12, UI_DIM, 720)
-	var bts := [["E", "Equip", "equip"], ["X", "Sell %dG" % (world.sell_value(inv[inv_sel]) if not inv.is_empty() else 0), "sell"], ["J", "Sell junk", "junk"], ["O", "Sort", "sort"], ["C", "Catalog", "catalog"]]
-	for i in bts.size():
-		_btn_text(Rect2(x + i * 145, dy + 68, 139, 34), bts[i][0], bts[i][1], _inv_do.bind(bts[i][2]))
-	_t(Vector2(x, dy + 115), "Shift+X sells all", 11, UI_DIM, 720, 2)
 
 func _draw_join(vs: Vector2, _font: Font) -> void:
 	_menu_back(vs)
@@ -2569,8 +2476,8 @@ func _draw_boss_bar(vs: Vector2, font: Font) -> void:
 	for e in world.enemies:
 		if e["k"] != "B": continue
 		if not world.is_tile_explored(int(e["x"]), int(e["y"])): continue
-		var bw := vs.x - 268.0 - 210.0
-		var pos := Vector2(268.0, (80 if world.mutator != "" or float(world.reaper.get("left", 999.0)) < 90.0 else 62) + row * 34)
+		var bw := vs.x - 216.0 - 210.0
+		var pos := Vector2(216.0, (80 if world.mutator != "" or float(world.reaper.get("left", 999.0)) < 90.0 else 62) + row * 34)
 		row += 1
 		var ratio := clampf(float(e["hp"]) / maxf(1.0, float(e["max_hp"])), 0.0, 1.0)
 		draw_rect(Rect2(pos - Vector2(2, 2), Vector2(bw + 4, 16)), Color(0, 0, 0, 0.8))
