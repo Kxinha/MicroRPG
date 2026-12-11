@@ -624,6 +624,8 @@ func _on_text(t: String, col: String, x: float, y: float) -> void:
 		else: at("hit", x, y)
 	elif t == "BRAZIER LIT": at("fire", x, y, 4.0)
 	elif t.begins_with("CRIT"): at("hit", x, y, 3.0, 0.9); at("blade", x, y)
+	elif t == "FURY FULL!": at("draw", x, y, 4.0, 0.8); at("swing_big", x, y)
+	elif t == "BACKSTAB!": at("slice", x, y)
 	elif t == "BLOCK": at("block", x, y)
 	elif t.begins_with("CHEST"): at("chest", x, y); at("coins", x, y)
 	elif t == "+1 POT": at("bottle", x, y)

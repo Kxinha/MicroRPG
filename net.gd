@@ -162,12 +162,12 @@ func stop_session() -> void:
 	multiplayer.multiplayer_peer = null
 	active = false; paused = false; is_host = true
 
-func send_input(dx: float, dy: float, atk: bool, use_pot: bool, dash: bool = false, skill: bool = false) -> void:
+func send_input(dx: float, dy: float, atk: bool, use_pot: bool, dash: bool = false, skill: bool = false, aim := Vector2.ZERO) -> void:
 	if not active or (paused and is_offline()): return
 	if is_host:
-		world.set_input(my_pid, dx, dy, atk, use_pot, dash, skill)
+		world.set_input(my_pid, dx, dy, atk, use_pot, dash, skill, aim)
 	elif multiplayer.multiplayer_peer != null:
-		req_input.rpc_id(1, dx, dy, atk, use_pot, dash, skill)
+		req_input.rpc_id(1, dx, dy, atk, use_pot, dash, skill, aim)
 
 func send_buy(slot: int) -> void:
 	if not active: return
@@ -224,9 +224,10 @@ func _apply_callout(pid: String, msg: String) -> void:
 	world._spawn_float(p["x"], p["y"] - 0.5, msg, "ok")
 
 @rpc("any_peer", "unreliable_ordered")
-func req_input(dx: float, dy: float, atk: bool, use_pot: bool, dash: bool, skill: bool) -> void:
+func req_input(dx: float, dy: float, atk: bool, use_pot: bool, dash: bool, skill: bool, aim: Vector2) -> void:
 	if not is_host: return
-	world.set_input(str(multiplayer.get_remote_sender_id()), dx, dy, atk, use_pot, dash, skill)
+	if not aim.is_finite(): aim = Vector2.ZERO
+	world.set_input(str(multiplayer.get_remote_sender_id()), dx, dy, atk, use_pot, dash, skill, aim.limit_length(40.0))
 
 @rpc("any_peer", "reliable")
 func req_buy(slot: int) -> void:

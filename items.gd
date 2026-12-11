@@ -27,7 +27,7 @@ const STAT := {"armor": "def", "Leather": "def", "Robe": "def", "Helm": "def", "
 	"Quiver": "atk", "Tome": "atk", "Phylactery": "atk", "Relic": "atk", "ring": "crit", "Amulet": "xp", "Talisman": "gold", "Cloak": "mana", "Boots": "spd"}
 const STAT_TEXT := {"atk": "Its strength is added to your damage.", "def": "Its strength is added to your defense.", "crit": "Every point of strength is worth 1.5% crit.",
 	"xp": "Every point is worth 1% more XP, up to 100%.", "gold": "Every point is worth 1% more gold, up to 100%.",
-	"mana": "Every point is worth 2% faster mana, up to 300%.", "spd": "Every point is worth 1% speed, up to 35%."}
+	"mana": "Every point is worth 2% faster mana, up to 300%. Fury classes gain 1% more fury, up to 100%.", "spd": "Every point is worth 1% speed, up to 35%."}
 # Who can use it. Nobody finds gear of another class. Missing = every class.
 const USERS := {"Sword": ["Warrior", "Rogue", "Paladin"], "Axe": ["Warrior", "Paladin"], "Spear": ["Warrior", "Rogue", "Ranger", "Shaman", "Summoner"],
 	"Dagger": ["Rogue", "Summoner"], "Hammer": ["Warrior", "Paladin", "Shaman", "Cleric"], "Bow": ["Ranger"], "Crossbow": ["Ranger"],
@@ -98,7 +98,7 @@ const POWERS := {
 	"Robe": ["Mana Shield", "%d%% of the damage is paid with mana", [25, 40, 60]],
 	"Helm": ["Last Stand", "Below 30%% life you take %d%% less damage", [20, 30, 45]],
 	"Hood": ["Keen Eye", "+%d%% crit chance", [5, 8, 12]],
-	"Hat": ["Arcane Mind", "The skill costs %d%% less mana", [20, 30, 45]],
+	"Hat": ["Arcane Mind", "Skill and spells cost %d%% less", [20, 30, 45]],
 	"Boots": ["Windwalk", "Dash is ready %d%% sooner", [20, 30, 45]],
 	"Cloak": ["Fleet", "+%d%% speed", [6, 10, 15]],
 	"ring": ["Resonance", "The ultimate charges %d%% faster", [20, 35, 60]],

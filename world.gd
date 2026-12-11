@@ -8,11 +8,11 @@ const DIRS := {
 	"STOP": Vector2.ZERO
 }
 const CLASSES := {
-	"Warrior": {"hp": 24, "mp": 10, "atk": 4, "def": 2, "spd": 3.5, "crit": 0.10, "ls": 0.05, "vis": 5, "ranged": false, "skill": "Whirlwind", "mp_cost": 5},
-	"Rogue":   {"hp": 16, "mp": 12, "atk": 4, "def": 0, "spd": 4.3, "crit": 0.28, "ls": 0.10, "vis": 6, "ranged": false, "skill": "Shadowstep", "mp_cost": 4},
+	"Warrior": {"hp": 24, "mp": 100, "atk": 4, "def": 2, "spd": 3.5, "crit": 0.10, "ls": 0.05, "vis": 5, "ranged": false, "skill": "Whirlwind", "mp_cost": 20},
+	"Rogue":   {"hp": 16, "mp": 100, "atk": 4, "def": 0, "spd": 4.3, "crit": 0.28, "ls": 0.10, "vis": 6, "ranged": false, "skill": "Shadowstep", "mp_cost": 20},
 	"Mage":    {"hp": 14, "mp": 24, "atk": 3, "def": 0, "spd": 3.6, "crit": 0.15, "ls": 0.00, "vis": 6, "ranged": true,  "skill": "Arcane Nova", "mp_cost": 8},
 	"Paladin": {"hp": 22, "mp": 18, "atk": 3, "def": 2, "spd": 3.4, "crit": 0.10, "ls": 0.08, "vis": 5, "ranged": false, "skill": "Holy Aegis", "mp_cost": 7},
-	"Ranger":  {"hp": 18, "mp": 16, "atk": 4, "def": 1, "spd": 4.1, "crit": 0.22, "ls": 0.05, "vis": 7, "ranged": true,  "skill": "Volley", "mp_cost": 5},
+	"Ranger":  {"hp": 18, "mp": 100, "atk": 4, "def": 1, "spd": 4.1, "crit": 0.22, "ls": 0.05, "vis": 7, "ranged": true,  "skill": "Volley", "mp_cost": 20},
 	"Shaman":  {"hp": 18, "mp": 20, "atk": 3, "def": 1, "spd": 3.7, "crit": 0.12, "ls": 0.04, "vis": 6, "ranged": true,  "skill": "Spirit Totem", "mp_cost": 7},
 	"Summoner": {"hp": 15, "mp": 22, "atk": 3, "def": 0, "spd": 3.7, "crit": 0.10, "ls": 0.03, "vis": 6, "ranged": true, "skill": "Raise Skeleton", "mp_cost": 6},
 	"Cleric":  {"hp": 17, "mp": 26, "atk": 3, "def": 1, "spd": 3.7, "crit": 0.08, "ls": 0.00, "vis": 6, "ranged": true, "skill": "Mass Heal", "mp_cost": 7}
@@ -22,6 +22,44 @@ const ULTS := {
 	"Ranger": "Arrow Storm", "Shaman": "Spirit Surge", "Summoner": "Bone Army", "Cleric": "Resurrection"
 }
 const ULT_MAX := 100
+## These fight with Fury (kept in "mp", always up to 100) instead of mana: it starts empty, only weapon hits fill it,
+## it fades out of combat, and the spells it pays for hit 2.6 times as hard. A full bar also attacks faster.
+const FURY := ["Warrior", "Rogue", "Ranger"]
+const FURY_MAX := 100.0
+const FURY_HIT := 15.5      ## fury per second of weapon cooldown spent on a hit
+const FURY_REST := 8.0      ## seconds without hitting before it fades
+const FURY_HASTE := 1.25    ## attack speed while the bar is full
+## What makes each class special, always on (_class_passive)
+const PASSIVES := {
+	"Warrior": ["Blood Rage", "The more life you lose, the harder you hit, up to +40%"],
+	"Rogue": ["Backstab", "+60% damage to enemies that are stunned or did not see you"],
+	"Mage": ["Shatter", "+35% damage to enemies that burn, freeze or are slowed"],
+	"Paladin": ["Righteous Blow", "Every 4th hit is doubled and heals the party near you"],
+	"Ranger": ["Long Shot", "The farther the enemy, the harder you hit, up to +40%"],
+	"Shaman": ["Static", "Every 5th hit throws lightning at two more enemies"],
+	"Summoner": ["Soul Eater", "Every kill, yours or of your minions, gives back 6% of your mana"],
+	"Cleric": ["Grace", "Every 3rd hit heals the most hurt hero near you"],
+}
+
+func uses_fury(p: Dictionary) -> bool:
+	return str(p.get("cls", "")) in FURY
+
+func fury_full(p: Dictionary) -> bool:
+	return uses_fury(p) and float(p["mp"]) >= FURY_MAX - 0.5
+
+# Mana classes get their bar back. Fury only comes from hitting.
+func _refill(p: Dictionary) -> void:
+	if not uses_fury(p): p["mp"] = p["max_mp"]
+
+# One swing or shot that landed on n enemies
+func _gain_fury(p: Dictionary, secs: float, n: int, crit: bool) -> void:
+	if n <= 0 or not uses_fury(p): return
+	p["fury_t"] = FURY_REST
+	var was_full := fury_full(p)
+	var g := FURY_HIT * secs * (1.0 + 0.25 * mini(4, n - 1)) * (1.5 if crit else 1.0)
+	g *= 1.0 + minf(100.0, gear_stat(p, "mana")) / 100.0 + 0.03 * int(p.get("t_arc", 0))
+	p["mp"] = minf(FURY_MAX, float(p["mp"]) + g)
+	if fury_full(p) and not was_full: _spawn_float(p["x"], p["y"] - 0.8, "FURY FULL!", "crit")
 const ROLES := {"Warrior": "TANK", "Paladin": "TANK", "Cleric": "HEALER", "Shaman": "SUPPORT"} # others: DAMAGE
 const ENEMY_DEFS := {
 	"S": {"name": "Slime",           "hp": 6,  "atk": 1, "spd": 1.4, "ai": "chase"},
@@ -332,7 +370,7 @@ func spend_talent(pid: String, branch: int) -> bool:
 			_spawn_float(p["x"], p["y"], "FORTITUDE +1!", "ok")
 		3:
 			p["t_arc"] = int(p.get("t_arc", 0)) + 1
-			p["max_mp"] += 3.0; p["mp"] = minf(float(p["max_mp"]), float(p["mp"]) + 3.0)
+			if not uses_fury(p): p["max_mp"] += 3.0; p["mp"] = minf(float(p["max_mp"]), float(p["mp"]) + 3.0)
 			if int(p["t_arc"]) % 5 == 0: p["ls"] = minf(0.45, float(p["ls"]) + 0.05)
 			_spawn_float(p["x"], p["y"], "ARCANA +1!", "ok")
 		4:
@@ -458,7 +496,7 @@ func gen_floor() -> void:
 		visible_map.fill(1)
 		for pid in players.keys():
 			players[pid]["hp"] = players[pid]["max_hp"]
-			players[pid]["mp"] = players[pid]["max_mp"]
+			_refill(players[pid])
 			players[pid]["alive"] = true
 		log_line = "Sanctuary Floor %d - Full Restore! Press 1-5 to buy upgrades" % floor_num
 	else:
@@ -832,7 +870,7 @@ func _light_rune(i: int) -> void:
 	_spawn_float(ru["x"], ru["y"] - 0.6, "RUNE LIT!", "gold")
 	items.append({"k": "C", "x": ru["x"], "y": ru["y"], "v": 15 + floor_num * 5})
 	for p in players.values():
-		if p["alive"]: p["mp"] = p["max_mp"]
+		if p["alive"]: _refill(p)
 	log_line = "All runes lit!" if runes_left() == 0 else "Rune lit! %d to go" % runes_left()
 
 func portal_pairs(fl: int) -> int:
@@ -1110,7 +1148,7 @@ func add_player(pid: String, pname: String = "", cls: String = "Warrior") -> voi
 		"ix": 0.0, "iy": 0.0, "atk_req": false, "dash_req": false, "skill_req": false,
 		"cd": 0.0, "dash_cd": 0.0, "dash_t": 0.0, "skill_cd": 0.0, "invuln": 0.0, "flash": 0.0,
 		"poison_t": 0.0, "poison_tick": 0.0, "slow_t": 0.0,
-		"hp": c["hp"], "max_hp": c["hp"], "mp": float(c["mp"]), "max_mp": float(c["mp"]),
+		"hp": c["hp"], "max_hp": c["hp"], "mp": 0.0 if cls in FURY else float(c["mp"]), "max_mp": float(c["mp"]),
 		"atk": c["atk"], "def": c["def"], "spd": c["spd"], "crit": c["crit"], "ls": c["ls"], "vis": c["vis"],
 		"xp": 0, "lv": 1, "tp": 0, "pot": 2, "gold": 0, "kills": 0, "asc": 0, "relics": 0, "best_fl": 1,
 		"combo": 0, "combo_t": 0.0, "ult": 0,
@@ -1139,17 +1177,19 @@ func _empty(slot: String) -> Dictionary:
 func remove_player(pid: String) -> void:
 	players.erase(pid)
 
-func set_input(pid: String, dx: float, dy: float, atk: bool, use_pot: bool, dash: bool = false, skill: bool = false) -> void:
+func set_input(pid: String, dx: float, dy: float, atk: bool, use_pot: bool, dash: bool = false, skill: bool = false, aim := Vector2.ZERO) -> void:
 	if not players.has(pid): return
 	var p: Dictionary = players[pid]
 	if not p["alive"]: return
 	var v := Vector2(dx, dy)
 	if v.length() > 1.0: v = v.normalized()
 	p["ix"] = v.x; p["iy"] = v.y
-	if v.length_squared() > 0.01:
-		var f := v.normalized()
+	# The hero looks where the mouse points, whatever way the feet go. Without a mouse it looks where it walks.
+	p["aim_d"] = aim.length() # tiles to the cursor, 0 without a mouse
+	if aim.length_squared() > 0.01 or v.length_squared() > 0.01:
+		var f := (aim if aim.length_squared() > 0.01 else v).normalized()
 		p["fx"] = f.x; p["fy"] = f.y
-	if atk: p["atk_req"] = true
+	if atk: p["atk_req"] = true; p["atk_buf"] = 0.18 # a click a little too early still counts
 	if dash: p["dash_req"] = true
 	if skill: p["skill_req"] = true
 	if use_pot and p["pot"] > 0 and (p["hp"] < p["max_hp"] or float(p.get("poison_t", 0.0)) > 0.0):
@@ -1214,6 +1254,7 @@ func tick(dt: float) -> void:
 						ei = mini(ei, enemies.size() - 1)
 						if ei < 0 or enemies[ei]["id"] != e["id"]: hit = true; break
 					if players.has(pr["pid"]):
+						_gain_fury(players[pr["pid"]], float(pr.get("fury", 0.0)), 1 if pr.has("fury") else 0, bool(pr.get("crit", false)))
 						_hit_enemy(players[pr["pid"]], ei, pr["dmg"], bool(pr.get("crit", false)), Vector2(pr["vx"], pr["vy"]).normalized())
 					if pr.get("pierce", false): continue
 					hit = true; break
@@ -1268,29 +1309,38 @@ func tick(dt: float) -> void:
 				p["poison_tick"] = 0.0
 				p["hp"] = max(1, int(p["hp"]) - 1)
 				_spawn_float(p["x"], p["y"], "-1 PSN", "err")
-		p["mp"] = minf(float(p["max_mp"]), float(p["mp"]) + 1.3 * dt * (1.0 + minf(300.0, gear_stat(p, "mana") * 2.0) / 100.0))
+		if uses_fury(p):
+			p["fury_t"] = maxf(0.0, float(p.get("fury_t", 0.0)) - dt)
+			if p["fury_t"] <= 0.0: p["mp"] = maxf(0.0, float(p["mp"]) - 5.0 * dt)
+		else: p["mp"] = minf(float(p["max_mp"]), float(p["mp"]) + (1.2 + float(p["max_mp"]) * 0.012) * dt * (1.0 + minf(300.0, gear_stat(p, "mana") * 2.0) / 100.0))
 		if enemies.is_empty() and mutator != "Cursed" and float(p.get("poison_t", 0.0)) <= 0.0 and p["hp"] < p["max_hp"] and int(time_s * 2.0) != int((time_s - dt) * 2.0):
 			p["hp"] = min(p["max_hp"], int(p["hp"]) + 1)
 
 		if p["dash_req"] and p["dash_cd"] <= 0.0:
 			p["dash_cd"] = 1.4 * (1.0 - gpow(p, "Boots") / 100.0); p["dash_t"] = 0.16; p["invuln"] = 0.22
+			var go := Vector2(p["ix"], p["iy"]) # the dash follows the feet, not the mouse
+			if go.length_squared() < 0.01: go = Vector2(p["fx"], p["fy"])
+			p["ddx"] = go.normalized().x; p["ddy"] = go.normalized().y
 		p["dash_req"] = false
 
 		if p["skill_req"] and p["skill_cd"] <= 0.0:
 			_cast_class_skill(pid, p)
 		p["skill_req"] = false
 
-		var move_x: float = p["fx"] if p["dash_t"] > 0.0 else p["ix"]
-		var move_y: float = p["fy"] if p["dash_t"] > 0.0 else p["iy"]
+		var move_x: float = p.get("ddx", p["fx"]) if p["dash_t"] > 0.0 else p["ix"]
+		var move_y: float = p.get("ddy", p["fy"]) if p["dash_t"] > 0.0 else p["iy"]
 		var slow_mult := 0.6 if float(p.get("slow_t", 0.0)) > 0.0 else 1.0
 		var spd: float = minf(float(p["spd"]), spd_cap(p)) * (1.0 + minf(SPD_GEAR_MAX, gear_mod(p, "spd") + gear_stat(p, "spd") + gpow(p, "Cloak")) / 100.0) * (2.5 if p["dash_t"] > 0.0 else slow_mult) * (0.45 if float(p.get("chan_t", 0.0)) > 0.0 else 1.0)
 		_move_player_smooth(p, move_x * spd * dt, move_y * spd * dt)
-		if p["dash_t"] > 0.0: _break_cracks(p["x"] + p["fx"] * 0.4, p["y"] + p["fy"] * 0.4, 0.35)
+		if p["dash_t"] > 0.0: _break_cracks(p["x"] + move_x * 0.4, p["y"] + move_y * 0.4, 0.35)
 
-		if p["atk_req"] and p["cd"] <= 0.0:
+		p["atk_buf"] = maxf(0.0, float(p.get("atk_buf", 0.0)) - dt)
+		if (p["atk_req"] or p["atk_buf"] > 0.0) and p["cd"] <= 0.0:
+			p["atk_buf"] = 0.0
 			var wt := weapon_type(p)
 			var wd: Dictionary = WEAPONS[wt]
-			p["cd"] = float(wd["cd"])
+			p["cd"] = float(wd["cd"]) / (FURY_HASTE if fury_full(p) else 1.0)
+			if float(p.get("aim_d", 0.0)) <= 0.0: _aim_help(p, wd)
 			var eff_crit: float = minf(0.85, float(p["crit"]) + gear_stat(p, "crit") * 0.015 + float(wd["crit"]) + (gear_mod(p, "crit") + gpow(p, "Hood")) / 100.0)
 			var is_crit := rng.randf() < eff_crit
 			var base_dmg := float(p["atk"]) * float(wd["mult"]) * (1.75 if is_crit else 1.0)
@@ -1299,7 +1349,7 @@ func tick(dt: float) -> void:
 				projectiles.append({
 					"x": p["x"] + p["fx"] * 0.4, "y": p["y"] + p["fy"] * 0.4,
 					"vx": p["fx"] * ps, "vy": p["fy"] * ps, "dmg": int(round(base_dmg)), "t": float(wd["life"]),
-					"from_player": true, "pid": pid, "col": "heal" if p["cls"] == "Cleric" else "arc", "crit": is_crit, "wt": wt
+					"from_player": true, "pid": pid, "col": "heal" if p["cls"] == "Cleric" else "arc", "crit": is_crit, "wt": wt, "fury": float(wd["cd"])
 				})
 				if gpow(p, "Quiver") > 0 and rng.randi() % 100 < gpow(p, "Quiver"):
 					var second: Dictionary = projectiles[-1].duplicate()
@@ -1311,11 +1361,18 @@ func tick(dt: float) -> void:
 				var hx: float = p["x"] + p["fx"] * reach
 				var hy: float = p["y"] + p["fy"] * reach
 				_break_cracks(hx, hy, 0.5)
-				slashes.append({"x": hx, "y": hy, "t": 0.15, "crit": is_crit, "rad": float(wd["rad"]), "wt": wt})
+				slashes.append({"x": hx, "y": hy, "t": 0.15, "crit": is_crit, "rad": float(wd["rad"]), "wt": wt, "ox": p["x"], "oy": p["y"], "pid": pid})
+				var landed := 0
+				var face := Vector2(p["fx"], p["fy"])
 				for ei in range(enemies.size() - 1, -1, -1):
 					var e: Dictionary = enemies[ei]
-					if Vector2(e["x"] - hx, e["y"] - hy).length() <= float(wd["rad"]):
+					var ev := Vector2(e["x"] - p["x"], e["y"] - p["y"])
+					# the circle of the blow, or a wide swing in front of the hero, or someone on top of the hero
+					var in_swing := ev.length() <= reach + float(wd["rad"]) * 0.75 and (ev.length() < 0.5 or face.dot(ev.normalized()) > 0.5) and has_los(p["x"], p["y"], e["x"], e["y"])
+					if in_swing or Vector2(e["x"] - hx, e["y"] - hy).length() <= float(wd["rad"]):
+						landed += 1
 						_hit_enemy(p, ei, int(round(base_dmg)), is_crit, Vector2(p["fx"], p["fy"]) * (1.8 if wt == "Hammer" else 1.0))
+				_gain_fury(p, float(wd["cd"]), landed, is_crit)
 		p["atk_req"] = false
 
 		for ii in range(items.size() - 1, -1, -1):
@@ -1350,9 +1407,13 @@ func tick(dt: float) -> void:
 			_activate_shrine(p)
 		elif _tile(pt_x, pt_y) == "~":
 			_set_tile(pt_x, pt_y, ".")
-			p["mp"] = p["max_mp"]
-			_spawn_float(p["x"], p["y"], "FULL MP!", "ok")
-			log_line = "%s restored Mana at Arcane Spring" % p["name"]
+			if uses_fury(p):
+				p["rage_t"] = 12.0 # a spring cannot give fury, so it gives strength
+				_spawn_float(p["x"], p["y"], "RAGE!", "crit")
+			else:
+				p["mp"] = p["max_mp"]
+				_spawn_float(p["x"], p["y"], "FULL MP!", "ok")
+			log_line = "%s drank from the Arcane Spring and hits 30%% harder for 12 s" % p["name"] if uses_fury(p) else "%s restored Mana at Arcane Spring" % p["name"]
 
 		if not portals.is_empty(): _tick_portal(p)
 		if Vector2(stairs.x - p["x"], stairs.y - p["y"]).length() < 0.5 and stairs_unlocked():
@@ -1545,10 +1606,23 @@ func _tick_downed(dt: float) -> bool:
 			log_line = "%s revived %s!" % [players[helper]["name"], d["name"]]
 	return false
 
+# Keyboard only: the blow turns to the closest enemy ahead, or to one that is right next to the hero
+func _aim_help(p: Dictionary, wd: Dictionary) -> void:
+	var reach := 7.0 if wd["ranged"] else float(wd["reach"]) + float(wd["rad"])
+	var face := Vector2(p["fx"], p["fy"]); var bd := reach; var best := face
+	for e in enemies:
+		var v := Vector2(e["x"] - p["x"], e["y"] - p["y"])
+		if v.length() < bd and v.length() > 0.05 and (v.length() < 1.4 or face.dot(v.normalized()) > 0.6) and has_los(p["x"], p["y"], e["x"], e["y"]):
+			bd = v.length(); best = v.normalized()
+	p["fx"] = best.x; p["fy"] = best.y
+
+func skill_cost(p: Dictionary) -> float:
+	return float(CLASSES.get(p["cls"], CLASSES["Warrior"])["mp_cost"]) * (1.0 - gpow(p, "Hat") / 100.0)
+
 func _cast_class_skill(pid: String, p: Dictionary) -> void:
-	var cdef: Dictionary = CLASSES.get(p["cls"], CLASSES["Warrior"])
-	var cost := float(cdef["mp_cost"]) * (1.0 - gpow(p, "Hat") / 100.0)
+	var cost := skill_cost(p)
 	if float(p["mp"]) < cost:
+		if uses_fury(p): _spawn_float(p["x"], p["y"] - 0.6, "NO FURY", "err"); p["skill_cd"] = 0.3
 		return
 	p["mp"] -= cost
 	p["skill_cd"] = 2.8 * (1.0 - gpow(p, "Tome") / 100.0)
@@ -1559,24 +1633,24 @@ func _cast_class_skill(pid: String, p: Dictionary) -> void:
 				var e: Dictionary = enemies[ei]
 				var d := Vector2(e["x"] - p["x"], e["y"] - p["y"])
 				if d.length() <= 1.85:
-					_hit_enemy(p, ei, int(p["atk"]) * 2, true, d.normalized())
+					_hit_enemy(p, ei, int(p["atk"] * 2.2), true, d.normalized())
 			p["taunt_t"] = 4.0
 			_spawn_float(p["x"], p["y"] - 0.5, "TAUNT!", "gold")
 			log_line = "%s used Whirlwind!" % p["name"]
 		"Rogue":
-			p["dash_t"] = 0.22; p["invuln"] = 0.35
+			p["dash_t"] = 0.22; p["invuln"] = 0.35; p["ddx"] = p["fx"]; p["ddy"] = p["fy"]
 			var hx: float = p["x"] + p["fx"] * 1.1; var hy: float = p["y"] + p["fy"] * 1.1
 			slashes.append({"x": hx, "y": hy, "t": 0.18, "crit": true})
 			for ei in range(enemies.size() - 1, -1, -1):
 				if Vector2(enemies[ei]["x"] - hx, enemies[ei]["y"] - hy).length() <= 1.3:
-					_hit_enemy(p, ei, int(p["atk"]) * 2, true, Vector2(p["fx"], p["fy"]))
+					_hit_enemy(p, ei, int(p["atk"] * 4), true, Vector2(p["fx"], p["fy"]))
 			log_line = "%s used Shadowstep!" % p["name"]
 		"Mage":
 			for k in 6:
 				var ang := k * TAU / 6.0
 				projectiles.append({
 					"x": p["x"], "y": p["y"], "vx": cos(ang) * 6.0, "vy": sin(ang) * 6.0,
-					"dmg": int(p["atk"]) + 2, "t": 1.1, "from_player": true, "pid": pid, "col": "arc"
+					"dmg": int(p["atk"] * 1.4) + 2, "t": 1.1, "from_player": true, "pid": pid, "col": "arc"
 				})
 			log_line = "%s cast Arcane Nova!" % p["name"]
 		"Paladin":
@@ -1618,7 +1692,7 @@ func _cast_class_skill(pid: String, p: Dictionary) -> void:
 				var a: float = base_a + float(s)
 				projectiles.append({
 					"x": p["x"], "y": p["y"], "vx": cos(a) * 7.8, "vy": sin(a) * 7.8,
-					"dmg": int(p["atk"]) + 2, "t": 1.3, "from_player": true, "pid": pid, "col": "arc", "wt": "Bow"
+					"dmg": int(p["atk"] * 2) + 2, "t": 1.3, "from_player": true, "pid": pid, "col": "arc", "wt": "Bow"
 				})
 			log_line = "%s fired Volley!" % p["name"]
 
@@ -1715,6 +1789,7 @@ func _hit_enemy(p: Dictionary, ei: int, dmg: int, is_crit: bool, kb: Vector2) ->
 	var wkind := Items.kind_of(p["gear"]["weapon"])
 	var pow_v := Items.item_power(p["gear"]["weapon"], wkind)
 	if pow_v > 0: eff_dmg = _weapon_power(p, e, wkind, pow_v, eff_dmg, is_crit)
+	eff_dmg = _class_passive(p, e, eff_dmg)
 	if e["k"] == "N":
 		# Shield Knight blocks hits that come from the side it is facing
 		var face := Vector2(float(e.get("face_x", 0.0)), float(e.get("face_y", 0.0)))
@@ -1748,6 +1823,47 @@ func _hit_enemy(p: Dictionary, ei: int, dmg: int, is_crit: bool, kb: Vector2) ->
 		enemies.remove_at(ei)
 		_count_kill(e)
 		_check_floor_clear_bonus()
+
+# What makes each class special (PASSIVES). Returns the damage of the hit.
+func _class_passive(p: Dictionary, e: Dictionary, dmg: int) -> int:
+	p["hits"] = (int(p.get("hits", 0)) + 1) % 60
+	var n := int(p["hits"])
+	match str(p["cls"]):
+		"Warrior":
+			return int(dmg * (1.0 + 0.4 * (1.0 - clampf(float(p["hp"]) / maxf(1.0, float(p["max_hp"])), 0.0, 1.0))))
+		"Rogue":
+			if str(e.get("state", "")) == "PATROL" or float(e.get("stun_t", 0.0)) > 0.0 or float(p.get("hide_t", 0.0)) > 0.0:
+				_spawn_float(e["x"], e["y"] - 0.5, "BACKSTAB!", "gold")
+				return int(dmg * 1.6)
+		"Mage":
+			if float(e.get("burn_t", 0.0)) > 0.0 or float(e.get("stun_t", 0.0)) > 0.0 or float(e.get("slow_t", 0.0)) > 0.0: return int(dmg * 1.35)
+		"Ranger":
+			return int(dmg * (1.0 + 0.4 * clampf((Vector2(e["x"] - p["x"], e["y"] - p["y"]).length() - 1.5) / 5.0, 0.0, 1.0)))
+		"Paladin":
+			if n % 4 == 0:
+				for q in players.values():
+					if Vector2(q["x"] - p["x"], q["y"] - p["y"]).length() < 5.0: _heal_hero(q, maxi(1, int(q["max_hp"] * 0.03 * deep_heal())))
+				slashes.append({"x": e["x"], "y": e["y"], "t": 0.25, "crit": false, "rad": 0.9, "heal": true})
+				return dmg * 2
+		"Shaman":
+			if n % 5 == 0:
+				var left := 2
+				for o in enemies:
+					if left == 0: break
+					if o["id"] == e["id"] or int(o["hp"]) <= 0 or Vector2(o["x"] - e["x"], o["y"] - e["y"]).length() > 3.5 or not has_los(e["x"], e["y"], o["x"], o["y"]): continue
+					left -= 1
+					var hurt := maxi(1, int(dmg * 0.6))
+					o["hp"] -= hurt; o["flash"] = 0.14 # the dead are swept at the start of the next enemy tick
+					slashes.append({"x": o["x"], "y": o["y"], "t": 0.25, "crit": true, "rad": 0.5, "bx": e["x"], "by": e["y"]})
+					_spawn_float(o["x"], o["y"], "-%d" % hurt, "dmg")
+		"Cleric":
+			if n % 3 == 0:
+				var low: Dictionary = {}; var lr := 1.0
+				for q in players.values():
+					var r := float(q["hp"]) / maxf(1.0, float(q["max_hp"]))
+					if q["alive"] and r < lr and Vector2(q["x"] - p["x"], q["y"] - p["y"]).length() < 7.0: lr = r; low = q
+				if not low.is_empty(): _heal_hero(low, maxi(1, int(low["max_hp"] * 0.04 * deep_heal())))
+	return dmg
 
 # Legendary and better weapons (items.gd POWERS). Returns the damage of the hit.
 func _weapon_power(p: Dictionary, e: Dictionary, kind: String, v: int, dmg: int, is_crit: bool) -> int:
@@ -1907,14 +2023,15 @@ func _award_enemy_kill(p: Dictionary, e: Dictionary) -> void:
 		_roll_gear_drop(p, "prize")
 	elif not is_min: _try_gear_drop(p, "elite" if is_el else "enemy")
 	var well := Items.item_power(p["gear"]["weapon"], "Staff")
-	if well > 0: p["mp"] = minf(float(p["max_mp"]), float(p["mp"]) + well)
+	if str(p["cls"]) == "Summoner": p["mp"] = minf(float(p["max_mp"]), float(p["mp"]) + float(p["max_mp"]) * 0.06)
+	if well > 0 and not uses_fury(p): p["mp"] = minf(float(p["max_mp"]), float(p["mp"]) + well)
 	log_line = "%s defeated %s (+%dXP)" % [p["name"], e["name"], xp_gain]
 
 func _grant_xp(p: Dictionary, amount: int) -> void:
 	p["xp"] += amount
 	while p["xp"] >= xp_for_next(p["lv"]):
 		p["xp"] -= xp_for_next(p["lv"])
-		p["lv"] += 1; p["tp"] = int(p.get("tp", 0)) + 1; p["max_hp"] += 4; p["hp"] = p["max_hp"]; p["max_mp"] += 2.0; p["mp"] = p["max_mp"]; p["atk"] += 1
+		p["lv"] += 1; p["tp"] = int(p.get("tp", 0)) + 1; p["max_hp"] += 4; p["hp"] = p["max_hp"]; p["max_mp"] += 0.0 if uses_fury(p) else 2.0; _refill(p); p["atk"] += 1
 		_spawn_float(p["x"], p["y"] - 0.4, "LEVEL %d! (+1 TP)" % p["lv"], "ok")
 		log_line = "%s reached Level %d! Press T for Talents" % [p["name"], p["lv"]]
 		var si := Spells.LEVELS.find(int(p["lv"]))
@@ -2652,7 +2769,7 @@ func _damage_player(p: Dictionary, raw: int, src: String) -> void:
 	if rng.randi() % 100 < gpow(p, "Shield"):
 		dmg = 1; _spawn_float(p["x"], p["y"] - 0.4, "BLOCK", "ok")
 	var shield := gpow(p, "Robe")
-	if shield > 0:
+	if shield > 0 and not uses_fury(p):
 		var paid := mini(dmg * shield / 100, int(p["mp"]))
 		dmg -= paid; p["mp"] = float(p["mp"]) - paid
 	var rip := gpow(p, "Buckler")
@@ -2853,6 +2970,7 @@ func _migrate_loaded_state() -> void:
 		p["m_atk_xp"] = int(p.get("m_atk_xp", 0)); p["m_def_xp"] = int(p.get("m_def_xp", 0))
 		p["poison_t"] = float(p.get("poison_t", 0.0)); p["slow_t"] = float(p.get("slow_t", 0.0))
 		p["cls"] = str(p.get("cls", "Warrior"))
+		if uses_fury(p): p["max_mp"] = FURY_MAX; p["mp"] = minf(FURY_MAX, float(p["mp"])) # saves from when every class had mana
 		if not p.has("inv") or typeof(p["inv"]) != TYPE_ARRAY:
 			p["inv"] = []
 		if not p.has("gear") or typeof(p["gear"]) != TYPE_DICTIONARY:
@@ -2881,8 +2999,8 @@ func to_ai_text(pid: String, radius: int = 4) -> String:
 	if not players.has(pid): return "ERR:no_player"
 	var p: Dictionary = players[pid]
 	var px := int(p["x"]); var py := int(p["y"])
-	var out := "F:%d(%s) %s HP:%d/%d MP:%d/%d ATK:%d DEF:%d LV:%d POT:%d G:%d EN:%d REQ:%d\n" % [
-		floor_num, biome_name(), p["cls"], p["hp"], p["max_hp"], int(p["mp"]), int(p["max_mp"]),
+	var out := "F:%d(%s) %s HP:%d/%d %s:%d/%d ATK:%d DEF:%d LV:%d POT:%d G:%d EN:%d REQ:%d\n" % [
+		floor_num, biome_name(), p["cls"], p["hp"], p["max_hp"], "FURY" if uses_fury(p) else "MP", int(p["mp"]), int(p["max_mp"]),
 		p["atk"], p["def"], p["lv"], p["pot"], p["gold"], enemies.size(), req_level_for_next()
 	]
 	for dy in range(-radius, radius + 1):
