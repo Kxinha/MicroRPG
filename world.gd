@@ -3052,12 +3052,18 @@ func _near_any_player(x: float, y: float) -> bool:
 	return false
 
 # Light network state: no map, only things near a hero. The map itself travels once per floor.
+var _bag_hash := {} # pid -> hash of the bag, gear and Eternal Talents last sent
+
 func to_net(with_bags: bool) -> Dictionary:
 	tag_fx()
 	var ps := {}
 	for pid in players.keys():
 		var p: Dictionary = players[pid].duplicate()
-		if not with_bags: p.erase("inv"); p.erase("et") # bags and Eternal Talents only go every 10th packet
+		# Bag, gear and Eternal Talents are a third of the packet but rarely change:
+		# they go when they change and every 10th packet, in case that one was lost.
+		var hb := hash([p.get("inv"), p.get("gear"), p.get("et")])
+		if not with_bags and int(_bag_hash.get(pid, 0)) == hb: p.erase("inv"); p.erase("et"); p.erase("gear")
+		_bag_hash[pid] = hb
 		ps[pid] = p
 	var left := enemies_left()
 	var seer := 0 # a Hunter's Eye shows the last enemies, so guests need them too
@@ -3083,6 +3089,7 @@ func apply_net(d: Dictionary) -> void:
 	for pid in ps.keys():
 		if not ps[pid].has("inv"): ps[pid]["inv"] = players[pid]["inv"] if players.has(pid) else []
 		if not ps[pid].has("et") and players.has(pid) and players[pid].has("et"): ps[pid]["et"] = players[pid]["et"]
+		if not ps[pid].has("gear"): ps[pid]["gear"] = players[pid]["gear"] if players.has(pid) and players[pid].has("gear") else _default_gear(str(ps[pid].get("cls", "Warrior")))
 	players = ps
 	enemies = d["e"]; items = d["i"]; projectiles = d["pr"]; slashes = d["sl"]; totems = d["tot"]
 	trial = d["tri"]; runes = d["run"]; portals = d["por"]; reaper = d["rea"]; zones = d["zn"]; floats = d["flts"]; log_line = d["log"]

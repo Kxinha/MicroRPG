@@ -559,6 +559,26 @@ func _start_with_class(cls: String) -> void:
 		net.start_solo(randi() % 99999, cls, selected_slot, run_mode)
 		screen = "PLAY"; pause_open = false; status_msg = "Slot %d (%s)" % [selected_slot, cls]
 
+# A shaky link shows up here instead of ending the game: the guest waits or reconnects, the host sees who is quiet
+func _draw_net_note(vs: Vector2) -> void:
+	var r := Rect2(vs.x * 0.5 - 200, 96, 400, 64)
+	if net.reconnecting:
+		_box(r, Color(0.10, 0.04, 0.05, 0.92), UI_RED, 8, 2)
+		_t(Vector2(r.position.x, r.position.y + 24), "LOST THE HOST, RECONNECTING  (try %d)" % net.rejoin_tries, 15, UI_RED, r.size.x, 1)
+		_t(Vector2(r.position.x, r.position.y + 46), "Your hero waits on the host. Gives up in %d s, ESC to leave" % ceili(net.rejoin_left), 12, UI_DIM, r.size.x, 1)
+	elif not net.is_host and net.quiet_s() > 1.5:
+		_box(r, Color(0.10, 0.08, 0.03, 0.92), UI_GOLD, 8, 2)
+		_t(Vector2(r.position.x, r.position.y + 24), "WAITING FOR THE HOST  %d s" % int(net.quiet_s()), 15, UI_GOLD, r.size.x, 1)
+		_t(Vector2(r.position.x, r.position.y + 46), "The connection went quiet. Hold on, it comes back by itself", 12, UI_DIM, r.size.x, 1)
+	elif net.is_host:
+		var lag := net.lagging()
+		if lag.is_empty(): return
+		var names := PackedStringArray()
+		for l in lag: names.append("%s %d s" % [l[0], int(l[1])])
+		var rr := Rect2(vs.x * 0.5 - 200, 96, 400, 26)
+		_box(rr, Color(0.10, 0.08, 0.03, 0.88), UI_GOLD, 8)
+		_t(Vector2(rr.position.x, rr.position.y + 18), "Waiting for the connection of " + ", ".join(names), 12, UI_GOLD, rr.size.x, 1)
+
 func _cam_offset() -> Vector2:
 	var vs := get_viewport_rect().size / zoom
 	var jitter := Vector2(randf_range(-5.0, 5.0), randf_range(-5.0, 5.0)) if shake_t > 0.0 else Vector2.ZERO
@@ -570,6 +590,7 @@ func _cam_offset() -> Vector2:
 func _draw() -> void:
 	_draw_frame()
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	if screen == "PLAY" and net.active and not net.is_offline(): _draw_net_note(get_viewport_rect().size)
 	if not (screen == "PLAY" and world.won and not victory_hidden): # the victory card already shows the prize
 		et.draw_toast(get_viewport_rect().size) # a Soul Ember shows up on any screen
 

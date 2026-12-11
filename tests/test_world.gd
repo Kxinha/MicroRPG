@@ -60,6 +60,7 @@ func _init() -> void:
 	test_modes()
 	test_eternal()
 	test_names()
+	test_net_bags()
 	test_mouse_aim()
 	test_fury()
 	test_passives()
@@ -1574,6 +1575,25 @@ func test_names() -> void:
 	var w := World.new(); w.init_game(1); w.add_player("1", Net.clean_name("Aria", "Hero"), "Mage")
 	var v := World.new(); v.from_dict(JSON.parse_string(JSON.stringify(w.to_dict())))
 	_assert(v.players["1"]["name"] == "Aria", "The name reaches the clients")
+
+func test_net_bags() -> void:
+	var w := World.new(); w.init_game(1); w.add_player("1", "Host", "Mage"); w.add_player("2", "Ana", "Warrior")
+	var v := World.new(); v.from_dict(JSON.parse_string(JSON.stringify(w.to_dict())))
+	var first: Dictionary = w.to_net(false)
+	_assert(first["p"]["2"].has("gear"), "The first state packet carries the gear")
+	var second: Dictionary = w.to_net(false)
+	_assert(not second["p"]["2"].has("gear") and not second["p"]["2"].has("inv"), "Unchanged gear and bag stay out of the next packets")
+	_assert(w.to_net(true)["p"]["2"].has("gear"), "Every 10th packet still carries them")
+	w.players["2"]["gear"]["weapon"]["name"] = "Ana's Axe"
+	var third: Dictionary = w.to_net(false)
+	_assert(third["p"]["2"].has("gear") and not third["p"]["1"].has("gear"), "Changed gear goes at once, only for that hero")
+	v.apply_net(JSON.parse_string(JSON.stringify(third)))
+	v.apply_net(JSON.parse_string(JSON.stringify(w.to_net(false))))
+	_assert(v.players["2"]["gear"]["weapon"]["name"] == "Ana's Axe" and v.players["1"].has("gear"), "Guests keep the gear between packets")
+	var u := World.new(); u.from_dict(JSON.parse_string(JSON.stringify(w.to_dict())))
+	u.players.erase("2")
+	u.apply_net(JSON.parse_string(JSON.stringify(w.to_net(false))))
+	_assert(u.players["2"].has("gear"), "A hero first seen without gear gets the default one, no crash")
 
 func test_eternal() -> void:
 	var E := load("res://eternal.gd")
