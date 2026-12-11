@@ -2,6 +2,16 @@
 
 Full releases include platform downloads. Subsequent code updates can ship through the in-game menu.
 
+## 5.0.0 (2026-12-11)
+- New interface. Life and mana (or fury) globes, a bigger action bar with every ability icon, round cooldowns with seconds, ranks on each slot, a buff bar and rich tooltips. Click a slot to cast it
+- New inventory. The hero with its eight worn pieces, a 20 slot bag with icons, and a detail card that shows how each stat changes if you wear the piece. Double click or right click to wear, take off worn pieces
+- Forge in the inventory. Upgrade any piece up to +10 for gold (+5 and +10 add a bonus stat), Reforge its bonus stats, Lock it so it is never sold or swapped
+- Ability ranks. Every level gives an ability point, also the levels heroes already have. T opens Abilities: raise the class skill, spells and ultimate up to rank 10 for more power, area, time and less wait. Ranks 5 and 10 add more minions and totems
+- Support classes work in wide areas. Sanctuary and Consecrate are bigger circles that walk with their caster. Cleric, Shaman and Paladin have an aura for friends near them. Many heals and shields now reach the whole party nearby, with new buffs Haste, Ward, Renew and Spirits
+- Fury no longer drains when you stop fighting
+- Summons follow their hero to the next floor and rest in sanctuaries. Raising skeletons no longer removes other minions
+- New main menu with the eight heroes, new panels, buttons and the Cinzel title font
+
 ## 4.11.0 (2026-12-11)
 - Multiplayer saves. Host a game has 3 saves of its own: a saved one opens at once with its floor, the host's hero and the hero of every friend who played in it. It saves on every new floor, every 2 minutes, from Save in the menu and when the host leaves
 - A friend who joins again sees the heroes this host saved for them (class, level, best floor, gold) and can Continue one or make a New hero from zero, the old ones stay saved. Friends are known by a player id of their PC, or by the hero name from another PC

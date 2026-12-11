@@ -1,39 +1,38 @@
 {
-  "version": "4.11.0",
+  "version": "5.0.0",
   "min_build": 1,
   "date": "2026-12-11",
   "notes": [
-    "Multiplayer saves. Host a game has 3 saves of its own: a saved one opens at once with its floor, the host's hero and the hero of every friend who played in it. It saves on every new floor, every 2 minutes, from Save in the menu and when the host leaves",
-    "A friend who joins again sees the heroes this host saved for them (class, level, best floor, gold) and can Continue one or make a New hero from zero, the old ones stay saved. Friends are known by a player id of their PC, or by the hero name from another PC",
-    "A guest that loses the link takes its own hero back without asking, and a player who reopens the game before the host noticed the drop gets the same hero, never a copy",
-    "The window fills any screen shape. 16:9 and 21:9 show more of the dungeon to the sides instead of black bars in fullscreen",
-    "Closing the window with X saves first, like Quit"
+    "New interface: life and mana globes, a bigger action bar with icons, cooldowns, buffs and tooltips.",
+    "New inventory with a forge: upgrade gear to +10, reforge bonus stats, lock pieces.",
+    "Ability ranks: every level gives a point to raise skills, spells and ultimate up to rank 10.",
+    "Support areas walk with their hero, fury no longer drains, summons follow you to the next floor."
   ],
   "pack": {
-    "file": "MicroRPG-4.11.0.zip",
-    "sha256": "34561bc965809d4cc98b392c64e88320a0c771ac77f757b75b0f242d3da087fe",
-    "size": 2164188
+    "file": "MicroRPG-5.0.0.zip",
+    "sha256": "545b9a0d54231e99ae34a9ef3e3ab1251b5be093b30ad8d19670d2b296398fac",
+    "size": 2393274
   },
   "release": {
-    "version": "4.1.1",
+    "version": "5.0.0",
     "build": 1,
     "engine": "4.7.2.stable",
-    "date": "2026-12-10",
+    "date": "2026-12-11",
     "assets": {
-      "MicroRPG-4.1.1-linux-x86_64.zip": "78bf2ffcef56cb86daac9697c5e1a9baaf42bae1b73b328d3a710dca46c61082",
-      "MicroRPG-4.1.1-windows-x86_64.zip": "d9cc7577b6b361b466e7bd6f00ee888c21c881154a913342b860d805612b6552",
-      "MicroRPG-4.1.1-x86_64.AppImage": "5e085303960a53c84fca7c09fdb3e5c9537d027618df8f694832bc9c99783af4",
-      "microrpg-4.1.1-1-x86_64.pkg.tar.zst": "128ccf68147e4c62cc5fd3e310460e2964368aabef3f8dffc570d405ac74b0bc",
-      "microrpg-4.1.1-1.x86_64.rpm": "1271bc704488aa4291933c609dd1809e5daa376ad56a9b9187c33c7182158843",
-      "microrpg_4.1.1-1_amd64.deb": "ca83daa7bf7c06efbaf50d8f09095fcf2945d7d1035e68617b5e58a9cf3c9b16"
+      "MicroRPG-5.0.0-linux-x86_64.zip": "abe5b5344919d718d7cef85a62ef19073e9b530a7e605238db4f60a60d96193c",
+      "MicroRPG-5.0.0-windows-x86_64.zip": "e5efa05dc398806dc70f6ca2fec46082578701d81868ea31f0bf3f6ef3b86b86",
+      "MicroRPG-5.0.0-x86_64.AppImage": "a4f536ea090481f8be6b07401f62afc8f18d886b8dcec432a0002d15726a5a5f",
+      "microrpg-5.0.0-1-x86_64.pkg.tar.zst": "fe77577ce7a9f4a79e87833950ed8b7384ea91ec524cbd742815de93ebaaff69",
+      "microrpg-5.0.0-1.x86_64.rpm": "1a30794f922ec10962867ffb6c308f950e80484e31813ab294a968d215637319",
+      "microrpg_5.0.0-1_amd64.deb": "8a81688a103a8c34bd344bc7b1393f438742a1c969cb1458c8f4b8269bd9c5ee"
     },
     "sizes": {
-      "MicroRPG-4.1.1-linux-x86_64.zip": 28402428,
-      "MicroRPG-4.1.1-windows-x86_64.zip": 37980251,
-      "MicroRPG-4.1.1-x86_64.AppImage": 26343928,
-      "microrpg-4.1.1-1-x86_64.pkg.tar.zst": 27265926,
-      "microrpg-4.1.1-1.x86_64.rpm": 21759781,
-      "microrpg_4.1.1-1_amd64.deb": 20296912
+      "MicroRPG-5.0.0-linux-x86_64.zip": 30713317,
+      "MicroRPG-5.0.0-windows-x86_64.zip": 40291039,
+      "MicroRPG-5.0.0-x86_64.AppImage": 28649976,
+      "microrpg-5.0.0-1-x86_64.pkg.tar.zst": 29600563,
+      "microrpg-5.0.0-1.x86_64.rpm": 24053181,
+      "microrpg_5.0.0-1_amd64.deb": 22590668
     }
   }
 }

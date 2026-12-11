@@ -46,7 +46,7 @@ func watch(dt: float, world: World, pid: String) -> void:
 	var gear: Array = p.get("gear", {}).values() + Array(p.get("inv", []))
 	for it in gear:
 		if not Items.is_find(it): continue
-		var key := [it["name"], it["r"], it["v"], it.get("mods", {})].hash()
+		var key := [it["name"], it["r"], it.get("v0", it["v"])].hash()
 		if _known.has(key): continue
 		_known[key] = true
 		var id := Items.id_of(it)
@@ -238,7 +238,7 @@ func draw_card(vs: Vector2) -> void:
 	if card.is_empty(): return
 	var it: Dictionary = card["it"]; var t := Items.tier_of(it); var c := col(t)
 	var a := clampf(minf((4.0 - card["t"]) * 5.0, card["t"] * 2.0), 0.0, 1.0)
-	var r := Rect2(vs.x * 0.5 - 165, vs.y - 142 + (1.0 - a) * 12.0, 330, 62)
+	var r := Rect2(vs.x * 0.5 - 165, vs.y - 214 + (1.0 - a) * 12.0, 330, 62)
 	m._box(r, Color(0.04, 0.05, 0.08, 0.94), c, 8, 2)
 	m._box(Rect2(r.position + Vector2(8, 8), Vector2(46, 46)), c.darkened(0.75), c, 5)
 	item_icon(r.position + Vector2(11, 11), 40, it)
