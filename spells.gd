@@ -79,11 +79,12 @@ static func known(p: Dictionary, i: int) -> bool:
 	return int(p.get("lv", 1)) >= LEVELS[i]
 
 static func cost(w, p: Dictionary, i: int) -> float:
-	if w.uses_fury(p): return FURY_COST[i] * (1.0 - w.gpow(p, "Hat") / 100.0)
-	return float(of(str(p["cls"]))[i][1]) * (1.0 - w.gpow(p, "Hat") / 100.0) * (1.0 + float(p.get("lv", 1)) * 0.02)
+	var cut: float = 1.0 - w.ev(p, "mpcost") / 100.0 # Eternal Talents: Spellweaver, Overflow
+	if w.uses_fury(p): return FURY_COST[i] * (1.0 - w.gpow(p, "Hat") / 100.0) * cut
+	return float(of(str(p["cls"]))[i][1]) * (1.0 - w.gpow(p, "Hat") / 100.0) * (1.0 + float(p.get("lv", 1)) * 0.02) * cut
 
 static func cooldown(w, p: Dictionary, i: int) -> float:
-	return float(of(str(p["cls"]))[i][2]) * (FURY_WAIT if w.uses_fury(p) else 1.0) * (1.0 - w.gpow(p, "Tome") / 100.0)
+	return float(of(str(p["cls"]))[i][2]) * (FURY_WAIT if w.uses_fury(p) else 1.0) * (1.0 - w.gpow(p, "Tome") / 100.0) * (1.0 - w.ev(p, "cdr") / 100.0)
 
 ## Cooldowns left, one per spell
 static func cds(p: Dictionary) -> Array:
@@ -106,7 +107,7 @@ static func tick(p: Dictionary, dt: float, w = null, pid := "") -> void:
 		p["chan_t"] = float(p["chan_t"]) - dt
 		if p["chan_t"] <= 0.0:
 			p["chan_t"] = 0.0
-			if w != null and p["alive"] and not w.is_safe: _effect(w, pid, int(p.get("chan_i", 0)))
+			if w != null and p["alive"] and not w.is_safe: w._healer = p; _effect(w, pid, int(p.get("chan_i", 0))); w._healer = {}
 	for k in ["hide_t", "rage_t", "angel_t", "bone_t", "guard_t", "storm_t"]:
 		if float(p.get(k, 0.0)) > 0.0: p[k] = maxf(0.0, float(p[k]) - dt)
 	if float(p.get("bone_t", 0.0)) <= 0.0: p["bone"] = 0
@@ -132,14 +133,16 @@ static func cast(w, pid: String, i: int) -> bool:
 		w._spawn_float(p["x"], p["y"] - 0.8, str(sp[0]).to_upper() + "...", "crit")
 		w.log_line = "%s is casting %s" % [p["name"], sp[0]]
 		return true
+	w._healer = p
 	_effect(w, pid, i)
+	w._healer = {}
 	return true
 
 ## The spell itself, right away or when its cast time ends
 static func _effect(w, pid: String, i: int) -> void:
 	var p: Dictionary = w.players[pid]
 	var sp: Array = of(str(p["cls"]))[i]
-	var atk := int(p["atk"] * (FURY_POWER if w.uses_fury(p) else 1.0))
+	var atk := int(p["atk"] * (FURY_POWER if w.uses_fury(p) else 1.0) * (1.0 + w.ev(p, "spell") / 100.0))
 	var at := Vector2(p["x"], p["y"]); var face := Vector2(p["fx"], p["fy"]).normalized()
 	if face.length_squared() < 0.5: face = Vector2.RIGHT
 	match str(sp[0]):

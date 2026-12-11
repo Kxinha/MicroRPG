@@ -32,6 +32,7 @@ Open `project.godot` in Godot 4.7.2 stable or run `godot --path .` from the repo
 | Entry point | Responsibility |
 | --- | --- |
 | `main.tscn`, `main.gd` | Input, menus, rendering, session transitions and update controls |
+| `eternal.gd` | Eternal Talents tree, Soul Ember profile and its screen |
 | `world.gd` | Procedural floors, simulation, combat, items and progression |
 | `net.gd` | Host-authoritative ENet sessions, state replication and client version checks |
 | `save_mgr.gd`, `ranking.gd` | Local character slots and rankings in Godot's user data directory |
@@ -40,7 +41,19 @@ Open `project.godot` in Godot 4.7.2 stable or run `godot --path .` from the repo
 | `boot.gd`, `updater.gd` | Mount the active code pack at startup, check mirrors and install updates |
 | `packaging/`, `tools/` | Platform layouts, package recipes, manifest generation and publication |
 
-For co-op, the host opens **Host Game**. Other players choose **Join Game** and enter the host's address. Allow UDP port 7777 on the host and use the same game version on every machine.
+## Modes and Eternal Talents
+
+**Singleplayer** and **Multiplayer > Host** ask for a mode before the class.
+
+| Mode | Goal | Hell (demon floors) | Reward |
+| --- | --- | --- | --- |
+| Trial | Floor 50 | 3% chance that floors 51 to 59 open, then the run ends on 60 | 1 Soul Ember |
+| Hard | Floor 100 | Each stretch from 51 to 99 has a 50% chance | 3 Soul Embers |
+| Endless | None | 3% per stretch past 50 | Ranking, ascension from floor 100 |
+
+Soul Embers are also dropped by the boss of every floor ending in 9, with a 1% chance per hero. They are spent in **Eternal Talents** on the main menu, a permanent tree of 90 nodes in six branches (Wrath, Bulwark, Arcana, Spirit, Swiftness, Fortune) with tier gates, keystone choices, bridges between branches and a crown at the top. Mastering it costs about 1500 embers. The tree is stored in `user://eternal.json`, applies to every hero of the PC and can be reset for free. In co-op each player brings their own tree; the host applies it.
+
+For co-op, the host opens **Multiplayer > Host a game** and picks the mode. Other players choose **Multiplayer > Join by IP** and enter the host's address. Allow UDP port 7777 on the host and use the same game version on every machine.
 
 ## Publishing changes
 

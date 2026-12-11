@@ -1,0 +1,56 @@
+extends SceneTree
+# Walks the menus with real key events: Singleplayer, modes, Multiplayer, Eternal Talents, Options, Quit.
+# Run with XDG_DATA_HOME on a throwaway folder: it starts a solo run in slot 3.
+var main: Node2D
+var frame := 0
+var fails := 0
+func _init() -> void:
+	main = load("res://main.tscn").instantiate()
+	root.add_child(main)
+
+func _k(code: int, shift := false) -> void:
+	var e := InputEventKey.new(); e.keycode = code; e.pressed = true; e.shift_pressed = shift
+	main._unhandled_key_input(e)
+
+func _ok(c: bool, m: String) -> void:
+	print("[PASS] " if c else "[FAIL] ", m)
+	if not c: fails += 1
+
+func _process(_dt: float) -> bool:
+	frame += 1
+	if frame != 3: return false
+	main.et.file = "user://eternal_flow.json"
+	SaveMgr.delete_slot(3)
+	_ok(main.screen == "MENU", "starts on the menu")
+	_k(KEY_1); _ok(main.screen == "SLOTS", "1 opens the save slots")
+	_k(KEY_3); _ok(main.screen == "MODE", "an empty slot asks for the mode")
+	_k(KEY_ESCAPE); _ok(main.screen == "SLOTS", "ESC goes back to the slots")
+	_k(KEY_3); _k(KEY_2); _ok(main.screen == "CLASS" and main.run_mode == "HARD", "2 picks Hard")
+	_k(KEY_ESCAPE); _ok(main.screen == "MODE", "ESC on the classes goes back to the modes")
+	_k(KEY_1); _k(KEY_4); _ok(main.screen == "PLAY" and main.world.mode == "TRIAL" and main.world.players["1"]["cls"] == "Paladin", "a Trial run starts (%s)" % main.world.mode)
+	_k(KEY_ESCAPE); _ok(main.pause_open, "ESC pauses")
+	_k(KEY_M); _ok(main.screen == "MENU", "M goes to the main menu and saves")
+	var meta := SaveMgr.get_slot_meta(3)
+	_ok(meta.get("mode", "") == "TRIAL" and int(meta.get("goal", 0)) == 50, "the save knows its mode %s" % str(meta))
+	_k(KEY_1); _k(KEY_3); _ok(main.screen == "PLAY" and main.world.mode == "TRIAL", "the save loads straight into its run")
+	main._pause_act("menu")
+	_k(KEY_2); _ok(main.screen == "MULTI", "2 opens Multiplayer")
+	_k(KEY_2); _ok(main.screen == "JOIN", "Join by IP")
+	_k(KEY_ESCAPE); _ok(main.screen == "MULTI", "ESC back to Multiplayer")
+	_k(KEY_1); _ok(main.screen == "MODE" and main.pending_mode == "HOST", "Host asks for the mode")
+	_k(KEY_ESCAPE); _ok(main.screen == "MULTI", "ESC back to Multiplayer")
+	_k(KEY_ESCAPE); _ok(main.screen == "MENU", "ESC back to the menu")
+	_k(KEY_T); _ok(main.screen == "ETERNAL", "T opens the Eternal Talents")
+	main.et.embers = 2; main.et.ranks = {}
+	main.et.sel = "root"; _k(KEY_ENTER); _ok(main.et.rank("root") == 1 and main.et.embers == 1, "Enter learns the root")
+	_k(KEY_ESCAPE); _ok(main.screen == "MENU", "ESC leaves the tree")
+	_k(KEY_O); _ok(main.screen == "OPTIONS", "O opens the options")
+	var v: bool = main.vsync_on
+	_k(KEY_1); _ok(main.vsync_on != v, "1 toggles VSync"); _k(KEY_1)
+	_k(KEY_ESCAPE); _ok(main.screen == "MENU", "ESC leaves the options")
+	_k(KEY_ESCAPE); _ok(main.menu_idx == 7, "ESC on the menu lands on Quit")
+	SaveMgr.delete_slot(3)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://eternal_flow.json"))
+	print("=== UI FLOW: %d failures ===" % fails)
+	_k(KEY_ENTER) # Quit closes the game
+	return false

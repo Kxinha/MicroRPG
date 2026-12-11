@@ -4,6 +4,9 @@ extends Node
 signal state_updated
 ## A client session ended by itself (host left, refused or unreachable).
 signal session_ended(reason: String)
+## This PC's hero earned Soul Embers (eternal.gd keeps them)
+signal embers_won(n: int, why: String, kind: String)
+const Eternal := preload("res://eternal.gd")
 
 const DEFAULT_PORT := 7777
 const SYNC_INTERVAL := 0.05 # 20 Hz
@@ -16,6 +19,7 @@ var my_pid := "1"
 var active_slot := 1
 var _last_floor := 1
 var _sync_acc := 0.0
+var my_ranks := {} ## the Eternal Talents of this PC, set by main.gd before a run starts
 
 func setup(w: World) -> void:
 	world = w
@@ -93,6 +97,7 @@ func _physics_process(dt: float) -> void:
 	if paused and is_offline():
 		return
 	world.tick(dt)
+	_hand_out_embers()
 	if world.floor_num != _last_floor:
 		_last_floor = world.floor_num
 		submit_rank()
@@ -105,15 +110,29 @@ func _physics_process(dt: float) -> void:
 			_sync_acc = 0.0
 			_broadcast()
 
-func start_solo(seed_val: int = 1337, cls: String = "Warrior", slot: int = 1) -> void:
+# Soul Embers go to the PC of the hero that earned them
+func _hand_out_embers() -> void:
+	for got in world.ember_out:
+		var pid := str(got[0])
+		if pid == my_pid: embers_won.emit(int(got[1]), str(got[2]), str(got[3]))
+		elif multiplayer.multiplayer_peer != null and pid.is_valid_int() and int(pid) in multiplayer.get_peers():
+			got_embers.rpc_id(int(pid), int(got[1]), str(got[2]), str(got[3]))
+	world.ember_out.clear()
+
+@rpc("authority", "reliable")
+func got_embers(n: int, why: String, kind: String) -> void:
+	embers_won.emit(clampi(n, 0, 3), why.substr(0, 80), kind)
+
+func start_solo(seed_val: int = 1337, cls: String = "Warrior", slot: int = 1, run_mode := "ENDLESS") -> void:
 	multiplayer.multiplayer_peer = null
 	is_host = true
 	active = true
 	paused = false
 	my_pid = "1"
 	active_slot = slot
-	world.init_game(seed_val)
+	world.init_game(seed_val, run_mode)
 	world.add_player(my_pid, "Hero", cls)
+	world.set_eternal(world.players[my_pid], Eternal.bonuses_of(my_ranks), true)
 	_last_floor = world.floor_num
 	SaveMgr.save_slot(active_slot, world, my_pid)
 	state_updated.emit()
@@ -126,20 +145,22 @@ func load_solo(slot: int) -> bool:
 	world.net_left = -1
 	if not SaveMgr.load_slot(slot, world):
 		return false
+	if world.players.has(my_pid): world.set_eternal(world.players[my_pid], Eternal.bonuses_of(my_ranks), false) # the tree as it is now
 	active = true
 	paused = false
 	_last_floor = world.floor_num
 	state_updated.emit()
 	return true
 
-func host(port: int = DEFAULT_PORT, seed_val: int = 1337, cls: String = "Warrior") -> Error:
+func host(port: int = DEFAULT_PORT, seed_val: int = 1337, cls: String = "Warrior", run_mode := "ENDLESS") -> Error:
 	var peer := ENetMultiplayerPeer.new()
 	var err := peer.create_server(port, 5) # 6 heroes: the host + 5 friends
 	if err != OK: return err
 	multiplayer.multiplayer_peer = peer
 	is_host = true; active = true; paused = false; my_pid = "1"
-	world.init_game(seed_val)
+	world.init_game(seed_val, run_mode)
 	world.add_player(my_pid, "Host", cls)
+	world.set_eternal(world.players[my_pid], Eternal.bonuses_of(my_ranks), true)
 	_last_floor = world.floor_num
 	_sent_rev = -1
 	return OK
@@ -317,11 +338,11 @@ func _on_peer_disconnected(id: int) -> void:
 
 func _on_connected() -> void:
 	my_pid = str(multiplayer.get_unique_id())
-	req_hello.rpc_id(1, join_class)
+	req_hello.rpc_id(1, join_class, my_ranks)
 
-# Client tells the host which class it picked; host swaps the fresh hero to that class
+# Client tells the host which class it picked and its Eternal Talents; host swaps the fresh hero to that class
 @rpc("any_peer", "reliable")
-func req_hello(cls: String) -> void:
+func req_hello(cls: String, ranks: Dictionary = {}) -> void:
 	if not is_host: return
 	var pid := str(multiplayer.get_remote_sender_id())
 	if not World.CLASSES.has(cls) or not world.players.has(pid): return
@@ -329,3 +350,4 @@ func req_hello(cls: String) -> void:
 	var name: String = world.players[pid]["name"]
 	world.remove_player(pid)
 	world.add_player(pid, name, cls)
+	world.set_eternal(world.players[pid], Eternal.bonuses_of(ranks), true) # clean() keeps only real nodes and ranks

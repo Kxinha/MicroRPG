@@ -5,8 +5,10 @@ func _init() -> void:
 func _process(dt: float) -> bool:
 	if net == null:
 		net = Net.new(); root.add_child(net); net.setup(World.new())
+		net.my_ranks = {"root": 1, "1a": 2, "nope": 9} # a fake node must be dropped by the host
 		net.join("127.0.0.1", 17777, "Mage")
 		return false
 	t += dt
-	if t > 6.0: quit(0)
+	if t > 6.0:
+		print("CLIENT mode %s" % net.world.mode); quit(0)
 	return false

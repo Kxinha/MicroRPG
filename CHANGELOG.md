@@ -2,6 +2,12 @@
 
 Full releases include platform downloads. Subsequent code updates can ship through the in-game menu.
 
+## 4.10.0 (2026-12-11)
+- New main menu with Singleplayer, Multiplayer (Host or Join by IP), Eternal Talents, Options and Quit. The pause and death screens can quit too, saving first
+- Three modes. Trial ends on floor 50 with a victory screen (rarely Hell opens on 51 to 59 and the run ends on 60), Hard ends on floor 100 with half of the deep turned into Hell, Endless never ends
+- Soul Embers. 1 for a cleared Trial, 3 for a cleared Hard run, and a 1% chance from the boss of every floor ending in 9
+- Eternal Talents. A permanent tree of 90 nodes in six branches with tier gates, keystone choices, bridges and a crown at the top, about 1500 embers to master, free reset. In co-op every hero brings their own tree
+
 ## 4.9.4 (2026-12-11)
 - Trials grow with the floor. 5 waves on floors 30 to 50, 20 on floor 100, 30 on floor 200 and up to 50 in the deep
 - In long trials every wave is stronger than the last, and a champion leads every fifth wave. Beat it to heal a little
