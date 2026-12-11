@@ -199,6 +199,7 @@ func _apply_inv(pid: String, action: String, idx: int) -> void:
 		"junk": world.sell_junk(pid)
 		"sort": world.sort_inv(pid)
 		"ult": world.cast_ult(pid)
+		"spell": world.cast_spell(pid, idx)
 		"door": world.use_door(pid)
 
 @rpc("any_peer", "reliable")

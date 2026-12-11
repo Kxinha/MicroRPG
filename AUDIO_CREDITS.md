@@ -39,6 +39,23 @@ All music is by human composers and all effects are from recorded sound packs. T
 | Effects | [Different steps](https://opengameart.org/content/different-steps-on-wood-stone-leaves-gravel-and-mud) | TinyWorlds | CC0 |
 | Level up, shrine, rare loot | [Level up sound effects](https://opengameart.org/content/level-up-sound-effects) | Bart Kelsey (bart) | [CC-BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
 
+## Ambience
+
+The sounds of the dungeon itself live in a second small pack (`ambience-1.zip`), built by `tools/build_ambience.py`.
+
+| In the game | Work | Author | License |
+| --- | --- | --- | --- |
+| Damp Crypt | [Loopable Dungeon Ambience](https://opengameart.org/content/loopable-dungeon-ambience) | JaggedStone | CC0 |
+| Frozen Catacombs | [Wind Woosh Loop](https://opengameart.org/content/wind-whoosh-loop) | SketchMan3 | CC0 |
+| Crystal Caverns | [Dripping Water Loop](https://opengameart.org/content/dripping-water-loop) | Independent.nu | CC0 |
+| Drowned Mire | [Swamp Environment Audio](https://opengameart.org/content/swamp-environment-audio) | LokiF | CC0 |
+| Tombs, vaults, dark floors | [4 Atmospheric Ghostly Loops](https://opengameart.org/content/4-atmospheric-ghostly-loops) | Independent.nu | CC0 |
+| Volcanic Core | [Lava Loop](https://opengameart.org/content/lava-loop) | Blender Foundation (Yo Frankie!) | [CC-BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
+| Flesh Pits, Abyss, distant monsters, drips, bones, breath | [Horror Sound Effects Library](https://opengameart.org/content/horror-sound-effects-library) | Little Robot Sound Factory ([littlerobotsoundfactory.com](https://www.littlerobotsoundfactory.com)) | [CC-BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
+| Goblin Warren, goblin voices, dragon growls | [Fantasy Sound Effects Library](https://opengameart.org/content/fantasy-sound-effects-library) | Little Robot Sound Factory ([littlerobotsoundfactory.com](https://www.littlerobotsoundfactory.com)) | [CC-BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
+| Ghosts in the dark | [Ghost](https://opengameart.org/content/ghost), [Dark Ambiences](https://opengameart.org/content/dark-ambiences) | Ogrebane | CC0 |
+| Brazier fire | [Fire Crackling](https://opengameart.org/content/fire-crackling) | AntumDeluge | CC0 |
+
 ## Art
 
 The dungeon tiles come from the [Dungeon Crawl Stone Soup tile set](https://opengameart.org/content/dungeon-crawl-32x32-tiles), by its many tile artists, CC0. The same set gives the heroes, monsters, bosses, items and effects (`actors.png`, `items.png`).

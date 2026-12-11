@@ -7,6 +7,7 @@ var t := 0.0
 var rec := AudioEffectRecord.new()
 var heard := {}
 var themes := {}
+var beds := {}
 var stage := 0
 var fails := 0
 
@@ -44,6 +45,15 @@ func _physics_process(dt: float) -> bool:
 		if stage == 2 + i and t > float(plan[i][0]):
 			stage = 3 + i
 			w.floor_num = plan[i][1]; w.gen_floor()
+	if stage == 4 and t > 24.5 and not beds.has("ok"):
+		beds["ok"] = true # floor 18, the Goblin Warren: its bed plays under everything
+		_ok(a._bed_on[0] == "cave" and a._bed_p[a._bed_cur[0]].playing, "the biome bed plays (%s)" % a._bed_on[0])
+		var dark_want: Array = a._bed_wanted()
+		_ok((dark_want[1] == "dark") == (w.dark or w.mutator == "Darkness"), "dark floors add the dark layer")
+		a._mus[a._cur].seek(maxf(0.0, a._mus[a._cur].stream.get_length() - 2.0)) # the biome track ends...
+	if stage == 4 and not beds.has("rest") and t > 27.5:
+		beds["rest"] = true
+		_ok(a._rest_t > 60.0 and not a.music_on(), "after a biome track the music rests (%.0f s)" % a._rest_t)
 	if stage == 9 and t > 58.0:
 		stage = 10; w.floor_num = 5; w.gen_floor(); w.explored.fill(1)
 	if stage == 10 and t > 68.0:

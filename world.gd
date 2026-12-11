@@ -45,6 +45,7 @@ const ENEMY_DEFS := {
 }
 
 const Items := preload("res://items.gd") # names, powers and rarity of all gear
+const Spells := preload("res://spells.gd") # mana spells on keys 1, 2, 3
 const RARITIES := Items.RARITIES
 const TRIAL_WAVES := 3
 const TRIAL_CHARGE := 1.2 # seconds standing on the altar to start it
@@ -214,7 +215,7 @@ func _pick_dark() -> bool:
 func sight(p: Dictionary) -> int:
 	var v := int(p["vis"])
 	if mutator == "Darkness": return maxi(2, v - 2)
-	return maxi(3, v - 1) if dark else mini(LIT_MAX, v + 5)
+	return maxi(3, v - 2) if dark else mini(LIT_MAX, v + 5)
 
 func weapon_type(p: Dictionary) -> String:
 	var wt := str(p["gear"]["weapon"].get("wt", ""))
@@ -372,6 +373,7 @@ func gen_floor() -> void:
 	var fsz := floor_size(floor_num)
 	w = fsz.x; h = fsz.y
 	map_rev += 1; tile_log.clear(); _log_tiles = false; _vis_key = ""
+	_mask_ok = false; _flows.clear()
 	need_kills = 999999; floor_kills = 0
 	rng.seed = map_seed + floor_num * 997
 	grid.clear()
@@ -1114,6 +1116,8 @@ func apply_ai_cmd(pid: String, cmd: String) -> void:
 		buy_upgrade(pid, int(tokens[1])); return
 	if tokens.size() >= 2 and tokens[0] == "TALENT":
 		spend_talent(pid, int(tokens[1])); return
+	if tokens.size() >= 2 and tokens[0] == "SPELL":
+		cast_spell(pid, int(tokens[1]) - 1); return
 	var dx := 0.0; var dy := 0.0; var atk := false; var pot := false; var dash := false; var skill := false; var has_dir := false
 	for t in tokens:
 		if DIRS.has(t): dx = DIRS[t].x; dy = DIRS[t].y; has_dir = true
@@ -1147,8 +1151,13 @@ func tick(dt: float) -> void:
 			for ei in range(enemies.size() - 1, -1, -1):
 				var e: Dictionary = enemies[ei]
 				if absf(e["x"] - pr["x"]) < 0.55 and Vector2(e["x"] - pr["x"], e["y"] - pr["y"]).length() < 0.55:
+					if pr.get("pierce", false):
+						if e["id"] in pr["hit"]: continue
+						pr["hit"].append(e["id"])
+					if float(pr.get("stun", 0.0)) > 0.0: Spells._stun(e, float(pr["stun"]))
 					if players.has(pr["pid"]):
 						_hit_enemy(players[pr["pid"]], ei, pr["dmg"], bool(pr.get("crit", false)), Vector2(pr["vx"], pr["vy"]).normalized())
+					if pr.get("pierce", false): continue
 					hit = true; break
 			if not hit and pr.get("col", "") == "heal":
 				# Cleric bolts mend the first hurt ally they touch
@@ -1187,6 +1196,7 @@ func tick(dt: float) -> void:
 		p["flash"] = maxf(0.0, p["flash"] - dt)
 		p["slow_t"] = maxf(0.0, float(p.get("slow_t", 0.0)) - dt)
 		p["taunt_t"] = maxf(0.0, float(p.get("taunt_t", 0.0)) - dt)
+		Spells.tick(p, dt)
 		if float(p.get("doom_t", 0.0)) > 0.0:
 			_tick_doom(p, dt)
 			if not p["alive"]: continue
@@ -1304,6 +1314,9 @@ func _tick_totems(dt: float) -> void:
 			totems.remove_at(i); continue
 		if t.get("kind", "") == "skel":
 			_tick_skeleton(t, i, dt); continue
+		if t.get("kind", "") in ["holy", "trap", "rain"]:
+			if _tick_ground(t): totems.remove_at(i)
+			continue
 		if t["cd"] > 0.0: continue
 		var best: Dictionary = {}; var bd := 6.0
 		for e in enemies:
@@ -1319,6 +1332,32 @@ func _tick_totems(dt: float) -> void:
 			if q["alive"] and Vector2(q["x"] - t["x"], q["y"] - t["y"]).length() < 2.0 and q["hp"] < q["max_hp"]:
 				q["hp"] = mini(int(q["max_hp"]), int(q["hp"]) + maxi(1, int(q["max_hp"] * 0.015)))
 				_soothe(q, maxi(1, int(q["max_hp"] * 0.015)))
+
+# Spell ground: holy circles, snare traps and rains of arrows. True = it is used up.
+func _tick_ground(t: Dictionary) -> bool:
+	if float(t["cd"]) > 0.0 or not players.has(t["pid"]): return false
+	var p: Dictionary = players[t["pid"]]
+	var c := Vector2(t["x"], t["y"])
+	match str(t["kind"]):
+		"trap":
+			for e in enemies:
+				if c.distance_to(Vector2(e["x"], e["y"])) < 0.8 and str(e.get("ai", "")) != "phase":
+					Spells._stun(e, 2.2)
+					slashes.append({"x": c.x, "y": c.y, "t": 0.25, "crit": true, "rad": 1.0})
+					_spawn_float(c.x, c.y - 0.4, "SNARED!", "gold")
+					Spells._hit(self, p, e, int(t["dmg"]), Vector2.ZERO)
+					return true
+		"holy":
+			t["cd"] = 0.5
+			for e in Spells._around(self, c, 2.4): Spells._hit(self, p, e, int(t["dmg"]), Vector2.ZERO)
+			for q in Spells._friends(self, c, 2.4):
+				if int(q["hp"]) < int(q["max_hp"]): _heal_hero(q, maxi(1, int(q["max_hp"] * 0.03)))
+		"rain":
+			t["cd"] = 0.3
+			var a := Vector2.from_angle(rng.randf() * TAU) * rng.randf() * 1.6
+			slashes.append({"x": c.x + a.x, "y": c.y + a.y, "t": 0.18, "crit": false, "rad": 0.45, "wt": "Bow"})
+			for e in Spells._around(self, c, 1.9): Spells._hit(self, p, e, int(t["dmg"]), Vector2.ZERO)
+	return false
 
 # Summoner skeleton: fights the nearest visible enemy, otherwise follows its hero.
 # Its hits stagger normal enemies (they attack later); bosses ignore that.
@@ -1487,6 +1526,9 @@ func _charge_ult(p: Dictionary, amount: int) -> void:
 	if before < ULT_MAX and int(p["ult"]) >= ULT_MAX:
 		_spawn_float(p["x"], p["y"] - 0.8, "ULTIMATE READY!", "crit")
 
+func cast_spell(pid: String, i: int) -> bool:
+	return Spells.cast(self, pid, i)
+
 func cast_ult(pid: String) -> bool:
 	if not players.has(pid): return false
 	var p: Dictionary = players[pid]
@@ -1557,6 +1599,10 @@ func _ult_strike(p: Dictionary, rad: float, mult: float, max_hits: int, need_los
 func _hit_enemy(p: Dictionary, ei: int, dmg: int, is_crit: bool, kb: Vector2) -> void:
 	var e: Dictionary = enemies[ei]
 	var eff_dmg: int = dmg + gear_stat(p, "atk") + int(p["m_atk"]) - 1
+	if float(p.get("rage_t", 0.0)) > 0.0: eff_dmg = int(eff_dmg * 1.3)
+	if int(p.get("venom", 0)) > 0:
+		p["venom"] = int(p["venom"]) - 1
+		e["psn_t"] = 4.0; e["psn_d"] = maxi(1, int(p["atk"]) / 2 + 1)
 	if e.get("affix", "") == "Armored":
 		eff_dmg = max(1, int(eff_dmg * 0.7))
 	var wkind := Items.kind_of(p["gear"]["weapon"])
@@ -1573,6 +1619,9 @@ func _hit_enemy(p: Dictionary, ei: int, dmg: int, is_crit: bool, kb: Vector2) ->
 	e["flash"] = 0.14
 	e["state"] = "CHASE"
 	e["mem_x"] = p["x"]; e["mem_y"] = p["y"]; e["mem_t"] = 5.0
+	if float(e.get("hunt_t", 0.0)) <= 0.0: # hit from the dark: it comes looking for you
+		for k in players:
+			if is_same(players[k], p): e["hunt"] = k; e["hunt_t"] = HUNT_T; break
 	p["m_atk_xp"] = int(p.get("m_atk_xp", 0)) + 1
 	if p["m_atk_xp"] >= int(p["m_atk"]) * 15:
 		p["m_atk_xp"] = 0; p["m_atk"] += 1
@@ -1760,6 +1809,10 @@ func _grant_xp(p: Dictionary, amount: int) -> void:
 		p["lv"] += 1; p["tp"] = int(p.get("tp", 0)) + 1; p["max_hp"] += 4; p["hp"] = p["max_hp"]; p["max_mp"] += 2.0; p["mp"] = p["max_mp"]; p["atk"] += 1
 		_spawn_float(p["x"], p["y"] - 0.4, "LEVEL %d! (+1 TP)" % p["lv"], "ok")
 		log_line = "%s reached Level %d! Press T for Talents" % [p["name"], p["lv"]]
+		var si := Spells.LEVELS.find(int(p["lv"]))
+		if si >= 0:
+			_spawn_float(p["x"], p["y"] - 1.0, "NEW SPELL! KEY %d" % (si + 1), "gold")
+			log_line = "%s learned %s! Press %d" % [p["name"], Spells.of(str(p["cls"]))[si][0], si + 1]
 
 func _award_boss_relic(p: Dictionary) -> void:
 	p["relics"] = int(p.get("relics", 0)) + 1
@@ -1911,6 +1964,13 @@ func _tick_enemies(dt: float) -> void:
 				var bd := 2 + int(floor_num / 4)
 				e["hp"] -= bd
 				_spawn_float(e["x"], e["y"], "-%d BRN" % bd, "crit")
+		if float(e.get("psn_t", 0.0)) > 0.0:
+			e["psn_t"] = maxf(0.0, float(e["psn_t"]) - dt)
+			e["psn_tick"] = float(e.get("psn_tick", 0.0)) + dt
+			if e["psn_tick"] >= 0.8:
+				e["psn_tick"] = 0.0
+				e["hp"] -= int(e.get("psn_d", 1))
+				_spawn_float(e["x"], e["y"], "-%d PSN" % int(e.get("psn_d", 1)), "ok")
 		if e["hp"] <= 0:
 			var killer_pid := _nearest_player_any(e["x"], e["y"])
 			if killer_pid != "" and not e.get("boom", false):
@@ -1954,6 +2014,11 @@ func _tick_enemies(dt: float) -> void:
 				e["boom"] = true; e["hp"] = 0
 			continue
 		e["mem_t"] = maxf(0.0, e["mem_t"] - dt)
+		if float(e.get("slow_t", 0.0)) > 0.0: e["slow_t"] = maxf(0.0, float(e["slow_t"]) - dt)
+		if float(e.get("stun_t", 0.0)) > 0.0:
+			e["stun_t"] = maxf(0.0, float(e["stun_t"]) - dt)
+			e["tele_t"] = 0.0; e["chg_t"] = 0.0
+			continue
 
 		# Telegraph -> Charge execution
 		if e["tele_t"] > 0.0:
@@ -1977,11 +2042,14 @@ func _tick_enemies(dt: float) -> void:
 		var tpid := _nearest_visible_player(e["x"], e["y"], 7.5)
 		if tpid != "":
 			var p: Dictionary = players[tpid]
+			if e["state"] != "CHASE" and str(e.get("hunt", "")) == "": _alert_pack(e, tpid)
 			e["state"] = "CHASE"
 			e["mem_x"] = p["x"]; e["mem_y"] = p["y"]; e["mem_t"] = 4.5
+			e["hunt"] = tpid; e["hunt_t"] = HUNT_T
 			var diff := Vector2(p["x"] - e["x"], p["y"] - e["y"])
 			var dist := diff.length()
 			var dir := diff / maxf(0.01, dist)
+			var walk := _walk_dir(e, tpid, dir) # around walls when the straight way is blocked
 			if e["k"] == "N": e["face_x"] = dir.x; e["face_y"] = dir.y
 			var ai: String = e["ai"]
 			if ai == "flee":
@@ -2006,7 +2074,7 @@ func _tick_enemies(dt: float) -> void:
 				if dist < 2.6:
 					_move_enemy(e, -dir, dt) # Kite away!
 				elif dist > 5.0:
-					_move_enemy(e, dir, dt)
+					_move_enemy(e, walk, dt)
 				if e["cd"] <= 0.0 and dist < 6.5:
 					e["cd"] = 1.7
 					projectiles.append({"x": e["x"], "y": e["y"], "vx": dir.x * 4.6, "vy": dir.y * 4.6, "dmg": e["atk"], "t": 1.8, "from_player": false, "col": "enemy"})
@@ -2029,15 +2097,23 @@ func _tick_enemies(dt: float) -> void:
 				if dist < 1.4:
 					e["fuse"] = 0.7; _spawn_float(e["x"], e["y"] - 0.4, "!!", "err")
 				else:
-					_move_enemy(e, dir, dt)
+					_move_enemy(e, walk, dt)
 			elif ai == "shield":
 				e["face_x"] = dir.x; e["face_y"] = dir.y
-				_move_enemy(e, dir, dt)
-			elif ai == "flank":
+				_move_enemy(e, walk, dt)
+			elif ai == "flank" and walk == dir:
 				var perp := Vector2(-dir.y, dir.x) * (1.0 if int(e["id"]) % 2 == 0 else -1.0)
 				_move_enemy(e, (dir + perp * 0.45).normalized(), dt)
 			else:
-				_move_enemy(e, dir, dt)
+				_move_enemy(e, walk, dt)
+		elif _hunting(e):
+			# It saw you before: it follows the real way to you, around walls and through corridors
+			e["state"] = "CHASE"
+			e["hunt_t"] = float(e["hunt_t"]) - dt
+			var hp: Dictionary = players[e["hunt"]]
+			var hd := _path_dir(e, str(e["hunt"]))
+			if hd == Vector2.ZERO: hd = Vector2(hp["x"] - e["x"], hp["y"] - e["y"]).normalized()
+			_move_enemy(e, hd, dt)
 		elif e["mem_t"] > 0.0:
 			var mdiff := Vector2(e["mem_x"] - e["x"], e["mem_y"] - e["y"])
 			if mdiff.length() > 0.4:
@@ -2259,8 +2335,91 @@ func _tick_zones(dt: float) -> void:
 				_damage_player(p, int(z["dmg"]), "Boss attack")
 				if z.get("slow", false): p["slow_t"] = 2.0
 
+# ---------- Finding the way: one distance map per hero, shared by every enemy ----------
+const HUNT_T := 12.0   # seconds an enemy keeps looking for a hero it saw
+const FLOW_R := 26     # steps the map reaches around the hero
+var _walls := PackedByteArray()
+var _mask_ok := false
+var _flows := {}       # pid -> [tile, time, PackedInt32Array]
+
+func _hunting(e: Dictionary) -> bool:
+	if float(e.get("hunt_t", 0.0)) <= 0.0: return false
+	var pid := str(e.get("hunt", ""))
+	if not players.has(pid) or not players[pid]["alive"] or float(players[pid].get("hide_t", 0.0)) > 0.0:
+		e["hunt_t"] = 0.0; e["hunt"] = ""; return false
+	return true
+
+# The first one to see you warns the others close by
+func _alert_pack(e: Dictionary, pid: String) -> void:
+	for o in enemies:
+		if o == e or o.get("zz", false) or str(o.get("ai", "")) == "flee": continue
+		if absf(o["x"] - e["x"]) < 6.0 and absf(o["y"] - e["y"]) < 6.0 and float(o.get("hunt_t", 0.0)) <= 0.0:
+			o["hunt"] = pid; o["hunt_t"] = HUNT_T * 0.7
+
+func _wall_mask() -> PackedByteArray:
+	if _mask_ok and _walls.size() == w * h: return _walls
+	_walls.resize(w * h)
+	for y in h:
+		var row := grid[y] if y < grid.size() else ""
+		for x in w:
+			_walls[y * w + x] = 1 if x >= row.length() or _solid(row[x]) else 0
+	_mask_ok = true
+	return _walls
+
+func _flow(pid: String) -> PackedInt32Array:
+	var p: Dictionary = players[pid]
+	var at := Vector2i(int(p["x"]), int(p["y"]))
+	var f: Array = _flows.get(pid, [])
+	if not f.is_empty() and (f[0] == at or time_s - float(f[1]) < 0.3): return f[2]
+	var m := _wall_mask()
+	var d := PackedInt32Array(); d.resize(w * h); d.fill(-1)
+	if at.x < 0 or at.y < 0 or at.x >= w or at.y >= h: return d
+	var q := PackedInt32Array(); q.resize(w * h)
+	var head := 0; var tail := 0
+	var s := at.y * w + at.x
+	d[s] = 0; q[tail] = s; tail += 1
+	while head < tail:
+		var c := q[head]; head += 1
+		var dc := d[c]
+		if dc >= FLOW_R: continue
+		var cx := c % w
+		for n in [c - 1 if cx > 0 else -1, c + 1 if cx < w - 1 else -1, c - w, c + w]:
+			if n < 0 or n >= w * h or d[n] >= 0 or m[n] == 1: continue
+			d[n] = dc + 1; q[tail] = n; tail += 1
+	_flows[pid] = [at, time_s, d]
+	return d
+
+# Next step on the shortest way to the hero, ZERO when the map does not reach the enemy
+func _path_dir(e: Dictionary, pid: String) -> Vector2:
+	var d := _flow(pid)
+	var ex := int(e["x"]); var ey := int(e["y"])
+	if ex < 1 or ey < 1 or ex >= w - 1 or ey >= h - 1: return Vector2.ZERO
+	var cur := d[ey * w + ex]
+	if cur < 0: return Vector2.ZERO
+	var p: Dictionary = players[pid]
+	if cur == 0: return Vector2(p["x"] - e["x"], p["y"] - e["y"]).normalized()
+	var m := _walls
+	var best := cur; var to := Vector2i(-1, -1)
+	for o in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1), Vector2i(1, 1), Vector2i(-1, 1), Vector2i(1, -1), Vector2i(-1, -1)]:
+		var v := d[(ey + o.y) * w + ex + o.x]
+		if v < 0 or v >= best: continue
+		if o.x != 0 and o.y != 0 and (m[ey * w + ex + o.x] == 1 or m[(ey + o.y) * w + ex] == 1): continue # no cutting corners
+		best = v; to = Vector2i(ex + o.x, ey + o.y)
+	if to.x < 0: return Vector2.ZERO
+	return (Vector2(to.x + 0.5, to.y + 0.5) - Vector2(e["x"], e["y"])).normalized()
+
+# Straight at the hero when the body fits through, else along the map
+func _walk_dir(e: Dictionary, pid: String, dir: Vector2) -> Vector2:
+	if (_tick_n + int(e["id"])) % 4 == 0 or not e.has("blk"):
+		var p: Dictionary = players[pid]
+		var side := Vector2(-dir.y, dir.x) * (P_RAD + 0.04)
+		e["blk"] = not (has_los(e["x"] + side.x, e["y"] + side.y, p["x"] + side.x, p["y"] + side.y) and has_los(e["x"] - side.x, e["y"] - side.y, p["x"] - side.x, p["y"] - side.y))
+	if not e["blk"]: return dir
+	var pd := _path_dir(e, pid)
+	return pd if pd != Vector2.ZERO else dir
+
 func _move_enemy(e: Dictionary, dir: Vector2, dt: float) -> void:
-	var spd: float = e["spd"]
+	var spd: float = e["spd"] * (0.5 if float(e.get("slow_t", 0.0)) > 0.0 else 1.0)
 	var dx: float = dir.x * spd * dt
 	var dy: float = dir.y * spd * dt
 	if e.get("ai", "") == "phase":
@@ -2384,7 +2543,15 @@ func _damage_player(p: Dictionary, raw: int, src: String) -> void:
 			if Vector2(enemies[ei]["x"] - p["x"], enemies[ei]["y"] - p["y"]).length() < 1.4:
 				enemies[ei]["hp"] -= maxi(1, int(p["atk"]) * rip / 100); enemies[ei]["flash"] = 0.14
 				break # the dead are swept at the start of the next enemy tick
+	if int(p.get("bone", 0)) > 0:
+		var soak := mini(dmg, int(p["bone"]))
+		p["bone"] = int(p["bone"]) - soak; dmg -= soak
+		if dmg <= 0:
+			p["invuln"] = 0.2; _spawn_float(p["x"], p["y"], "ABSORB", "ok"); return
 	p["hp"] -= dmg; p["flash"] = 0.16; p["invuln"] = 0.30
+	if p["hp"] <= 0 and float(p.get("angel_t", 0.0)) > 0.0:
+		p["angel_t"] = 0.0; p["hp"] = 1; p["invuln"] = 1.5
+		_spawn_float(p["x"], p["y"] - 0.8, "SAVED BY AN ANGEL!", "gold")
 	p["m_def_xp"] = int(p.get("m_def_xp", 0)) + 1
 	if p["m_def_xp"] >= int(p["m_def"]) * 12:
 		p["m_def_xp"] = 0; p["m_def"] += 1
@@ -2445,7 +2612,7 @@ func to_dict() -> Dictionary:
 		"st": [stairs.x, stairs.y], "log": log_line
 	}
 
-const NET_ENEMY_KEYS := ["id", "k", "name", "affix", "x", "y", "hp", "max_hp", "state", "flash", "tele_t", "chg_dx", "chg_dy", "burn_t", "fuse", "face_x", "face_y", "enr", "bk", "cr_t", "cr_id", "mim"]
+const NET_ENEMY_KEYS := ["id", "k", "name", "affix", "x", "y", "hp", "max_hp", "state", "flash", "tele_t", "chg_dx", "chg_dy", "burn_t", "fuse", "face_x", "face_y", "enr", "bk", "cr_t", "cr_id", "mim", "stun_t", "ice", "psn_t"]
 const NET_RANGE := 17.0
 
 func _near_any_player(x: float, y: float) -> bool:
@@ -2538,6 +2705,7 @@ func from_dict(d: Dictionary) -> void:
 	clear_awarded = is_safe or enemies.is_empty()
 	map_rev = int(d.get("rev", 0)); need_kills = int(d.get("nk", 999999)); floor_kills = int(d.get("fk", 0))
 	tile_log.clear(); _log_tiles = true; _vis_key = ""
+	_mask_ok = false; _flows.clear()
 	var st: Array = d.get("st", [1.5, 1.5])
 	stairs = Vector2(float(st[0]), float(st[1]))
 	log_line = str(d.get("log", ""))
@@ -2610,7 +2778,7 @@ func to_ai_text(pid: String, radius: int = 4) -> String:
 			elif is_tile_visible(x, y) and _item_cell(x, y) != "": row += _item_cell(x, y)
 			else: row += "#" if _tile(x, y) == "%" else _tile(x, y)
 		out += row + "\n"
-	out += "LOG:%s\nCMD:N,S,E,W,STOP,ATK,DASH,SKILL,U,BUY 1-5,TALENT 1-4,STATE" % log_line
+	out += "LOG:%s\nCMD:N,S,E,W,STOP,ATK,DASH,SKILL,SPELL 1-3,U,BUY 1-5,TALENT 1-4,STATE" % log_line
 	return out
 
 func _move_player_smooth(p: Dictionary, dx: float, dy: float) -> void:
@@ -2714,6 +2882,9 @@ func _tile(x: int, y: int) -> String:
 func _set_tile(x: int, y: int, ch: String) -> void:
 	var row := grid[y]
 	grid[y] = row.substr(0, x) + ch + row.substr(x + 1)
+	if _mask_ok:
+		_walls[y * w + x] = 1 if _solid(ch) else 0
+		_flows.clear()
 	vis_rev += 1
 	if _log_tiles: tile_log.append([x, y, ch])
 
@@ -2747,7 +2918,7 @@ func _nearest_visible_player(x: float, y: float, max_d: float) -> String:
 	var best := ""; var best_d := max_d
 	for pid in players.keys():
 		var p: Dictionary = players[pid]
-		if not p["alive"]: continue
+		if not p["alive"] or float(p.get("hide_t", 0.0)) > 0.0: continue
 		var real := Vector2(p["x"] - x, p["y"] - y).length()
 		if real >= max_d: continue
 		# Threat: enemies prefer tanks, and a fresh taunt is almost irresistible

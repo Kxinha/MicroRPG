@@ -48,6 +48,8 @@ func _init() -> void:
 	test_team_mechs()
 	test_runes()
 	test_roles_and_deep()
+	test_spells()
+	test_enemies_find_the_way()
 	print("=== RESULT: %d failures ===" % fails)
 	quit(0 if fails == 0 else 1)
 
@@ -906,6 +908,10 @@ func test_runes() -> void:
 	w.enemies.clear(); w.tick(0.05)
 	_assert(w.runes_left() == 0 and w.stairs_unlocked(), "Dead wardens light the rune and open the stairs")
 
+func _foe(w: World, k: String, x: float, y: float) -> void:
+	w._spawn_minion(k, x, y)
+	w.enemies[-1]["x"] = x; w.enemies[-1]["y"] = y
+
 func _arena(fl: int, classes: Array) -> World:
 	var w := World.new(); w.init_game(88)
 	for i in classes.size(): w.add_player(str(i + 1), "P%d" % i, classes[i])
@@ -1155,3 +1161,108 @@ func test_catacombs() -> void:
 				reach[m] = true; open.append(m)
 		if not reach.has(Vector2i(int(w.stairs.x), int(w.stairs.y))): ok = false
 	_assert(n > 0 and ok and not low, "Catacombs only deep and always connected (%d)" % n)
+
+func _walled(w: World) -> void:
+	# A closed room split by a wall: the only way around is over the top
+	var rows := ["####################", "#..................#", "#..................#", "#........#.........#", "#........#.........#",
+		"#........#.........#", "#........#.........#", "#........#.........#", "#........#.........#", "####################"]
+	w.w = 20; w.h = rows.size(); w.grid = PackedStringArray(rows); w.is_safe = false
+	w.explored.resize(w.w * w.h); w.visible_map.resize(w.w * w.h)
+	w._mask_ok = false; w._flows.clear(); w._vis_key = ""
+	w.enemies.clear(); w.items.clear(); w.totems.clear(); w.projectiles.clear(); w.need_kills = 999999
+	w.stairs = Vector2(18.5, 8.5); w.portals.clear(); w.runes.clear(); w.trial = {}; w.reaper = {}
+
+func test_spells() -> void:
+	var Sp := load("res://spells.gd")
+	var Act := load("res://actors.gd")
+	var icons := true
+	for cls in World.CLASSES.keys():
+		var w := World.new(); w.init_game(5); w.add_player("1", "A", cls)
+		_walled(w)
+		var p: Dictionary = w.players["1"]
+		p["x"] = 3.5; p["y"] = 2.5; p["fx"] = 1.0; p["fy"] = 0.0; p["lv"] = 1
+		p["mp"] = 999.0; p["max_mp"] = 999.0
+		_assert_quiet(not w.cast_spell("1", 0), "%s spell 1 is locked at level 1" % cls)
+		p["lv"] = 10
+		for i in 3:
+			var sp: Array = Sp.of(cls)[i]
+			if not Act.CELL.has(str(sp[3])): icons = false; print("  missing icon ", sp[3])
+			w.enemies.clear(); _foe(w, "O", 5.0, 2.5)
+			var e: Dictionary = w.enemies[0]; e["max_hp"] = 9000; e["hp"] = 9000; e["zz"] = false
+			var mp := float(p["mp"])
+			var ok := w.cast_spell("1", i)
+			_assert(ok and float(p["mp"]) < mp and float(Sp.cds(p)[i]) > 0.0, "%s casts %s" % [cls, sp[0]])
+			_assert_quiet(not w.cast_spell("1", i), "%s %s waits for its cooldown" % [cls, sp[0]])
+			for _k in 30: w.tick(0.05)
+			p["hp"] = p["max_hp"]; p["x"] = 3.5; p["y"] = 2.5; p["alive"] = true
+	_assert(icons, "Every spell has an icon")
+	# A few spells, checked one by one
+	var w := World.new(); w.init_game(6); w.add_player("1", "M", "Mage"); _walled(w)
+	var m: Dictionary = w.players["1"]; m["x"] = 3.5; m["y"] = 2.5; m["lv"] = 10; m["mp"] = 99.0
+	_foe(w, "O", 5.0, 2.5); w.enemies[0]["hp"] = 900; w.enemies[0]["max_hp"] = 900
+	w.cast_spell("1", 0)
+	_assert(float(w.enemies[0].get("stun_t", 0.0)) > 1.0, "Frost Nova freezes")
+	var ex: float = w.enemies[0]["x"]
+	for _k in 10: w.tick(0.05)
+	_assert(absf(float(w.enemies[0]["x"]) - ex) < 0.01, "A frozen enemy does not move")
+	m["fx"] = 1.0; m["fy"] = 0.0; var mx: float = m["x"]
+	w.cast_spell("1", 1)
+	_assert(float(m["x"]) > mx + 0.8 and w._can_stand(m["x"], m["y"]), "Blink moves forward onto free ground")
+	m["x"] = 8.0; m["fx"] = 1.0
+	w.cast_spell("1", 1)
+	_assert(float(m["x"]) < 9.0, "Blink never goes through a wall")
+	w = World.new(); w.init_game(6); w.add_player("1", "S", "Summoner"); w.add_player("2", "C", "Cleric"); _walled(w)
+	var s: Dictionary = w.players["1"]; var c: Dictionary = w.players["2"]
+	for q in [s, c]: q["lv"] = 10; q["mp"] = 99.0; q["x"] = 3.5; q["y"] = 2.5; q["max_hp"] = 100; q["hp"] = 100; q["def"] = 0
+	w.cast_spell("1", 1)
+	var before := int(s["hp"])
+	w._damage_player(s, 10, "x")
+	_assert(int(s["hp"]) == before and int(s["bone"]) > 0, "Bone Shield absorbs the blow")
+	w.cast_spell("2", 2)
+	c["invuln"] = 0.0
+	w._damage_player(c, 500, "x")
+	_assert(c["alive"] and int(c["hp"]) == 1, "Guardian Angel saves from a deadly blow")
+	w = World.new(); w.init_game(6); w.add_player("1", "R", "Rogue"); _walled(w)
+	var r: Dictionary = w.players["1"]; r["lv"] = 10; r["mp"] = 99.0; r["x"] = 3.5; r["y"] = 2.5
+	_foe(w, "O", 5.0, 2.5)
+	_assert(w._nearest_visible_player(5.0, 2.5, 7.5) == "1", "Enemies see the rogue")
+	w.cast_spell("1", 1)
+	_assert(w._nearest_visible_player(5.0, 2.5, 7.5) == "", "Smoke Bomb hides the rogue")
+	w = World.new(); w.init_game(6); w.add_player("1", "R", "Ranger"); _walled(w)
+	var g: Dictionary = w.players["1"]; g["lv"] = 10; g["mp"] = 99.0; g["x"] = 2.5; g["y"] = 2.5; g["fx"] = 1.0; g["fy"] = 0.0
+	for x in [5.0, 6.5, 8.0]: _foe(w, "S", x, 2.5)
+	for e in w.enemies: e["hp"] = 900; e["max_hp"] = 900; e["spd"] = 0.0
+	w.cast_spell("1", 1)
+	for _k in 20: w.tick(0.05)
+	var hurt := 0
+	for e in w.enemies: if int(e["hp"]) < 900: hurt += 1
+	_assert(hurt == 3, "Piercing Shot goes through every enemy (%d)" % hurt)
+
+func test_enemies_find_the_way() -> void:
+	var w := World.new(); w.init_game(8); w.add_player("1", "A", "Warrior"); _walled(w)
+	var p: Dictionary = w.players["1"]
+	p["x"] = 12.5; p["y"] = 6.5; p["max_hp"] = 99999; p["hp"] = 99999
+	_foe(w, "O", 6.5, 6.5)
+	var e: Dictionary = w.enemies[0]; e["ai"] = "chase"; e["spd"] = 2.0; e["zz"] = false
+	_assert(not w.has_los(e["x"], e["y"], p["x"], p["y"]), "The wall hides the hero")
+	e["hunt"] = "1"; e["hunt_t"] = 12.0
+	var t := 0.0
+	while t < 12.0 and Vector2(e["x"] - p["x"], e["y"] - p["y"]).length() > 1.2:
+		w.tick(0.05); t += 0.05
+	_assert(t < 12.0, "An enemy that saw you walks around the wall to reach you (%.1f s)" % t)
+	# The straight way is blocked by a corner: it still gets there
+	w = World.new(); w.init_game(8); w.add_player("1", "A", "Warrior"); _walled(w)
+	p = w.players["1"]; p["x"] = 11.5; p["y"] = 1.5; p["max_hp"] = 99999; p["hp"] = 99999
+	_foe(w, "O", 7.5, 3.5)
+	e = w.enemies[0]; e["ai"] = "chase"; e["spd"] = 2.0; e["zz"] = false
+	t = 0.0
+	while t < 10.0 and Vector2(e["x"] - p["x"], e["y"] - p["y"]).length() > 1.2:
+		w.tick(0.05); t += 0.05
+	_assert(t < 10.0 and t > 0.5, "A chasing enemy does not stick to a corner (%.1f s)" % t)
+	# The first one to see you calls the others
+	w = World.new(); w.init_game(8); w.add_player("1", "A", "Warrior"); _walled(w)
+	p = w.players["1"]; p["x"] = 3.5; p["y"] = 2.5; p["max_hp"] = 99999; p["hp"] = 99999
+	_foe(w, "G", 6.5, 2.5); _foe(w, "G", 7.5, 7.5)
+	for o in w.enemies: o["zz"] = false
+	w.tick(0.05)
+	_assert(float(w.enemies[1].get("hunt_t", 0.0)) > 0.0, "A goblin that sees you warns its friend")

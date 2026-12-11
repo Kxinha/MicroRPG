@@ -16,6 +16,7 @@ const Items := preload("res://items.gd")
 const Catalog := preload("res://catalog.gd")
 const ACTORS := preload("res://actors.png") # tools/build_actors.py: heroes, monsters, props, effects
 const Actors := preload("res://actors.gd")
+const Spells := preload("res://spells.gd")
 const BODY_CELL := {"armor": "armor_", "Leather": "leather_", "Robe": "robe_"}
 const HEAD_CELL := {"Helm": "helm_", "Hood": "hood_", "Hat": "hat_"}
 var _var_n := {} # monster letter -> how many looks it has
@@ -336,6 +337,8 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 	if ev.keycode == KEY_F6: net.send_callout("Need Heal!"); return
 	if ev.keycode == KEY_F7: net.send_callout("Boss here!"); return
 
+	if not world.is_safe and ev.keycode in [KEY_1, KEY_2, KEY_3]:
+		net.send_inv("spell", ev.keycode - KEY_1); return
 	if world.is_safe:
 		match ev.keycode:
 			KEY_1: net.send_buy(1)
@@ -536,7 +539,8 @@ func _draw() -> void:
 		var anim := int(world.time_s * 12.0 + float(pr.get("n", 0)))
 		var pname := "flame%d" % (anim % 3)
 		if pwt in ["Bow", "Longbow"]: pname = "arrow%d" % dir8
-		elif pwt == "Crossbow": pname = "bolt%d" % dir8
+		elif pwt in ["Crossbow", "Dagger", "Spear"]: pname = "bolt%d" % dir8
+		elif pcol == "holy" or pwt == "Hammer": pname = "spirit%d" % (anim % 3)
 		elif pcol == "ice": pname = "ice%d" % dir8
 		elif pcol in ["heal", "spirit"]: pname = "spirit%d" % (anim % 3)
 		elif pcol == "arc": pname = "arc%d" % (anim % 6)
@@ -545,10 +549,28 @@ func _draw() -> void:
 		_sprite(pname, pc, 30.0 if pr.get("crit", false) else 26.0)
 	for sl in world.slashes:
 		var scol := Color(1.0, 0.78, 0.25, clampf(sl["t"] * 5.0, 0.1, 0.75)) if sl.get("crit", false) else Color(1.0, 0.95, 0.75, clampf(sl["t"] * 5.0, 0.1, 0.6))
+		if sl.get("ice", false): scol = Color(0.55, 0.85, 1.0, clampf(sl["t"] * 4.0, 0.1, 0.6))
+		elif sl.get("heal", false): scol = Color(0.45, 1.0, 0.6, clampf(sl["t"] * 4.0, 0.1, 0.5))
 		var srad := float(sl.get("rad", 0.6)) * TILE * 0.55
-		_circ(off + Vector2(sl["x"] * TILE, sl["y"] * TILE), srad * (1.3 if sl.get("crit", false) else 1.0), scol)
+		var sc := off + Vector2(sl["x"] * TILE, sl["y"] * TILE)
+		if sl.has("bx"): # lightning and drained souls: a jagged line from where it came
+			var a := off + Vector2(float(sl["bx"]), float(sl["by"])) * TILE
+			var pts := PackedVector2Array([a])
+			var nrm := (sc - a).orthogonal().normalized()
+			for k in range(1, 6): pts.append(a.lerp(sc, k / 6.0) + nrm * randf_range(-7.0, 7.0))
+			pts.append(sc)
+			var lc := Color(0.75, 0.6, 1.0, clampf(sl["t"] * 4.0, 0.2, 1.0))
+			draw_polyline(pts, Color(lc, lc.a * 0.4), 6.0); draw_polyline(pts, lc, 2.0)
+		if sl.get("ice", false) or sl.get("heal", false) or float(sl.get("rad", 0.0)) >= 2.0:
+			draw_arc(sc, srad * 1.3, 0.0, TAU, 32, Color(scol, minf(1.0, scol.a * 1.6)), 3.0)
+		_circ(sc, srad * (1.3 if sl.get("crit", false) else 1.0), scol)
 
 	# Enemies (visible only + charge telegraph!)
+	var dark_now := (world.dark or world.mutator == "Darkness") and not world.is_safe
+	var me_at := Vector2(w_center()); var me_rad := 8.0; var dark_fires: Array = []
+	if dark_now:
+		dark_fires = _dark_fires()
+		if world.players.has(net.my_pid): me_rad = float(world.sight(world.players[net.my_pid]))
 	for e in world.enemies:
 		if not world.is_tile_visible(int(e["x"]), int(e["y"])): continue
 		var c := off + Vector2(e["x"] * TILE, e["y"] * TILE)
@@ -579,6 +601,16 @@ func _draw() -> void:
 			mod = Color(3, 2, 2)
 			draw_arc(c, 1.8 * TILE, 0.0, TAU, 28, Color(1.0, 0.3, 0.1, 0.7), 2.0)
 		if str(e.get("affix", "")) != "": _glow(c, sz * 0.95, Color(1.0, 0.8, 0.2, 0.55))
+		var eyes := false
+		if dark_now:
+			var lv := _dark_near(Vector2(e["x"], e["y"]), me_at, me_rad, dark_fires)
+			if lv < 0.55: # a shape in the dark, only its eyes shine
+				var sh := 0.15 + lv * 1.5
+				mod = Color(mod.r * sh, mod.g * sh, mod.b * sh, mod.a)
+				eyes = true
+		var stun := float(e.get("stun_t", 0.0)) > 0.0
+		if stun and e.get("ice", false): mod = Color(0.55, 0.85, 1.5)
+		elif float(e.get("psn_t", 0.0)) > 0.0: mod = mod * Color(0.7, 1.25, 0.6)
 		var spx := sz * 1.45
 		var eflip := world.players.has(net.my_pid) and float(world.players[net.my_pid]["x"]) > float(e["x"])
 		if e["k"] in ["S", "J"]:
@@ -588,6 +620,10 @@ func _draw() -> void:
 			draw_set_transform(Vector2.ZERO, 0.0, Vector2(zoom, zoom))
 		else:
 			_sprite(_monster_sprite(e), c, spx, eflip, mod)
+		if eyes:
+			var eye := c + Vector2(0, -sz * 0.2)
+			for ex in [-3.5, 3.5]:
+				_circ(eye + Vector2(ex, 0), 3.0, Color(1.0, 0.1, 0.05, 0.25)); _circ(eye + Vector2(ex, 0), 1.6, Color(1.0, 0.35, 0.2, 1.0))
 		if e["k"] == "N":
 			var fdir := Vector2(float(e.get("face_x", 1.0)), float(e.get("face_y", 0.0)))
 			var sc := c + fdir * sz * 0.6
@@ -597,6 +633,10 @@ func _draw() -> void:
 		if is_b:
 			var bpulse := sz * 0.9 + sin(world.time_s * 5.0) * 3.0
 			draw_arc(c, bpulse, 0.0, TAU, 24, Color(0.95, 0.25, 0.65, 0.55), 2.0)
+		if stun and not e.get("ice", false): # little stars over a dazed head
+			for k in 3:
+				var sa := world.time_s * 5.0 + k * TAU / 3.0
+				_circ(c + Vector2(cos(sa) * 10.0, -sz * 0.75 + sin(sa) * 3.0), 2.5, Color(1.0, 0.95, 0.4))
 		if float(e.get("burn_t", 0.0)) > 0.0:
 			_sprite("flame%d" % (int(world.time_s * 10.0 + ph) % 3), c + Vector2(sz * 0.3, -sz * 0.3), 18.0, false, Color(1, 1, 1, 0.85))
 		_draw_hp(c - Vector2(sz * 0.5, sz * 0.5 + 9), sz, float(e["hp"]) / maxf(1.0, float(e["max_hp"])))
@@ -625,6 +665,22 @@ func _draw() -> void:
 			_sprite("skel", tc - Vector2(0, 3.0 + hop), 36.0, false, Color(0.85, 1.0, 0.88, fade))
 			_rect(Rect2(tc + Vector2(-9, 15), Vector2(18.0 * clampf(float(t["t"]) / World.SKEL_LIFE, 0.0, 1.0), 2)), Color(0.35, 1.0, 0.55))
 			continue
+		match str(t.get("kind", "")):
+			"holy":
+				var hr := 2.4 * TILE
+				_glow(tc, hr * 1.1, Color(1.0, 0.85, 0.4, 0.35 * fade))
+				draw_arc(tc, hr, 0.0, TAU, 40, Color(1.0, 0.88, 0.45, 0.7 * fade), 2.5)
+				draw_arc(tc, hr * 0.6, world.time_s, world.time_s + TAU * 0.8, 30, Color(1.0, 0.95, 0.7, 0.5 * fade), 1.5)
+				continue
+			"trap":
+				if t["pid"] == net.my_pid or world.is_tile_visible(int(t["x"]), int(t["y"])):
+					_sprite("spikes", tc, 26.0, false, Color(0.9, 0.95, 0.7, 0.85))
+					draw_arc(tc, 0.8 * TILE, 0.0, TAU, 20, Color(0.6, 0.9, 0.4, 0.4), 1.5)
+				continue
+			"rain":
+				draw_arc(tc, 1.9 * TILE, 0.0, TAU, 32, Color(1.0, 0.8, 0.4, 0.5 * fade), 2.0)
+				_circ(tc, 1.9 * TILE, Color(0.9, 0.6, 0.3, 0.10))
+				continue
 		draw_arc(tc, 2.0 * TILE, 0.0, TAU, 32, Color(0.4, 1.0, 0.7, 0.18 * fade), 2.0)
 		_shadow(tc + Vector2(0, 12), 10.0)
 		_glow(tc - Vector2(0, 6), 22.0 + sin(world.time_s * 6.0) * 3.0, Color(0.4, 1.0, 0.75, 0.4 * fade))
@@ -653,7 +709,16 @@ func _draw() -> void:
 		if moving: c.y += -absf(sin(world.time_s * 11.0)) * 3.0
 		var wcd := float(World.WEAPONS[world.weapon_type(p)]["cd"])
 		if float(p.get("cd", 0.0)) > wcd - 0.12: c += Vector2(p["fx"], p["fy"]) * 5.0 # attack lunge
+		if float(p.get("rage_t", 0.0)) > 0.0: _glow(c, 30.0, Color(1.0, 0.25, 0.15, 0.5))
+		if float(p.get("hide_t", 0.0)) > 0.0: mod.a = 0.3 if is_me else 0.12
 		_draw_doll(str(p["cls"]), p["gear"], c - Vector2(0, 6), 42.0, float(p["fx"]) > 0.05, mod)
+		if int(p.get("bone", 0)) > 0:
+			for k in 6:
+				var ba := world.time_s * 2.5 + k * TAU / 6.0
+				_sprite("skel", c + Vector2(cos(ba), sin(ba) * 0.6) * 22.0, 14.0, false, Color(1, 1, 1, 0.8))
+		if float(p.get("angel_t", 0.0)) > 0.0:
+			draw_arc(c - Vector2(0, 30), 9.0, PI, TAU, 12, Color(1.0, 0.9, 0.4, 0.9), 2.5)
+		if int(p.get("venom", 0)) > 0: _circ(c + Vector2(p["fx"], p["fy"]) * 16.0, 4.0, Color(0.4, 1.0, 0.3, 0.8))
 		if float(p.get("doom_t", 0.0)) > 0.0:
 			draw_arc(c, 19.0, 0.0, TAU * clampf(float(p["doom_t"]) / World.DOOM_T, 0.05, 1.0), 20, UI_VIOLET, 4.0)
 			_to(c + Vector2(-40, -36), "HEAL ME", 15, UI_VIOLET, 80, 1)
@@ -976,11 +1041,10 @@ func _draw_ground() -> void:
 			var light := 0.6
 			var warm := 0.0
 			if dark:
-				light = 0.22
+				light = 0.05 # remembered but unseen: almost black
 				if vis:
-					var near := clampf(1.0 - at.distance_to(Vector2(px_me, py_me)) / (rad + 1.0), 0.0, 1.0)
-					for q in fires: near = maxf(near, clampf(1.1 - at.distance_to(q) / (World.BRAZIER_RAD + 1.5), 0.0, 1.0))
-					light = 0.42 + near * 1.15; warm = near * 0.3
+					var near := _dark_near(at, Vector2(px_me, py_me), rad, fires)
+					light = 0.07 + near * 1.5; warm = near * 0.3
 			elif vis: light = clampf(1.75 - at.distance_to(Vector2(px_me, py_me)) / (rad + 1.0) * 0.5, 1.2, 1.7)
 			var lc := Color(light * (1.0 + warm * 0.5), light, light * (1.0 - warm)) * tint; lc.a = 1.0
 			var ch := row[x]
@@ -1042,6 +1106,17 @@ func _draw_ground() -> void:
 		for an in _ground_anim:
 			if an.size() > 4: c.draw_texture_rect_region(_dot, Rect2(an[0] - Vector2(an[1], an[1]), Vector2(an[1], an[1]) * 2.0), Rect2(128, 0, 64, 64), an[3])
 
+
+# How much light reaches a spot of a dark floor, 0 to 1: the hero's torch and the lit braziers
+func _dark_near(at: Vector2, me: Vector2, rad: float, fires: Array) -> float:
+	var near := pow(clampf(1.0 - at.distance_to(me) / (rad + 0.6), 0.0, 1.0), 1.3)
+	for q in fires: near = maxf(near, clampf(1.1 - at.distance_to(q) / (World.BRAZIER_RAD + 1.5), 0.0, 1.0))
+	return near
+
+func _dark_fires() -> Array:
+	var out: Array = []
+	for q in world._lit: out.append(Vector2(q.x + 0.5, q.y + 0.5))
+	return out
 
 func w_center() -> Vector2:
 	if not world.players.has(net.my_pid): return Vector2(10, 7)
@@ -1314,10 +1389,36 @@ func _slot(p: Vector2, key: String, kind: String, col: Color, ratio: float, ok: 
 	if note != "": _to(p + Vector2(0, 14), note, 11, UI_TEXT, 43, 2)
 	_to(p + Vector2(0, 43), key, 10, UI_GOLD, 46, 1)
 
+# A spell of keys 1 to 3: its icon, the mana it costs, a lock until its level
+func _spell_slot(p: Vector2, i: int, me: Dictionary) -> void:
+	var sp: Array = Spells.of(str(me["cls"]))[i]
+	var known := Spells.known(me, i)
+	var cost := Spells.cost(world, me, i)
+	var cd := float(Spells.cds(me)[i]) if me.get("sp_cd", null) is Array else 0.0
+	var ready := known and cd <= 0.0 and float(me["mp"]) >= cost
+	var r := Rect2(p, Vector2(46, 46))
+	_box(r, Color(0.05, 0.06, 0.10, 0.88), UI_VIOLET if ready else UI_LINE, 8, 2 if ready else 1)
+	_sprite(str(sp[3]), p + Vector2(23, 21), 34.0, false, Color.WHITE if known else Color(0.25, 0.25, 0.3))
+	if not known:
+		_to(p + Vector2(0, 14), "LV%d" % Spells.LEVELS[i], 12, UI_DIM, 46, 1)
+	else:
+		if cd > 0.0:
+			var h := 44.0 * clampf(cd / Spells.cooldown(world, me, i), 0.0, 1.0)
+			draw_rect(Rect2(p + Vector2(1, 1 + 44.0 - h), Vector2(44, h)), Color(0, 0, 0, 0.6))
+		_to(p + Vector2(0, 14), "%d" % ceili(cost), 11, UI_TEXT if float(me["mp"]) >= cost else UI_RED, 43, 2)
+	_to(p + Vector2(0, 43), str(i + 1), 10, UI_GOLD, 46, 1)
+	if r.has_point(get_local_mouse_position()):
+		var tip := "%s  %s" % [sp[0], sp[4]] if known else "%s  learned at level %d" % [sp[0], Spells.LEVELS[i]]
+		var tw := 12.0 + tip.length() * 6.6
+		_box(Rect2(p + Vector2(23 - tw * 0.5, -30), Vector2(tw, 24)), UI_BG, UI_VIOLET, 6, 1)
+		_to(p + Vector2(23 - tw * 0.5, -13), tip, 12, UI_TEXT, tw, 1)
+
 func _draw_action_bar(vs: Vector2, me: Dictionary) -> void:
-	var y := vs.y - 54.0; var x := vs.x * 0.5 - 151.0
+	var y := vs.y - 54.0; var x := vs.x * 0.5 - 229.0
 	var cost := int(World.CLASSES[me["cls"]]["mp_cost"])
 	_slot(Vector2(x, y), "E", "skill", UI_BLUE, float(me.get("skill_cd", 0.0)) / 2.8, float(me["mp"]) >= cost, "%d" % cost)
+	for i in 3: _spell_slot(Vector2(x + 51 + i * 51, y), i, me)
+	x += 153.0
 	_slot(Vector2(x + 51, y), "SHIFT", "dash", Color(0.55, 0.9, 1.0), float(me.get("dash_cd", 0.0)) / 1.4, true)
 	_slot(Vector2(x + 102, y), "Q", "pot", Color(0.95, 0.30, 0.40), 0.0, int(me["pot"]) > 0, "x%d" % int(me["pot"]))
 	var ur := clampf(float(me.get("ult", 0)) / float(World.ULT_MAX), 0.0, 1.0)
@@ -1463,19 +1564,27 @@ func _draw_class_select(vs: Vector2, _font: Font) -> void:
 			var sp := b.position + Vector2(66 + (k % 2) * 146, 58 + int(k / 2) * 15)
 			_t(sp + Vector2(0, 9), st[k][0], 10, UI_DIM)
 			_bar(Rect2(sp + Vector2(46, 2), Vector2(86, 7)), st[k][1], st[k][2])
-	_t(Vector2(r.position.x, r.end.y - 14), "Click or keys 1 to 8   |   ESC back   |   deep floors want a tank and a healer", 12, UI_DIM, 772, 1)
+	var foot := "Click or keys 1 to 8   |   ESC back   |   deep floors want a tank and a healer"
+	var fcol := UI_DIM
+	for i in CLASS_LIST.size(): # hovering a class shows its 3 spells of keys 1 2 3
+		var hb := Rect2(r.position.x + 16 + (i % 2) * 374, r.position.y + 48 + int(i / 2) * 113, 366, 106)
+		if hb.has_point(get_local_mouse_position()):
+			var sl: Array = Spells.of(CLASS_LIST[i])
+			foot = "Spells   %s (level %d),  %s (level %d),  %s (level %d)" % [sl[0][0], Spells.LEVELS[0], sl[1][0], Spells.LEVELS[1], sl[2][0], Spells.LEVELS[2]]
+			fcol = UI_BLUE
+	_t(Vector2(r.position.x, r.end.y - 14), foot, 12, fcol, 772, 1)
 
 func _draw_help(vs: Vector2, _font: Font) -> void:
 	_menu_back(vs)
-	var r := Rect2(vs * 0.5 - Vector2(330, 262), Vector2(660, 524))
+	var r := Rect2(vs * 0.5 - Vector2(330, 272), Vector2(660, 544))
 	_panel(r, "HELP")
-	var keys := [["WASD", "Move"], ["SPACE", "Attack (or left click)"], ["E", "Class skill (or right click)"], ["F", "Ultimate, when full"], ["DOOR", "Open or close a door (R, set in menu)"], ["SHIFT", "Dash, also crosses lava"], ["WHEEL", "Zoom in or out"], ["Q", "Drink potion"], ["T", "Talents"], ["I", "Inventory"], ["M", "Map"], ["C", "Item catalog"], ["TAB", "Stats and party"], ["F5-F7", "Call your party"]]
+	var keys := [["WASD", "Move"], ["SPACE", "Attack (or left click)"], ["E", "Class skill (or right click)"], ["1 2 3", "Spells, learned at levels 3, 6, 10"], ["F", "Ultimate, when full"], ["DOOR", "Open or close a door (R, set in menu)"], ["SHIFT", "Dash, also crosses lava"], ["WHEEL", "Zoom in or out"], ["Q", "Drink potion"], ["T", "Talents"], ["I", "Inventory"], ["M", "Map"], ["C", "Item catalog"], ["TAB", "Stats and party"], ["F5-F7", "Call your party"]]
 	for i in keys.size():
 		var p := r.position + Vector2(28 + (i % 2) * 310, 60 + int(i / 2) * 28)
 		_key(p, keys[i][0], 56)
 		_t(p + Vector2(68, 14), keys[i][1], 13)
-	var y := r.position.y + 244
-	for l in [["Kill enough enemies to open the stairs. The deeper the floor, the bigger the map.", UI_TEXT], ["Floors get larger forever. Cracked walls hide vaults, hit them.", UI_TEXT], ["Every 5 floors a boss waits. Every 10 there is a sanctuary with a shop.", UI_GREEN], ["Below floor 25, wake the runes and slay their wardens to open the stairs.", UI_BLUE], ["Violet altars start a trial: survive 3 waves for a prize.", UI_VIOLET], ["A fallen ally rises if you stand next to them for 2.5 seconds.", UI_GREEN], ["Below floor 30 the Reaper comes for the slow. Below 40, portals link far rooms.", UI_VIOLET], ["In the deep, potions and life steal fade. Bring a tank and a healer.", UI_RED], ["Deep bosses: tanks block the CRUSH beam, healers cure DOOM, all share the gold circle.", UI_RED], ["Gear is rare. From Legendary up it has a power, see the item catalog.", UI_GOLD], ["Solo games save by themselves on every new floor.", UI_DIM], ["Music: Matthew Pablo (CC-BY 3.0), cynicmusic, RandomMind, Juhani Junkala and others.", UI_DIM]]:
+	var y := r.position.y + 274
+	for l in [["Kill enough enemies to open the stairs. The deeper the floor, the bigger the map.", UI_TEXT], ["Floors get larger forever. Cracked walls hide vaults, hit them.", UI_TEXT], ["Every 5 floors a boss waits. Every 10 there is a sanctuary with a shop.", UI_GREEN], ["Below floor 25, wake the runes and slay their wardens to open the stairs.", UI_BLUE], ["Violet altars start a trial: survive 3 waves for a prize.", UI_VIOLET], ["A fallen ally rises if you stand next to them for 2.5 seconds.", UI_GREEN], ["Below floor 30 the Reaper comes for the slow. Below 40, portals link far rooms.", UI_VIOLET], ["In the deep, potions and life steal fade. Bring a tank and a healer.", UI_RED], ["Deep bosses: tanks block the CRUSH beam, healers cure DOOM, all share the gold circle.", UI_RED], ["Gear is rare. From Legendary up it has a power, see the item catalog.", UI_GOLD], ["Solo games save by themselves on every new floor. Credits are in AUDIO_CREDITS.md.", UI_DIM]]:
 		_t(Vector2(r.position.x + 28, y), l[0], 13, l[1]); y += 22
 	_t(Vector2(r.position.x, r.end.y - 16), "ESC, H or Enter to go back", 12, UI_DIM, 660, 1)
 
