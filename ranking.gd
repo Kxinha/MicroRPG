@@ -58,7 +58,7 @@ static func entry_for(world: World, pid: String) -> Dictionary:
 		"run": "%d_%s_%s" % [world.map_seed, pid, str(p.get("cls", ""))],
 		"name": str(p.get("name", "Hero")), "cls": str(p.get("cls", "")),
 		"floor": world.floor_num, "lv": int(p.get("lv", 1)),
-		"kills": int(p.get("kills", 0)), "bosses": int(p.get("boss_kills", 0)), "asc": int(p.get("asc", 0))
+		"kills": int(p.get("kills", 0)), "bosses": int(p.get("boss_kills", 0)), "asc": int(p.get("asc", 0)), "mode": world.mode, "won": world.won
 	}
 
 static func clear(base_dir: String = "user://") -> void:

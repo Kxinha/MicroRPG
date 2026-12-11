@@ -14,6 +14,8 @@ const GameAudio := preload("res://game_audio.gd")
 var audio := GameAudio.new() # music and sounds
 const Items := preload("res://items.gd")
 const Catalog := preload("res://catalog.gd")
+const Eternal := preload("res://eternal.gd")
+var et: Eternal # Eternal Talents and the Soul Embers of this PC
 const ACTORS_PNG := preload("res://actors.png") # tools/build_actors.py: heroes, monsters, props, effects (64 px HD)
 var ACTORS := _smooth(ACTORS_PNG)
 
@@ -35,7 +37,7 @@ var join_error := ""       # why the last join failed or ended
 var _boot_ok := false      # Boot.started_ok() sent once the menu is on screen
 var _recheck_t := 0.0
 
-var screen := "MENU" # MENU | SLOTS | CLASS | PLAY | HELP | RANK
+var screen := "MENU" # MENU | SLOTS | MODE | MULTI | OPTIONS | ETERNAL | CLASS | JOIN | PLAY | HELP | RANK | CATALOG
 var inv_sel := 0
 var rank_cache: Array = []
 var dead_rank := -1
@@ -45,11 +47,14 @@ var menu_idx := 0
 var selected_slot := 1
 var selected_class := "Warrior"
 var pending_mode := "SOLO" # SOLO | HOST | JOIN
+var run_mode := "TRIAL"    # TRIAL | HARD | ENDLESS (World.MODES)
+var opt_idx := 0
 var join_ip := "127.0.0.1"
 var pause_open := false
 var inv_open := false
 var map_open := false
 var talent_open := false
+var victory_hidden := false # ESC on the victory card lets the hero walk the last floor
 var vsync_on := false
 const DOOR_KEYS := [KEY_R, KEY_E, KEY_C, KEY_X, KEY_Z, KEY_V]
 var door_key: int = KEY_R
@@ -65,6 +70,7 @@ var _skill_was_down := false
 func _ready() -> void:
 	_gfx_setup()
 	cat = Catalog.new(self)
+	et = Eternal.new(self)
 	OS.low_processor_usage_mode = true # only draws when something changed: weak PCs stay cool
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST # crisp minimap
 	_apply_vsync()
@@ -74,6 +80,7 @@ func _ready() -> void:
 	net.setup(world)
 	net.state_updated.connect(queue_redraw)
 	net.session_ended.connect(_on_session_ended)
+	net.embers_won.connect(func(n: int, why: String, kind: String): et.add(n, why, kind); queue_redraw())
 	ai_bridge.start(world, net)
 	add_child(upd)
 	upd.changed.connect(queue_redraw)
@@ -219,6 +226,8 @@ func _exit_tree() -> void:
 	if not _cursors.is_empty(): Input.set_custom_mouse_cursor(null); _cursors.clear()
 
 func _unhandled_input(ev: InputEvent) -> void:
+	if screen == "ETERNAL" and not ev is InputEventKey:
+		et.input(ev); queue_redraw(); return
 	if ev is InputEventMouseMotion:
 		if ev.relative.length_squared() > 1.0: _mouse_t = 20.0
 		_hover_at(ev.position)
@@ -243,7 +252,7 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 
 	if screen == "JOIN":
 		match ev.keycode:
-			KEY_ESCAPE: screen = "MENU"
+			KEY_ESCAPE: screen = "MULTI"
 			KEY_ENTER, KEY_KP_ENTER: screen = "CLASS"
 			KEY_BACKSPACE: join_ip = join_ip.substr(0, maxi(0, join_ip.length() - 1))
 			_:
@@ -266,22 +275,49 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 
 	if screen == "MENU":
 		match ev.keycode:
-			KEY_UP, KEY_W: menu_idx = posmod(menu_idx - 1, 11)
-			KEY_DOWN, KEY_S: menu_idx = posmod(menu_idx + 1, 11)
-			KEY_ENTER, KEY_SPACE: _exec_menu(menu_idx)
-			KEY_1: _exec_menu(0)
-			KEY_2: _exec_menu(1)
-			KEY_3: _exec_menu(2)
-			KEY_4, KEY_C: _exec_menu(3)
-			KEY_5, KEY_R: _exec_menu(4)
-			KEY_6, KEY_H: _exec_menu(5)
-			KEY_7, KEY_V: _exec_menu(6)
-			KEY_8, KEY_G: _exec_menu(7)
-			KEY_9: _exec_menu(8)
-			KEY_0: _exec_menu(9)
-			KEY_MINUS, KEY_KP_SUBTRACT: _exec_menu(10)
+			KEY_UP, KEY_W: menu_idx = posmod(menu_idx - 1, MENU_N)
+			KEY_DOWN, KEY_S: menu_idx = posmod(menu_idx + 1, MENU_N)
+			KEY_ENTER, KEY_KP_ENTER, KEY_SPACE: _exec_menu(menu_idx)
+			KEY_ESCAPE: menu_idx = MENU_N - 1 # lands on Quit, Enter closes the game
+			KEY_T: _exec_menu(2)
+			KEY_C: _exec_menu(3)
+			KEY_R: _exec_menu(4)
+			KEY_O: _exec_menu(5)
+			KEY_H: _exec_menu(6)
+			KEY_Q: _exec_menu(7)
+			_:
+				if ev.keycode >= KEY_1 and ev.keycode < KEY_1 + MENU_N: _exec_menu(ev.keycode - KEY_1)
+		queue_redraw(); return
+
+	if screen == "ETERNAL":
+		if not et.key(ev.keycode): screen = "MENU"
+		queue_redraw(); return
+
+	if screen == "MULTI":
+		match ev.keycode:
+			KEY_1, KEY_H: _multi("HOST")
+			KEY_2, KEY_J: _multi("JOIN")
+			KEY_3, KEY_ESCAPE: screen = "MENU"
+		queue_redraw(); return
+
+	if screen == "MODE":
+		match ev.keycode:
+			KEY_1: _pick_mode("TRIAL")
+			KEY_2: _pick_mode("HARD")
+			KEY_3: _pick_mode("ENDLESS")
+			KEY_ESCAPE: screen = "SLOTS" if pending_mode == "SOLO" else "MULTI"
+		queue_redraw(); return
+
+	if screen == "OPTIONS":
+		match ev.keycode:
+			KEY_UP, KEY_W: opt_idx = posmod(opt_idx - 1, OPT_N)
+			KEY_DOWN, KEY_S: opt_idx = posmod(opt_idx + 1, OPT_N)
+			KEY_ENTER, KEY_KP_ENTER, KEY_SPACE: _option(opt_idx)
+			KEY_ESCAPE: screen = "MENU"
 			KEY_LEFT, KEY_A, KEY_RIGHT, KEY_D:
-				if menu_idx >= 9: _set_volume("music" if menu_idx == 9 else "sound", -1 if ev.keycode in [KEY_LEFT, KEY_A] else 1)
+				if opt_idx in [3, 4]: _set_volume("music" if opt_idx == 3 else "sound", -1 if ev.keycode in [KEY_LEFT, KEY_A] else 1)
+			_:
+				if ev.keycode >= KEY_1 and ev.keycode < KEY_1 + OPT_N: opt_idx = ev.keycode - KEY_1; _option(opt_idx)
 		queue_redraw(); return
 
 	if screen == "SLOTS":
@@ -301,7 +337,7 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 
 	if screen == "CLASS":
 		match ev.keycode:
-			KEY_ESCAPE: screen = "MENU"
+			KEY_ESCAPE: screen = "JOIN" if pending_mode == "JOIN" else "MODE"
 			KEY_1: _start_with_class(CLASS_LIST[0])
 			KEY_2: _start_with_class(CLASS_LIST[1])
 			KEY_3: _start_with_class(CLASS_LIST[2])
@@ -313,6 +349,12 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 		queue_redraw(); return
 
 	# In-game
+	if world.won and not pause_open and not inv_open and not map_open and not talent_open and not victory_hidden:
+		match ev.keycode:
+			KEY_T: _victory_act("talents"); return
+			KEY_M: _victory_act("menu"); return
+			KEY_Q: _victory_act("quit"); return
+			KEY_ESCAPE, KEY_ENTER, KEY_SPACE: _victory_act("stay"); return
 	if ev.keycode == KEY_T and not pause_open and not inv_open and not map_open:
 		talent_open = not talent_open
 		queue_redraw(); return
@@ -376,13 +418,13 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 			KEY_S: _pause_act("save")
 			KEY_R: _pause_act("restart")
 			KEY_M: _pause_act("menu")
+			KEY_Q: _pause_act("quit")
 		queue_redraw(); return
 
 	if world.players.has(net.my_pid) and not world.players[net.my_pid]["alive"]:
-		if ev.keycode == KEY_R and net.is_offline():
-			net.start_solo(randi() % 99999, selected_class, net.active_slot)
-		elif ev.keycode == KEY_M:
-			net.stop_session(); screen = "MENU"
+		if ev.keycode == KEY_R and net.is_offline(): _retry()
+		elif ev.keycode == KEY_M: _pause_act("menu")
+		elif ev.keycode == KEY_Q: _pause_act("quit")
 		queue_redraw(); return
 
 	if ev.keycode == door_key and world.players.has(net.my_pid) and world.door_near(world.players[net.my_pid]).x >= 0:
@@ -405,25 +447,42 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 			KEY_6: net.send_buy(6)
 	queue_redraw()
 
+const MENU_N := 8
+const OPT_N := 6
 func _exec_menu(idx: int) -> void:
-	if idx <= 2 and upd.blocks_play(): return # no runs while an update is pending
+	if idx <= 1 and upd.blocks_play(): return # no runs while an update is pending
+	menu_idx = idx
 	match idx:
 		0: pending_mode = "SOLO"; screen = "SLOTS"
-		1: pending_mode = "HOST"; screen = "CLASS"
-		2:
-			pending_mode = "JOIN"; screen = "JOIN"; join_error = ""
-			if FileAccess.file_exists("user://last_ip.txt"):
-				join_ip = FileAccess.get_file_as_string("user://last_ip.txt").strip_edges()
+		1: screen = "MULTI"
+		2: et.open(); screen = "ETERNAL"
 		3: cat.open("MENU")
 		4: rank_cache = Ranking.load_top(); screen = "RANK"
-		5: help_return = "MENU"; screen = "HELP"
-		6: vsync_on = not vsync_on; _apply_vsync(); _save_settings()
-		7: _cycle_gfx()
-		8:
+		5: opt_idx = 0; screen = "OPTIONS"
+		6: help_return = "MENU"; screen = "HELP"
+		7: get_tree().quit()
+
+func _multi(kind: String) -> void:
+	pending_mode = kind
+	if kind == "HOST":
+		screen = "MODE"; return
+	screen = "JOIN"; join_error = ""
+	if FileAccess.file_exists("user://last_ip.txt"):
+		join_ip = FileAccess.get_file_as_string("user://last_ip.txt").strip_edges()
+
+func _pick_mode(m: String) -> void:
+	run_mode = m; screen = "CLASS"
+
+func _option(i: int) -> void:
+	match i:
+		0: vsync_on = not vsync_on; _apply_vsync(); _save_settings()
+		1: _cycle_gfx()
+		2:
 			door_key = DOOR_KEYS[(DOOR_KEYS.find(door_key) + 1) % DOOR_KEYS.size()]
 			_save_settings()
-		9: _set_volume("music")
-		10: _set_volume("sound")
+		3: _set_volume("music")
+		4: _set_volume("sound")
+		5: screen = "MENU"
 
 func _close_catalog() -> void:
 	screen = help_return
@@ -437,17 +496,22 @@ func _vol_name(v: int) -> String:
 
 func _pick_slot(slot: int) -> void:
 	selected_slot = slot
-	if not SaveMgr.get_slot_meta(slot).is_empty():
+	var meta := SaveMgr.get_slot_meta(slot)
+	if not meta.is_empty() and not meta.get("won", false): # a cleared run starts a new one in its slot
+		net.my_ranks = et.ranks.duplicate()
 		if net.load_solo(slot):
 			if world.players.has(net.my_pid): selected_class = str(world.players[net.my_pid]["cls"]) # retry keeps the class
 			screen = "PLAY"; pause_open = false; inv_open = false; map_open = false; talent_open = false; _last_hp = -1; _last_lv = -1; shake_t = 0.0
 			status_msg = "Loaded Slot %d" % slot
+			victory_hidden = false
 			return
-	screen = "CLASS"
+	screen = "MODE"
 
 func _start_with_class(cls: String) -> void:
 	selected_class = cls
 	inv_open = false; map_open = false; talent_open = false; _last_hp = -1; _last_lv = -1; shake_t = 0.0
+	victory_hidden = false
+	net.my_ranks = et.ranks.duplicate() # the host adds our Eternal Talents to the hero
 	if pending_mode == "JOIN":
 		var ip := join_ip if join_ip != "" else "127.0.0.1"
 		var f := FileAccess.open("user://last_ip.txt", FileAccess.WRITE)
@@ -458,10 +522,10 @@ func _start_with_class(cls: String) -> void:
 			screen = "JOIN"; join_error = "Could not connect to %s" % ip
 		return
 	if pending_mode == "HOST":
-		if net.host(Net.DEFAULT_PORT, randi() % 99999, cls) == OK:
+		if net.host(Net.DEFAULT_PORT, randi() % 99999, cls, run_mode) == OK:
 			screen = "PLAY"; pause_open = false; status_msg = "Host :7777 | AI :7778"
 	else:
-		net.start_solo(randi() % 99999, cls, selected_slot)
+		net.start_solo(randi() % 99999, cls, selected_slot, run_mode)
 		screen = "PLAY"; pause_open = false; status_msg = "Slot %d (%s)" % [selected_slot, cls]
 
 func _cam_offset() -> Vector2:
@@ -473,6 +537,12 @@ func _cam_offset() -> Vector2:
 	return Vector2(40, 44) + jitter
 
 func _draw() -> void:
+	_draw_frame()
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	if not (screen == "PLAY" and world.won and not victory_hidden): # the victory card already shows the prize
+		et.draw_toast(get_viewport_rect().size) # a Soul Ember shows up on any screen
+
+func _draw_frame() -> void:
 	_update_cursor()
 	var vs := get_viewport_rect().size
 	var font := ThemeDB.fallback_font
@@ -488,6 +558,10 @@ func _draw() -> void:
 			if b: b.started_ok()
 		return
 	if screen == "SLOTS": _draw_slots(vs, font); return
+	if screen == "MULTI": _draw_multi(vs); return
+	if screen == "MODE": _draw_mode(vs); return
+	if screen == "OPTIONS": _draw_options(vs); return
+	if screen == "ETERNAL": et.draw(vs); return
 	if screen == "CLASS": _draw_class_select(vs, font); return
 	if screen == "HELP": _draw_help(vs, font); return
 	if screen == "RANK": _draw_rank(vs, font); return
@@ -826,6 +900,10 @@ func _draw() -> void:
 				_sprite("skel", c + Vector2(cos(ba), sin(ba) * 0.6) * 22.0, 14.0, false, Color(1, 1, 1, 0.8))
 		if float(p.get("angel_t", 0.0)) > 0.0:
 			draw_arc(c - Vector2(0, 30), 9.0, PI, TAU, 12, Color(1.0, 0.9, 0.4, 0.9), 2.5)
+		if world.ev(p, "crown") > 0.0: # The Eternal, top of the Eternal Talents: a small gold crown
+			var cc := c - Vector2(0, 40 + sin(world.time_s * 2.0) * 1.5)
+			draw_colored_polygon(PackedVector2Array([cc + Vector2(-8, 4), cc + Vector2(-8, -3), cc + Vector2(-4, 0), cc + Vector2(0, -6), cc + Vector2(4, 0), cc + Vector2(8, -3), cc + Vector2(8, 4)]), Color(1.0, 0.8, 0.25))
+			draw_polyline(PackedVector2Array([cc + Vector2(-8, 4), cc + Vector2(-8, -3), cc + Vector2(-4, 0), cc + Vector2(0, -6), cc + Vector2(4, 0), cc + Vector2(8, -3), cc + Vector2(8, 4), cc + Vector2(-8, 4)]), Color(0.45, 0.25, 0.0), 1.2)
 		if float(p.get("guard_t", 0.0)) > 0.0:
 			draw_arc(c, 22.0, 0.0, TAU, 20, Color(1.0, 0.85, 0.35, 0.75), 3.0)
 		if float(p.get("chan_t", 0.0)) > 0.0: # channeling a strong spell: a glow that grows and a cast bar
@@ -882,6 +960,7 @@ func _draw() -> void:
 		_draw_dead(vs, font)
 	else:
 		dead_rank = -1
+		if world.won and not victory_hidden and not pause_open: _draw_victory(vs)
 	if pause_open and not (world.players.has(net.my_pid) and not world.players[net.my_pid]["alive"]): _draw_pause(vs, font)
 
 # The map is one small image, repainted only around the heroes: cheap even on giant floors
@@ -1496,7 +1575,8 @@ func _draw_objective(vs: Vector2, me: Dictionary) -> void:
 	var x0 := 264.0
 	var wd := minf(vs.x - 12.0 - minf(world.w, 60) * 3.0 - 10.0 - x0, 420.0)
 	_box(Rect2(x0, 8, wd, 44), Color(0.04, 0.05, 0.08, 0.80), UI_LINE, 8)
-	var title := "FLOOR %d   %s" % [world.floor_num, world.biome_name()]
+	var goal := world.shown_goal()
+	var title := ("FLOOR %d OF %d   %s" % [world.floor_num, goal, world.biome_name()]) if goal > 0 else ("FLOOR %d   %s" % [world.floor_num, world.biome_name()])
 	_t(Vector2(x0 + 8, 25), title, 13, UI_TEXT, wd - 16, 1)
 	var mw := 0.0
 	if world.mutator != "":
@@ -1516,7 +1596,9 @@ func _draw_objective(vs: Vector2, me: Dictionary) -> void:
 		_box(Rect2(x0 + wd - 170, 56, 170, 17), Color(0.15, 0.0, 0.02, 0.9), UI_RED, 8)
 		_t(Vector2(x0 + wd - 170, 69), rt, 11, UI_RED, 170, 1)
 	var obj := ""; var col := UI_DIM
-	if world.is_safe:
+	if world.won:
+		obj = "%s cleared! Be happy" % World.MODES[world.mode]["name"]; col = UI_GOLD
+	elif world.is_safe:
 		obj = "Sanctuary"; col = UI_GREEN
 	elif world.trial_active():
 		obj = "Trial wave %d/%d, %d left" % [world.trial["wave"], world.trial_waves(), int(world.trial.get("left", 0))]; col = UI_VIOLET
@@ -1536,7 +1618,7 @@ func _draw_objective(vs: Vector2, me: Dictionary) -> void:
 			var rd := Vector2(ru["x"] - float(me["x"]), ru["y"] - float(me["y"]))
 			if int(ru["st"]) < 2 and rd.length() < bl: bl = rd.length(); bd = rd
 		obj = "Light the runes %d/%d   %s %dm" % [world.runes.size() - left, world.runes.size(), _compass(bd), int(bl)]; col = UI_BLUE
-	if left == 0 and world.is_tile_explored(int(world.stairs.x), int(world.stairs.y)):
+	if left == 0 and not world.won and world.is_tile_explored(int(world.stairs.x), int(world.stairs.y)):
 		var dir := _compass(Vector2(world.stairs.x - float(me["x"]), world.stairs.y - float(me["y"])))
 		obj += "   Exit " + (dir if dir != "" else "here")
 	_t(Vector2(x0 + 8, 44), obj, 13, col, wd - 16, 1)
@@ -1614,7 +1696,7 @@ func _draw_action_bar(vs: Vector2, me: Dictionary) -> void:
 
 func _draw_shop(vs: Vector2, me: Dictionary) -> void:
 	var goods := [["Weapon", "+2 attack"], ["Vitality", "+6 life"], ["Armor", "+1 defense"], ["Boots", "sight" if world.spd_full(me) else "speed, sight"], ["Potion", "+1 potion"]]
-	var cnt := 6 if world.floor_num >= 100 else 5
+	var cnt := 6 if world.floor_num >= 100 and world.mode == "ENDLESS" else 5
 	if cnt == 6: goods.append(["ASCEND", "start over"])
 	var cw := 116.0
 	var x := vs.x * 0.5 - cnt * cw * 0.5 + 3.0; var y := vs.y - 150.0
@@ -1643,11 +1725,14 @@ func _draw_menu(vs: Vector2, _font: Font) -> void:
 	_box(r, UI_BG, UI_LINE, 10, 2)
 	var x := r.position.x
 	_t(Vector2(x, r.position.y + 54), "MICRO RPG", 40, UI_BLUE, 420, 1)
-	_t(Vector2(x, r.position.y + 78), "An endless dungeon. How deep can you go?", 13, UI_DIM, 420, 1)
-	var opts := [["Play Solo", "3 save slots"], ["Host Game", "up to 6 heroes"], ["Join Game", "type the host IP"], ["Item Catalog", "%d of %d found" % [cat.found.size(), cat.total()]], ["Ranking", "top 10"], ["Help", "controls"], ["VSync", "ON" if vsync_on else "OFF"], ["Graphics", _gfx_name()], ["Door key", OS.get_keycode_string(door_key)], ["Music", _vol_name(audio.music_vol)], ["Sounds", _vol_name(audio.sound_vol)]]
+	_t(Vector2(x, r.position.y + 78), "A dungeon with no bottom. How deep can you go?", 13, UI_DIM, 420, 1)
+	var emb := "%d Soul Ember%s" % [et.embers, "" if et.embers == 1 else "s"]
+	var opts := [["Singleplayer", "Trial, Hard, Endless", "1"], ["Multiplayer", "host or join by IP", "2"], ["Eternal Talents", emb, "T"], ["Item Catalog", "%d of %d found" % [cat.found.size(), cat.total()], "C"], ["Ranking", "top 10", "R"], ["Options", "video, sound, keys", "O"], ["Help", "controls", "H"], ["Quit", "close the game", "Q"]]
 	for i in opts.size():
-		_btn_text(Rect2(x + 30, r.position.y + 92 + i * 37, 360, 33), "-" if i == 10 else str((i + 1) % 10), opts[i][0], _menu_click.bind(i), i == menu_idx, UI_BLUE, opts[i][1])
-	_t(Vector2(x, r.end.y - 18), "Mouse, arrows + Enter or the number keys", 11, UI_DIM, 420, 1)
+		var col := UI_RED if i == 7 else (Color(1.0, 0.62, 0.25) if i == 2 else UI_BLUE)
+		_btn_text(Rect2(x + 30, r.position.y + 98 + i * 49 + (10 if i >= 2 else 0) + (10 if i == 7 else 0), 360, 42), opts[i][2], opts[i][0], _menu_click.bind(i), i == menu_idx, col, opts[i][1])
+	if et.embers > 0: et.ember_icon(Vector2(x + 236, r.position.y + 98 + 2 * 49 + 10 + 21), 7.0)
+	_t(Vector2(x, r.end.y - 18), "Mouse, arrows + Enter or the keys   |   ESC goes to Quit", 11, UI_DIM, 420, 1)
 	var vline := _version_text()
 	if upd.state == Updater.State.CURRENT and upd.note == "": vline += ", up to date"
 	_t(Vector2(0, vs.y - 10), vline, 11, UI_DIM, vs.x - 10, 2)
@@ -1708,6 +1793,100 @@ func _draw_update(vs: Vector2) -> void:
 		_t(Vector2(x, y + 10), "Update installed. Restarting MicroRPG.", 15, UI_GREEN, w)
 	_t(Vector2(0, vs.y - 10), _version_text(), 11, UI_DIM, vs.x - 10, 2)
 
+func _draw_multi(vs: Vector2) -> void:
+	_menu_back(vs)
+	var r := Rect2(vs * 0.5 - Vector2(230, 150), Vector2(460, 300))
+	_panel(r, "MULTIPLAYER")
+	var x := r.position.x + 26; var w := r.size.x - 52
+	_btn_text(Rect2(x, r.position.y + 56, w, 56), "1", "Host a game", _multi.bind("HOST"), false, UI_GREEN, "up to 6 heroes")
+	_btn_text(Rect2(x, r.position.y + 124, w, 56), "2", "Join by IP", _multi.bind("JOIN"), false, UI_BLUE, "LAN, ZeroTier, Radmin")
+	_btn_text(Rect2(x, r.position.y + 204, w, 40), "ESC", "Back", func(): screen = "MENU", false, UI_RED)
+	_t(Vector2(r.position.x, r.end.y - 16), "The host picks the mode. Each hero brings their own Eternal Talents", 12, UI_DIM, 460, 1)
+
+const MODE_INFO := {
+	"TRIAL": ["Floors 1 to 50", "Reach floor 50 and the run is won. Rarely (3%) Hell opens past 50 and you must cross floors 51 to 59 to finish.", "Clear it: 1 Soul Ember", ""],
+	"HARD": ["Floors 1 to 100", "Half of the deep stretches turn into Hell, from floor 51 on. Bosses of the abyss, brutal demons, the richest loot.", "Clear it: 3 Soul Embers", "Recommended: do not go alone"],
+	"ENDLESS": ["No last floor", "The dungeon never ends. Hell can open deep down (3%). From floor 100 you may ascend and start over stronger.", "Climb the ranking forever", "Recommended: do not go alone"],
+}
+func _draw_mode(vs: Vector2) -> void:
+	_menu_back(vs)
+	var r := Rect2(vs * 0.5 - Vector2(380, 230), Vector2(760, 460))
+	_panel(r, "CHOOSE THE MODE" + ("" if pending_mode == "SOLO" else "  (you host)"))
+	var keys := ["TRIAL", "HARD", "ENDLESS"]
+	var cols := [UI_GREEN, UI_RED, UI_VIOLET]
+	var cw := 234.0
+	var mp := get_local_mouse_position()
+	for i in 3:
+		var k: String = keys[i]
+		var info: Array = MODE_INFO[k]
+		var b := Rect2(r.position.x + 20 + i * (cw + 9), r.position.y + 52, cw, 334)
+		var col: Color = cols[i]
+		var hot := b.has_point(mp)
+		_btn(b, _pick_mode.bind(k), hot, col)
+		_key(b.position + Vector2(12, 12), str(i + 1))
+		_t(b.position + Vector2(0, 50), World.MODES[k]["name"].to_upper(), 26, col, cw, 1)
+		_t(b.position + Vector2(0, 74), info[0], 14, UI_TEXT, cw, 1)
+		draw_line(b.position + Vector2(24, 90), b.position + Vector2(cw - 24, 90), col.darkened(0.4), 1.0)
+		draw_multiline_string(ThemeDB.fallback_font, b.position + Vector2(16, 116), info[1], HORIZONTAL_ALIGNMENT_LEFT, cw - 32, 13, 7, UI_TEXT)
+		_box(Rect2(b.position + Vector2(14, 246), Vector2(cw - 28, 30)), Color(0.12, 0.07, 0.03, 0.8), Color(1.0, 0.62, 0.25), 6)
+		if k != "ENDLESS": et.ember_icon(b.position + Vector2(30, 261), 6.0)
+		_t(b.position + Vector2(14, 266), info[2], 13, Color(1.0, 0.78, 0.4), cw - 28, 1)
+		if info[3] != "":
+			_t(b.position + Vector2(0, 302), info[3], 12, UI_GOLD, cw, 1)
+			_t(b.position + Vector2(0, 320), "bring a tank and a healer", 11, UI_DIM, cw, 1)
+		else:
+			_t(b.position + Vector2(0, 310), "good for a first run", 12, UI_GREEN, cw, 1)
+	_t(Vector2(r.position.x, r.end.y - 40), "Bosses on floors ending in 9 may drop a Soul Ember (1%, very rare)", 12, Color(1.0, 0.72, 0.3), 760, 1)
+	_t(Vector2(r.position.x, r.end.y - 16), "Keys 1 to 3 or click   |   ESC back", 12, UI_DIM, 760, 1)
+
+func _draw_options(vs: Vector2) -> void:
+	_menu_back(vs)
+	var r := Rect2(vs * 0.5 - Vector2(210, 200), Vector2(420, 400))
+	_panel(r, "OPTIONS")
+	var opts := [["VSync", "ON" if vsync_on else "OFF"], ["Graphics", _gfx_name()], ["Door key", OS.get_keycode_string(door_key)], ["Music", _vol_name(audio.music_vol)], ["Sounds", _vol_name(audio.sound_vol)], ["Back", ""]]
+	for i in opts.size():
+		var cb := func(): opt_idx = i; _option(i)
+		_btn_text(Rect2(r.position.x + 30, r.position.y + 56 + i * 48 + (12 if i == 5 else 0), 360, 40), "ESC" if i == 5 else str(i + 1), opts[i][0], cb, i == opt_idx, UI_RED if i == 5 else UI_BLUE, opts[i][1])
+	_t(Vector2(r.position.x, r.end.y - 16), "Enter changes, left and right set the volume", 12, UI_DIM, 420, 1)
+
+func _victory_act(a: String) -> void:
+	match a:
+		"talents": _pause_act("menu"); et.open()
+		"menu": _pause_act("menu")
+		"quit": _pause_act("quit")
+		"stay": victory_hidden = true
+	queue_redraw()
+
+func _draw_victory(vs: Vector2) -> void:
+	et.toast = {} # the card shows the prize, no second notice behind it
+	draw_rect(Rect2(Vector2.ZERO, vs), Color(0.02, 0.03, 0.06, 0.6))
+	var t := Time.get_ticks_msec() / 1000.0
+	var r := Rect2(vs * 0.5 - Vector2(250, 190), Vector2(500, 380))
+	var gold := Color(1.0, 0.82, 0.35)
+	_glow(r.get_center(), 260.0, Color(1.0, 0.7, 0.25, 0.10 + sin(t * 2.0) * 0.03))
+	_box(r, UI_BG, gold, 12, 3)
+	var x := r.position.x; var y := r.position.y
+	var hard := world.mode == "HARD"
+	_t(Vector2(x, y + 50), "HARD CONQUERED" if hard else "TRIAL COMPLETE", 32, gold, 500, 1)
+	_t(Vector2(x, y + 82), "You did it. Be happy!", 18, UI_GREEN, 500, 1)
+	var line := "Floors 1 to %d, all of them" % world.floor_num
+	if world.is_hell(51): line = "Floors 1 to %d, through the fire of Hell" % world.floor_num
+	_t(Vector2(x, y + 110), line, 14, UI_TEXT, 500, 1)
+	if world.players.has(net.my_pid):
+		var me: Dictionary = world.players[net.my_pid]
+		_t(Vector2(x, y + 134), "%s LV %d   |   %s kills   |   %d bosses   |   %s G" % [me["cls"], int(me["lv"]), _short(int(me.get("kills", 0))), int(me.get("boss_kills", 0)), _short(int(me["gold"]))], 13, UI_DIM, 500, 1)
+	var pay: int = World.MODE_PAY.get(world.mode, 0)
+	var pr := Rect2(x + 60, y + 158, 380, 64)
+	_box(pr, Color(0.14, 0.07, 0.02, 0.9), Color(1.0, 0.62, 0.25), 8, 2)
+	et.ember_icon(pr.position + Vector2(36, 32), 14.0 + sin(t * 4.0) * 1.5)
+	_t(pr.position + Vector2(66, 28), "+%d SOUL EMBER%s" % [pay, "S" if pay > 1 else ""], 20, Color(1.0, 0.72, 0.3))
+	_t(pr.position + Vector2(66, 50), "You have %d now. Spend them in Eternal Talents" % et.embers, 11, Color(1.0, 0.9, 0.75), 306)
+	_btn_text(Rect2(x + 24, y + 238, 452, 38), "T", "Eternal Talents", _victory_act.bind("talents"), true, Color(1.0, 0.62, 0.25))
+	_btn_text(Rect2(x + 24, y + 284, 222, 38), "M", "Main menu", _victory_act.bind("menu"), false, UI_BLUE)
+	_btn_text(Rect2(x + 254, y + 284, 222, 38), "Q", "Quit game", _victory_act.bind("quit"), false, UI_RED)
+	_t(Vector2(x, r.end.y - 18), "ESC stays to look around   |   the save keeps this victory", 11, UI_DIM, 500, 1)
+	queue_redraw()
+
 func _draw_slots(vs: Vector2, _font: Font) -> void:
 	_menu_back(vs)
 	var r := Rect2(vs * 0.5 - Vector2(230, 160), Vector2(460, 320))
@@ -1721,9 +1900,14 @@ func _draw_slots(vs: Vector2, _font: Font) -> void:
 			_t(b.position + Vector2(58, 37), "New adventure", 16, UI_DIM)
 		else:
 			_t(b.position + Vector2(58, 28), "%s   LV %d" % [meta["cls"], int(meta["lv"])], 16, CLS_COL.get(meta["cls"], UI_TEXT))
-			_t(b.position + Vector2(58, 49), "Floor %d, %s" % [int(meta["floor"]), meta["biome"]], 13, UI_TEXT)
+			var mname: String = World.MODES.get(meta.get("mode", "ENDLESS"), World.MODES["ENDLESS"])["name"]
+			if meta.get("won", false):
+				_t(b.position + Vector2(58, 49), "%s CLEARED, floor %d   (pick it for a new run)" % [mname, int(meta["floor"])], 13, UI_GOLD)
+			else:
+				var goal := int(meta.get("goal", 0))
+				_t(b.position + Vector2(58, 49), "%s, floor %d%s, %s" % [mname, int(meta["floor"]), (" of %d" % goal) if goal > 0 else "", meta["biome"]], 13, UI_TEXT)
 			_t(b.position + Vector2(0, 28), "%s G" % _short(int(meta["gold"])), 14, UI_GOLD, 404, 2)
-	_t(Vector2(r.position.x, r.end.y - 18), "Shift + 1, 2, 3 deletes a save   |   ESC back", 12, UI_DIM, 460, 1)
+	_t(Vector2(r.position.x, r.end.y - 18), "An empty slot asks for the mode   |   Shift + 1, 2, 3 deletes   |   ESC back", 12, UI_DIM, 460, 1)
 
 func _draw_class_select(vs: Vector2, _font: Font) -> void:
 	_menu_back(vs)
@@ -1771,9 +1955,9 @@ func _draw_help(vs: Vector2, _font: Font) -> void:
 		var p := r.position + Vector2(28 + (i % 2) * 310, 60 + int(i / 2) * 28)
 		_key(p, keys[i][0], 56)
 		_t(p + Vector2(68, 14), keys[i][1], 13)
-	var y := r.position.y + 274
-	for l in [["Kill enough enemies to open the stairs. The deeper the floor, the bigger the map.", UI_TEXT], ["Floors get larger forever. Cracked walls hide vaults, hit them.", UI_TEXT], ["A boss waits on floors that end in 5 or 9. Every 10 there is a sanctuary with a shop.", UI_GREEN], ["Below floor 25, wake the runes and slay their wardens to open the stairs.", UI_BLUE], ["Violet altars start a trial: the deeper, the more waves and prizes.", UI_VIOLET], ["A fallen ally rises if you stand next to them for 2.5 seconds.", UI_GREEN], ["Below floor 30 the Reaper comes for the slow. Below 40, portals link far rooms.", UI_VIOLET], ["In the deep, potions and life steal fade. Bring a tank and a healer.", UI_RED], ["Deep bosses: tanks block the CRUSH beam, healers cure DOOM, all share the gold circle.", UI_RED], ["Gear is rare. From Legendary up it has a power, see the item catalog.", UI_GOLD], ["Solo games save by themselves on every new floor. Credits are in AUDIO_CREDITS.md.", UI_DIM]]:
-		_t(Vector2(r.position.x + 28, y), l[0], 13, l[1]); y += 22
+	var y := r.position.y + 270
+	for l in [["Trial ends at floor 50, Hard at 100, Endless never. Cleared runs pay Soul Embers.", Color(1.0, 0.72, 0.3)], ["Kill enough enemies to open the stairs. The deeper the floor, the bigger the map.", UI_TEXT], ["Floors get larger forever. Cracked walls hide vaults, hit them.", UI_TEXT], ["A boss waits on floors that end in 5 or 9. Every 10 there is a sanctuary with a shop.", UI_GREEN], ["Below floor 25, wake the runes and slay their wardens to open the stairs.", UI_BLUE], ["Violet altars start a trial: the deeper, the more waves and prizes.", UI_VIOLET], ["A fallen ally rises if you stand next to them for 2.5 seconds.", UI_GREEN], ["Below floor 30 the Reaper comes for the slow. Below 40, portals link far rooms.", UI_VIOLET], ["In the deep, potions and life steal fade. Bring a tank and a healer.", UI_RED], ["Deep bosses: tanks block the CRUSH beam, healers cure DOOM, all share the gold circle.", UI_RED], ["Gear is rare. From Legendary up it has a power, see the item catalog.", UI_GOLD], ["Solo games save by themselves on every new floor. Credits are in AUDIO_CREDITS.md.", UI_DIM]]:
+		_t(Vector2(r.position.x + 28, y), l[0], 13, l[1]); y += 21
 	_t(Vector2(r.position.x, r.end.y - 16), "ESC, H or Enter to go back", 12, UI_DIM, 660, 1)
 
 func _pause_act(a: String) -> void:
@@ -1791,11 +1975,13 @@ func _pause_act(a: String) -> void:
 		"restart":
 			if net.is_offline():
 				pause_open = false
-				net.start_solo(randi() % 99999, selected_class, net.active_slot)
+				_retry()
 				status_msg = "Slot %d (New Run)" % net.active_slot
 		"menu":
 			upd.check_if_stale()
 			net.stop_session(); screen = "MENU"; pause_open = false; inv_open = false; map_open = false; talent_open = false; _last_hp = -1; _last_lv = -1; shake_t = 0.0
+		"quit": # solo runs are saved by stop_session, then the window closes
+			net.stop_session(); get_tree().quit()
 
 func _draw_pause(vs: Vector2, _font: Font) -> void:
 	var opts := [["ESC", "Resume", "resume", ""], ["H", "Help", "help", ""], ["C", "Item catalog", "catalog", "%d of %d" % [cat.found.size(), cat.total()]], ["V", "VSync", "vsync", "ON" if vsync_on else "OFF"], ["G", "Graphics", "gfx", _gfx_name()], ["N", "Music", "music", _vol_name(audio.music_vol)], ["B", "Sounds", "sound", _vol_name(audio.sound_vol)]]
@@ -1803,14 +1989,20 @@ func _draw_pause(vs: Vector2, _font: Font) -> void:
 		opts.append(["S", "Save", "save", status_msg if status_msg.begins_with("Saved") else "slot %d" % net.active_slot])
 		opts.append(["R", "New run", "restart", "same class"])
 	opts.append(["M", "Main menu", "menu", ""])
-	var h := 70.0 + opts.size() * 46.0
+	opts.append(["Q", "Quit game", "quit", "saves first" if net.is_offline() else ""])
+	var step := minf(46.0, (vs.y - 90.0) / opts.size())
+	var h := 64.0 + opts.size() * step
 	var r := Rect2(vs * 0.5 - Vector2(170, h * 0.5), Vector2(340, h))
 	_panel(r, "PAUSED" if net.is_offline() else "MENU (the game goes on)", UI_GOLD, 0.6)
 	for i in opts.size():
-		_btn_text(Rect2(r.position.x + 20, r.position.y + 50 + i * 46, 300, 40), opts[i][0], opts[i][1], _pause_act.bind(opts[i][2]), false, UI_RED if opts[i][2] in ["menu", "restart"] else UI_BLUE, opts[i][3])
+		_btn_text(Rect2(r.position.x + 20, r.position.y + 48 + i * step, 300, step - 5.0), opts[i][0], opts[i][1], _pause_act.bind(opts[i][2]), false, UI_RED if opts[i][2] in ["menu", "restart", "quit"] else UI_BLUE, opts[i][3])
 
 func _retry() -> void:
-	if net.is_offline(): net.start_solo(randi() % 99999, selected_class, net.active_slot)
+	if not net.is_offline(): return
+	net.my_ranks = et.ranks.duplicate()
+	var m := world.mode if world.mode in World.MODES else run_mode
+	victory_hidden = false
+	net.start_solo(randi() % 99999, selected_class, net.active_slot, m)
 
 func _draw_dead(vs: Vector2, _font: Font) -> void:
 	var me: Dictionary = world.players[net.my_pid]
@@ -1823,8 +2015,9 @@ func _draw_dead(vs: Vector2, _font: Font) -> void:
 	_t(Vector2(x, y + 98), "%s LV %d   |   best floor %d" % [me["cls"], int(me["lv"]), int(me.get("best_fl", world.floor_num))], 13, UI_DIM, 380, 1)
 	if dead_rank > 0: _t(Vector2(x, y + 122), "Number %d of the Top 10!" % dead_rank, 14, UI_GOLD, 380, 1)
 	if net.is_offline():
-		_btn_text(Rect2(x + 20, y + 172, 165, 40), "R", "Try again", _retry, false, UI_GREEN)
-		_btn_text(Rect2(x + 195, y + 172, 165, 40), "M", "Menu", _pause_act.bind("menu"), false, UI_RED)
+		_btn_text(Rect2(x + 20, y + 172, 110, 40), "R", "Again", _retry, false, UI_GREEN)
+		_btn_text(Rect2(x + 135, y + 172, 110, 40), "M", "Menu", _pause_act.bind("menu"), false, UI_BLUE)
+		_btn_text(Rect2(x + 250, y + 172, 110, 40), "Q", "Quit", _pause_act.bind("quit"), false, UI_RED)
 	else:
 		_bar(Rect2(x + 40, y + 160, 300, 14), float(me.get("rev_t", 0.0)) / 2.5, UI_GREEN)
 		_t(Vector2(x, y + 196), "An ally next to you for 2.5 s brings you back", 13, UI_GOLD, 380, 1)
@@ -2045,6 +2238,9 @@ func _draw_floor_banner(vs: Vector2, font: Font) -> void:
 	if world.mutator != "" and not world.is_hell_end(world.floor_num):
 		sub = "%s: %s" % [world.mutator.to_upper(), World.MUTATORS[world.mutator]]
 		tcol = Color(1.0, 0.75, 0.3, a)
+	if world.mode == "TRIAL" and world.floor_num == 50 and world.goal_floor() > 50:
+		sub = "This is not the end. The gate of Hell opened below you"; tcol = Color(1.0, 0.28, 0.12, a)
+	if world.won: sub = "%s complete. Be happy!" % World.MODES[world.mode]["name"]; tcol = Color(1.0, 0.85, 0.35, a)
 	var y := vs.y * 0.32
 	draw_rect(Rect2(Vector2(0, y - 34), Vector2(vs.x, 62 if sub != "" else 44)), Color(0, 0, 0, 0.55 * a))
 	draw_string_outline(font, Vector2(0, y), title, HORIZONTAL_ALIGNMENT_CENTER, vs.x, 24, 5, Color(0, 0, 0, a))

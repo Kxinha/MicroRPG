@@ -8,7 +8,7 @@ static func slot_path(slot: int, base_dir: String = "user://") -> String:
 
 static func save_slot(slot: int, world: World, my_pid: String = "1", base_dir: String = "user://") -> bool:
 	var data := world.to_dict()
-	var meta := {"slot": slot, "floor": world.floor_num, "biome": world.biome_name(), "lv": 1, "cls": "Warrior", "gold": 0}
+	var meta := {"slot": slot, "floor": world.floor_num, "biome": world.biome_name(), "lv": 1, "cls": "Warrior", "gold": 0, "mode": world.mode, "won": world.won, "goal": world.shown_goal()}
 	if world.players.has(my_pid):
 		var p: Dictionary = world.players[my_pid]
 		meta["lv"] = p.get("lv", 1)

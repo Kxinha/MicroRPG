@@ -57,6 +57,8 @@ func _init() -> void:
 	test_deep()
 	test_boss_floors()
 	test_boss_strength()
+	test_modes()
+	test_eternal()
 	test_mouse_aim()
 	test_fury()
 	test_passives()
@@ -1509,3 +1511,115 @@ func test_boss_strength() -> void:
 			print("  F%d %s | plain %d, top %d, boss %d (x%.1f) | attack plain %d, boss %d (x%.1f) %s" % [fl, "HELL" if hell else "", hps[hps.size() / 2], top, boss["max_hp"], float(boss["max_hp"]) / hps[hps.size() / 2], atks[atks.size() / 2], boss["atk"], float(boss["atk"]) / atks[atks.size() / 2], boss["name"]])
 			if top * 2 > int(boss["max_hp"]) + 2 or int(boss["atk"]) <= atks[atks.size() / 2]: bad.append(fl)
 	_assert(bad.is_empty(), "A boss has at least twice the life of anything else on its floor %s" % [bad])
+
+func test_modes() -> void:
+	var w := World.new(); w.init_game(1, "TRIAL")
+	var hard_hell := 0; var trial_hell := 0
+	for sd in 400:
+		w.map_seed = sd; w.mode = "TRIAL"
+		if w.is_hell(51): trial_hell += 1
+		_assert_quiet(not w.is_hell(61) and not w.is_hell(75), "a Trial has no Hell past 59")
+		_assert_quiet(w.goal_floor() == (60 if w.is_hell(51) else 50), "Trial ends at 50, at 60 after its Hell")
+		w.mode = "HARD"
+		for fl in [51, 61, 71, 81, 91]: if w.is_hell(fl): hard_hell += 1
+		_assert_quiet(w.goal_floor() == 100, "Hard ends at 100")
+	_assert(trial_hell > 3 and trial_hell < 26, "Trial Hell is rare (%d of 400)" % trial_hell)
+	_assert(hard_hell > 800 and hard_hell < 1200, "Hard turns half of its deep stretches into Hell (%d of 2000)" % hard_hell)
+	w.mode = "ENDLESS"
+	_assert(w.goal_floor() == 0 and w.shown_goal() == 0, "Endless never ends")
+	# Reaching the goal floor wins the run and pays every hero
+	w = World.new(); w.init_game(3, "TRIAL"); w.add_player("1", "A", "Warrior"); w.add_player("2", "B", "Cleric")
+	while w.is_hell(51): w.map_seed += 1
+	_assert(w.shown_goal() == 50, "The HUD shows floor 50 as the goal")
+	w.floor_num = 49; w.gen_floor(); w.ember_out.clear()
+	var p: Dictionary = w.players["1"]
+	w.enemies.clear(); w.trial = {}; w.runes.clear()
+	p["x"] = w.stairs.x; p["y"] = w.stairs.y
+	w.tick(0.05)
+	_assert(w.floor_num == 50 and w.won, "Floor 50 completes the Trial (floor %d)" % w.floor_num)
+	_assert(w.ember_out.size() == 2 and int(w.ember_out[0][1]) == 1 and str(w.ember_out[0][3]) == "trial", "Every hero earns 1 Soul Ember %s" % str(w.ember_out))
+	_assert(not w.stairs_unlocked(), "No stairs past the goal")
+	_assert(not w.ascend_player("1"), "Only Endless runs ascend")
+	var v := World.new(); v.from_dict(JSON.parse_string(JSON.stringify(w.to_dict())))
+	_assert(v.mode == "TRIAL" and v.won, "Mode and victory survive saves")
+	var old := w.to_dict(); old.erase("mode"); old.erase("won")
+	v = World.new(); v.from_dict(JSON.parse_string(JSON.stringify(old)))
+	_assert(v.mode == "ENDLESS" and not v.won, "Old saves are Endless runs")
+	# Hard pays 3
+	w = World.new(); w.init_game(5, "HARD"); w.add_player("1", "A", "Warrior")
+	w.floor_num = 99; w.gen_floor(); w.ember_out.clear(); w.enemies.clear(); w.trial = {}; w.runes.clear()
+	w.players["1"]["x"] = w.stairs.x; w.players["1"]["y"] = w.stairs.y
+	w.tick(0.05)
+	_assert(w.won and w.ember_out.size() == 1 and int(w.ember_out[0][1]) == 3, "Hard on floor 100 pays 3 Soul Embers")
+	# The boss of an x9 floor may drop a Soul Ember
+	w = World.new(); w.init_game(7, "ENDLESS"); w.add_player("1", "A", "Warrior")
+	w.floor_num = 19; w.gen_floor(); w.ember_out.clear()
+	var bi := -1
+	for i in w.enemies.size(): if w.enemies[i]["k"] == "B": bi = i
+	w.players["1"]["et"] = {"ember": 1000000.0} # so the 1% always hits
+	w._award_enemy_kill(w.players["1"], w.enemies[bi])
+	_assert(w.ember_out.size() == 1 and str(w.ember_out[0][3]) == "boss", "A boss of floor 19 can give a Soul Ember")
+	w.floor_num = 15; w.gen_floor(); w.ember_out.clear()
+	for i in w.enemies.size(): if w.enemies[i]["k"] == "B": bi = i
+	w._award_enemy_kill(w.players["1"], w.enemies[bi])
+	_assert(w.ember_out.is_empty(), "Bosses of x5 floors never do")
+	var hits := 0
+	for _k in 20000: if randf() < World.EMBER_CHANCE: hits += 1
+	_assert(hits > 120 and hits < 290, "1 in 100 is really rare (%d of 20000)" % hits)
+
+func test_eternal() -> void:
+	var E := load("res://eternal.gd")
+	var ns: Array = E.nodes()
+	_assert(ns.size() >= 85, "The Eternal tree is huge (%d nodes)" % ns.size())
+	var total: int = E.full_cost()
+	_assert(total > 1200 and total < 2000, "Mastering it costs %d Soul Embers: years of play" % total)
+	var ids := {}
+	for d in ns:
+		_assert_quiet(not ids.has(d["id"]), "node ids are unique")
+		ids[d["id"]] = true
+		for r in d["req"] + d["need"]: _assert_quiet(not E.node(r).is_empty(), "every link points to a node (%s)" % r)
+		for k in d["fx"].keys(): _assert_quiet(E.FX.has(k), "every bonus has a text (%s)" % k)
+	# Ranks from a file are cleaned: no unknown nodes, no extra ranks, one keystone per pair
+	var c: Dictionary = E.clean({"root": 5, "nope": 3, "0kA": 1, "0kB": 1, "0a": -2})
+	_assert(c.get("root", 0) == 1 and not c.has("nope") and not c.has("0a") and (c.has("0kA") != c.has("0kB")), "Bad ranks are cleaned %s" % str(c))
+	var all := {}
+	for d in ns: all[d["id"]] = int(d["max"])
+	var fx: Dictionary = E.bonuses_of(all)
+	for k in E.CAPS.keys(): _assert_quiet(float(fx.get(k, 0.0)) <= float(E.CAPS[k]), "%s stays under its cap" % k)
+	_assert(fx.get("crown", 0.0) == 1.0 and fx.get("dmg", 0.0) > 50.0, "The whole tree is strong (%d%% damage) and wears the crown" % int(fx.get("dmg", 0.0)))
+	# A profile spends embers through the gates
+	var prof = E.new(Node2D.new(), "user://eternal_test.json") # never the real tree of this PC
+	prof.embers = 0; prof.ranks = {}
+	_assert(prof.why_not("root").contains("Soul Ember"), "No embers, no talent")
+	prof.embers = 3
+	_assert(prof.learn("root") and prof.embers == 2, "The root costs 1")
+	_assert(prof.why_not("0b").begins_with("Tier") or prof.why_not("0b").begins_with("Learn"), "Tiers open in order")
+	_assert(prof.learn("0a") and prof.learn("0a"), "Rank by rank")
+	_assert(not prof.learn("0a"), "Out of embers")
+	prof.embers = 1000
+	_assert(prof.why_not("0kA") != "", "Keystones wait for their tier")
+	prof.reset()
+	_assert(prof.embers == 1003 and prof.ranks.is_empty(), "Reset gives every ember back")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://eternal_test.json"))
+	for k in E.FX.keys(): _assert_quiet(E.SHORT.has(k), "every bonus has a short text (%s)" % k)
+	# The host turns the tree into stats
+	var w := World.new(); w.init_game(1); w.add_player("1", "A", "Warrior")
+	var p: Dictionary = w.players["1"]
+	var hp0 := int(p["max_hp"]); var pot0 := int(p["pot"]); var def0 := int(p["def"])
+	w.set_eternal(p, {"hp": 10, "def": 2, "pot": 1, "crit": 5}, true)
+	_assert(int(p["max_hp"]) == hp0 + 10 and int(p["def"]) == def0 + 2 and int(p["pot"]) == pot0 + 1, "Life, defense and potions come with the tree")
+	w.set_eternal(p, {"hp": 25, "def": 2, "pot": 1, "crit": 5}, false)
+	_assert(int(p["max_hp"]) == hp0 + 25 and int(p["pot"]) == pot0 + 1, "A loaded save takes the new tree only once")
+	w.set_eternal(p, {}, false)
+	_assert(int(p["max_hp"]) == hp0 and int(p["def"]) == def0 and is_equal_approx(float(p["crit"]), float(World.CLASSES["Warrior"]["crit"])), "A reset tree leaves the hero as before")
+	p["et"] = {"dodge": 100.0}; p["invuln"] = 0.0
+	var hp1 := int(p["hp"])
+	w._damage_player(p, 50, "test")
+	_assert(int(p["hp"]) == hp1, "Dodge can avoid a blow")
+	p["et"] = {"dr": 40.0}; p["invuln"] = 0.0; p["max_hp"] = 500
+	p["hp"] = p["max_hp"]; hp1 = int(p["hp"])
+	w._damage_player(p, 80, "test")
+	var lost := hp1 - int(p["hp"])
+	p["et"] = {}; p["hp"] = p["max_hp"]; p["invuln"] = 0.0
+	w._damage_player(p, 80, "test")
+	_assert(lost < hp1 - int(p["hp"]), "Less damage taken (%d against %d)" % [lost, hp1 - int(p["hp"])])

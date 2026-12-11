@@ -180,9 +180,9 @@ static func power_text(kind: String, tier: int) -> String:
 	return "" if v == 0 else str(POWERS[kind][1]) % v
 
 # Chance of each rarity once something drops there. They add up to 1.
-static func odds(source: String, fl: int, cursed := false, hell := false) -> Array[float]:
+static func odds(source: String, fl: int, cursed := false, hell := false, extra := 1.0) -> Array[float]:
 	var s: Dictionary = SOURCES[source]
-	var luck := float(s["luck"]) * (1.0 + 0.5 * minf(fl, 100.0) / 100.0) * (1.25 if cursed else 1.0) * (HELL_LUCK if hell else 1.0)
+	var luck := float(s["luck"]) * (1.0 + 0.5 * minf(fl, 100.0) / 100.0) * (1.25 if cursed else 1.0) * (HELL_LUCK if hell else 1.0) * extra
 	var out: Array[float] = []
 	var total := 0.0
 	for i in RARITIES.size():

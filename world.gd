@@ -57,7 +57,7 @@ func _gain_fury(p: Dictionary, secs: float, n: int, crit: bool) -> void:
 	p["fury_t"] = FURY_REST
 	var was_full := fury_full(p)
 	var g := FURY_HIT * secs * (1.0 + 0.25 * mini(4, n - 1)) * (1.5 if crit else 1.0)
-	g *= 1.0 + minf(100.0, gear_stat(p, "mana")) / 100.0 + 0.03 * int(p.get("t_arc", 0))
+	g *= 1.0 + minf(100.0, gear_stat(p, "mana")) / 100.0 + 0.03 * int(p.get("t_arc", 0)) + ev(p, "mana") / 100.0
 	p["mp"] = minf(FURY_MAX, float(p["mp"]) + g)
 	if fury_full(p) and not was_full: _spawn_float(p["x"], p["y"] - 0.8, "FURY FULL!", "crit")
 const ROLES := {"Warrior": "TANK", "Paladin": "TANK", "Cleric": "HEALER", "Shaman": "SUPPORT"} # others: DAMAGE
@@ -183,6 +183,7 @@ const HELL_HP := 1.6  ## life, attack, gold and experience of Hell against a nor
 const HELL_ATK := 1.9
 const HELL_PAY := 2.0
 const ARCHDEMON := 11 ## the lord at the end of Hell, much stronger than any other boss
+const EMBER_CHANCE := 0.01 ## Soul Ember from a boss of a floor ending in 9 (eternal.gd has the tree)
 
 var rng := RandomNumberGenerator.new()
 var map_seed := 1337
@@ -246,8 +247,22 @@ var reaper: Dictionary = {} # {left, on, x, y, cd}
 const REAPER_FLOOR := 30
 var trial: Dictionary = {} # Trial Altar: {x,y,wave,chg}; wave 0 = waiting, 1..trial_waves() = fighting, left = enemies of the wave
 
-func init_game(seed_val: int = 1337) -> void:
+## Ways to play, picked when a run starts. TRIAL ends on floor 50 (60 when its rare Hell of 51 to 59 shows up),
+## HARD ends on floor 100 and half of its stretches past 50 are Hell, ENDLESS never ends.
+const MODES := {
+	"TRIAL": {"name": "Trial", "goal": 50, "hell": HELL_CHANCE},
+	"HARD": {"name": "Hard", "goal": 100, "hell": 0.5},
+	"ENDLESS": {"name": "Endless", "goal": 0, "hell": HELL_CHANCE}
+}
+const MODE_PAY := {"TRIAL": 1, "HARD": 3} # Soul Embers for clearing the mode, every hero gets them
+var mode := "ENDLESS"
+var won := false # the goal floor of the mode was reached: the run is complete
+var ember_out: Array = [] # Soul Embers earned this tick, [pid, n, why, kind]; Net hands them out
+
+func init_game(seed_val: int = 1337, run_mode := "ENDLESS") -> void:
 	net_left = -1
+	mode = run_mode if MODES.has(run_mode) else "ENDLESS"
+	won = false; ember_out.clear()
 	map_seed = seed_val
 	floor_num = 1
 	time_s = 0.0
@@ -272,11 +287,34 @@ func biome_idx() -> int:
 
 ## Past floor 50, any stretch of nine floors between two sanctuaries may be Hell, by luck.
 ## Comes from the seed of the run, so it is the same for every hero of the party and in saves.
+## A Trial only has the stretch 51 to 59; Hard rolls a coin for each of its five.
 func is_hell(fl: int) -> bool:
 	if fl < HELL_FROM or is_safe_floor(fl): return false
+	if mode == "TRIAL" and fl > 59: return false
 	var lr := RandomNumberGenerator.new()
 	lr.seed = map_seed * 131 + int((fl - 1) / 10) * 7919
-	return lr.randf() < HELL_CHANCE
+	return lr.randf() < float(MODES[mode]["hell"])
+
+## The floor that completes the run, 0 for Endless. A Trial that drew Hell ends on 60, past it.
+func goal_floor() -> int:
+	var g := int(MODES[mode]["goal"])
+	if mode == "TRIAL" and is_hell(51): g = 60
+	return g
+
+## What the HUD tells: a Trial keeps its Hell a secret until floor 50
+func shown_goal() -> int:
+	if mode == "TRIAL" and floor_num < 50: return 50
+	return goal_floor()
+
+func _win_run() -> void:
+	won = true
+	var pay: int = MODE_PAY.get(mode, 0)
+	for pid in players.keys():
+		var p: Dictionary = players[pid]
+		p["alive"] = true; p["hp"] = maxi(1, int(p["hp"]))
+		ember_out.append([pid, pay, "%s complete, floors 1 to %d" % [MODES[mode]["name"], floor_num], mode.to_lower()])
+		_spawn_float(p["x"], p["y"] - 0.8, "%s COMPLETE!" % str(MODES[mode]["name"]).to_upper(), "crit")
+	log_line = "%s COMPLETE! Every hero earned %d Soul Ember%s" % [str(MODES[mode]["name"]).to_upper(), pay, "s" if pay > 1 else ""]
 
 ## The last floor of a Hell stretch, where the Archdemon waits
 func is_hell_end(fl: int) -> bool:
@@ -309,12 +347,31 @@ func weapon_type(p: Dictionary) -> String:
 	return CLASS_WEAPONS.get(p.get("cls", "Warrior"), ["Sword"])[0]
 
 func gear_mod(p: Dictionary, key: String) -> float:
-	var total := 0.0
+	var total := ev(p, key) if key in ["gold", "xp", "spd"] else 0.0 # Eternal Talents add to these three
 	for sk in Items.SLOTS:
 		var mods = p["gear"].get(sk, {}).get("mods", {})
 		if typeof(mods) == TYPE_DICTIONARY:
 			total += float(mods.get(key, 0))
 	return total
+
+## A bonus of the Eternal Talents (eternal.gd) this hero carries from run to run, 0 without it
+func ev(p: Dictionary, key: String) -> float:
+	var e = p.get("et", null)
+	return float(e.get(key, 0.0)) if e is Dictionary else 0.0
+
+## Gives a hero its Eternal Talents. The flat ones change the stats by the difference with what it had,
+## so a loaded save takes the tree as it is now. A fresh run also gets the starting potions.
+func set_eternal(p: Dictionary, fx: Dictionary, fresh: bool) -> void:
+	var old: Dictionary = p.get("et", {}) if p.get("et", {}) is Dictionary else {}
+	var dv := func(k: String) -> float: return float(fx.get(k, 0.0)) - float(old.get(k, 0.0))
+	var life := int(dv.call("hp")) + int(dv.call("hplv") * int(p.get("lv", 1)))
+	p["max_hp"] = maxi(1, int(p["max_hp"]) + life); p["hp"] = clampi(int(p["hp"]) + maxi(0, life), 1, int(p["max_hp"]))
+	p["def"] = int(p["def"]) + int(dv.call("def"))
+	p["crit"] = float(p["crit"]) + dv.call("crit") / 100.0
+	p["ls"] = float(p["ls"]) + dv.call("ls") / 100.0
+	p["vis"] = int(p["vis"]) + int(dv.call("vis"))
+	if fresh: p["pot"] = int(p["pot"]) + int(fx.get("pot", 0))
+	p["et"] = fx.duplicate()
 
 # Sum of the strength of the gear whose kind does this (items.gd STAT, weapons are "atk")
 func gear_stat(p: Dictionary, stat: String) -> int:
@@ -347,6 +404,7 @@ func xp_for_next(lv: int) -> int:
 func stairs_unlocked() -> bool:
 	# Never softlock: clearing all enemies on the floor ALWAYS unlocks the stairs!
 	if net_left >= 0: return net_open
+	if won or (goal_floor() > 0 and floor_num >= goal_floor()): return false # the run ends here
 	if is_safe: return true
 	if trial_active() or runes_left() > 0: return false
 	return enemies.is_empty() or (floor_kills >= need_kills and not boss_alive())
@@ -354,12 +412,13 @@ func stairs_unlocked() -> bool:
 func shop_cost(pid: String, slot: int) -> int:
 	if not players.has(pid): return 999
 	var p: Dictionary = players[pid]
+	var off := 1.0 - ev(p, "shop") / 100.0 # Haggler, Golden Touch
 	match slot:
-		1: return 15 + int(p["u_atk"]) * 12 # +2 ATK
-		2: return 15 + int(p["u_hp"]) * 12  # +6 MAX HP
-		3: return 20 + int(p["u_def"]) * 15 # +1 DEF
-		4: return 999999 if spd_full(p) and int(p["vis"]) >= 9 else 30 + int(p["u_spd"]) * 30 # +0.1 SPD & +1 VISION
-		5: return 10 + floor_num            # +1 Potion
+		1: return int(ceil((15 + int(p["u_atk"]) * 12) * off)) # +2 ATK
+		2: return int(ceil((15 + int(p["u_hp"]) * 12) * off))  # +6 MAX HP
+		3: return int(ceil((20 + int(p["u_def"]) * 15) * off)) # +1 DEF
+		4: return 999999 if spd_full(p) and int(p["vis"]) >= 9 else int(ceil((30 + int(p["u_spd"]) * 30) * off)) # +0.1 SPD & +1 VISION
+		5: return int(ceil((10 + floor_num) * off))            # +1 Potion
 	return 999
 
 func spend_talent(pid: String, branch: int) -> bool:
@@ -413,7 +472,7 @@ func buy_upgrade(pid: String, slot: int) -> bool:
 	return true
 
 func ascend_player(pid: String) -> bool:
-	if not is_safe or floor_num < 100 or not players.has(pid):
+	if not is_safe or floor_num < 100 or not players.has(pid) or mode != "ENDLESS":
 		return false
 	var p: Dictionary = players[pid]
 	p["asc"] = int(p.get("asc", 0)) + 1
@@ -638,6 +697,7 @@ func gen_floor() -> void:
 		var p: Dictionary = players[pid]
 		p["x"] = pos.x + 0.5; p["y"] = pos.y + 0.5; p["doom_t"] = 0.0
 		p["best_fl"] = max(int(p.get("best_fl", 1)), floor_num)
+		if ev(p, "ult0") > 0.0: p["ult"] = maxi(int(p.get("ult", 0)), int(ULT_MAX * ev(p, "ult0") / 100.0)) # Battery
 		_milestone(p)
 		if not p["alive"]:
 			p["alive"] = true
@@ -1047,7 +1107,9 @@ func _soothe(q: Dictionary, amount: int) -> void:
 		q["doom_t"] = 0.0
 		_spawn_float(q["x"], q["y"] - 0.4, "DOOM CLEANSED", "ok")
 
+var _healer: Dictionary = {} # who is healing right now, for the Eternal bonus "care"
 func _heal_hero(q: Dictionary, amount: int) -> void:
+	amount = int(amount * (1.0 + (ev(q, "heal") + (ev(_healer, "care") if not _healer.is_empty() else 0.0)) / 100.0))
 	if q["alive"]: _soothe(q, amount)
 	if not q["alive"] or int(q["hp"]) >= int(q["max_hp"]): return
 	q["hp"] = mini(int(q["max_hp"]), int(q["hp"]) + amount)
@@ -1232,7 +1294,7 @@ func set_input(pid: String, dx: float, dy: float, atk: bool, use_pot: bool, dash
 	if skill: p["skill_req"] = true
 	if use_pot and p["pot"] > 0 and (p["hp"] < p["max_hp"] or float(p.get("poison_t", 0.0)) > 0.0):
 		p["pot"] -= 1
-		var heal: int = maxi(1, int(maxf(8 + int(p["lv"]) * 2, int(p["max_hp"]) * 0.3) * deep_heal() * (0.5 if mutator == "Brittle" else 1.0) * (1.0 + gpow(p, "Talisman") / 100.0)))
+		var heal: int = maxi(1, int(maxf(8 + int(p["lv"]) * 2, int(p["max_hp"]) * 0.3) * deep_heal() * (0.5 if mutator == "Brittle" else 1.0) * (1.0 + (gpow(p, "Talisman") + ev(p, "heal")) / 100.0)))
 		p["hp"] = min(p["max_hp"], p["hp"] + heal)
 		_soothe(p, heal)
 		p["poison_t"] = 0.0; p["slow_t"] = 0.0
@@ -1303,8 +1365,8 @@ func tick(dt: float) -> void:
 					if pid == pr["pid"] or not q["alive"] or (int(q["hp"]) >= int(q["max_hp"]) and float(q.get("doom_t", 0.0)) <= 0.0): continue
 					if Vector2(q["x"] - pr["x"], q["y"] - pr["y"]).length() < 0.6:
 						var hb := maxi(int(pr["dmg"]), int(q["max_hp"] * 0.05))
-						if players.has(pr["pid"]): hb = int(hb * (1.0 + gpow(players[pr["pid"]], "Scepter") / 100.0))
-						_heal_hero(q, hb)
+						if players.has(pr["pid"]): hb = int(hb * (1.0 + gpow(players[pr["pid"]], "Scepter") / 100.0)); _healer = players[pr["pid"]]
+						_heal_hero(q, hb); _healer = {}
 						hit = true; break
 		else:
 			for pid in players.keys():
@@ -1350,12 +1412,15 @@ func tick(dt: float) -> void:
 		if uses_fury(p):
 			p["fury_t"] = maxf(0.0, float(p.get("fury_t", 0.0)) - dt)
 			if p["fury_t"] <= 0.0: p["mp"] = maxf(0.0, float(p["mp"]) - 5.0 * dt)
-		else: p["mp"] = minf(float(p["max_mp"]), float(p["mp"]) + (1.2 + float(p["max_mp"]) * 0.012) * dt * (1.0 + minf(300.0, gear_stat(p, "mana") * 2.0) / 100.0))
+		else: p["mp"] = minf(float(p["max_mp"]), float(p["mp"]) + (1.2 + float(p["max_mp"]) * 0.012) * dt * (1.0 + minf(300.0, gear_stat(p, "mana") * 2.0) / 100.0) * (1.0 + ev(p, "mana") / 100.0))
+		if ev(p, "regen") > 0.0 and mutator != "Cursed" and p["hp"] < p["max_hp"]: # Regrowth, Lifebloom
+			p["rg"] = float(p.get("rg", 0.0)) + float(p["max_hp"]) * ev(p, "regen") / 1000.0 * dt * deep_heal()
+			if p["rg"] >= 1.0: p["hp"] = mini(int(p["max_hp"]), int(p["hp"]) + int(p["rg"])); p["rg"] = float(p["rg"]) - int(p["rg"])
 		if enemies.is_empty() and mutator != "Cursed" and float(p.get("poison_t", 0.0)) <= 0.0 and p["hp"] < p["max_hp"] and int(time_s * 2.0) != int((time_s - dt) * 2.0):
 			p["hp"] = min(p["max_hp"], int(p["hp"]) + 1)
 
 		if p["dash_req"] and p["dash_cd"] <= 0.0:
-			p["dash_cd"] = 1.4 * (1.0 - gpow(p, "Boots") / 100.0); p["dash_t"] = 0.16; p["invuln"] = 0.22
+			p["dash_cd"] = 1.4 * (1.0 - gpow(p, "Boots") / 100.0) * (1.0 - ev(p, "dash") / 100.0); p["dash_t"] = 0.16; p["invuln"] = 0.22 + ev(p, "phase")
 			var go := Vector2(p["ix"], p["iy"]) # the dash follows the feet, not the mouse
 			if go.length_squared() < 0.01: go = Vector2(p["fx"], p["fy"])
 			p["ddx"] = go.normalized().x; p["ddy"] = go.normalized().y
@@ -1368,7 +1433,7 @@ func tick(dt: float) -> void:
 		var move_x: float = p.get("ddx", p["fx"]) if p["dash_t"] > 0.0 else p["ix"]
 		var move_y: float = p.get("ddy", p["fy"]) if p["dash_t"] > 0.0 else p["iy"]
 		var slow_mult := 0.6 if float(p.get("slow_t", 0.0)) > 0.0 else 1.0
-		var spd: float = minf(float(p["spd"]), spd_cap(p)) * (1.0 + minf(SPD_GEAR_MAX, gear_mod(p, "spd") + gear_stat(p, "spd") + gpow(p, "Cloak")) / 100.0) * (2.5 if p["dash_t"] > 0.0 else slow_mult) * (0.45 if float(p.get("chan_t", 0.0)) > 0.0 else 1.0)
+		var spd: float = minf(float(p["spd"]), spd_cap(p)) * (1.0 + minf(SPD_GEAR_MAX + ev(p, "spdcap"), gear_mod(p, "spd") + gear_stat(p, "spd") + gpow(p, "Cloak")) / 100.0) * (2.5 if p["dash_t"] > 0.0 else slow_mult) * (0.45 if float(p.get("chan_t", 0.0)) > 0.0 else 1.0)
 		_move_player_smooth(p, move_x * spd * dt, move_y * spd * dt)
 		if p["dash_t"] > 0.0: _break_cracks(p["x"] + move_x * 0.4, p["y"] + move_y * 0.4, 0.35)
 
@@ -1377,11 +1442,11 @@ func tick(dt: float) -> void:
 			p["atk_buf"] = 0.0
 			var wt := weapon_type(p)
 			var wd: Dictionary = WEAPONS[wt]
-			p["cd"] = float(wd["cd"]) / (FURY_HASTE if fury_full(p) else 1.0)
+			p["cd"] = float(wd["cd"]) / (FURY_HASTE if fury_full(p) else 1.0) / (1.0 + ev(p, "aspd") / 100.0)
 			if float(p.get("aim_d", 0.0)) <= 0.0: _aim_help(p, wd)
 			var eff_crit: float = minf(0.85, float(p["crit"]) + gear_stat(p, "crit") * 0.015 + float(wd["crit"]) + (gear_mod(p, "crit") + gpow(p, "Hood")) / 100.0)
 			var is_crit := rng.randf() < eff_crit
-			var base_dmg := float(p["atk"]) * float(wd["mult"]) * (1.75 if is_crit else 1.0)
+			var base_dmg := float(p["atk"]) * float(wd["mult"]) * ((1.75 + ev(p, "critd") / 100.0) if is_crit else 1.0)
 			if wd["ranged"]:
 				var ps := float(wd["pspd"])
 				projectiles.append({
@@ -1457,6 +1522,10 @@ func tick(dt: float) -> void:
 		if Vector2(stairs.x - p["x"], stairs.y - p["y"]).length() < 0.5 and stairs_unlocked():
 			floor_num += 1
 			gen_floor()
+			for oid in players.keys(): # Bottomless Flask
+				var q: Dictionary = players[oid]
+				if ev(q, "potfloor") > 0.0: q["pot"] = int(q["pot"]) + int(ev(q, "potfloor"))
+			if goal_floor() > 0 and floor_num >= goal_floor() and not won: _win_run()
 			return
 
 	refresh_visibility()
@@ -1635,10 +1704,11 @@ func _tick_downed(dt: float) -> bool:
 				helper = oid; break
 		if helper == "":
 			d["rev_t"] = 0.0; continue
-		d["rev_t"] = float(d.get("rev_t", 0.0)) + dt
+		var hq: Dictionary = players[helper]
+		d["rev_t"] = float(d.get("rev_t", 0.0)) + dt * (1.0 + maxf(ev(hq, "revive"), ev(d, "revive")) / 100.0)
 		if d["rev_t"] >= 2.5:
 			d["rev_t"] = 0.0; d["alive"] = true
-			d["hp"] = max(1, int(d["max_hp"] * 0.4)); d["invuln"] = 1.5
+			d["hp"] = max(1, int(d["max_hp"] * minf(1.0, 0.4 + maxf(ev(hq, "revhp"), ev(d, "revhp")) / 100.0))); d["invuln"] = 1.5
 			d["doom_t"] = 0.0; d["poison_t"] = 0.0; d["slow_t"] = 0.0
 			_spawn_float(d["x"], d["y"], "REVIVED!", "ok")
 			log_line = "%s revived %s!" % [players[helper]["name"], d["name"]]
@@ -1655,7 +1725,7 @@ func _aim_help(p: Dictionary, wd: Dictionary) -> void:
 	p["fx"] = best.x; p["fy"] = best.y
 
 func skill_cost(p: Dictionary) -> float:
-	return float(CLASSES.get(p["cls"], CLASSES["Warrior"])["mp_cost"]) * (1.0 - gpow(p, "Hat") / 100.0)
+	return float(CLASSES.get(p["cls"], CLASSES["Warrior"])["mp_cost"]) * (1.0 - gpow(p, "Hat") / 100.0) * (1.0 - ev(p, "mpcost") / 100.0)
 
 func _cast_class_skill(pid: String, p: Dictionary) -> void:
 	var cost := skill_cost(p)
@@ -1663,7 +1733,12 @@ func _cast_class_skill(pid: String, p: Dictionary) -> void:
 		if uses_fury(p): _spawn_float(p["x"], p["y"] - 0.6, "NO FURY", "err"); p["skill_cd"] = 0.3
 		return
 	p["mp"] -= cost
-	p["skill_cd"] = 2.8 * (1.0 - gpow(p, "Tome") / 100.0)
+	p["skill_cd"] = 2.8 * (1.0 - gpow(p, "Tome") / 100.0) * (1.0 - ev(p, "cdr") / 100.0)
+	_healer = p
+	_class_skill(pid, p)
+	_healer = {}
+
+func _class_skill(pid: String, p: Dictionary) -> void:
 	match p["cls"]:
 		"Warrior":
 			slashes.append({"x": p["x"], "y": p["y"], "t": 0.22, "crit": true})
@@ -1737,7 +1812,7 @@ func _cast_class_skill(pid: String, p: Dictionary) -> void:
 # Ultimate: fills with hits and kills, kept between floors, spent all at once (key F)
 func _charge_ult(p: Dictionary, amount: int) -> void:
 	var before := int(p.get("ult", 0))
-	var reso := Items.item_power(p["gear"]["ring"], "ring")
+	var reso := Items.item_power(p["gear"]["ring"], "ring") + ev(p, "ult")
 	if reso > 0: # whole points now, the rest is kept for the next hit
 		var f := float(p.get("ult_f", 0.0)) + amount * reso / 100.0
 		amount += int(f); p["ult_f"] = f - int(f)
@@ -1827,7 +1902,14 @@ func _hit_enemy(p: Dictionary, ei: int, dmg: int, is_crit: bool, kb: Vector2) ->
 	var wkind := Items.kind_of(p["gear"]["weapon"])
 	var pow_v := Items.item_power(p["gear"]["weapon"], wkind)
 	if pow_v > 0: eff_dmg = _weapon_power(p, e, wkind, pow_v, eff_dmg, is_crit)
+	_healer = p
 	eff_dmg = _class_passive(p, e, eff_dmg)
+	_healer = {}
+	var em := 1.0 + ev(p, "dmg") / 100.0 # Eternal Talents
+	if e["k"] == "B": em += ev(p, "boss") / 100.0
+	elif e.get("affix", "") != "" or int(e.get("rk", 0)) > 0 or Deep.DEFS.has(e["k"]): em += ev(p, "elite") / 100.0
+	if ev(p, "exec") > 0.0 and float(e["hp"]) < float(e["max_hp"]) * 0.25: em += ev(p, "exec") / 100.0
+	if em != 1.0: eff_dmg = maxi(1, int(eff_dmg * em))
 	if e["k"] == "N":
 		# Shield Knight blocks hits that come from the side it is facing
 		var face := Vector2(float(e.get("face_x", 0.0)), float(e.get("face_y", 0.0)))
@@ -1857,6 +1939,7 @@ func _hit_enemy(p: Dictionary, ei: int, dmg: int, is_crit: bool, kb: Vector2) ->
 		p["hp"] = min(p["max_hp"], p["hp"] + steal)
 	_spawn_float(e["x"], e["y"], ("CRIT -%d!" % eff_dmg) if is_crit else ("-%d" % eff_dmg), "crit" if is_crit else "dmg")
 	if e["hp"] <= 0 and not Deep.cheats_death(self, e):
+		if ev(p, "onkill") > 0.0 and p["alive"]: p["hp"] = mini(int(p["max_hp"]), int(p["hp"]) + maxi(1, int(p["max_hp"] * ev(p, "onkill") / 100.0)))
 		_award_enemy_kill(p, e)
 		enemies.remove_at(ei)
 		_count_kill(e)
@@ -2100,8 +2183,13 @@ func _award_enemy_kill(p: Dictionary, e: Dictionary) -> void:
 			if not q["alive"]: continue
 			var lord := int(e.get("bk", -1)) == ARCHDEMON # the lord of Hell pays three times, with the best odds
 			var elder := int(e.get("bk", -1)) >= Deep.FIRST_ELDER
-			for _n in (5 if lord else (2 if elder or biome_idx() == HELL else 1)): _roll_gear_drop(q, "ancient" if floor_num % 25 == 0 or lord or elder or biome_idx() == HELL else "boss")
+			for _n in (5 if lord else (2 if elder or biome_idx() == HELL else 1)) + int(ev(q, "bossdrop")): _roll_gear_drop(q, "ancient" if floor_num % 25 == 0 or lord or elder or biome_idx() == HELL else "boss")
 			_award_boss_relic(q)
+			# The bosses of floors ending in 9 may leave a Soul Ember for each hero: 1 in 100, twice that with Ember Seeker
+			if floor_num % 10 == 9 and randf() < EMBER_CHANCE * (1.0 + ev(q, "ember") / 100.0):
+				ember_out.append([qid, 1, "%s dropped it on floor %d" % [e["name"], floor_num], "boss"])
+				_spawn_float(q["x"], q["y"] - 1.2, "SOUL EMBER!", "crit")
+				log_line = "*** %s found a SOUL EMBER! ***" % q["name"]
 			if q != p: _grant_xp(q, int(xp_gain * 0.6))
 	elif is_gob:
 		_roll_gear_drop(p, "prize")
@@ -2116,7 +2204,7 @@ func _grant_xp(p: Dictionary, amount: int) -> void:
 	p["xp"] += amount
 	while p["xp"] >= xp_for_next(p["lv"]):
 		p["xp"] -= xp_for_next(p["lv"])
-		p["lv"] += 1; p["tp"] = int(p.get("tp", 0)) + 1; p["max_hp"] += 4; p["hp"] = p["max_hp"]; p["max_mp"] += 0.0 if uses_fury(p) else 2.0; _refill(p); p["atk"] += 1
+		p["lv"] += 1; p["tp"] = int(p.get("tp", 0)) + 1; p["max_hp"] += 4 + int(ev(p, "hplv")); p["hp"] = p["max_hp"]; p["max_mp"] += 0.0 if uses_fury(p) else 2.0; _refill(p); p["atk"] += 1
 		_spawn_float(p["x"], p["y"] - 0.4, "LEVEL %d! (+1 TP)" % p["lv"], "ok")
 		log_line = "%s reached Level %d! Press T for Talents" % [p["name"], p["lv"]]
 		var si := Spells.LEVELS.find(int(p["lv"]))
@@ -2155,7 +2243,7 @@ func make_item(slot: String, r_idx: int, cls: String = "Warrior", kind := "") ->
 	return it
 
 func _try_gear_drop(p: Dictionary, source: String) -> bool:
-	if rng.randf() >= Items.drop_chance(source, mutator == "Cursed", biome_idx() == HELL): return false
+	if rng.randf() >= Items.drop_chance(source, mutator == "Cursed", biome_idx() == HELL) * (1.0 + ev(p, "drop") / 100.0): return false
 	_roll_gear_drop(p, source)
 	return true
 
@@ -2171,7 +2259,7 @@ func _pick_slot() -> String:
 # Gives one piece of gear that the class of the hero can use. How good it may be depends
 # on where it came from and how deep.
 func _roll_gear_drop(p: Dictionary, source: String) -> void:
-	var r_idx := Items.pick(Items.odds(source, floor_num, mutator == "Cursed", biome_idx() == HELL), rng.randf())
+	var r_idx := Items.pick(Items.odds(source, floor_num, mutator == "Cursed", biome_idx() == HELL, 1.0 + ev(p, "luck") / 100.0), rng.randf())
 	var slot := _pick_slot()
 	var item := make_item(slot, r_idx, str(p.get("cls", "Warrior")))
 	var item_name: String = item["name"]
@@ -2462,6 +2550,7 @@ func _true_damage(p: Dictionary, frac: float, src: String) -> void:
 	var dmg := maxi(1, int(p["max_hp"] * frac))
 	p["hp"] = int(p["hp"]) - dmg; p["flash"] = 0.16
 	_spawn_float(p["x"], p["y"], "-%d" % dmg, "err")
+	if p["hp"] <= 0 and _eternal_save(p): return
 	if p["hp"] <= 0:
 		p["hp"] = 0; p["alive"] = false
 		log_line = "%s fell to %s!" % [p["name"], src]
@@ -2849,7 +2938,7 @@ func is_tile_explored(x: int, y: int) -> bool:
 
 func _damage_player(p: Dictionary, raw: int, src: String) -> void:
 	if p["invuln"] > 0.0: return
-	if rng.randi() % 100 < gpow(p, "Leather"):
+	if rng.randi() % 100 < gpow(p, "Leather") or randf() * 100.0 < ev(p, "dodge"):
 		p["invuln"] = 0.2; _spawn_float(p["x"], p["y"], "MISS", "ok"); return
 	var total_def: int = int(p["def"]) + gear_stat(p, "def") + int(p["m_def"]) - 1
 	var dmg: int = maxi(1, maxi(raw - total_def, ceili(raw * chip_damage())))
@@ -2873,6 +2962,8 @@ func _damage_player(p: Dictionary, raw: int, src: String) -> void:
 		if dmg <= 0:
 			p["invuln"] = 0.2; _spawn_float(p["x"], p["y"], "ABSORB", "ok"); return
 	if float(p.get("guard_t", 0.0)) > 0.0: dmg = maxi(1, dmg / 2) # Avatar of War, Last Stand
+	if ev(p, "dr") > 0.0: dmg = maxi(1, int(round(dmg * (1.0 - ev(p, "dr") / 100.0))))
+	if ev(p, "maxhit") > 0.0: dmg = mini(dmg, maxi(1, int(int(p["max_hp"]) * ev(p, "maxhit") / 100.0))) # Unbreakable
 	p["hp"] -= dmg; p["flash"] = 0.16; p["invuln"] = 0.30
 	if p["hp"] <= 0 and float(p.get("angel_t", 0.0)) > 0.0:
 		p["angel_t"] = 0.0; p["hp"] = 1; p["invuln"] = 1.5
@@ -2882,7 +2973,7 @@ func _damage_player(p: Dictionary, raw: int, src: String) -> void:
 		p["m_def_xp"] = 0; p["m_def"] += 1
 	_spawn_float(p["x"], p["y"], "-%d" % dmg, "err")
 	log_line = "%s hit %s (-%d HP)" % [src, p["name"], dmg]
-	var thorns := int(gear_mod(p, "thorns"))
+	var thorns := int(gear_mod(p, "thorns")) + int(int(p["atk"]) * ev(p, "thorn") / 100.0)
 	if thorns > 0:
 		for ei in range(enemies.size() - 1, -1, -1):
 			if Vector2(enemies[ei]["x"] - p["x"], enemies[ei]["y"] - p["y"]).length() < 1.3:
@@ -2894,9 +2985,24 @@ func _damage_player(p: Dictionary, raw: int, src: String) -> void:
 		p["phx"] = floor_num; p["invuln"] = 1.5
 		p["hp"] = maxi(1, int(p["max_hp"]) * px / 100)
 		_spawn_float(p["x"], p["y"] - 0.8, "PHOENIX!", "crit")
+	if p["hp"] <= 0 and _eternal_save(p): return
 	if p["hp"] <= 0:
 		p["hp"] = 0; p["alive"] = false
 		log_line = "%s was defeated!" % p["name"]
+
+## Second Wind and Undying (Eternal Talents): each once per floor, a deadly blow does not kill
+func _eternal_save(p: Dictionary) -> bool:
+	if ev(p, "cheat") > 0.0 and int(p.get("swf", 0)) != floor_num:
+		p["swf"] = floor_num; p["invuln"] = 1.5
+		p["hp"] = maxi(1, int(int(p["max_hp"]) * ev(p, "cheat") / 100.0))
+		_spawn_float(p["x"], p["y"] - 0.8, "SECOND WIND!", "crit")
+		return true
+	if ev(p, "undying") > 0.0 and int(p.get("udf", 0)) != floor_num:
+		p["udf"] = floor_num; p["invuln"] = 3.0; p["hp"] = int(p["max_hp"])
+		_spawn_float(p["x"], p["y"] - 0.8, "UNDYING!", "gold")
+		log_line = "%s refused to die" % p["name"]
+		return true
+	return false
 
 func _activate_shrine(p: Dictionary) -> void:
 	var r := rng.randi() % 3
@@ -2934,7 +3040,7 @@ func to_dict() -> Dictionary:
 		"seed": map_seed, "fl": floor_num, "w": w, "h": h, "safe": is_safe,
 		"rev": map_rev, "nk": need_kills, "fk": floor_kills, "t": snappedf(time_s, 0.01), "g": Array(grid), "exp": Array(explored),
 		"p": players, "e": enemies, "i": items, "pr": projectiles, "sl": slashes, "tot": totems, "mut": mutator, "lay": layout, "tri": trial, "run": runes, "por": portals, "rea": reaper, "zn": zones, "flts": floats,
-		"st": [stairs.x, stairs.y], "log": log_line
+		"st": [stairs.x, stairs.y], "log": log_line, "mode": mode, "won": won
 	}
 
 const NET_ENEMY_KEYS := ["id", "k", "name", "affix", "x", "y", "hp", "max_hp", "state", "flash", "tele_t", "chg_dx", "chg_dy", "burn_t", "fuse", "face_x", "face_y", "enr", "bk", "cr_t", "cr_id", "mim", "stun_t", "ice", "psn_t", "rk"]
@@ -2951,7 +3057,7 @@ func to_net(with_bags: bool) -> Dictionary:
 	var ps := {}
 	for pid in players.keys():
 		var p: Dictionary = players[pid].duplicate()
-		if not with_bags: p.erase("inv")
+		if not with_bags: p.erase("inv"); p.erase("et") # bags and Eternal Talents only go every 10th packet
 		ps[pid] = p
 	var left := enemies_left()
 	var seer := 0 # a Hunter's Eye shows the last enemies, so guests need them too
@@ -2976,6 +3082,7 @@ func apply_net(d: Dictionary) -> void:
 	var ps: Dictionary = d["p"]
 	for pid in ps.keys():
 		if not ps[pid].has("inv"): ps[pid]["inv"] = players[pid]["inv"] if players.has(pid) else []
+		if not ps[pid].has("et") and players.has(pid) and players[pid].has("et"): ps[pid]["et"] = players[pid]["et"]
 	players = ps
 	enemies = d["e"]; items = d["i"]; projectiles = d["pr"]; slashes = d["sl"]; totems = d["tot"]
 	trial = d["tri"]; runes = d["run"]; portals = d["por"]; reaper = d["rea"]; zones = d["zn"]; floats = d["flts"]; log_line = d["log"]
@@ -3002,6 +3109,8 @@ func refresh_visibility() -> void:
 
 func from_dict(d: Dictionary) -> void:
 	map_seed = int(d.get("seed", 1337))
+	mode = str(d.get("mode", "ENDLESS")) if MODES.has(str(d.get("mode", ""))) else "ENDLESS"
+	won = bool(d.get("won", false))
 	floor_num = int(d.get("fl", 1))
 	w = int(d.get("w", 22))
 	h = int(d.get("h", 16))
