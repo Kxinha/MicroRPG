@@ -2,6 +2,13 @@
 
 Full releases include platform downloads. Subsequent code updates can ship through the in-game menu.
 
+## 4.6.0 (2026-12-10)
+- 24 new mana spells, 3 per class on keys 1, 2 and 3, learned at levels 3, 6 and 10: Frost Nova, Blink, Chain Lightning, Smoke Bomb, Guardian Angel, Earthquake, Rain of Arrows and more. Hover a class to see its spells.
+- Enemies that saw you now walk around walls to reach you and keep hunting for a while. The first one to see you warns its friends, and hitting one from the dark makes it come looking.
+- Ambience first: every biome has its own sound bed, with far drips, bones, growls, moans and the cries of monsters you cannot see yet. Music now plays only when you reach a new biome, then rests for a few minutes.
+- Dark floors are really dark now. You see less, and monsters in the dark show only their glowing eyes.
+- Low life makes your hero breathe in fear, a boss roars from far away, and lit braziers crackle.
+
 ## 4.5.0 (2026-12-10)
 - Heroes, monsters and bosses have real animated looks now instead of letters. Every boss has its own body.
 - Your hero wears what you equip: the helmet, armor, cloak, shield and weapon show on the character.

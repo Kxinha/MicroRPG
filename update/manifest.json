@@ -1,16 +1,17 @@
 {
-  "version": "4.5.0",
+  "version": "4.6.0",
   "min_build": 1,
   "date": "2026-12-10",
   "notes": [
-    "Heroes, monsters and bosses have real looks, and your hero wears the gear you equip",
-    "238 items in 8 slots, with gear made for each class; you only find what your class can use",
-    "Enemy arrows now come from the rare Hunter's Eye amulet"
+    "24 mana spells on keys 1 2 3 (levels 3, 6, 10)",
+    "Enemies hunt you around walls and warn their pack",
+    "Ambience first, music only on a new biome",
+    "Dark floors much darker, glowing eyes"
   ],
   "pack": {
-    "file": "MicroRPG-4.5.0.zip",
-    "sha256": "10638ced9a8dd9898d0060b852d393670e0c239f0aab68967612ef34c0e95390",
-    "size": 440178
+    "file": "MicroRPG-4.6.0.zip",
+    "sha256": "54070ac45f924771b403eacf1cc88d5024383eace9d1d7b92b7ad5c00995424a",
+    "size": 461388
   },
   "release": {
     "version": "4.1.1",

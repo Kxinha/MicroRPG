@@ -8,8 +8,12 @@ extends Node
 ## (No class_name: packs mount after the engine has read its class list.)
 
 const BootScript := preload("res://boot.gd")
+const Spells := preload("res://spells.gd")
 const PACK_N := 2
 const PACK_SHA := "80f630c3068e1ead4ede842308fec8cdfccad5f05abde6821c584b27b4848665"
+## The dungeon's own sounds: a second, small pack (tools/build_ambience.py)
+const AMB_N := 1
+const AMB_SHA := "3d3f5eca4d9e61819b411aacd98a5369ebf64194f6b7af55b7418b47ab722303"
 const DIR := "user://audio/"
 const RETRY := 60.0
 const FADE := 2.0        ## seconds of crossfade between two tracks
@@ -24,6 +28,17 @@ const BIOMES := [
 ]
 const LOOPS := ["boss", "boss2", "boss3", "reaper"] # cut to loop without a seam
 
+## Ambience: the bed that never stops in each biome (order of World.BIOMES), and what is heard far away
+const BEDS := ["crypt", "cave", "swamp", "tomb", "frozen", "drips", "obsidian", "lava", "belly", "hell"]
+const NOISES := [
+	["x_drip", "x_bone", "x_moan", "x_ghost", "x_gate"], ["x_goblin", "x_goblin", "x_drip", "x_growl", "x_bone"],
+	["x_bubble", "x_bubble", "x_moan", "x_drip", "x_growl"], ["x_bone", "x_ghost", "x_gate", "x_moan", "x_laugh"],
+	["x_ghost", "x_bone", "x_growl", "x_drip"], ["x_drip", "x_drip", "x_ghost", "x_gate"],
+	["x_ghost", "x_growl", "x_gate", "x_laugh", "x_bone"], ["x_growl", "x_bone", "x_fire", "x_dragon"],
+	["x_drip", "x_moan", "x_growl", "x_bone", "x_laugh"], ["x_ghost", "x_growl", "x_laugh", "x_moan", "x_dragon"]
+]
+const MUSIC_REST := Vector2(150.0, 300.0) ## seconds of only ambience between two biome tracks
+
 ## sound: [volume dB, shortest gap in seconds, pitch]
 const MIX := {
 	"swing": [-10, 0.06, 1.0], "swing_big": [-8, 0.1, 0.9], "slice": [-9, 0.1, 1.0], "bow": [-6, 0.06, 1.0],
@@ -37,6 +52,20 @@ const MIX := {
 	"book_close": [-7, 0.08, 1.0], "click": [-11, 0.05, 1.0], "tick": [-19, 0.04, 1.15],
 	"slime": [-6, 0.08, 1.0], "goblin": [-8, 0.1, 1.0], "orc": [-7, 0.1, 1.0], "bones": [-6, 0.08, 1.0], "shade": [-8, 0.1, 1.0],
 	"giant": [-5, 0.1, 1.0], "beast": [-7, 0.1, 1.0], "imp": [-8, 0.1, 1.1], "roar": [-1, 0.8, 0.85], "bite": [-5, 0.2, 1.0], "chain": [-9, 0.2, 1.0],
+	"x_drip": [-3, 0.3, 1.0], "x_bone": [-4, 0.5, 0.9], "x_growl": [-5, 1.0, 0.9], "x_moan": [-6, 1.0, 0.9], "x_ghost": [-3, 1.0, 1.0],
+	"x_laugh": [-8, 4.0, 0.9], "x_gate": [-4, 2.0, 0.9], "x_bubble": [-4, 0.5, 1.0], "x_goblin": [-5, 0.8, 1.0], "x_dragon": [0, 6.0, 0.8],
+	"x_breath": [-7, 1.0, 1.0], "x_fire": [-6, 0.5, 1.0],
+}
+## What every spell of keys 1 to 3 sounds like (recorded effects layered)
+const SPELL_SFX := {
+	"Shield Bash": ["block", "thud"], "War Cry": ["gong", "swing_big"], "Leap Slam": ["boom", "rocks"],
+	"Poison Blade": ["draw", "bottle"], "Smoke Bomb": ["dash", "magic"], "Fan of Knives": ["blade", "swing"],
+	"Frost Nova": ["glass", "magic"], "Blink": ["magic"], "Chain Lightning": ["bolt", "magic"],
+	"Judgment": ["holy", "thud"], "Consecrate": ["holy", "bell"], "Divine Shield": ["holy", "gong"],
+	"Snare Trap": ["click", "chain"], "Piercing Shot": ["bow", "blade"], "Rain of Arrows": ["bow", "swing"],
+	"Lightning Bolt": ["bolt", "cast"], "Healing Wave": ["holy", "drink"], "Earthquake": ["rocks", "boom"],
+	"Bone Spear": ["bones", "bolt"], "Bone Shield": ["bones", "armor"], "Soul Harvest": ["shade", "magic"],
+	"Smite": ["holy", "bolt"], "Sanctuary": ["holy", "bell"], "Guardian Angel": ["rare", "holy"],
 }
 ## Voice of each enemy kind
 const CRY := {
@@ -53,6 +82,18 @@ var sound_vol := 80
 var status := ""         # one line for the menu while the audio downloads
 
 var _zip := ""           # path of the audio pack, "" until it is here
+var _amb_zip := ""       # path of the ambience pack
+var _beds := {}          # bed name -> stream
+var _bed_p: Array[AudioStreamPlayer] = [] # 0,1: the biome bed, 2,3: the dark layer (two each, to cross fade)
+var _bed_on := ["", ""]  # what each layer plays
+var _bed_cur := [0, 2]   # the loud player of each layer
+var _noise_t := 8.0
+var _lurk_t := 5.0
+var _breath_t := 0.0
+var _fire_t := 0.0
+var _roar_t := 20.0
+var _rest_t := 0.0       # music waits this long, the dungeon speaks meanwhile
+var _last_biome := -1
 var _sfx := {}           # sound -> [streams]
 var _gap := {}           # sound -> time it may play again
 var _last := {}          # sound -> last variant used
@@ -73,9 +114,9 @@ var _fanfare: AudioStreamPlayer
 var _quiet := 0.0        # seconds the music stays down under the fanfare
 var _check_t := 0.0
 
-var _http: HTTPRequest
-var _try := 0
-var _retry_t := -1.0
+var _https := {}         # pack -> HTTPRequest while it downloads
+var _tries := {"audio": 0, "amb": 0}
+var _retries := {"audio": -1.0, "amb": -1.0}
 
 # what the world looked like one tick ago
 var _in_play := false
@@ -93,7 +134,7 @@ var _cry_t := 0.0
 
 func setup(m: Node) -> void:
 	main = m; world = m.world; net = m.net; upd = m.upd
-	for b in ["Music", "Sounds"]:
+	for b in ["Music", "Sounds", "Ambience"]:
 		AudioServer.add_bus()
 		var i := AudioServer.bus_count - 1
 		AudioServer.set_bus_name(i, b); AudioServer.set_bus_send(i, "Master")
@@ -118,11 +159,14 @@ func setup(m: Node) -> void:
 		add_child(p); _mus.append(p)
 	_fanfare = AudioStreamPlayer.new(); _fanfare.bus = "Music"
 	add_child(_fanfare)
+	for _i in 4:
+		var b := AudioStreamPlayer.new(); b.bus = "Ambience"; b.volume_linear = 0.0
+		add_child(b); _bed_p.append(b)
 	if DisplayServer.get_name() == "headless" and OS.get_environment("MICRORPG_AUDIO_TEST") == "": return
 	_find_pack()
 
 func apply_volume() -> void:
-	_bus_volume("Music", music_vol); _bus_volume("Sounds", sound_vol)
+	_bus_volume("Music", music_vol); _bus_volume("Sounds", sound_vol); _bus_volume("Ambience", sound_vol)
 
 func _bus_volume(bus: String, v: int) -> void:
 	var i := AudioServer.get_bus_index(bus)
@@ -138,61 +182,79 @@ func change(which: String, dir := 0) -> void:
 	else: sound_vol = v
 	apply_volume()
 	if which != "music": play("hit")
-	if _zip == "" and _http == null: _retry_t = 0.0
+	for k in ["audio", "amb"]:
+		if _path_of(k) == "" and not _https.has(k): _retries[k] = 0.0
 
 # ---------------------------------------------------------------- the pack
 
-func _file() -> String:
-	return "audio-%d.zip" % PACK_N
+func _file(which := "audio") -> String:
+	return "audio-%d.zip" % PACK_N if which == "audio" else "ambience-%d.zip" % AMB_N
+
+func _path_of(which: String) -> String:
+	return _zip if which == "audio" else _amb_zip
 
 func _find_pack() -> void:
-	for p in ["res://update/" + _file(), DIR + _file()]:
-		if FileAccess.file_exists(p):
-			_pack_ready(p); return
-	_download()
+	for which in ["audio", "amb"]:
+		var found := false
+		for p in ["res://update/" + _file(which), DIR + _file(which)]:
+			if FileAccess.file_exists(p):
+				_pack_ready(p, which); found = true; break
+		if not found: _download(which)
 
-func _download() -> void:
-	if music_vol + sound_vol == 0: return # muted copies save the traffic
+func _download(which: String) -> void:
+	if music_vol + sound_vol == 0 or _https.has(which): return # muted copies save the traffic
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(DIR))
-	_http = HTTPRequest.new()
-	_http.download_file = DIR + _file() + ".part"
-	_http.use_threads = true
-	_http.timeout = 600.0
-	add_child(_http)
-	_http.request_completed.connect(_downloaded)
+	var h := HTTPRequest.new()
+	h.download_file = DIR + _file(which) + ".part"
+	h.use_threads = true
+	h.timeout = 600.0
+	add_child(h); _https[which] = h
+	h.request_completed.connect(_downloaded.bind(which))
 	var m := Updater.mirrors()
-	var err := _http.request(str(m[_try % m.size()]["raw"]) + "update/" + _file(), upd._headers())
-	if err != OK: _downloaded(HTTPRequest.RESULT_CANT_CONNECT, 0, PackedStringArray(), PackedByteArray())
+	var err := h.request(str(m[int(_tries[which]) % m.size()]["raw"]) + "update/" + _file(which), upd._headers())
+	if err != OK: _downloaded(HTTPRequest.RESULT_CANT_CONNECT, 0, PackedStringArray(), PackedByteArray(), which)
 
-func _downloaded(result: int, code: int, _h: PackedStringArray, _b: PackedByteArray) -> void:
-	_http.queue_free(); _http = null; status = ""
-	var part := ProjectSettings.globalize_path(DIR + _file() + ".part")
-	if result == HTTPRequest.RESULT_SUCCESS and code == 200 and BootScript.sha256_file(part) == PACK_SHA:
-		for f in DirAccess.get_files_at(DIR): # older packs
-			if f.ends_with(".zip"): DirAccess.remove_absolute(ProjectSettings.globalize_path(DIR + f))
-		if DirAccess.rename_absolute(part, ProjectSettings.globalize_path(DIR + _file())) == OK:
-			_pack_ready(DIR + _file()); return
+func _downloaded(result: int, code: int, _h: PackedStringArray, _b: PackedByteArray, which: String) -> void:
+	if _https.has(which): _https[which].queue_free(); _https.erase(which)
+	status = ""
+	var part := ProjectSettings.globalize_path(DIR + _file(which) + ".part")
+	if result == HTTPRequest.RESULT_SUCCESS and code == 200 and BootScript.sha256_file(part) == (PACK_SHA if which == "audio" else AMB_SHA):
+		var prefix := _file(which).get_slice("-", 0) + "-"
+		for f in DirAccess.get_files_at(DIR): # older packs of the same kind
+			if f.ends_with(".zip") and f.begins_with(prefix): DirAccess.remove_absolute(ProjectSettings.globalize_path(DIR + f))
+		if DirAccess.rename_absolute(part, ProjectSettings.globalize_path(DIR + _file(which))) == OK:
+			_pack_ready(DIR + _file(which), which); return
 	DirAccess.remove_absolute(part)
-	_try += 1
-	_retry_t = 2.0 if _try % Updater.mirrors().size() != 0 else RETRY
+	_tries[which] = int(_tries[which]) + 1
+	_retries[which] = 2.0 if int(_tries[which]) % Updater.mirrors().size() != 0 else RETRY
 
-func _pack_ready(path: String) -> void:
-	_zip = path
+func _pack_ready(path: String, which := "audio") -> void:
+	if which == "audio": _zip = path
+	else: _amb_zip = path
 	WorkerThreadPool.add_task(_load_sounds.bind(path))
 
 func _load_sounds(path: String) -> void:
 	var z := ZIPReader.new()
 	var got := {}
+	var beds := {}
 	if z.open(path) == OK:
 		for f in z.get_files():
+			var n := f.get_file().get_slice(".", 0)
+			if f.begins_with("amb/"):
+				var b := AudioStreamOggVorbis.load_from_buffer(z.read_file(f))
+				if b: beds[n] = b
+				continue
 			if not f.begins_with("sfx/"): continue
 			var s := AudioStreamOggVorbis.load_from_buffer(z.read_file(f))
-			var n := f.get_file().get_slice(".", 0)
 			if s:
 				if not got.has(n): got[n] = []
 				got[n].append(s)
 		z.close()
-	set_deferred("_sfx", got)
+	_add_sounds.call_deferred(got, beds)
+
+func _add_sounds(got: Dictionary, beds: Dictionary) -> void:
+	for n in got: _sfx[n] = got[n]
+	for n in beds: _beds[n] = beds[n]
 
 func _load_track(path: String, track: String) -> void:
 	var z := ZIPReader.new()
@@ -271,15 +333,114 @@ func _tick_music(dt: float) -> void:
 	if _check_t > 0.0 or _zip == "": return
 	_check_t = 0.25
 	var t := _wanted()
+	var biome := t.length() == 2 and t[0] == "b"
 	if t != _theme:
 		_theme = t; _list = _tracks(t); _idx = (world.floor_num if _in_play else 0) % _list.size()
-		_ask(_list[_idx])
+		# A new place greets you with its theme; back in a known place, the dungeon speaks first
+		if biome and int(t[1]) == _last_biome:
+			_rest_t = randf_range(MUSIC_REST.x * 0.4, MUSIC_REST.y * 0.6); _hush()
+		else:
+			_rest_t = 0.0; _ask(_list[_idx])
+		if biome: _last_biome = int(t[1])
+	elif _rest_t > 0.0:
+		_rest_t -= 0.25
+		if _rest_t <= 0.0 and not _list.is_empty():
+			_idx = (_idx + 1) % _list.size(); _ask(_list[_idx], true)
 	elif _want == "" and not _list.is_empty():
 		var p := _mus[_cur]
 		var ending: bool = p.stream != null and not p.stream.loop and p.get_playback_position() > p.stream.get_length() - FADE - 0.4
 		if _track != "" and (not p.playing or ending):
-			_idx = (_idx + 1) % _list.size()
-			_ask(_list[_idx], true)
+			if biome:
+				_rest_t = randf_range(MUSIC_REST.x, MUSIC_REST.y); _hush()
+			else:
+				_idx = (_idx + 1) % _list.size()
+				_ask(_list[_idx], true)
+
+# The music fades away and leaves the dungeon alone
+func _hush() -> void:
+	_want = ""; _track = ""
+	if _mus[_cur].playing: _cur = 1 - _cur
+
+func music_on() -> bool:
+	return _track != "" and _mus[_cur].playing
+
+# ---------------------------------------------------------------- ambience
+
+func _bed_wanted() -> Array:
+	if not _in_play or world.is_safe: return ["", ""]
+	var dark: bool = world.dark or world.mutator == "Darkness"
+	return [BEDS[clampi(world.biome_idx(), 0, BEDS.size() - 1)], "dark" if dark else ""]
+
+func _tick_beds(dt: float) -> void:
+	if _beds.is_empty(): return
+	var want := _bed_wanted()
+	var fight := _boss or bool(world.reaper.get("on", false))
+	for l in 2:
+		var a: int = _bed_cur[l]
+		var b: int = a + 1 if a % 2 == 0 else a - 1
+		var cur := _bed_p[a]
+		if want[l] != _bed_on[l]:
+			_bed_on[l] = want[l]
+			if want[l] != "" and _beds.has(want[l]):
+				var s: AudioStreamOggVorbis = _beds[want[l]]
+				_bed_cur[l] = b; cur = _bed_p[b]
+				cur.stream = s; cur.volume_linear = 0.0
+				cur.play(randf() * maxf(0.0, s.get_length() - 6.0))
+			else:
+				_bed_cur[l] = b; cur = _bed_p[b]; cur.stop()
+		elif want[l] != "" and cur.playing and cur.stream and cur.get_playback_position() > cur.stream.get_length() - 3.0:
+			_bed_cur[l] = b # the end melts into a new start
+			_bed_p[b].stream = cur.stream; _bed_p[b].volume_linear = 0.0; _bed_p[b].play()
+		var goal := (1.0 if l == 0 else 0.7) * (0.55 if music_on() else 1.0) * (0.4 if fight else 1.0)
+		for k in [l * 2, l * 2 + 1]:
+			var p := _bed_p[k]
+			var g := goal if k == int(_bed_cur[l]) and _bed_on[l] != "" else 0.0
+			p.volume_linear = move_toward(p.volume_linear, g, dt / 3.0)
+			if g == 0.0 and p.playing and p.volume_linear <= 0.0: p.stop()
+
+## Far away things: a drip, a moan, bones. In the dark they come more often.
+func _tick_noises(dt: float) -> void:
+	if world.is_safe or not bool(_me.get("alive", true)): return
+	var mx := float(_me["x"]); var my := float(_me["y"])
+	var dark: bool = world.dark or world.mutator == "Darkness"
+	_noise_t -= dt
+	if _noise_t <= 0.0:
+		_noise_t = randf_range(7.0, 16.0) * (0.6 if dark else 1.0)
+		var pool: Array = NOISES[clampi(world.biome_idx(), 0, NOISES.size() - 1)]
+		var n: String = pool[randi() % pool.size()]
+		if n == "x_laugh" and world.floor_num < 20: n = "x_ghost"
+		var a := Vector2.from_angle(randf() * TAU) * randf_range(5.0, 10.0)
+		at(n, mx + a.x, my + a.y, randf_range(-5.0, 0.0), randf_range(0.85, 1.05))
+	# Something you cannot see moves close by
+	_lurk_t -= dt
+	if _lurk_t <= 0.0:
+		_lurk_t = randf_range(4.0, 9.0)
+		var near: Array = []
+		for e in world.enemies:
+			var x := float(e["x"]); var y := float(e["y"])
+			if absf(x - mx) < 11.0 and absf(y - my) < 11.0 and not world.is_tile_visible(int(x), int(y)) and str(e["k"]) != "B": near.append(e)
+		if not near.is_empty():
+			var e: Dictionary = near[randi() % near.size()]
+			at(CRY.get(str(e["k"]), "beast"), float(e["x"]), float(e["y"]), -3.0, 0.8)
+	# A boss somewhere on this floor lets itself be heard
+	if world.boss_alive() and not _boss:
+		_roar_t -= dt
+		if _roar_t <= 0.0:
+			_roar_t = randf_range(25.0, 45.0)
+			var a := Vector2.from_angle(randf() * TAU) * 9.0
+			at("x_dragon", mx + a.x, my + a.y, -2.0, 0.75)
+	# Scared breath when life runs low
+	_breath_t -= dt
+	if _breath_t <= 0.0 and float(_me["hp"]) < float(_me["max_hp"]) * 0.3:
+		_breath_t = randf_range(2.6, 3.6)
+		play("x_breath", -4.0 if dark else -8.0)
+	# Lit braziers crackle
+	_fire_t -= dt
+	if _fire_t <= 0.0:
+		_fire_t = 1.6
+		for q in world._lit:
+			if absf(q.x + 0.5 - mx) < 4.0 and absf(q.y + 0.5 - my) < 4.0:
+				at("x_fire", q.x + 0.5, q.y + 0.5, 0.0, randf_range(0.9, 1.1)); break
 
 func _ask(track: String, again := false) -> void:
 	if track == _track and not again: _want = ""; return
@@ -315,11 +476,14 @@ func _victory() -> void:
 func _physics_process(dt: float) -> void:
 	if main == null: return
 	_now += dt
-	if _retry_t >= 0.0:
-		_retry_t -= dt
-		if _retry_t < 0.0 and _zip == "" and _http == null: _download()
-	if _http and _http.get_body_size() > 0:
-		status = "Downloading music and sounds: %d%%" % int(100.0 * _http.get_downloaded_bytes() / _http.get_body_size())
+	for k in _retries:
+		if float(_retries[k]) < 0.0: continue
+		_retries[k] = float(_retries[k]) - dt
+		if float(_retries[k]) < 0.0 and _path_of(k) == "" and not _https.has(k): _download(k)
+	for k in _https:
+		var h: HTTPRequest = _https[k]
+		if h.get_body_size() > 0:
+			status = "Downloading %s: %d%%" % ["music and sounds" if k == "audio" else "the sounds of the dungeon", int(100.0 * h.get_downloaded_bytes() / h.get_body_size())]
 	var playing: bool = main.screen == "PLAY" or (main.screen in ["HELP", "CATALOG"] and main.help_return == "PLAY")
 	if playing and world.players.has(net.my_pid):
 		_watch(dt)
@@ -327,6 +491,7 @@ func _physics_process(dt: float) -> void:
 		_in_play = false
 	_watch_ui()
 	_tick_music(dt)
+	_tick_beds(dt)
 
 func _watch_ui() -> void:
 	var s := [main.screen, main.menu_idx, main.inv_open, main.map_open, main.talent_open, main.pause_open, main.inv_sel]
@@ -368,6 +533,7 @@ func _watch(dt: float) -> void:
 	for s in _fresh("slashes", world.slashes): _on_slash(s)
 	for p in _fresh("projectiles", world.projectiles): _on_shot(p)
 	_watch_foes(dt)
+	_tick_noises(dt)
 	var open := world.stairs_unlocked()
 	if open and not _open and not world.is_safe: play("door_close", 2.0, 0.65); play("chain")
 	_open = open
@@ -392,6 +558,9 @@ func _watch_hero(me: Dictionary) -> void:
 	if int(me["pot"]) < int(old["pot"]): play("drink")
 	if int(me["lv"]) > int(old["lv"]): play("levelup")
 	if float(me["skill_cd"]) > float(old["skill_cd"]) + 0.5: _on_skill(str(me["cls"]), x, y)
+	if int(me.get("spell_n", 0)) > int(old.get("spell_n", 0)):
+		var sp: Array = SPELL_SFX.get(Spells.of(str(me["cls"]))[int(me.get("spell_last", 0))][0], ["magic"])
+		for k in sp.size(): at(sp[k], x, y, 2.0 if k == 0 else 0.0, 1.0)
 	if int(me.get("ult", 0)) == 0 and int(old.get("ult", 0)) >= World.ULT_MAX:
 		play("gong", 0.0, 0.9); play("holy" if me["cls"] in ["Paladin", "Cleric"] else "boom")
 	if int(me.get("ult", 0)) >= World.ULT_MAX and int(old.get("ult", 0)) < World.ULT_MAX: play("draw")
