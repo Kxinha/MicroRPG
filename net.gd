@@ -6,6 +6,8 @@ signal state_updated
 signal session_ended(reason: String)
 ## This PC's hero earned Soul Embers (eternal.gd keeps them)
 signal embers_won(n: int, why: String, kind: String)
+## Guest: the host listed this player's saved heroes (net.offers), time to continue one or make a new one
+signal heroes_offered
 const Eternal := preload("res://eternal.gd")
 
 const DEFAULT_PORT := 7777
@@ -43,7 +45,21 @@ var _sent_in := 0 ## msec of the last input sent, a still guest sends a heartbea
 var _last_in := {} ## pid -> msec of the last input from that guest
 var _addr := {} ## pid -> address of that guest
 var _greeted := {} ## peer ids that said hello: their side of the handshake is done, the light state may go
-var away := [] ## heroes of guests that dropped: [{name, ip, fl, p}], they get them back on join
+# Multiplayer saves. The host keeps the hero of every guest that played with it, by hero id (hid):
+# roster[hid] = {owner, name, fl, p} for heroes not in play, _seat[pid] = {hid, owner} for those in play.
+var roster := {}
+var _seat := {}
+var _who := {} ## pid -> {owner, name, ranks} told in the hello, before the guest picks a hero
+var mp_slot := 0 ## multiplayer save slot of this host, 0 = none
+var save_dir := "user://" ## tests point it somewhere else
+const ROSTER_MAX := 40
+const AUTOSAVE_S := 120.0
+var _autosave_t := 0.0
+# Guest side of the saves
+var my_id := "" ## this PC's player id (main.gd keeps it in settings.cfg), how hosts recognise us
+var my_hid := "" ## id of the hero we play on this host, a dropped link picks it again by itself
+var offers: Array = [] ## [{hid, name, cls, lv, fl, gold}] heroes of ours the host has saved
+var offers_in := false
 
 func setup(w: World) -> void:
 	world = w
@@ -190,6 +206,10 @@ func _physics_process(dt: float) -> void:
 		submit_rank()
 		if is_offline():
 			SaveMgr.save_slot(active_slot, world, my_pid)
+		elif mp_slot > 0: save_mp(); _autosave_t = 0.0 # friends' heroes too
+	elif mp_slot > 0:
+		_autosave_t += dt
+		if _autosave_t >= AUTOSAVE_S: _autosave_t = 0.0; save_mp() # a long floor never risks more than 2 minutes (17 ms on floor 1501)
 	state_updated.emit()
 	if multiplayer.multiplayer_peer != null:
 		_sync_acc += dt
@@ -241,21 +261,56 @@ func load_solo(slot: int) -> bool:
 	state_updated.emit()
 	return true
 
-func host(port: int = DEFAULT_PORT, seed_val: int = 1337, cls: String = "Warrior", run_mode := "ENDLESS") -> Error:
+func host(port: int = DEFAULT_PORT, seed_val: int = 1337, cls: String = "Warrior", run_mode := "ENDLESS", slot := 0) -> Error:
+	var err := _listen(port)
+	if err != OK: return err
+	world.init_game(seed_val, run_mode)
+	world.add_player(my_pid, clean_name(my_name, "Host"), cls)
+	world.set_eternal(world.players[my_pid], Eternal.bonuses_of(my_ranks), true)
+	_last_floor = world.floor_num
+	mp_slot = slot; roster.clear(); _autosave_t = 0.0
+	if mp_slot > 0: save_mp()
+	return OK
+
+## Hosts a multiplayer save again: the world, the host's hero and every friend's hero waiting to be picked
+func host_saved(slot: int, port: int = DEFAULT_PORT) -> Error:
+	var data := SaveMgr.read_mp(slot, save_dir)
+	if data.is_empty(): return ERR_FILE_NOT_FOUND
+	var err := _listen(port)
+	if err != OK: return err
+	world.net_left = -1
+	world.from_dict(data["world"])
+	if world.players.has(my_pid):
+		world.set_eternal(world.players[my_pid], Eternal.bonuses_of(my_ranks), false) # the tree as it is now
+		world.players[my_pid]["name"] = clean_name(my_name, str(world.players[my_pid]["name"]))
+	roster = data.get("roster", {}) if data.get("roster", {}) is Dictionary else {}
+	_last_floor = world.floor_num
+	mp_slot = slot; _autosave_t = 0.0
+	return OK
+
+func _listen(port: int) -> Error:
 	var peer := ENetMultiplayerPeer.new()
 	var err := peer.create_server(port, 5) # 6 heroes: the host + 5 friends
 	if err != OK: return err
 	multiplayer.multiplayer_peer = peer
 	is_host = true; active = true; paused = false; my_pid = "1"
-	world.init_game(seed_val, run_mode)
-	world.add_player(my_pid, clean_name(my_name, "Host"), cls)
-	world.set_eternal(world.players[my_pid], Eternal.bonuses_of(my_ranks), true)
-	_last_floor = world.floor_num
 	_sent_rev = -1
-	_last_in.clear(); _addr.clear(); away.clear(); _greeted.clear()
+	_last_in.clear(); _addr.clear(); _greeted.clear(); _seat.clear(); _who.clear()
 	return OK
 
-var join_class := "Warrior"
+## Host: writes the multiplayer save, with the friends in play as they are now
+func save_mp() -> bool:
+	if not is_host or mp_slot <= 0 or not world.players.has(my_pid): return false
+	var all := roster.duplicate()
+	for pid in _seat.keys():
+		if world.players.has(pid): all[_seat[pid]["hid"]] = _entry(pid)
+	return SaveMgr.save_mp(mp_slot, world, my_pid, all, save_dir)
+
+func _entry(pid: String) -> Dictionary:
+	var p: Dictionary = world.players[pid]
+	return {"owner": str(_seat[pid]["owner"]), "name": str(p["name"]), "fl": world.floor_num, "p": p.duplicate(true)}
+
+var join_class := ""
 var my_name := "" ## the hero name typed in Multiplayer (main.gd settings), "" keeps the default
 
 const NAME_MAX := 14
@@ -269,8 +324,12 @@ static func clean_name(s: String, fallback: String) -> String:
 	out = out.strip_edges()
 	return out if out != "" else fallback
 
-func join(ip: String = "127.0.0.1", port: int = DEFAULT_PORT, cls: String = "Warrior") -> Error:
+## cls "" lets the player choose a saved hero or a class after connecting (heroes_offered);
+## a class picks a new hero of it at once (tests and scripts)
+func join(ip: String = "127.0.0.1", port: int = DEFAULT_PORT, cls: String = "") -> Error:
 	join_class = cls
+	my_hid = ""; offers = []; offers_in = false
+	if my_id == "": my_id = "%08x%08x" % [randi(), randi()]
 	var peer := ENetMultiplayerPeer.new()
 	var err := peer.create_client(ip, port)
 	if err != OK: return err
@@ -284,6 +343,8 @@ func stop_session() -> void:
 	if active: submit_rank()
 	if is_offline() and active:
 		SaveMgr.save_slot(active_slot, world, my_pid)
+	elif active and is_host: save_mp()
+	mp_slot = 0
 	multiplayer.multiplayer_peer = null
 	active = false; paused = false; is_host = true; reconnecting = false; _live = false
 
@@ -446,79 +507,143 @@ func _on_peer_connected(id: int) -> void:
 	var pp := ep.get_peer(id) if ep else null
 	_addr[pid] = pp.get_remote_address() if pp else ""
 	_last_in[pid] = Time.get_ticks_msec()
-	world.add_player(pid, "P" + pid.substr(0, 3), "Warrior")
-	sync_full.rpc_id(id, _pack_full())
+	sync_full.rpc_id(id, _pack_full()) # the hero comes when the guest picks one (req_pick)
 
-# A guest that drops leaves its hero with the host: joining again gives it back
+# A guest that drops leaves its hero in the roster: joining again offers it back, and the save keeps it
 func _on_peer_disconnected(id: int) -> void:
 	if not is_host: return
 	var pid := str(id)
-	if world.players.has(pid):
-		away.append({"name": str(world.players[pid]["name"]).to_lower(), "ip": str(_addr.get(pid, "")), "fl": world.floor_num, "p": world.players[pid]})
-		if away.size() > 12: away.pop_front()
-	_last_in.erase(pid); _addr.erase(pid); _greeted.erase(id)
+	_store(pid)
+	_last_in.erase(pid); _addr.erase(pid); _greeted.erase(id); _who.erase(pid)
+	if mp_slot > 0: save_mp()
+
+func _store(pid: String) -> void:
+	if _seat.has(pid) and world.players.has(pid):
+		roster[_seat[pid]["hid"]] = _entry(pid) # "et" stays as applied: the next pick adds only what the tree gained
+	_seat.erase(pid)
 	world.remove_player(pid)
+	while roster.size() > ROSTER_MAX: # the weakest forgotten hero goes first
+		var low := ""
+		for h in roster.keys():
+			if low == "" or int(roster[h]["p"].get("lv", 1)) < int(roster[low]["p"].get("lv", 1)): low = h
+		roster.erase(low)
 
 func _on_connected() -> void:
 	my_pid = str(multiplayer.get_unique_id())
 	reconnecting = false; _synced = false
 	last_rx = Time.get_ticks_msec()
-	req_hello.rpc_id(1, join_class, my_ranks, my_name)
-
-# The hero this guest had before its link dropped, by name, or by address for unnamed heroes, when
-# it comes back with the same class (another class on purpose means a new hero).
-# Also catches the old link when the guest came back before the host noticed it was gone.
-func _take_back(pid: String, nm: String, cls: String) -> Dictionary:
-	var ip := str(_addr.get(pid, ""))
-	var low := nm.to_lower()
-	var now := Time.get_ticks_msec()
-	for oid in world.players.keys():
-		if oid == pid or oid == my_pid or not _last_in.has(oid): continue
-		var o: Dictionary = world.players[oid]
-		var same: bool = (low != "" and str(o["name"]).to_lower() == low) or (ip != "" and str(_addr.get(oid, "")) == ip)
-		if same and o["cls"] == cls and now - int(_last_in[oid]) > 2500:
-			world.remove_player(oid); _last_in.erase(oid); _addr.erase(oid); _greeted.erase(int(oid))
-			_kick.call_deferred(int(oid))
-			return {"fl": world.floor_num, "p": o}
-	for want in ["name", "ip"]:
-		for i in away.size():
-			var a: Dictionary = away[i]
-			if a["p"]["cls"] != cls: continue
-			if (want == "name" and low != "" and a["name"] == low) or (want == "ip" and ip != "" and a["ip"] == ip):
-				away.remove_at(i)
-				return a
-	return {}
+	offers_in = false
+	req_hello.rpc_id(1, my_ranks, my_name, my_id)
 
 func _kick(id: int) -> void:
 	# SceneMultiplayer's own disconnect: it also forgets the peer, so RPCs stop going to it
 	if multiplayer.multiplayer_peer != null and id in multiplayer.get_peers(): (multiplayer as SceneMultiplayer).disconnect_peer(id)
 
-func _give_back(pid: String, back: Dictionary, nm: String) -> void:
-	var p: Dictionary = back["p"]
-	var fresh: Dictionary = world.players[pid] # stands next to the party, the old spot may be a wall now
-	p["x"] = fresh["x"]; p["y"] = fresh["y"]
+# A saved hero belongs to the PC that made it, or to anyone with the same name (a friend on another PC)
+func _mine(owner: String, name: String, who: Dictionary) -> bool:
+	return owner == str(who["owner"]) or (str(who["name"]) != "" and name.to_lower() == str(who["name"]).to_lower())
+
+# A hero still in play whose link went silent: its player came back before the host noticed it was gone
+func _hung(pid: String, who: Dictionary) -> String:
+	for oid in _seat.keys():
+		if oid == pid or not world.players.has(oid): continue
+		if _mine(str(_seat[oid]["owner"]), str(world.players[oid]["name"]), who) and Time.get_ticks_msec() - int(_last_in.get(oid, 0)) > 2500:
+			return oid
+	return ""
+
+func _offers_for(pid: String) -> Array:
+	var who: Dictionary = _who[pid]
+	var out: Array = []
+	for h in roster.keys():
+		var e: Dictionary = roster[h]
+		if _mine(str(e["owner"]), str(e["name"]), who): out.append(_card(h, e["p"]))
+	var oid := _hung(pid, who)
+	if oid != "": out.append(_card(_seat[oid]["hid"], world.players[oid]))
+	out.sort_custom(func(a, b): return int(a["lv"]) > int(b["lv"]))
+	return out.slice(0, 6)
+
+func _card(hid: String, p: Dictionary) -> Dictionary:
+	return {"hid": hid, "name": str(p.get("name", "?")), "cls": str(p.get("cls", "Warrior")), "lv": int(p.get("lv", 1)), "fl": int(p.get("best_fl", 1)), "gold": int(p.get("gold", 0))}
+
+# The guest says who it is: its Eternal Talents, its hero name and this PC's player id
+@rpc("any_peer", "reliable")
+func req_hello(ranks: Dictionary = {}, pname: String = "", owner: String = "") -> void:
+	if not is_host: return
+	var id := multiplayer.get_remote_sender_id()
+	var pid := str(id)
+	_greeted[id] = true
+	_who[pid] = {"owner": owner.substr(0, 32) if owner != "" else "ip:" + str(_addr.get(pid, "")), "name": clean_name(pname, ""), "ranks": ranks}
+	offer_heroes.rpc_id(id, _offers_for(pid))
+
+@rpc("authority", "reliable")
+func offer_heroes(list: Array) -> void:
+	offers = list; offers_in = true
+	if my_hid != "": # back after a dropped link: the same hero, no questions
+		for o in list:
+			if str(o.get("hid", "")) == my_hid: pick(my_hid); return
+	if join_class != "": pick_new(join_class); return
+	heroes_offered.emit()
+
+## Guest: continue a saved hero (hid from offers)
+func pick(hid: String) -> void:
+	if not is_host and multiplayer.multiplayer_peer != null: req_pick.rpc_id(1, hid, "")
+
+## Guest: a new hero of this class
+func pick_new(cls: String) -> void:
+	if not is_host and multiplayer.multiplayer_peer != null: req_pick.rpc_id(1, "", cls)
+
+@rpc("authority", "reliable")
+func you_are(hid: String) -> void:
+	my_hid = hid
+
+@rpc("any_peer", "reliable")
+func req_pick(hid: String, cls: String) -> void:
+	if not is_host: return
+	var id := multiplayer.get_remote_sender_id()
+	var pid := str(id)
+	if world.players.has(pid) or not _who.has(pid): return # one hero per link, after the hello
+	var who: Dictionary = _who[pid]
+	if hid != "":
+		var got := _claim(pid, hid, who)
+		if not got.is_empty():
+			_seat_hero(pid, got, who)
+			_seat[pid] = {"hid": hid, "owner": str(who["owner"])}
+			you_are.rpc_id(id, hid)
+			return
+		cls = str(cls if cls != "" else "Warrior") # that hero is gone: a new one rather than nothing
+	if not World.CLASSES.has(cls): cls = "Warrior"
+	var nhid := "%08x%04x" % [randi(), randi() & 0xffff]
+	world.add_player(pid, clean_name(str(who["name"]), "P" + pid.substr(0, 3)), cls)
+	world.set_eternal(world.players[pid], Eternal.bonuses_of(who["ranks"]), true) # clean() keeps only real nodes and ranks
+	_seat[pid] = {"hid": nhid, "owner": str(who["owner"])}
+	you_are.rpc_id(id, nhid)
+
+# Takes a saved hero out of the roster, or from a hung link of the same player
+func _claim(pid: String, hid: String, who: Dictionary) -> Dictionary:
+	if roster.has(hid) and _mine(str(roster[hid]["owner"]), str(roster[hid]["name"]), who):
+		var e: Dictionary = roster[hid]
+		roster.erase(hid)
+		return {"p": e["p"], "fl": int(e.get("fl", -1))}
+	var oid := _hung(pid, who)
+	if oid != "" and _seat[oid]["hid"] == hid:
+		var p: Dictionary = world.players[oid]
+		world.remove_player(oid); _seat.erase(oid); _last_in.erase(oid); _addr.erase(oid); _who.erase(oid); _greeted.erase(int(oid))
+		_kick.call_deferred(int(oid))
+		return {"p": p, "fl": world.floor_num}
+	return {}
+
+func _seat_hero(pid: String, got: Dictionary, who: Dictionary) -> void:
+	var p: Dictionary = got["p"]
+	world.add_player(pid, "?", str(p.get("cls", "Warrior"))) # only for a free spot next to the party
+	var spot: Dictionary = world.players[pid]
+	p["x"] = spot["x"]; p["y"] = spot["y"]
 	p["ix"] = 0.0; p["iy"] = 0.0; p["atk_req"] = false; p["dash_req"] = false; p["skill_req"] = false
 	p["invuln"] = 2.0
-	if nm != "": p["name"] = nm
-	if int(back["fl"]) != world.floor_num and not p["alive"]: # a new floor raises the fallen, as for everyone
-		p["alive"] = true; p["hp"] = maxi(1, int(p["max_hp"]) / 2)
+	if str(who["name"]) != "": p["name"] = str(who["name"])
+	if int(got["fl"]) != world.floor_num and not bool(p.get("alive", true)): # a new floor raises the fallen, as for everyone
+		p["alive"] = true; p["hp"] = maxi(1, int(p.get("max_hp", 10)) / 2)
 	world.players[pid] = p
+	world._migrate_loaded_state() # heroes from the save file come back with float numbers
+	world.set_eternal(p, Eternal.bonuses_of(who["ranks"]), false) # the tree as it is now
 	world.update_visibility()
 	world.log_line = "%s is back" % p["name"]
-
-# Client tells the host which class it picked and its Eternal Talents; host swaps the fresh hero to that class
-@rpc("any_peer", "reliable")
-func req_hello(cls: String, ranks: Dictionary = {}, pname: String = "") -> void:
-	if not is_host: return
-	var pid := str(multiplayer.get_remote_sender_id())
-	_greeted[multiplayer.get_remote_sender_id()] = true
-	if not World.CLASSES.has(cls) or not world.players.has(pid): return
-	if int(world.players[pid]["lv"]) > 1: return
-	var back := _take_back(pid, clean_name(pname, ""), cls)
-	if not back.is_empty():
-		_give_back(pid, back, clean_name(pname, ""))
-		return
-	var name := clean_name(pname, str(world.players[pid]["name"]))
-	world.remove_player(pid)
-	world.add_player(pid, name, cls)
-	world.set_eternal(world.players[pid], Eternal.bonuses_of(ranks), true) # clean() keeps only real nodes and ranks

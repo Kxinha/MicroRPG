@@ -2,6 +2,13 @@
 
 Full releases include platform downloads. Subsequent code updates can ship through the in-game menu.
 
+## 4.11.0 (2026-12-11)
+- Multiplayer saves. Host a game has 3 saves of its own: a saved one opens at once with its floor, the host's hero and the hero of every friend who played in it. It saves on every new floor, every 2 minutes, from Save in the menu and when the host leaves
+- A friend who joins again sees the heroes this host saved for them (class, level, best floor, gold) and can Continue one or make a New hero from zero, the old ones stay saved. Friends are known by a player id of their PC, or by the hero name from another PC
+- A guest that loses the link takes its own hero back without asking, and a player who reopens the game before the host noticed the drop gets the same hero, never a copy
+- The window fills any screen shape. 16:9 and 21:9 show more of the dungeon to the sides instead of black bars in fullscreen
+- Closing the window with X saves first, like Quit
+
 ## 4.10.2 (2026-12-11)
 - Multiplayer survives network hiccups. A VPN like ZeroTier or Radmin going quiet for up to 15 s no longer ends the game (before, about 5 s was enough for The host left the game)
 - A guest that loses the host reconnects by itself for a minute and gets the same hero back, with level, gold and bag. Joining again later with the same name and class also gives the hero back

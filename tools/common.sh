@@ -40,8 +40,8 @@ run_tests() {
     data="$(mktemp -d /tmp/microrpg-tests.XXXXXX)"
     mkdir -p "$data/godot"
     msg "tests (user data in $data)"
-    "$GODOT" --headless --path . --import >/dev/null 2>&1 || true
-    for t in tests/test_world.gd tests/test_updater.gd tests/test_net_version.gd; do
+    XDG_DATA_HOME="$data" "$GODOT" --headless --path . --import >/dev/null 2>&1 || true
+    for t in tests/test_world.gd tests/test_updater.gd tests/test_net_version.gd tests/test_net_save.gd; do
         local out
         out="$(XDG_DATA_HOME="$data" timeout 600 "$GODOT" --headless --path . --script "res://$t" 2>&1)" || true
         if printf '%s\n' "$out" | grep -qE 'Parse Error|Compile Error' || ! printf '%s\n' "$out" | grep -q '=== RESULT: 0 failures ==='; then
@@ -58,7 +58,9 @@ export_pack() {
     local version="$1" out="update/MicroRPG-$1.zip"
     find update -maxdepth 1 -name 'MicroRPG-*.zip' ! -name "MicroRPG-$version.zip" -delete
     rm -f "$out"
-    "$GODOT" --headless --path . --export-pack "Update pack" "$out" >/dev/null 2>&1 || true
+    local data; data="$(mktemp -d /tmp/microrpg-export.XXXXXX)" # Godot's logs go there, not to the player's folder
+    XDG_DATA_HOME="$data" "$GODOT" --headless --path . --export-pack "Update pack" "$out" >/dev/null 2>&1 || true
+    rm -rf "$data"
     [ -s "$out" ] || die "export of the update pack failed"
     printf '%s\n' "$out"
 }
