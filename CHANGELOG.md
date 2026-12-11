@@ -2,6 +2,11 @@
 
 Full releases include platform downloads. Subsequent code updates can ship through the in-game menu.
 
+## 5.1.0 (2026-12-11)
+- Every key can be changed in Options, Controls. Movement, attack, class skill, dash, potion, ultimate, the five spells, door, inventory, abilities, map, catalog, stats, help and the party shouts
+- Picking a key that another action uses swaps the two, Default keys brings the original layout back, and the choice is kept for the next runs
+- The action bar, the help screen and the tips show the keys you chose
+
 ## 5.0.0 (2026-12-11)
 - New interface. Life and mana (or fury) globes, a bigger action bar with every ability icon, round cooldowns with seconds, ranks on each slot, a buff bar and rich tooltips. Click a slot to cast it
 - New inventory. The hero with its eight worn pieces, a 20 slot bag with icons, and a detail card that shows how each stat changes if you wear the piece. Double click or right click to wear, take off worn pieces

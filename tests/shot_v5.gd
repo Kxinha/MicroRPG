@@ -13,8 +13,10 @@ func _init() -> void:
 	steps = [
 		[4, func(): root.get_viewport().warp_mouse(Vector2(4, 4))],
 		[6, func(): main.screen = "MENU"; main.upd.state = Updater.State.CURRENT],
-		[10, func(): _save("menu")],
-		[12, _setup_run],
+		[10, func(): _save("menu"); main.ctl.bind("dash", KEY_SPACE); main.screen = "CONTROLS"; main.ctl.sel = 6],
+		[11, func(): main.queue_redraw()],
+		[12, func(): _save("controls")],
+		[13, _setup_run],
 		[20, func(): _save("play")],
 		[22, func(): main.open_bag(); main.bag.sel = 1],
 		[26, func(): _save("bag")],

@@ -1,38 +1,37 @@
 {
-  "version": "5.0.0",
+  "version": "5.1.0",
   "min_build": 1,
   "date": "2026-12-11",
   "notes": [
-    "New interface: life and mana globes, a bigger action bar with icons, cooldowns, buffs and tooltips.",
-    "New inventory with a forge: upgrade gear to +10, reforge bonus stats, lock pieces.",
-    "Ability ranks: every level gives a point to raise skills, spells and ultimate up to rank 10.",
-    "Support areas walk with their hero, fury no longer drains, summons follow you to the next floor."
+    "Every key can be changed in Options, Controls.",
+    "Picking a key another action uses swaps the two. Default keys brings the original layout back.",
+    "The action bar, help and tips show the keys you chose."
   ],
   "pack": {
-    "file": "MicroRPG-5.0.0.zip",
-    "sha256": "545b9a0d54231e99ae34a9ef3e3ab1251b5be093b30ad8d19670d2b296398fac",
-    "size": 2393274
+    "file": "MicroRPG-5.1.0.zip",
+    "sha256": "2b0d1b5f6607147f0f77a218923b0d1bb1b4994e4de1573e3624ac41c9b70613",
+    "size": 2395867
   },
   "release": {
-    "version": "5.0.0",
+    "version": "5.1.0",
     "build": 1,
     "engine": "4.7.2.stable",
     "date": "2026-12-11",
     "assets": {
-      "MicroRPG-5.0.0-linux-x86_64.zip": "abe5b5344919d718d7cef85a62ef19073e9b530a7e605238db4f60a60d96193c",
-      "MicroRPG-5.0.0-windows-x86_64.zip": "e5efa05dc398806dc70f6ca2fec46082578701d81868ea31f0bf3f6ef3b86b86",
-      "MicroRPG-5.0.0-x86_64.AppImage": "a4f536ea090481f8be6b07401f62afc8f18d886b8dcec432a0002d15726a5a5f",
-      "microrpg-5.0.0-1-x86_64.pkg.tar.zst": "fe77577ce7a9f4a79e87833950ed8b7384ea91ec524cbd742815de93ebaaff69",
-      "microrpg-5.0.0-1.x86_64.rpm": "1a30794f922ec10962867ffb6c308f950e80484e31813ab294a968d215637319",
-      "microrpg_5.0.0-1_amd64.deb": "8a81688a103a8c34bd344bc7b1393f438742a1c969cb1458c8f4b8269bd9c5ee"
+      "MicroRPG-5.1.0-linux-x86_64.zip": "c60604799633667b294fe7406095f899109a3faec347584ab58f67a0e5345c48",
+      "MicroRPG-5.1.0-windows-x86_64.zip": "065f1bf85630c7bec19fc2415e21fd330c5d61f042653693826e92ff79f12c17",
+      "MicroRPG-5.1.0-x86_64.AppImage": "3204f6628be7019b70800aedfe7cf5a631f003988f74be05a0e8e29d659183b6",
+      "microrpg-5.1.0-1-x86_64.pkg.tar.zst": "d3be15536f6d58e77c87db67340c7503078d5a5360113ec1005ec51427249ad2",
+      "microrpg-5.1.0-1.x86_64.rpm": "243842c4237a768f67e858f21c067ed2b89a437967d708a66e4612db0968cc42",
+      "microrpg_5.1.0-1_amd64.deb": "221853e1a19122fb8fbcbad46eadd463e6b9eed13d8643053a013dbeeedaeef8"
     },
     "sizes": {
-      "MicroRPG-5.0.0-linux-x86_64.zip": 30713317,
-      "MicroRPG-5.0.0-windows-x86_64.zip": 40291039,
-      "MicroRPG-5.0.0-x86_64.AppImage": 28649976,
-      "microrpg-5.0.0-1-x86_64.pkg.tar.zst": 29600563,
-      "microrpg-5.0.0-1.x86_64.rpm": 24053181,
-      "microrpg_5.0.0-1_amd64.deb": 22590668
+      "MicroRPG-5.1.0-linux-x86_64.zip": 30715492,
+      "MicroRPG-5.1.0-windows-x86_64.zip": 40294836,
+      "MicroRPG-5.1.0-x86_64.AppImage": 28649976,
+      "microrpg-5.1.0-1-x86_64.pkg.tar.zst": 29583745,
+      "microrpg-5.1.0-1.x86_64.rpm": 24053859,
+      "microrpg_5.1.0-1_amd64.deb": 22591224
     }
   }
 }

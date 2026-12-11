@@ -46,6 +46,8 @@ Open `project.godot` in Godot 4.7.2 stable or run `godot --path .` from the repo
 
 The action bar holds the class skill (E), five spells (1 to 5, learned at levels 3, 6, 10, 16 and 24) and the ultimate (F), between a life globe and a mana or fury globe. Fury fills by hitting and stays until it is spent. Every level gives a talent point and an **ability point**. Press **T** (or click a **+** over a slot, or Ctrl plus its key) to raise an ability up to rank 10: each rank adds power, area, duration and a shorter wait, and ranks 5 and 10 raise the limit of minions and totems. Support classes heal and shield in wide areas: the Cleric's Sanctuary and the Paladin's Consecrate are circles that walk with their caster, and Cleric, Shaman and Paladin carry an aura for friends within 5 steps. Summons survive the stairs, and new skeletons never replace other minions.
 
+Every key of the game can be changed in **Options > Controls**: click an action and press the new key. A key that another action already uses is swapped between the two, and Default keys brings the original layout back. The left mouse button always attacks and the right one casts the class skill.
+
 The inventory (**I**) shows the hero with its eight worn pieces, a 20 slot bag and a forge. **Upgrade** raises a piece up to +10 (+5 and +10 add a bonus stat), **Reforge** rolls its bonus stats again, and **Lock** keeps it safe from selling and from automatic swaps. The detail card shows how every stat changes if you wear the piece.
 
 ![Inventory with forge](docs/screenshots/inventory.png)
