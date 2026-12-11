@@ -36,4 +36,4 @@
 
 ## Hell, speed and HD art (4.7.0)
 
-`World.is_hell(fl)` decides from the run seed if a stretch x1 to x9 past floor 50 is Hell (`HELL_CHANCE`); it is the biome `HELL`, outside the rotation, with `HELL_POOL` enemies, double drops and the `ARCHDEMON` boss on x9 (`is_hell_end`). `is_boss_floor` covers both kinds of boss floor. `spd_cap(p)` limits bought speed per class (`SPD_ROOM`) and `SPD_GEAR_MAX` limits gear speed. `build_actors.py` upscales the 32 px tiles to 64 px with outline and light; the dark music (`d_` tracks) lives in the ambience pack.
+`World.is_hell(fl)` decides from the run seed if a stretch x1 to x9 past floor 50 is Hell (`HELL_CHANCE`); it is the biome `HELL`, outside the rotation, with `HELL_POOL` enemies, `HELL_ATK` / `HELL_HP` / `HELL_PAY` in world.gd, `HELL_LUCK` / `HELL_DROPS` in items.gd and the `ARCHDEMON` boss on x9 (`is_hell_end`). `is_boss_floor` covers both kinds of boss floor. `spd_cap(p)` limits bought speed per class (`SPD_ROOM`) and `SPD_GEAR_MAX` limits gear speed. `build_actors.py` upscales the 32 px tiles to 64 px with outline and light; the dark music (`d_` tracks) lives in the ambience pack.

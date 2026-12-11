@@ -157,7 +157,7 @@ const BIOMES := [
 const ROTATION := 10 ## biomes that take turns; the last one of BIOMES is Hell
 const HELL := 10
 const HELL_FROM := 51 ## the first floor Hell may start on
-const HELL_CHANCE := 0.25 ## chance that a stretch of nine floors past floor 50 is Hell
+const HELL_CHANCE := 0.03 ## chance that a stretch of nine floors past floor 50 is Hell
 const HELL_POOL: Array[String] = ["F", "U", "Y", "D", "E", "Z"]
 
 # One unique boss per biome (every 5 floors), with its own minions and special attack
@@ -180,6 +180,9 @@ const BOSS_KINDS := [
 	{"name": "Kharvath, Storm King", "minion": "e", "special": "storm", "zone": "rain"},
 	{"name": "The Last Star",     "minion": "n", "special": "gravity", "zone": "wave"}
 ]
+const HELL_HP := 1.6  ## life, attack, gold and experience of Hell against a normal floor (its gear is in items.gd)
+const HELL_ATK := 1.9
+const HELL_PAY := 2.0
 const ARCHDEMON := 11 ## the lord at the end of Hell, much stronger than any other boss
 
 var rng := RandomNumberGenerator.new()
@@ -1089,7 +1092,7 @@ func _spawn_enemy(ep: Vector2i, boss: bool) -> void:
 	if mutator == "Swarm" and not boss: hp = maxi(1, int(hp * 0.65))
 	if mutator == "Ironhide": hp = int(hp * 1.5)
 	if biome_idx() == HELL: # Hell is much harder, and pays for it (see the drops)
-		hp = int(hp * 1.45); atk = int(round(atk * 1.3))
+		hp = int(hp * HELL_HP); atk = int(round(atk * HELL_ATK))
 	var ename: String = (affix + " " + str(d["name"])) if is_elite else str(d["name"])
 	hp = maxi(1, int(hp * float(d.get("hm", 1.0)))); atk = int(round(atk * float(d.get("am", 1.0))))
 	var rk := 0 if boss else Deep.roll_rank(fl, rng)
@@ -1137,7 +1140,7 @@ func _spawn_minion(k: String, x: float, y: float) -> void:
 	var d: Dictionary = enemy_def(k)
 	var fl := floor_num
 	var hp := int(round((float(d["hp"]) + fl * 1.5) * hp_scale() * party_hp() * minf(1.2, float(d.get("hm", 1.0)))))
-	var atk := int(round(deep_atk(float(d["atk"]), 0.8, 0.02) * party_atk()))
+	var atk := int(round(deep_atk(float(d["atk"]), 0.8, 0.02) * party_atk() * (HELL_ATK if biome_idx() == HELL else 1.0)))
 	for t in 8:
 		var a := rng.randf() * TAU
 		var nx := x + cos(a) * 1.4; var ny := y + sin(a) * 1.4
@@ -2023,6 +2026,7 @@ func _award_enemy_kill(p: Dictionary, e: Dictionary) -> void:
 	var xp_gain := int(round(((25 + floor_num * 6) if is_b else (6 + floor_num * 2.5)) * (1.6 if is_el else 1.0) * asc_mult * min_mult * mut_xp * (1.0 + (gear_mod(p, "xp") + minf(100.0, gear_stat(p, "xp"))) / 100.0)))
 	var g_gain := int(round(((30 + floor_num * 7) if is_b else (3 + floor_num * 2)) * (1.6 if is_el else 1.0) * asc_mult * min_mult * mut_g * (1.0 + (gear_mod(p, "gold") + minf(100.0, gear_stat(p, "gold"))) / 100.0)))
 	if is_gob: g_gain *= 8
+	if biome_idx() == HELL: xp_gain = int(xp_gain * HELL_PAY); g_gain = int(g_gain * HELL_PAY)
 	if not is_min and (rk > 0 or Deep.DEFS.has(e["k"])): # the strange ones pay better
 		var pay := (1.3 if Deep.DEFS.has(e["k"]) else 1.0) * (1.0 + 0.4 * rk)
 		xp_gain = int(xp_gain * pay); g_gain = int(g_gain * pay)
@@ -2042,7 +2046,7 @@ func _award_enemy_kill(p: Dictionary, e: Dictionary) -> void:
 			if not q["alive"]: continue
 			var lord := int(e.get("bk", -1)) == ARCHDEMON # the lord of Hell pays three times, with the best odds
 			var elder := int(e.get("bk", -1)) >= Deep.FIRST_ELDER
-			for _n in (3 if lord else (2 if elder else 1)): _roll_gear_drop(q, "ancient" if floor_num % 25 == 0 or lord or elder else "boss")
+			for _n in (5 if lord else (2 if elder or biome_idx() == HELL else 1)): _roll_gear_drop(q, "ancient" if floor_num % 25 == 0 or lord or elder or biome_idx() == HELL else "boss")
 			_award_boss_relic(q)
 			if q != p: _grant_xp(q, int(xp_gain * 0.6))
 	elif is_gob:
@@ -2097,7 +2101,7 @@ func make_item(slot: String, r_idx: int, cls: String = "Warrior", kind := "") ->
 	return it
 
 func _try_gear_drop(p: Dictionary, source: String) -> bool:
-	if rng.randf() >= Items.drop_chance(source, mutator == "Cursed" or biome_idx() == HELL): return false
+	if rng.randf() >= Items.drop_chance(source, mutator == "Cursed", biome_idx() == HELL): return false
 	_roll_gear_drop(p, source)
 	return true
 
