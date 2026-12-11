@@ -55,6 +55,7 @@ func _init() -> void:
 	test_hell()
 	test_minions()
 	test_deep()
+	test_boss_floors()
 	test_mouse_aim()
 	test_fury()
 	test_passives()
@@ -1463,3 +1464,14 @@ func test_deep() -> void:
 		_assert_quiet(w.zones.size() + w.projectiles.size() > 0, "elder %d has a special" % bk)
 	var v := World.new(); v.from_dict(JSON.parse_string(JSON.stringify(w.to_dict())))
 	_assert(v.enemies.size() == w.enemies.size(), "Deep floors survive saves")
+
+func test_boss_floors() -> void:
+	var w := World.new(); w.init_game(77); w.add_player("1", "A", "Warrior")
+	var bad := []
+	for sd in 3:
+		w.map_seed = 77 + sd
+		for fl in range(1, 240):
+			w.floor_num = fl; w.gen_floor()
+			if w.boss_alive() != (fl % 10 in [5, 9]): bad.append(fl)
+			elif w.boss_alive() and w.stairs_unlocked(): bad.append(fl)
+	_assert(bad.is_empty(), "Every floor x5 and x9 has a boss that locks the stairs, the others none %s" % [bad])
