@@ -562,8 +562,8 @@ func _draw() -> void:
 			var chg := float(world.trial["chg"]) / World.TRIAL_CHARGE
 			if chg > 0.0:
 				draw_arc(ac, 22.0, -PI * 0.5, -PI * 0.5 + TAU * chg, 24, Color(1.0, 0.9, 0.4), 4.0)
-			draw_string_outline(font, ac + Vector2(-80, -26), "TRIAL: stand here", HORIZONTAL_ALIGNMENT_CENTER, 160, 16, 4, Color.BLACK)
-			draw_string(font, ac + Vector2(-80, -26), "TRIAL: stand here", HORIZONTAL_ALIGNMENT_CENTER, 160, 16, Color(0.9, 0.75, 1.0))
+			draw_string_outline(font, ac + Vector2(-140, -26), "TRIAL OF %d WAVES, stand here" % world.trial_waves(), HORIZONTAL_ALIGNMENT_CENTER, 280, 16, 4, Color.BLACK)
+			draw_string(font, ac + Vector2(-140, -26), "TRIAL OF %d WAVES, stand here" % world.trial_waves(), HORIZONTAL_ALIGNMENT_CENTER, 280, 16, Color(0.9, 0.75, 1.0))
 
 	# Blood and slime left by the dead
 	for d in decals:
@@ -1519,7 +1519,7 @@ func _draw_objective(vs: Vector2, me: Dictionary) -> void:
 	if world.is_safe:
 		obj = "Sanctuary"; col = UI_GREEN
 	elif world.trial_active():
-		obj = "Trial wave %d/%d, %d left" % [world.trial["wave"], World.TRIAL_WAVES, world.enemies.size()]; col = UI_VIOLET
+		obj = "Trial wave %d/%d, %d left" % [world.trial["wave"], world.trial_waves(), int(world.trial.get("left", 0))]; col = UI_VIOLET
 	elif world.stairs_unlocked():
 		obj = "Stairs open"; col = UI_GREEN
 	elif world.boss_alive() and world.enemies_left() <= 1:
@@ -1772,7 +1772,7 @@ func _draw_help(vs: Vector2, _font: Font) -> void:
 		_key(p, keys[i][0], 56)
 		_t(p + Vector2(68, 14), keys[i][1], 13)
 	var y := r.position.y + 274
-	for l in [["Kill enough enemies to open the stairs. The deeper the floor, the bigger the map.", UI_TEXT], ["Floors get larger forever. Cracked walls hide vaults, hit them.", UI_TEXT], ["A boss waits on floors that end in 5 or 9. Every 10 there is a sanctuary with a shop.", UI_GREEN], ["Below floor 25, wake the runes and slay their wardens to open the stairs.", UI_BLUE], ["Violet altars start a trial: survive 3 waves for a prize.", UI_VIOLET], ["A fallen ally rises if you stand next to them for 2.5 seconds.", UI_GREEN], ["Below floor 30 the Reaper comes for the slow. Below 40, portals link far rooms.", UI_VIOLET], ["In the deep, potions and life steal fade. Bring a tank and a healer.", UI_RED], ["Deep bosses: tanks block the CRUSH beam, healers cure DOOM, all share the gold circle.", UI_RED], ["Gear is rare. From Legendary up it has a power, see the item catalog.", UI_GOLD], ["Solo games save by themselves on every new floor. Credits are in AUDIO_CREDITS.md.", UI_DIM]]:
+	for l in [["Kill enough enemies to open the stairs. The deeper the floor, the bigger the map.", UI_TEXT], ["Floors get larger forever. Cracked walls hide vaults, hit them.", UI_TEXT], ["A boss waits on floors that end in 5 or 9. Every 10 there is a sanctuary with a shop.", UI_GREEN], ["Below floor 25, wake the runes and slay their wardens to open the stairs.", UI_BLUE], ["Violet altars start a trial: the deeper, the more waves and prizes.", UI_VIOLET], ["A fallen ally rises if you stand next to them for 2.5 seconds.", UI_GREEN], ["Below floor 30 the Reaper comes for the slow. Below 40, portals link far rooms.", UI_VIOLET], ["In the deep, potions and life steal fade. Bring a tank and a healer.", UI_RED], ["Deep bosses: tanks block the CRUSH beam, healers cure DOOM, all share the gold circle.", UI_RED], ["Gear is rare. From Legendary up it has a power, see the item catalog.", UI_GOLD], ["Solo games save by themselves on every new floor. Credits are in AUDIO_CREDITS.md.", UI_DIM]]:
 		_t(Vector2(r.position.x + 28, y), l[0], 13, l[1]); y += 22
 	_t(Vector2(r.position.x, r.end.y - 16), "ESC, H or Enter to go back", 12, UI_DIM, 660, 1)
 

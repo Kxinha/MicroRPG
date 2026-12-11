@@ -644,6 +644,21 @@ func test_trial_altar() -> void:
 		w.tick(0.05)
 	_assert(waves.size() == 3 and w.trial.is_empty() and w.stairs_unlocked(), "Three waves finish the trial and reopen the stairs")
 	_assert(p["gold"] >= g0 + 44 and w.clear_awarded, "Trial pays gold and the floor bonus")
+	for t in [[4, 3], [30, 5], [50, 5], [75, 12], [100, 20], [150, 25], [200, 30], [300, 34], [2000, 50]]:
+		w.floor_num = t[0]; _assert_quiet(w.trial_waves() == t[1], "floor %d trial has %d waves (%d)" % [t[0], t[1], w.trial_waves()])
+	for fl in [41, 102, 202]:
+		w.floor_num = fl; w.gen_floor(); w.enemies.clear(); w.portals.clear()
+		w.trial = {"x": p["x"], "y": p["y"], "wave": 0, "chg": World.TRIAL_CHARGE}
+		w._trial_wave(1)
+		var seen := {}; var peak := 0; var inv: int = p["inv"].size()
+		for i in 4000:
+			if w.trial.is_empty(): break
+			seen[int(w.trial["wave"])] = true; peak = maxi(peak, w.enemies.size())
+			p["hp"] = p["max_hp"]; p["alive"] = true; p["invuln"] = 1.0
+			for e in w.enemies: e["hp"] = 0; e["cheat"] = true
+			w.tick(0.05)
+		print("  trial F%d, %d waves, at most %d enemies, %d prizes" % [fl, seen.size(), peak, p["inv"].size() - inv])
+		_assert(w.trial.is_empty() and seen.size() == w.trial_waves(), "A trial on floor %d runs all its waves" % fl)
 	# Floor clear XP must level up right away
 	var v := World.new()
 	v.init_game(6006)
