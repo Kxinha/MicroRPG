@@ -2,6 +2,13 @@
 
 Full releases include platform downloads. Subsequent code updates can ship through the in-game menu.
 
+## 4.10.2 (2026-12-11)
+- Multiplayer survives network hiccups. A VPN like ZeroTier or Radmin going quiet for up to 15 s no longer ends the game (before, about 5 s was enough for The host left the game)
+- A guest that loses the host reconnects by itself for a minute and gets the same hero back, with level, gold and bag. Joining again later with the same name and class also gives the hero back
+- WAITING FOR THE HOST and RECONNECTING notices replace the sudden kick, and the host sees which guest is lagging
+- When the host really closes the game, guests see The host closed the game at once
+- State packets are about 15% smaller (gear and bag only go when they change), and a guest whose input stops stands still on the host instead of running into walls
+
 ## 4.10.1 (2026-12-11)
 - Multiplayer lets you name your hero (up to 14 letters, accents too). The name shows over the hero for the whole party and is kept for the next runs
 - Join by IP has a Paste button and Ctrl+V, takes IP or IP:port and cleans pasted links

@@ -10,6 +10,14 @@ const Eternal := preload("res://eternal.gd")
 
 const DEFAULT_PORT := 7777
 const SYNC_INTERVAL := 0.05 # 20 Hz
+# ENet drops a peer after about 5 s without answers. A VPN like ZeroTier or Radmin
+# changing its route goes quiet for longer than that, so the link now waits 15 to 45 s.
+const PEER_TIMEOUT_LIMIT := 32
+const PEER_TIMEOUT_MIN := 15000
+const PEER_TIMEOUT_MAX := 45000
+const REJOIN_FOR := 60.0 ## seconds a guest that lost the host keeps trying to get back in
+const STALE_MS := 400 ## host: a guest silent this long stops walking and swinging
+const LAG_MS := 2000 ## host: a guest silent this long shows as waiting
 
 var world: World
 var is_host := true
@@ -20,14 +28,30 @@ var active_slot := 1
 var _last_floor := 1
 var _sync_acc := 0.0
 var my_ranks := {} ## the Eternal Talents of this PC, set by main.gd before a run starts
+# Guest side
+var reconnecting := false ## the host went quiet for too long: trying to get back in
+var rejoin_left := 0.0
+var rejoin_tries := 0
+var last_rx := 0 ## msec when the host last sent the game
+var _rejoin_wait := 0.0
+var _join_ip := "127.0.0.1"
+var _join_port := DEFAULT_PORT
+var _live := false ## this guest got the map at least once
+var _synced := false ## the host sent the map on this link, so it takes our packets now
+var _sent_in := 0 ## msec of the last input sent, a still guest sends a heartbeat
+# Host side
+var _last_in := {} ## pid -> msec of the last input from that guest
+var _addr := {} ## pid -> address of that guest
+var _greeted := {} ## peer ids that said hello: their side of the handshake is done, the light state may go
+var away := [] ## heroes of guests that dropped: [{name, ip, fl, p}], they get them back on join
 
 func setup(w: World) -> void:
 	world = w
 	multiplayer.peer_connected.connect(_on_peer_connected)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 	multiplayer.connected_to_server.connect(_on_connected)
-	multiplayer.server_disconnected.connect(_drop.bind("The host left the game."))
-	multiplayer.connection_failed.connect(_drop.bind("Could not connect to the host."))
+	multiplayer.server_disconnected.connect(_on_server_gone)
+	multiplayer.connection_failed.connect(_on_connect_failed)
 	# Version handshake. It runs in SceneMultiplayer's authentication step, before
 	# any RPC, because two different versions may not even agree on RPC ids.
 	var sm := multiplayer as SceneMultiplayer
@@ -52,6 +76,7 @@ const AUTH_VERSION := "VERSION "
 
 # Client side: the server peer is authenticating, say which version we run.
 func _on_authenticating(id: int) -> void:
+	_long_timeout(id)
 	if not is_host:
 		(multiplayer as SceneMultiplayer).send_auth(id, (AUTH_HELLO + game_version()).to_utf8_buffer())
 
@@ -85,17 +110,79 @@ func _drop(reason: String) -> void:
 func _drop_now(reason: String) -> void:
 	if is_host or not active: return
 	multiplayer.multiplayer_peer = null
-	active = false; paused = false; is_host = true
+	active = false; paused = false; is_host = true; reconnecting = false; _live = false
 	session_ended.emit(reason)
+
+func _long_timeout(id: int) -> void:
+	var ep := multiplayer.multiplayer_peer as ENetMultiplayerPeer
+	if ep == null: return
+	var pp := ep.get_peer(id)
+	if pp: pp.set_timeout(PEER_TIMEOUT_LIMIT, PEER_TIMEOUT_MIN, PEER_TIMEOUT_MAX)
+
+# The link to the host died. ENet only sends a goodbye when the host really closes the game, and
+# that one comes while the host still talks. A dead network ends the link only after 15 s or more
+# of silence: then keep the screen and try to get back in, the host keeps the hero.
+func _on_server_gone() -> void:
+	if is_host or not active: return
+	if not _live or quiet_s() < 3.0:
+		_drop("The host closed the game." if _live else "The host left the game.")
+		return
+	if not reconnecting:
+		reconnecting = true; rejoin_left = REJOIN_FOR; rejoin_tries = 0; _rejoin_wait = 1.0
+
+func _on_connect_failed() -> void:
+	if reconnecting: _rejoin_wait = minf(_rejoin_wait, 1.0) # the host is not back yet, try again soon
+	else: _drop("Could not connect to the host.")
+
+# Runs outside SceneMultiplayer.poll(), so swapping the peer here is safe
+func _rejoin_step(dt: float) -> void:
+	rejoin_left -= dt
+	if rejoin_left <= 0.0:
+		_drop_now("Lost the connection to the host for a minute. Join again: the host keeps your hero while the game goes on.")
+		return
+	_rejoin_wait -= dt
+	if _rejoin_wait > 0.0: return
+	_rejoin_wait = 5.0
+	rejoin_tries += 1
+	var peer := ENetMultiplayerPeer.new()
+	if peer.create_client(_join_ip, _join_port) == OK:
+		multiplayer.multiplayer_peer = peer
+
+## True when the host is connected and has let us in
+func online() -> bool:
+	return not is_host and not reconnecting and _synced and multiplayer.multiplayer_peer != null and 1 in multiplayer.get_peers()
+
+## Seconds since the host last sent the game (guest), 0 on the host
+func quiet_s() -> float:
+	if is_host or not active or last_rx == 0: return 0.0
+	return (Time.get_ticks_msec() - last_rx) / 1000.0
+
+## Host: guests that went quiet, [[name, seconds]]
+func lagging() -> Array:
+	var out := []
+	if not is_host or is_offline(): return out
+	var now := Time.get_ticks_msec()
+	for pid in _last_in.keys():
+		if now - int(_last_in[pid]) > LAG_MS and world.players.has(pid):
+			out.append([str(world.players[pid]["name"]), (now - int(_last_in[pid])) / 1000.0])
+	return out
+
 
 func is_offline() -> bool:
 	return multiplayer.multiplayer_peer == null
 
 func _physics_process(dt: float) -> void:
-	if not active or world == null or not is_host:
+	if not active or world == null: return
+	if not is_host:
+		if reconnecting: _rejoin_step(dt)
+		elif online() and Time.get_ticks_msec() - _sent_in > 150: send_input(0.0, 0.0, false, false) # heartbeat
 		return
 	if paused and is_offline():
 		return
+	if not _last_in.is_empty():
+		var now := Time.get_ticks_msec()
+		for pid in _last_in.keys(): # its input stopped coming: the hero stands still instead of running into a wall
+			if now - int(_last_in[pid]) > STALE_MS: world.set_input(pid, 0.0, 0.0, false, false)
 	world.tick(dt)
 	_hand_out_embers()
 	if world.floor_num != _last_floor:
@@ -165,6 +252,7 @@ func host(port: int = DEFAULT_PORT, seed_val: int = 1337, cls: String = "Warrior
 	world.set_eternal(world.players[my_pid], Eternal.bonuses_of(my_ranks), true)
 	_last_floor = world.floor_num
 	_sent_rev = -1
+	_last_in.clear(); _addr.clear(); away.clear(); _greeted.clear()
 	return OK
 
 var join_class := "Warrior"
@@ -188,6 +276,8 @@ func join(ip: String = "127.0.0.1", port: int = DEFAULT_PORT, cls: String = "War
 	if err != OK: return err
 	multiplayer.multiplayer_peer = peer
 	is_host = false; active = true; paused = false
+	_join_ip = ip; _join_port = port; _live = false; _synced = false; reconnecting = false
+	last_rx = Time.get_ticks_msec()
 	return OK
 
 func stop_session() -> void:
@@ -195,29 +285,30 @@ func stop_session() -> void:
 	if is_offline() and active:
 		SaveMgr.save_slot(active_slot, world, my_pid)
 	multiplayer.multiplayer_peer = null
-	active = false; paused = false; is_host = true
+	active = false; paused = false; is_host = true; reconnecting = false; _live = false
 
 func send_input(dx: float, dy: float, atk: bool, use_pot: bool, dash: bool = false, skill: bool = false, aim := Vector2.ZERO) -> void:
 	if not active or (paused and is_offline()): return
 	if is_host:
 		world.set_input(my_pid, dx, dy, atk, use_pot, dash, skill, aim)
-	elif multiplayer.multiplayer_peer != null:
+	elif online():
+		_sent_in = Time.get_ticks_msec()
 		req_input.rpc_id(1, dx, dy, atk, use_pot, dash, skill, aim)
 
 func send_buy(slot: int) -> void:
 	if not active: return
 	if is_host: world.buy_upgrade(my_pid, slot)
-	elif multiplayer.multiplayer_peer != null: req_buy.rpc_id(1, slot)
+	elif online(): req_buy.rpc_id(1, slot)
 
 func send_equip(idx: int) -> void:
 	if not active: return
 	if is_host: world.equip_inv_item(my_pid, idx)
-	elif multiplayer.multiplayer_peer != null: req_equip.rpc_id(1, idx)
+	elif online(): req_equip.rpc_id(1, idx)
 
 func send_sell_all() -> void:
 	if not active: return
 	if is_host: world.sell_all_inv(my_pid)
-	elif multiplayer.multiplayer_peer != null: req_sell_all.rpc_id(1)
+	elif online(): req_sell_all.rpc_id(1)
 
 func submit_rank() -> int:
 	if world == null or not world.players.has(my_pid): return -1
@@ -226,7 +317,7 @@ func submit_rank() -> int:
 func send_inv(action: String, idx: int = -1) -> void:
 	if not active: return
 	if is_host: _apply_inv(my_pid, action, idx)
-	elif multiplayer.multiplayer_peer != null: req_inv.rpc_id(1, action, idx)
+	elif online(): req_inv.rpc_id(1, action, idx)
 
 func _apply_inv(pid: String, action: String, idx: int) -> void:
 	match action:
@@ -245,12 +336,12 @@ func req_inv(action: String, idx: int) -> void:
 func send_callout(msg: String) -> void:
 	if not active: return
 	if is_host: _apply_callout(my_pid, msg)
-	elif multiplayer.multiplayer_peer != null: req_callout.rpc_id(1, msg)
+	elif online(): req_callout.rpc_id(1, msg)
 
 func send_talent(branch: int) -> void:
 	if not active: return
 	if is_host: world.spend_talent(my_pid, branch)
-	elif multiplayer.multiplayer_peer != null: req_talent.rpc_id(1, branch)
+	elif online(): req_talent.rpc_id(1, branch)
 
 func _apply_callout(pid: String, msg: String) -> void:
 	if not world.players.has(pid): return
@@ -261,8 +352,10 @@ func _apply_callout(pid: String, msg: String) -> void:
 @rpc("any_peer", "unreliable_ordered")
 func req_input(dx: float, dy: float, atk: bool, use_pot: bool, dash: bool, skill: bool, aim: Vector2) -> void:
 	if not is_host: return
+	var pid := str(multiplayer.get_remote_sender_id())
+	if _last_in.has(pid): _last_in[pid] = Time.get_ticks_msec()
 	if not aim.is_finite(): aim = Vector2.ZERO
-	world.set_input(str(multiplayer.get_remote_sender_id()), dx, dy, atk, use_pot, dash, skill, aim.limit_length(40.0))
+	world.set_input(pid, dx, dy, atk, use_pot, dash, skill, aim.limit_length(40.0))
 
 @rpc("any_peer", "reliable")
 func req_buy(slot: int) -> void:
@@ -311,17 +404,21 @@ func _broadcast() -> void:
 		sync_tiles.rpc(world.tile_log)
 		world.tile_log.clear()
 	_sync_n += 1
-	sync_state.rpc(_pack(world.to_net(_sync_n % 10 == 0)))
+	var raw := _pack(world.to_net(_sync_n % 10 == 0))
+	for id in multiplayer.get_peers():
+		if _greeted.has(id): sync_state.rpc_id(id, raw)
 
 @rpc("authority", "reliable")
 func sync_full(raw: PackedByteArray) -> void:
 	var data = _unpack(raw)
 	if typeof(data) != TYPE_DICTIONARY: return
+	last_rx = Time.get_ticks_msec(); _live = true; _synced = true
 	world.from_dict(data)
 	_after_sync()
 
 @rpc("authority", "reliable")
 func sync_tiles(list: Array) -> void:
+	last_rx = Time.get_ticks_msec()
 	for t in list:
 		if int(t[1]) < world.grid.size() and int(t[0]) < world.w: world._set_tile(int(t[0]), int(t[1]), str(t[2]))
 	world.tile_log.clear()
@@ -331,6 +428,7 @@ func sync_tiles(list: Array) -> void:
 func sync_state(raw: PackedByteArray) -> void:
 	var data = _unpack(raw)
 	if typeof(data) != TYPE_DICTIONARY: return
+	last_rx = Time.get_ticks_msec()
 	world.apply_net(data)
 	_after_sync()
 
@@ -342,25 +440,84 @@ func _after_sync() -> void:
 
 func _on_peer_connected(id: int) -> void:
 	if not is_host: return
+	_long_timeout(id)
 	var pid := str(id)
+	var ep := multiplayer.multiplayer_peer as ENetMultiplayerPeer
+	var pp := ep.get_peer(id) if ep else null
+	_addr[pid] = pp.get_remote_address() if pp else ""
+	_last_in[pid] = Time.get_ticks_msec()
 	world.add_player(pid, "P" + pid.substr(0, 3), "Warrior")
 	sync_full.rpc_id(id, _pack_full())
 
+# A guest that drops leaves its hero with the host: joining again gives it back
 func _on_peer_disconnected(id: int) -> void:
 	if not is_host: return
-	world.remove_player(str(id))
+	var pid := str(id)
+	if world.players.has(pid):
+		away.append({"name": str(world.players[pid]["name"]).to_lower(), "ip": str(_addr.get(pid, "")), "fl": world.floor_num, "p": world.players[pid]})
+		if away.size() > 12: away.pop_front()
+	_last_in.erase(pid); _addr.erase(pid); _greeted.erase(id)
+	world.remove_player(pid)
 
 func _on_connected() -> void:
 	my_pid = str(multiplayer.get_unique_id())
+	reconnecting = false; _synced = false
+	last_rx = Time.get_ticks_msec()
 	req_hello.rpc_id(1, join_class, my_ranks, my_name)
+
+# The hero this guest had before its link dropped, by name, or by address for unnamed heroes, when
+# it comes back with the same class (another class on purpose means a new hero).
+# Also catches the old link when the guest came back before the host noticed it was gone.
+func _take_back(pid: String, nm: String, cls: String) -> Dictionary:
+	var ip := str(_addr.get(pid, ""))
+	var low := nm.to_lower()
+	var now := Time.get_ticks_msec()
+	for oid in world.players.keys():
+		if oid == pid or oid == my_pid or not _last_in.has(oid): continue
+		var o: Dictionary = world.players[oid]
+		var same: bool = (low != "" and str(o["name"]).to_lower() == low) or (ip != "" and str(_addr.get(oid, "")) == ip)
+		if same and o["cls"] == cls and now - int(_last_in[oid]) > 2500:
+			world.remove_player(oid); _last_in.erase(oid); _addr.erase(oid); _greeted.erase(int(oid))
+			_kick.call_deferred(int(oid))
+			return {"fl": world.floor_num, "p": o}
+	for want in ["name", "ip"]:
+		for i in away.size():
+			var a: Dictionary = away[i]
+			if a["p"]["cls"] != cls: continue
+			if (want == "name" and low != "" and a["name"] == low) or (want == "ip" and ip != "" and a["ip"] == ip):
+				away.remove_at(i)
+				return a
+	return {}
+
+func _kick(id: int) -> void:
+	# SceneMultiplayer's own disconnect: it also forgets the peer, so RPCs stop going to it
+	if multiplayer.multiplayer_peer != null and id in multiplayer.get_peers(): (multiplayer as SceneMultiplayer).disconnect_peer(id)
+
+func _give_back(pid: String, back: Dictionary, nm: String) -> void:
+	var p: Dictionary = back["p"]
+	var fresh: Dictionary = world.players[pid] # stands next to the party, the old spot may be a wall now
+	p["x"] = fresh["x"]; p["y"] = fresh["y"]
+	p["ix"] = 0.0; p["iy"] = 0.0; p["atk_req"] = false; p["dash_req"] = false; p["skill_req"] = false
+	p["invuln"] = 2.0
+	if nm != "": p["name"] = nm
+	if int(back["fl"]) != world.floor_num and not p["alive"]: # a new floor raises the fallen, as for everyone
+		p["alive"] = true; p["hp"] = maxi(1, int(p["max_hp"]) / 2)
+	world.players[pid] = p
+	world.update_visibility()
+	world.log_line = "%s is back" % p["name"]
 
 # Client tells the host which class it picked and its Eternal Talents; host swaps the fresh hero to that class
 @rpc("any_peer", "reliable")
 func req_hello(cls: String, ranks: Dictionary = {}, pname: String = "") -> void:
 	if not is_host: return
 	var pid := str(multiplayer.get_remote_sender_id())
+	_greeted[multiplayer.get_remote_sender_id()] = true
 	if not World.CLASSES.has(cls) or not world.players.has(pid): return
 	if int(world.players[pid]["lv"]) > 1: return
+	var back := _take_back(pid, clean_name(pname, ""), cls)
+	if not back.is_empty():
+		_give_back(pid, back, clean_name(pname, ""))
+		return
 	var name := clean_name(pname, str(world.players[pid]["name"]))
 	world.remove_player(pid)
 	world.add_player(pid, name, cls)
