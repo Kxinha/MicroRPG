@@ -86,6 +86,7 @@ const ENEMY_DEFS := {
 }
 
 const Items := preload("res://items.gd") # names, powers and rarity of all gear
+const Deep := preload("res://deep.gd") # the creatures of floor 61 and deeper
 const Spells := preload("res://spells.gd") # mana spells on keys 1, 2, 3
 const RARITIES := Items.RARITIES
 const TRIAL_WAVES := 3
@@ -172,7 +173,12 @@ const BOSS_KINDS := [
 	{"name": "Flesh Titan",       "minion": "V", "special": "charge", "zone": "slam"},
 	{"name": "Abyss Herald",      "minion": "Z", "special": "blink", "zone": "cross"},
 	{"name": "Gatekeeper of Hell", "minion": "F", "special": "spiral", "zone": "meteor"},
-	{"name": "Archdemon Malgoroth", "minion": "Y", "special": "inferno", "zone": "slam"}
+	{"name": "Archdemon Malgoroth", "minion": "Y", "special": "inferno", "zone": "slam"},
+	# the elders take turns on floors 195, 295, 395... (deep.gd)
+	{"name": "Ysgarth the World Serpent", "minion": "i", "special": "coils", "zone": "wave"},
+	{"name": "Mother of Eyes",    "minion": "a", "special": "gaze", "zone": "cross"},
+	{"name": "Kharvath, Storm King", "minion": "e", "special": "storm", "zone": "rain"},
+	{"name": "The Last Star",     "minion": "n", "special": "gravity", "zone": "wave"}
 ]
 const ARCHDEMON := 11 ## the lord at the end of Hell, much stronger than any other boss
 
@@ -1034,6 +1040,9 @@ func _heal_hero(q: Dictionary, amount: int) -> void:
 	q["hp"] = mini(int(q["max_hp"]), int(q["hp"]) + amount)
 	_spawn_float(q["x"], q["y"], "+%d HP" % amount, "ok")
 
+static func enemy_def(k: String) -> Dictionary:
+	return Deep.DEFS[k] if Deep.DEFS.has(k) else ENEMY_DEFS[k]
+
 func _enemy_pool() -> Array[String]:
 	var fl := floor_num
 	var pool: Array[String] = ["S", "G"]
@@ -1052,6 +1061,7 @@ func _enemy_pool() -> Array[String]:
 	if fl >= 6: pool.append("E")
 	if fl >= 8: pool.append("J")
 	if fl >= 14: pool.append("N")
+	if fl > 150: pool = pool.filter(func(x): return not x in ["S", "G", "A", "O"]) # nothing that weak lives so deep
 	if biome_idx() == HELL: return HELL_POOL.duplicate() # only demons in Hell
 	# Half of the enemies are natives of the biome
 	var home: Array = BIOMES[biome_idx()]["natives"].filter(func(k): return k in pool)
@@ -1066,7 +1076,9 @@ func _spawn_enemy(ep: Vector2i, boss: bool) -> void:
 	if not boss:
 		var pool := _enemy_pool()
 		k = pool[rng.randi() % pool.size()]
-	var d: Dictionary = ENEMY_DEFS[k]
+		# Deeper than 60 the strange ones come. Hell keeps its demons.
+		if fl > 60 and biome_idx() != HELL and rng.randf() < Deep.share(fl): k = Deep.pick(fl, rng)
+	var d: Dictionary = enemy_def(k)
 	var scale := hp_scale() # exponential but gentle: gear and levels keep up
 	var grow := 1.0 + 0.65 * clampf(float(fl - 1) / 24.0, 0.0, 1.0) # heroes outgrow the first floors
 	var is_elite := (not boss) and floor_num >= 4 and rng.randf() < (minf(0.45, (floor_num - 3) * 0.009) if floor_num <= 100 else minf(0.75, 0.45 + (floor_num - 100) * 0.0005))
@@ -1079,12 +1091,20 @@ func _spawn_enemy(ep: Vector2i, boss: bool) -> void:
 	if biome_idx() == HELL: # Hell is much harder, and pays for it (see the drops)
 		hp = int(hp * 1.45); atk = int(round(atk * 1.3))
 	var ename: String = (affix + " " + str(d["name"])) if is_elite else str(d["name"])
+	hp = maxi(1, int(hp * float(d.get("hm", 1.0)))); atk = int(round(atk * float(d.get("am", 1.0))))
+	var rk := 0 if boss else Deep.roll_rank(fl, rng)
+	if rk > 0: # a veteran of the deep
+		var rd: Array = Deep.RANKS[rk - 1]
+		hp = int(hp * float(rd[2])); atk = int(round(atk * float(rd[3]))); ename = str(rd[1]) + " " + ename
 	var bk := -1
 	if boss:
 		bk = biome_idx()
 		if is_hell_end(fl):
 			bk = ARCHDEMON
 			hp = int(hp * 2.2); atk = int(round(atk * 1.25))
+		elif Deep.is_elder_floor(fl) and biome_idx() != HELL:
+			bk = Deep.elder(fl)
+			hp = int(hp * 1.8); atk = int(round(atk * 1.15))
 		ename = str(BOSS_KINDS[bk]["name"])
 		if floor_num % 25 == 0:
 			ename = "Ancient " + ename
@@ -1096,7 +1116,7 @@ func _spawn_enemy(ep: Vector2i, boss: bool) -> void:
 		"cd": 0.5, "flash": 0.0, "burn_t": 0.0, "burn_tick": 0.0, "state": "PATROL",
 		"mem_x": ep.x + 0.5, "mem_y": ep.y + 0.5, "mem_t": 0.0,
 		"tele_t": 0.0, "chg_t": 0.0, "chg_dx": 0.0, "chg_dy": 0.0, "pat_t": 0.0, "pat_dx": 0.0, "pat_dy": 0.0,
-		"bk": bk, "enr": false, "sp_t": 4.0, "life": -1.0
+		"bk": bk, "rk": rk, "enr": false, "sp_t": 4.0, "life": -1.0
 	})
 	_next_eid += 1
 
@@ -1114,9 +1134,9 @@ func _spawn_treasure_goblin(ep: Vector2i) -> void:
 	_next_eid += 1
 
 func _spawn_minion(k: String, x: float, y: float) -> void:
-	var d: Dictionary = ENEMY_DEFS[k]
+	var d: Dictionary = enemy_def(k)
 	var fl := floor_num
-	var hp := int(round((float(d["hp"]) + fl * 1.5) * hp_scale() * party_hp()))
+	var hp := int(round((float(d["hp"]) + fl * 1.5) * hp_scale() * party_hp() * minf(1.2, float(d.get("hm", 1.0)))))
 	var atk := int(round(deep_atk(float(d["atk"]), 0.8, 0.02) * party_atk()))
 	for t in 8:
 		var a := rng.randf() * TAU
@@ -1818,7 +1838,7 @@ func _hit_enemy(p: Dictionary, ei: int, dmg: int, is_crit: bool, kb: Vector2) ->
 		var steal := mini(ceili(eff_dmg * eff_ls * deep_heal()), maxi(2, int(p["max_hp"] * 0.06)))
 		p["hp"] = min(p["max_hp"], p["hp"] + steal)
 	_spawn_float(e["x"], e["y"], ("CRIT -%d!" % eff_dmg) if is_crit else ("-%d" % eff_dmg), "crit" if is_crit else "dmg")
-	if e["hp"] <= 0:
+	if e["hp"] <= 0 and not Deep.cheats_death(self, e):
 		_award_enemy_kill(p, e)
 		enemies.remove_at(ei)
 		_count_kill(e)
@@ -1900,7 +1920,7 @@ func _weapon_power(p: Dictionary, e: Dictionary, kind: String, v: int, dmg: int,
 				e["cd"] = maxf(float(e["cd"]), 1.0)
 				_spawn_float(e["x"], e["y"] - 0.4, "FROZEN", "dmg")
 		"Flail":
-			if e["k"] in ["A", "H", "V", "R", "L", "D", "E", "Z"] or e["k"] == "B": return dmg + dmg * v / 100
+			if e["k"] in ["A", "H", "V", "R", "L", "D", "E", "Z", "c", "d", "m", "q", "r"] or e["k"] == "B": return dmg + dmg * v / 100
 		"Longbow":
 			if Vector2(e["x"] - p["x"], e["y"] - p["y"]).length() >= 4.0: return dmg + dmg * v / 100
 		"Club":
@@ -1983,7 +2003,9 @@ func _award_enemy_kill(p: Dictionary, e: Dictionary) -> void:
 	var is_b: bool = (e["k"] == "B")
 	var is_gob: bool = (e["k"] == "Q")
 	var is_min: bool = bool(e.get("minion", false))
-	var is_el: bool = (e.get("affix", "") != "")
+	var rk := int(e.get("rk", 0))
+	var is_el: bool = (e.get("affix", "") != "") or rk > 0
+	Deep.on_death(self, e)
 	var gx: float = e["x"]; var gy: float = e["y"]
 	p["kills"] += 1
 	_charge_ult(p, 30 if is_b else (2 if is_min else (12 if is_el else 7)))
@@ -2001,6 +2023,9 @@ func _award_enemy_kill(p: Dictionary, e: Dictionary) -> void:
 	var xp_gain := int(round(((25 + floor_num * 6) if is_b else (6 + floor_num * 2.5)) * (1.6 if is_el else 1.0) * asc_mult * min_mult * mut_xp * (1.0 + (gear_mod(p, "xp") + minf(100.0, gear_stat(p, "xp"))) / 100.0)))
 	var g_gain := int(round(((30 + floor_num * 7) if is_b else (3 + floor_num * 2)) * (1.6 if is_el else 1.0) * asc_mult * min_mult * mut_g * (1.0 + (gear_mod(p, "gold") + minf(100.0, gear_stat(p, "gold"))) / 100.0)))
 	if is_gob: g_gain *= 8
+	if not is_min and (rk > 0 or Deep.DEFS.has(e["k"])): # the strange ones pay better
+		var pay := (1.3 if Deep.DEFS.has(e["k"]) else 1.0) * (1.0 + 0.4 * rk)
+		xp_gain = int(xp_gain * pay); g_gain = int(g_gain * pay)
 	_grant_xp(p, xp_gain)
 	p["gold"] += g_gain
 	# The whole team grows: healers and tanks earn too, even without the last hit
@@ -2016,12 +2041,14 @@ func _award_enemy_kill(p: Dictionary, e: Dictionary) -> void:
 			var q: Dictionary = players[qid]
 			if not q["alive"]: continue
 			var lord := int(e.get("bk", -1)) == ARCHDEMON # the lord of Hell pays three times, with the best odds
-			for _n in (3 if lord else 1): _roll_gear_drop(q, "ancient" if floor_num % 25 == 0 or lord else "boss")
+			var elder := int(e.get("bk", -1)) >= Deep.FIRST_ELDER
+			for _n in (3 if lord else (2 if elder else 1)): _roll_gear_drop(q, "ancient" if floor_num % 25 == 0 or lord or elder else "boss")
 			_award_boss_relic(q)
 			if q != p: _grant_xp(q, int(xp_gain * 0.6))
 	elif is_gob:
 		_roll_gear_drop(p, "prize")
-	elif not is_min: _try_gear_drop(p, "elite" if is_el else "enemy")
+	elif not is_min:
+		for _n in 1 + rk: _try_gear_drop(p, "elite" if is_el else "enemy")
 	var well := Items.item_power(p["gear"]["weapon"], "Staff")
 	if str(p["cls"]) == "Summoner": p["mp"] = minf(float(p["max_mp"]), float(p["mp"]) + float(p["max_mp"]) * 0.06)
 	if well > 0 and not uses_fury(p): p["mp"] = minf(float(p["max_mp"]), float(p["mp"]) + well)
@@ -2196,7 +2223,7 @@ func _tick_enemies(dt: float) -> void:
 				e["psn_tick"] = 0.0
 				e["hp"] -= int(e.get("psn_d", 1))
 				_spawn_float(e["x"], e["y"], "-%d PSN" % int(e.get("psn_d", 1)), "ok")
-		if e["hp"] <= 0:
+		if e["hp"] <= 0 and not Deep.cheats_death(self, e):
 			var killer_pid := _nearest_player_any(e["x"], e["y"])
 			if killer_pid != "" and not e.get("boom", false):
 				_award_enemy_kill(players[killer_pid], e)
@@ -2245,6 +2272,7 @@ func _tick_enemies(dt: float) -> void:
 			e["tele_t"] = 0.0; e["chg_t"] = 0.0
 			continue
 
+		if e.has("pull_t"): Deep.pull(self, e, dt, 8.0 if e["k"] == "B" else 6.0)
 		# Telegraph -> Charge execution
 		if e["tele_t"] > 0.0:
 			e["tele_t"] -= dt
@@ -2280,6 +2308,7 @@ func _tick_enemies(dt: float) -> void:
 			if ai == "flee":
 				_move_enemy(e, -dir, dt)
 				continue
+			if Deep.DEFS.has(e["k"]): Deep.act(self, e, p, dir, dist, dt)
 			if ai == "boss" and int(e.get("bk", -1)) >= 0:
 				_boss_phase(e, p, dir, dt)
 
@@ -2503,6 +2532,7 @@ func _boss_phase(e: Dictionary, p: Dictionary, dir: Vector2, dt: float) -> void:
 			for k in 8:
 				var a := base + k * TAU / 8.0
 				projectiles.append({"x": e["x"], "y": e["y"], "vx": cos(a) * 4.6, "vy": sin(a) * 4.6, "dmg": dmg, "t": 2.0, "from_player": false, "col": "enemy"})
+		"coils", "gaze", "storm", "gravity": Deep.boss_special(self, e, kind, dir)
 		"inferno": # the Archdemon: a double spiral of fire and its knights
 			var base2: float = time_s * 2.1
 			for k in 14:
@@ -2535,6 +2565,7 @@ func _boss_zones(e: Dictionary, style: String, dir: Vector2) -> void:
 			for k in 5: _add_zone(c + dir * (1.2 + k * 1.3), 0.8, warn * 0.7 + k * 0.14, dmg)
 		"ring": # frozen ring: safe close to the boss or far away
 			for k in 10: _add_zone(c + Vector2.from_angle(k * TAU / 10.0) * 2.8, 0.85, warn, dmg, true)
+		"wave": Deep.wave(self, c, warn, dmg)
 		"cross": # a cross through the boss, the diagonals are safe
 			var tilt := 0.0 if rng.randf() < 0.5 else PI * 0.25
 			for k in 4:
@@ -2848,7 +2879,7 @@ func to_dict() -> Dictionary:
 		"st": [stairs.x, stairs.y], "log": log_line
 	}
 
-const NET_ENEMY_KEYS := ["id", "k", "name", "affix", "x", "y", "hp", "max_hp", "state", "flash", "tele_t", "chg_dx", "chg_dy", "burn_t", "fuse", "face_x", "face_y", "enr", "bk", "cr_t", "cr_id", "mim", "stun_t", "ice", "psn_t"]
+const NET_ENEMY_KEYS := ["id", "k", "name", "affix", "x", "y", "hp", "max_hp", "state", "flash", "tele_t", "chg_dx", "chg_dy", "burn_t", "fuse", "face_x", "face_y", "enr", "bk", "cr_t", "cr_id", "mim", "stun_t", "ice", "psn_t", "rk"]
 const NET_RANGE := 17.0
 
 func _near_any_player(x: float, y: float) -> bool:

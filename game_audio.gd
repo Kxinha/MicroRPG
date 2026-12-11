@@ -434,7 +434,7 @@ func _tick_noises(dt: float) -> void:
 			if absf(x - mx) < 11.0 and absf(y - my) < 11.0 and not world.is_tile_visible(int(x), int(y)) and str(e["k"]) != "B": near.append(e)
 		if not near.is_empty():
 			var e: Dictionary = near[randi() % near.size()]
-			at(CRY.get(str(e["k"]), "beast"), float(e["x"]), float(e["y"]), -3.0, 0.8)
+			at(_cry(str(e["k"])), float(e["x"]), float(e["y"]), -3.0, 0.8)
 	# A boss somewhere on this floor lets itself be heard
 	if world.boss_alive() and not _boss:
 		_roar_t -= dt
@@ -642,6 +642,9 @@ func _on_text(t: String, col: String, x: float, y: float) -> void:
 	elif t == "RISE!": at("bones", x, y)
 	elif t.begins_with("CLEAR"): at("bell", x, y, 0.0, 1.4)
 
+func _cry(k: String) -> String:
+	return str(World.Deep.DEFS[k]["cry"]) if World.Deep.DEFS.has(k) else str(CRY.get(k, "beast"))
+
 func _watch_foes(dt: float) -> void:
 	_cry_t -= dt
 	var mx := float(_me["x"]); var my := float(_me["y"])
@@ -658,12 +661,12 @@ func _watch_foes(dt: float) -> void:
 		# Someone noticed you
 		if st == "CHASE" and k != "B" and _cry_t <= 0.0 and _foes.has(id) and _foes[id][3] != "CHASE" and world.is_tile_visible(int(x), int(y)):
 			_cry_t = 1.6
-			at(CRY.get(k, "beast"), x, y, -5.0, 1.08)
+			at(_cry(k), x, y, -5.0, 1.08)
 	for id in _foes:
 		if near.has(id): continue
 		var d: Array = _foes[id]
 		if absf(d[0] - mx) > 10.0 or absf(d[1] - my) > 10.0: continue # walked away, not dead
-		at(CRY.get(d[2], "beast"), d[0], d[1], 0.0, 0.88)
+		at(_cry(str(d[2])), d[0], d[1], 0.0, 0.88)
 		if d[2] == "E": at("boom", d[0], d[1], -4.0)
 		elif d[2] == "T": at("rocks", d[0], d[1])
 	_foes = near

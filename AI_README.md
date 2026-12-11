@@ -26,6 +26,10 @@
 
 `spells.gd` lists 5 mana spells per class (`Spells.LIST`, learned at `Spells.LEVELS` 3, 6, 10, 16, 24) on keys 1 to 5; strong ones have a cast time (`chan_t`), then `_effect` runs. Summons are totems of kind `skel` with a `mk` (`World.MINIONS`). Also the AI command `SPELL n` and the net action `spell`. `Spells.cast` does the effect, `Spells.tick` ends timed buffs (`hide_t`, `rage_t`, `angel_t`, `bone_t`); enemy statuses are `stun_t`, `slow_t` and `psn_t`. Enemies that saw a hero keep hunting for `HUNT_T` seconds and walk a cached 4 neighbour flow field (`_flow`, radius `FLOW_R`) around walls; the first one to spot a hero alerts its pack (`_alert_pack`), and a hit from the dark starts a hunt too. `game_audio.gd` downloads a second pack `update/ambience-N.zip` (built by `tools/build_ambience.py`): a looping bed per biome, a dark layer, random far noises and cries of unseen enemies; biome music only plays when a new biome starts and then rests `MUSIC_REST` seconds. Dark floors show less (`sight`) and are drawn much darker, with glowing eyes on enemies.
 
+## The deep (4.9.0)
+
+`deep.gd` holds the 16 kinds of floor 61 to 1501 (`DEFS`, lower case letters, one trick each in `act`), veterans (`RANKS`, enemy field `rk`) and the specials of the four elder bosses (`World.BOSS_KINDS` from `FIRST_ELDER`, floors 195, 295, 395...). Read any enemy with `World.enemy_def(k)`. Hell keeps only demons.
+
 ## Mouse, fury and passives (4.8.0)
 
 `set_input` takes `aim`, the vector in tiles from the hero to the cursor (zero without a mouse): it sets the facing and `aim_d`, which ground spells use (`Spells._aimed`). Movement and dash follow the feet. Keyboard attacks use `_aim_help`. `World.FURY` classes keep fury in `mp` (0 to 100): `_gain_fury` on weapon hits only, `Spells.FURY_COST`, `FURY_POWER`, full bar attacks faster. `_class_passive` holds one passive per class. Compare classes with `tests/class_dps.gd`.
