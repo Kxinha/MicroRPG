@@ -3,8 +3,41 @@ extends RefCounted
 # world.gd rolls the drops with odds(), and the catalog shows the same odds(), so it never lies.
 
 const RARITIES := ["Common", "Uncommon", "Rare", "Epic", "Legendary", "Mythic", "Ancient"]
-const KINDS := ["Sword", "Axe", "Spear", "Dagger", "Hammer", "Bow", "Crossbow", "Staff", "armor", "ring"]
-# Rows as KINDS, columns as RARITIES. tools/build_items.py holds the icons in the same order.
+# The catalog shows the kinds in this order, in groups. ROW is the row of each one in items.png.
+const KINDS := ["Sword", "Axe", "Spear", "Dagger", "Hammer", "Bow", "Crossbow", "Staff",
+	"Greatsword", "Katana", "Wand", "Flail", "Longbow", "Club", "Scythe", "Scepter",
+	"armor", "Leather", "Robe", "Helm", "Hood", "Hat", "Boots", "Cloak",
+	"ring", "Amulet", "Talisman", "Shield", "Buckler", "Quiver", "Tome", "Fetish", "Phylactery", "Relic"]
+const GROUPS := [["Weapons", 0, 8], ["Class weapons", 8, 16], ["Armor", 16, 24], ["Jewels, off hand", 24, 34]]
+const ROW := {"Sword": 0, "Axe": 1, "Spear": 2, "Dagger": 3, "Hammer": 4, "Bow": 5, "Crossbow": 6, "Staff": 7, "armor": 8, "ring": 9,
+	"Leather": 10, "Robe": 11, "Helm": 12, "Hood": 13, "Hat": 14, "Boots": 15, "Amulet": 16, "Talisman": 17, "Greatsword": 18, "Katana": 19,
+	"Wand": 20, "Flail": 21, "Longbow": 22, "Club": 23, "Scythe": 24, "Scepter": 25, "Buckler": 26, "Cloak": 27, "Tome": 28, "Shield": 29,
+	"Quiver": 30, "Fetish": 31, "Phylactery": 32, "Relic": 33}
+const MISC_ROW := 34 # potion, gold, chest
+# Every slot a hero wears, and how much of the floor value a piece of that slot gets
+const SLOTS := ["weapon", "armor", "head", "off", "ring", "neck", "back", "feet"]
+const SLOT_NAME := {"weapon": "Weapon", "armor": "Armor", "head": "Head", "off": "Off hand", "ring": "Ring", "neck": "Neck", "back": "Back", "feet": "Feet"}
+const SLOT_SCALE := {"weapon": 1.0, "armor": 1.0, "ring": 1.0, "head": 0.5, "off": 0.5, "neck": 0.6, "back": 0.6, "feet": 0.3}
+const SLOT_WEIGHT := {"weapon": 3, "armor": 2, "head": 1, "off": 1, "ring": 1, "neck": 1, "back": 1, "feet": 1}
+const SLOT_OF := {"armor": "armor", "Leather": "armor", "Robe": "armor", "Helm": "head", "Hood": "head", "Hat": "head",
+	"Boots": "feet", "Cloak": "back", "ring": "ring", "Amulet": "neck", "Talisman": "neck",
+	"Shield": "off", "Buckler": "off", "Quiver": "off", "Tome": "off", "Fetish": "off", "Phylactery": "off", "Relic": "off"}
+# What the strength of each kind does (weapons: damage)
+const STAT := {"armor": "def", "Leather": "def", "Robe": "def", "Helm": "def", "Hood": "def", "Hat": "def", "Shield": "def", "Buckler": "def", "Fetish": "def",
+	"Quiver": "atk", "Tome": "atk", "Phylactery": "atk", "Relic": "atk", "ring": "crit", "Amulet": "xp", "Talisman": "gold", "Cloak": "mana", "Boots": "spd"}
+const STAT_TEXT := {"atk": "Its strength is added to your damage.", "def": "Its strength is added to your defense.", "crit": "Every point of strength is worth 1.5% crit.",
+	"xp": "Every point is worth 1% more XP, up to 100%.", "gold": "Every point is worth 1% more gold, up to 100%.",
+	"mana": "Every point is worth 2% faster mana, up to 300%.", "spd": "Every point is worth 1% speed, up to 35%."}
+# Who can use it. Nobody finds gear of another class. Missing = every class.
+const USERS := {"Sword": ["Warrior", "Rogue", "Paladin"], "Axe": ["Warrior", "Paladin"], "Spear": ["Warrior", "Rogue", "Ranger", "Shaman", "Summoner"],
+	"Dagger": ["Rogue", "Summoner"], "Hammer": ["Warrior", "Paladin", "Shaman", "Cleric"], "Bow": ["Ranger"], "Crossbow": ["Ranger"],
+	"Staff": ["Mage", "Shaman", "Summoner", "Cleric"], "Greatsword": ["Warrior"], "Katana": ["Rogue"], "Wand": ["Mage"], "Flail": ["Paladin"],
+	"Longbow": ["Ranger"], "Club": ["Shaman"], "Scythe": ["Summoner"], "Scepter": ["Cleric"],
+	"armor": ["Warrior", "Paladin"], "Leather": ["Rogue", "Ranger", "Shaman"], "Robe": ["Mage", "Summoner", "Cleric"],
+	"Helm": ["Warrior", "Paladin"], "Hood": ["Rogue", "Ranger", "Shaman"], "Hat": ["Mage", "Summoner", "Cleric"],
+	"Shield": ["Warrior", "Paladin"], "Buckler": ["Rogue"], "Quiver": ["Ranger"], "Tome": ["Mage"], "Fetish": ["Shaman"], "Phylactery": ["Summoner"], "Relic": ["Cleric"]}
+const KIND_NAME := {"armor": "Plate", "ring": "Ring", "Club": "War Club", "Fetish": "Spirit Rune", "Relic": "Holy Relic"}
+# Rows as KINDS, columns as RARITIES. tools/build_items.py holds the icons.
 const NAMES := {
 	"Sword": ["Worn Sword", "Soldier's Sword", "Blue Falchion", "Royal Claymore", "Ashen Oath", "Starfall Edge", "Dawn of the First King"],
 	"Axe": ["Chipped Axe", "Woodsman's Axe", "Broad Axe", "Bloodmoon Axe", "Headsman's Due", "Emberheart", "Worldsplitter"],
@@ -14,10 +47,34 @@ const NAMES := {
 	"Bow": ["Short Bow", "Hunting Bow", "Long Bow", "Silverstring Bow", "Starcaller", "Skyrender", "Horizon's End"],
 	"Crossbow": ["Old Crossbow", "Guard's Crossbow", "Heavy Crossbow", "Siege Crossbow", "Oathbreaker", "Hellbolt", "Silence of Kings"],
 	"Staff": ["Gnarled Staff", "Apprentice Staff", "Sage's Staff", "Serpent Staff", "Last Lantern", "Tempest Rod", "Voice of the Abyss"],
-	"armor": ["Leather Vest", "Ring Mail", "Scale Mail", "Gilded Plate", "Shroud of Dusk", "Wyrmscale Aegis", "Deepforged Shell"],
-	"ring": ["Copper Ring", "Silver Ring", "Jade Ring", "Ruby Ring", "Band of Echoes", "Eye of the Deep", "Seal of the Endless"]
+	"Greatsword": ["Bastard Sword", "Zweihander", "Knight's Greatsword", "Claymore of Ruin", "Three Fates", "Sword of Power", "Doom Knight's Oath"],
+	"Katana": ["Curved Blade", "Silver Sabre", "Katana", "Moonlit Katana", "Demonsteel", "Muramasa", "Bloodbane"],
+	"Wand": ["Twig Wand", "Copper Wand", "Silver Wand", "Golden Wand", "Ivory Wand", "Prism Wand", "Wand of Wishes"],
+	"Flail": ["Chain Flail", "Spiked Flail", "Morning Flail", "Great Flail", "Dire Flail", "Holy Scourge", "Dawnbringer"],
+	"Longbow": ["Yew Longbow", "Elm Longbow", "Warden's Longbow", "Ironwood Longbow", "Sunfire Longbow", "Heartseeker", "Piercer of Stars"],
+	"Club": ["Knotted Club", "Giant Club", "Ogre Club", "Spiked Club", "Bone Goad", "Shillelagh", "Rod of the Underworld"],
+	"Scythe": ["Farm Scythe", "Reaper's Scythe", "Grim Scythe", "Bardiche", "Scythe of Curses", "Finisher", "Gravewarden"],
+	"Scepter": ["Oak Scepter", "Bronze Scepter", "Silver Scepter", "Bishop's Scepter", "Infernal Sceptre", "Sceptre of Torment", "Brilliance"],
+	"armor": ["Chain Shirt", "Ring Mail", "Scale Mail", "Gilded Plate", "Shroud of Dusk", "Wyrmscale Aegis", "Deepforged Shell"],
+	"Leather": ["Hide Jerkin", "Studded Leather", "Elven Leather", "Troll Hide Coat", "Bogscale Harness", "Viperskin Mail", "Sunscale Raiment"],
+	"Robe": ["Novice Robe", "Scholar's Robe", "Moonweave Robe", "Archmage Robe", "Nightveil", "Robe of Storms", "Mantle of the Cosmos"],
+	"Helm": ["Iron Cap", "Barbute", "Visored Helm", "Horned Helm", "Crimson Crest", "Valkyrie Helm", "Crown of Ash"],
+	"Hood": ["Cloth Hood", "Scout's Cap", "Ranger Cowl", "Plumed Helm", "Viper Mask", "Thornwreath", "Mask of the Old Hunt"],
+	"Hat": ["Straw Hat", "Pointed Hat", "Starry Cap", "Conjurer's Hat", "Witch's Brim", "Cornuthaum", "Jester of Fates"],
+	"Boots": ["Sandals", "Leather Boots", "Riding Boots", "Iron Greaves", "Fernstep Boots", "Tigerstripe Treads", "Gilded Sabatons"],
+	"Cloak": ["Rag Cloak", "Traveler's Cloak", "Blue Mantle", "Crimson Cape", "Shadow Cloak", "Bloodwing Cape", "Dragonskin Cloak"],
+	"ring": ["Copper Ring", "Silver Ring", "Jade Ring", "Ruby Ring", "Band of Echoes", "Eye of the Deep", "Seal of the Endless"],
+	"Amulet": ["Tin Pendant", "Bone Pendant", "Watcher's Eye", "Hunter's Eye", "Eye of the Hunt", "Brooch of the Seer", "Face of the Allseer"],
+	"Talisman": ["Glass Charm", "Jade Charm", "Ember Charm", "Celtic Knot", "Sunstone Talisman", "Heart of Vitality", "Four Winds"],
+	"Shield": ["Heater Shield", "Oak Shield", "Herald's Shield", "Elven Shield", "Tower Shield", "Jeweled Aegis", "Shield of Reflection"],
+	"Buckler": ["Wooden Buckler", "Dwarven Buckler", "Studded Buckler", "Round Shield", "Duelist's Buckler", "Serpent Kite", "Mirror of Louise"],
+	"Quiver": ["Orcish Quiver", "Elven Quiver", "Silver Quiver", "Arcane Quiver", "Ember Quiver", "Bloodfeather Quiver", "Quiver of Dawn"],
+	"Tome": ["Dusty Tome", "Leather Grimoire", "Tome of Tides", "Tome of Stars", "Book of the Dead", "Prismatic Codex", "Golden Codex"],
+	"Fetish": ["River Stone", "Etched Rune", "Swamp Rune", "Elven Rune", "Tomb Rune", "Rune of Fire", "Rune of the Wilds"],
+	"Phylactery": ["Finger Bone", "Cursed Rune", "Skull Lantern", "Void Rune", "Blood Rune", "Lich Orb", "Phantom Mirror"],
+	"Relic": ["Empty Phial", "Phial of Light", "Old Lamp", "Sacred Lamp", "Wishing Lamp", "Crystal of Grace", "Orb of Saints"]
 }
-# From Legendary up every kind has its own power. Numbers are for Legendary, Mythic and Ancient.
+# Powers: the numbers are for the last rarities, most kinds from Legendary on (3 numbers)
 const FIRST_POWER := 4
 const POWERS := {
 	"Sword": ["Wildfire", "%d%% of hits set the enemy on fire", [25, 40, 60]],
@@ -28,8 +85,32 @@ const POWERS := {
 	"Bow": ["Ricochet", "Arrows also hurt a second enemy nearby for %d%%", [30, 45, 65]],
 	"Crossbow": ["Ambush", "+%d%% damage to enemies at full life", [40, 60, 90]],
 	"Staff": ["Mana Well", "Every kill gives back %d mana", [2, 3, 5]],
+	"Greatsword": ["Titan's Grip", "Critical hits deal %d%% more damage", [30, 50, 80]],
+	"Katana": ["Iaido", "%d%% of hits strike twice", [15, 25, 40]],
+	"Wand": ["Frostbite", "%d%% of hits freeze the enemy for a moment", [20, 30, 45]],
+	"Flail": ["Judgment", "+%d%% damage to undead and demons", [30, 50, 80]],
+	"Longbow": ["Deadeye", "+%d%% damage to enemies 4 steps away or more", [25, 40, 60]],
+	"Club": ["Ancestral Mend", "Hits heal the most hurt ally near you for %d%% of their life", [1, 2, 3]],
+	"Scythe": ["Soul Harvest", "+%d%% damage for each of your skeletons", [10, 15, 25]],
+	"Scepter": ["Radiance", "Healing bolts heal %d%% more", [30, 50, 80]],
 	"armor": ["Phoenix", "Once per floor, survive a killing blow with %d%% life", [20, 35, 50]],
-	"ring": ["Resonance", "The ultimate charges %d%% faster", [20, 35, 60]]
+	"Leather": ["Evasion", "%d%% of hits miss you", [8, 12, 18]],
+	"Robe": ["Mana Shield", "%d%% of the damage is paid with mana", [25, 40, 60]],
+	"Helm": ["Last Stand", "Below 30%% life you take %d%% less damage", [20, 30, 45]],
+	"Hood": ["Keen Eye", "+%d%% crit chance", [5, 8, 12]],
+	"Hat": ["Arcane Mind", "The skill costs %d%% less mana", [20, 30, 45]],
+	"Boots": ["Windwalk", "Dash is ready %d%% sooner", [20, 30, 45]],
+	"Cloak": ["Fleet", "+%d%% speed", [6, 10, 15]],
+	"ring": ["Resonance", "The ultimate charges %d%% faster", [20, 35, 60]],
+	"Amulet": ["Hunter's Eye", "Arrows point to the last %d enemies of the floor", [2, 3, 5, 8, 12]],
+	"Talisman": ["Second Wind", "Potions heal %d%% more", [25, 40, 60]],
+	"Shield": ["Bastion", "%d%% of hits are blocked down to 1 damage", [10, 15, 22]],
+	"Buckler": ["Riposte", "When hit, strike back for %d%% of your attack", [60, 100, 160]],
+	"Quiver": ["Split Shot", "%d%% of shots fire a second arrow", [25, 40, 60]],
+	"Tome": ["Spellweave", "The skill is ready %d%% sooner", [20, 30, 45]],
+	"Fetish": ["Ancestors", "Totems last %d%% longer", [30, 50, 80]],
+	"Phylactery": ["Bone Lord", "Skeletons hit %d%% harder", [30, 50, 80]],
+	"Relic": ["Sanctuary", "Mass Heal heals %d%% more", [25, 40, 60]]
 }
 # No luck at all finds these before the floor below
 const FIRST_FLOOR := [1, 1, 1, 3, 10, 25, 45]
@@ -47,7 +128,31 @@ const SOURCES := {
 
 static func kind_of(it: Dictionary) -> String:
 	var s := str(it.get("slot", "ring"))
-	return str(it.get("wt", "Sword")) if s == "weapon" else s
+	return str(it.get("wt", "Sword")) if s == "weapon" else str(it.get("kd", s))
+
+static func slot_of(kind: String) -> String:
+	return str(SLOT_OF.get(kind, "weapon"))
+
+static func kind_name(kind: String) -> String:
+	return str(KIND_NAME.get(kind, kind))
+
+static func can_use(kind: String, cls: String) -> bool:
+	return not USERS.has(kind) or cls in USERS[kind]
+
+static func users_text(kind: String) -> String:
+	return "Every class" if not USERS.has(kind) else ", ".join(USERS[kind])
+
+# The kinds of a slot that a class can find
+static func kinds_for(slot: String, cls: String) -> Array:
+	var out := []
+	for k in KINDS:
+		if slot_of(k) == slot and can_use(k, cls): out.append(k)
+	return out
+
+static func group_of(idx: int) -> int:
+	for g in GROUPS.size():
+		if idx < int(GROUPS[g][2]): return g
+	return 0
 
 static func tier_of(it: Dictionary) -> int:
 	return maxi(0, RARITIES.find(str(it.get("r", "Common"))))
@@ -55,14 +160,17 @@ static func tier_of(it: Dictionary) -> int:
 static func id_of(it: Dictionary) -> String:
 	return "%s:%d" % [kind_of(it), tier_of(it)]
 
-# The default rags of a new hero are not a find
+# The default rags of a new hero and the empty slots are not a find
 static func is_find(it: Dictionary) -> bool:
 	return int(it.get("v", 0)) > 0 and NAMES.has(kind_of(it))
 
 # Strength of the power of a kind, 0 when that rarity has none
 static func power(kind: String, tier: int) -> int:
-	if tier < FIRST_POWER or not POWERS.has(kind): return 0
-	return int(POWERS[kind][2][mini(tier, 6) - FIRST_POWER])
+	if not POWERS.has(kind) or tier < first_power(kind): return 0
+	return int(POWERS[kind][2][mini(tier, 6) - first_power(kind)])
+
+static func first_power(kind: String) -> int:
+	return 7 - POWERS[kind][2].size() if POWERS.has(kind) else 99
 
 static func item_power(it: Dictionary, kind: String) -> int:
 	return power(kind, tier_of(it)) if kind_of(it) == kind else 0

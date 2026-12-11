@@ -20,4 +20,4 @@
 
 ## Gear and rarity
 
-`items.gd` owns names, powers, drop sources and `odds()`. `world.gd` rolls with it and `catalog.gd` (the item catalog, found gear in `user://codex.json`) shows the same numbers. Icons are `items.png`, built by `tools/build_items.py` from the CC0 Dungeon Crawl tiles. Floor growth is `floor_size`, `room_count` and `room_enemies` in `world.gd`; check changes with `tests/balance.gd`.
+`items.gd` owns names, powers, drop sources and `odds()`. `world.gd` rolls with it and `catalog.gd` (the item catalog, found gear in `user://codex.json`) shows the same numbers. Icons are `items.png`, built by `tools/build_items.py` from the CC0 Dungeon Crawl tiles. 34 kinds x 7 names in 8 slots (`Items.SLOTS`); `Items.USERS` limits kinds to classes and drops only roll kinds the finder can use. Enemy arrows come only from the Amulet power (Hunter's Eye, `World.gpow`). Heroes, monsters, props and projectiles are sprites from `actors.png` + `actors.gd`, built by `tools/build_actors.py`; heroes are a paper doll that follows the equipped gear. Floor growth is `floor_size`, `room_count` and `room_enemies` in `world.gd`; check changes with `tests/balance.gd`.

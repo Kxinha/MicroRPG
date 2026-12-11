@@ -1,19 +1,16 @@
 {
-  "version": "4.4.0",
+  "version": "4.5.0",
   "min_build": 1,
   "date": "2026-12-10",
   "notes": [
-    "Floors start small and every floor is a little larger than the last, with more rooms and more enemies",
-    "The difficulty follows the floors: no more easy stretch, no more sudden jumps in enemies to kill",
-    "Gear is rare now: enemies seldom drop it, elites and chests sometimes, bosses always",
-    "New item catalog (C in the game, 4 in the menu): 70 items with their own names and icons, what each rarity means and the real chance of every drop",
-    "Legendary, Mythic and Ancient gear has a power: fire, ricochet, stun, a second life and more",
-    "A card shows every new find, and chests, potions and gold have real art"
+    "Heroes, monsters and bosses have real looks, and your hero wears the gear you equip",
+    "238 items in 8 slots, with gear made for each class; you only find what your class can use",
+    "Enemy arrows now come from the rare Hunter's Eye amulet"
   ],
   "pack": {
-    "file": "MicroRPG-4.4.0.zip",
-    "sha256": "9f576c57d372efbd33e78dc8729463292fb30f458e649e63ac13964aedd525a0",
-    "size": 278116
+    "file": "MicroRPG-4.5.0.zip",
+    "sha256": "10638ced9a8dd9898d0060b852d393670e0c239f0aab68967612ef34c0e95390",
+    "size": 440178
   },
   "release": {
     "version": "4.1.1",
