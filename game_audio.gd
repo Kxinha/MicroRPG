@@ -12,8 +12,8 @@ const Spells := preload("res://spells.gd")
 const PACK_N := 2
 const PACK_SHA := "80f630c3068e1ead4ede842308fec8cdfccad5f05abde6821c584b27b4848665"
 ## The dungeon's own sounds: a second, small pack (tools/build_ambience.py)
-const AMB_N := 1
-const AMB_SHA := "3d3f5eca4d9e61819b411aacd98a5369ebf64194f6b7af55b7418b47ab722303"
+const AMB_N := 2
+const AMB_SHA := "3159137b030220c4be62ab1a98aefb1a89cf50b9e7f57778ee509949ca3bc864"
 const DIR := "user://audio/"
 const RETRY := 60.0
 const FADE := 2.0        ## seconds of crossfade between two tracks
@@ -22,22 +22,25 @@ const HEAR := 9.0        ## tiles
 
 ## Themes: each place plays its tracks in turn.
 ## One line per biome, in the order of World.BIOMES.
+## Heavy, slow and dark: the d_ tracks come with the ambience pack.
 const BIOMES := [
-	["crypt", "crypt2"], ["goblin", "goblin2"], ["mire", "mire2"], ["tomb", "tomb2"], ["frozen", "frozen2"],
-	["crystal", "crystal2"], ["obsidian", "obsidian2"], ["volcanic", "volcanic2"], ["flesh"], ["abyss"]
+	["d_tombs", "d_drone"], ["d_wind", "d_echoes"], ["d_apparitions", "mire"], ["d_temple", "d_tombs"], ["d_wind", "frozen"],
+	["d_echoes", "crystal"], ["d_drone", "obsidian"], ["d_waste", "volcanic"], ["d_apparitions", "flesh"], ["d_temple", "abyss"],
+	["d_waste", "d_drone"]
 ]
-const LOOPS := ["boss", "boss2", "boss3", "reaper"] # cut to loop without a seam
+const LOOPS := ["boss", "boss2", "boss3", "reaper", "hellboss"] # these loop
 
 ## Ambience: the bed that never stops in each biome (order of World.BIOMES), and what is heard far away
-const BEDS := ["crypt", "cave", "swamp", "tomb", "frozen", "drips", "obsidian", "lava", "belly", "hell"]
+const BEDS := ["crypt", "cave", "swamp", "tomb", "frozen", "drips", "obsidian", "lava", "belly", "abyss", "hell"]
 const NOISES := [
-	["x_drip", "x_bone", "x_moan", "x_ghost", "x_gate"], ["x_goblin", "x_goblin", "x_drip", "x_growl", "x_bone"],
-	["x_bubble", "x_bubble", "x_moan", "x_drip", "x_growl"], ["x_bone", "x_ghost", "x_gate", "x_moan", "x_laugh"],
-	["x_ghost", "x_bone", "x_growl", "x_drip"], ["x_drip", "x_drip", "x_ghost", "x_gate"],
-	["x_ghost", "x_growl", "x_gate", "x_laugh", "x_bone"], ["x_growl", "x_bone", "x_fire", "x_dragon"],
-	["x_drip", "x_moan", "x_growl", "x_bone", "x_laugh"], ["x_ghost", "x_growl", "x_laugh", "x_moan", "x_dragon"]
+	["x_drip", "x_bone", "x_moan", "x_ghost", "x_gate", "x_spirit", "x_crow"], ["x_goblin", "x_goblin", "x_drip", "x_growl", "x_bone", "x_scream"],
+	["x_bubble", "x_bubble", "x_moan", "x_drip", "x_crow", "x_spirit"], ["x_bone", "x_ghost", "x_gate", "x_moan", "x_laugh", "x_spirit"],
+	["x_ghost", "x_bone", "x_growl", "x_drip", "x_spirit", "x_horror"], ["x_drip", "x_drip", "x_ghost", "x_gate", "x_spirit"],
+	["x_ghost", "x_growl", "x_gate", "x_laugh", "x_bone", "x_horror", "x_scream"], ["x_growl", "x_bone", "x_fire", "x_dragon", "x_scream"],
+	["x_drip", "x_moan", "x_growl", "x_bone", "x_laugh", "x_scream", "x_spirit"], ["x_ghost", "x_growl", "x_laugh", "x_moan", "x_dragon", "x_spirit", "x_horror"],
+	["x_scream", "x_scream", "x_dragon", "x_laugh", "x_growl", "x_spirit", "x_horror", "x_fire"]
 ]
-const MUSIC_REST := Vector2(150.0, 300.0) ## seconds of only ambience between two biome tracks
+const MUSIC_REST := Vector2(80.0, 170.0) ## seconds of only ambience between two biome tracks
 
 ## sound: [volume dB, shortest gap in seconds, pitch]
 const MIX := {
@@ -55,8 +58,9 @@ const MIX := {
 	"x_drip": [-3, 0.3, 1.0], "x_bone": [-4, 0.5, 0.9], "x_growl": [-5, 1.0, 0.9], "x_moan": [-6, 1.0, 0.9], "x_ghost": [-3, 1.0, 1.0],
 	"x_laugh": [-8, 4.0, 0.9], "x_gate": [-4, 2.0, 0.9], "x_bubble": [-4, 0.5, 1.0], "x_goblin": [-5, 0.8, 1.0], "x_dragon": [0, 6.0, 0.8],
 	"x_breath": [-7, 1.0, 1.0], "x_fire": [-6, 0.5, 1.0],
+	"x_scream": [-9, 22.0, 0.9], "x_spirit": [-6, 6.0, 0.9], "x_horror": [-9, 60.0, 0.9], "x_crow": [-9, 40.0, 0.9],
 }
-## What every spell of keys 1 to 3 sounds like (recorded effects layered)
+## What every spell of keys 1 to 5 sounds like (recorded effects layered)
 const SPELL_SFX := {
 	"Shield Bash": ["block", "thud"], "War Cry": ["gong", "swing_big"], "Leap Slam": ["boom", "rocks"],
 	"Poison Blade": ["draw", "bottle"], "Smoke Bomb": ["dash", "magic"], "Fan of Knives": ["blade", "swing"],
@@ -64,13 +68,17 @@ const SPELL_SFX := {
 	"Judgment": ["holy", "thud"], "Consecrate": ["holy", "bell"], "Divine Shield": ["holy", "gong"],
 	"Snare Trap": ["click", "chain"], "Piercing Shot": ["bow", "blade"], "Rain of Arrows": ["bow", "swing"],
 	"Lightning Bolt": ["bolt", "cast"], "Healing Wave": ["holy", "drink"], "Earthquake": ["rocks", "boom"],
-	"Bone Spear": ["bones", "bolt"], "Bone Shield": ["bones", "armor"], "Soul Harvest": ["shade", "magic"],
+	"Raise Archer": ["bones", "bow"], "Bone Shield": ["bones", "armor"], "Soul Harvest": ["shade", "magic"],
 	"Smite": ["holy", "bolt"], "Sanctuary": ["holy", "bell"], "Guardian Angel": ["rare", "holy"],
+	"Bladestorm": ["swing_big", "blade"], "Avatar of War": ["gong", "roar"], "Shadow Dance": ["dash", "slice"], "Death Mark": ["slice", "gong"],
+	"Meteor": ["boom", "fire"], "Blizzard": ["glass", "shade"], "Lay on Hands": ["holy", "shrine"], "Last Stand": ["gong", "holy"],
+	"Explosive Arrow": ["bow", "fire"], "Call of the Wild": ["beast", "x_growl"], "Chain Heal": ["holy", "drink"], "Storm Totem": ["bolt", "rocks"],
+	"Bone Golem": ["giant", "bones"], "Summon Demon": ["roar", "fire"], "Holy Nova": ["holy", "boom"], "Divine Hymn": ["holy", "bell"],
 }
 ## Voice of each enemy kind
 const CRY := {
 	"S": "slime", "J": "slime", "G": "goblin", "Q": "goblin", "O": "orc", "A": "bones", "N": "orc", "W": "shade", "H": "shade", "R": "shade",
-	"L": "shade", "K": "beast", "V": "beast", "T": "giant", "D": "roar", "X": "roar", "Z": "beast", "E": "imp", "B": "roar"
+	"L": "shade", "K": "beast", "V": "beast", "T": "giant", "D": "roar", "X": "roar", "Z": "beast", "E": "imp", "B": "roar", "F": "beast", "U": "imp", "Y": "orc"
 }
 
 var main: Node           # main.gd: screens, menus
@@ -104,7 +112,7 @@ var _low: AudioEffectLowPassFilter
 
 var _mus: Array[AudioStreamPlayer] = []
 var _cur := 0            # which of the two music players is the loud one
-var _theme := ""         # "menu", "b0".."b9", "safe", "boss", "boss2", "boss3", "reaper"
+var _theme := ""         # "menu", "b0".."b10", "safe", "boss", "boss2", "boss3", "reaper"
 var _list: Array = []
 var _idx := 0
 var _want := ""          # track being loaded
@@ -308,6 +316,7 @@ func at(n: String, x: float, y: float, db := 0.0, pitch := 1.0) -> void:
 func _wanted() -> String:
 	if not _in_play: return "menu"
 	if bool(world.reaper.get("on", false)): return "reaper"
+	if _boss and world.is_hell_end(world.floor_num): return "hellboss"
 	if _boss: return "boss" if world.floor_num < 25 else ("boss2" if world.floor_num < 50 else ["boss3", "boss", "boss2"][int(world.floor_num / 5) % 3])
 	return "safe" if world.is_safe else "b%d" % world.biome_idx()
 
@@ -315,8 +324,12 @@ func _tracks(theme: String) -> Array:
 	match theme:
 		"menu": return ["menu", "menu2"]
 		"safe": return ["sanctuary", "sanctuary2"]
-	if theme.length() == 2 and theme[0] == "b": return BIOMES[int(theme[1])] # "b0".."b9"
+	if _biome_of(theme) >= 0: return BIOMES[_biome_of(theme)]
 	return [theme]
+
+# "b0".."b10" -> the biome, anything else -> -1
+func _biome_of(theme: String) -> int:
+	return int(theme.substr(1)) if theme.begins_with("b") and theme.substr(1).is_valid_int() else -1
 
 func _tick_music(dt: float) -> void:
 	_quiet = maxf(0.0, _quiet - dt)
@@ -333,15 +346,15 @@ func _tick_music(dt: float) -> void:
 	if _check_t > 0.0 or _zip == "": return
 	_check_t = 0.25
 	var t := _wanted()
-	var biome := t.length() == 2 and t[0] == "b"
+	var biome := _biome_of(t) >= 0
 	if t != _theme:
 		_theme = t; _list = _tracks(t); _idx = (world.floor_num if _in_play else 0) % _list.size()
 		# A new place greets you with its theme; back in a known place, the dungeon speaks first
-		if biome and int(t[1]) == _last_biome:
+		if biome and _biome_of(t) == _last_biome:
 			_rest_t = randf_range(MUSIC_REST.x * 0.4, MUSIC_REST.y * 0.6); _hush()
 		else:
 			_rest_t = 0.0; _ask(_list[_idx])
-		if biome: _last_biome = int(t[1])
+		if biome: _last_biome = _biome_of(t)
 	elif _rest_t > 0.0:
 		_rest_t -= 0.25
 		if _rest_t <= 0.0 and not _list.is_empty():
@@ -405,7 +418,7 @@ func _tick_noises(dt: float) -> void:
 	var dark: bool = world.dark or world.mutator == "Darkness"
 	_noise_t -= dt
 	if _noise_t <= 0.0:
-		_noise_t = randf_range(7.0, 16.0) * (0.6 if dark else 1.0)
+		_noise_t = randf_range(6.0, 14.0) * (0.6 if dark else 1.0)
 		var pool: Array = NOISES[clampi(world.biome_idx(), 0, NOISES.size() - 1)]
 		var n: String = pool[randi() % pool.size()]
 		if n == "x_laugh" and world.floor_num < 20: n = "x_ghost"
@@ -446,11 +459,12 @@ func _ask(track: String, again := false) -> void:
 	if track == _track and not again: _want = ""; return
 	_want = track
 	if _cache.has(track): _track_loaded(track, _cache[track])
-	else: WorkerThreadPool.add_task(_load_track.bind(_zip, track))
+	else: WorkerThreadPool.add_task(_load_track.bind(_amb_zip if track.begins_with("d_") or track == "hellboss" else _zip, track))
 
 func _track_loaded(track: String, s: AudioStreamOggVorbis) -> void:
 	if s == null:
-		if track == _want: _want = ""
+		if track == _want: # its pack is still coming
+			_want = ""; _hush(); _rest_t = 10.0
 		return
 	if not _cache.has(track):
 		_cache[track] = s

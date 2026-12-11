@@ -40,7 +40,7 @@ func _physics_process(dt: float) -> bool:
 		# someone to fight
 		if Engine.get_physics_frames() % 45 == 0 and w.enemies.size() < 400 and not w.is_safe:
 			w._spawn_minion(["S", "G", "O", "A", "W", "E", "T"][randi() % 7], p["x"], p["y"])
-	var plan := [[16, 1], [22, 18], [28, 38], [34, 57], [40, 75], [46, 95], [52, 10]]
+	var plan := [[16, 1], [22, 18], [28, 40], [34, 57], [40, 75], [46, 95], [52, 79]]
 	for i in plan.size():
 		if stage == 2 + i and t > float(plan[i][0]):
 			stage = 3 + i
@@ -54,6 +54,10 @@ func _physics_process(dt: float) -> bool:
 	if stage == 4 and not beds.has("rest") and t > 27.5:
 		beds["rest"] = true
 		_ok(a._rest_t > 60.0 and not a.music_on(), "after a biome track the music rests (%.0f s)" % a._rest_t)
+	if stage == 9 and not beds.has("hell") and t > 52.1:
+		beds["hell"] = true
+		while not w.is_hell_end(79): w.map_seed += 1
+		w.gen_floor(); w.explored.fill(1)
 	if stage == 9 and t > 58.0:
 		stage = 10; w.floor_num = 5; w.gen_floor(); w.explored.fill(1)
 	if stage == 10 and t > 68.0:
@@ -71,7 +75,7 @@ func _physics_process(dt: float) -> bool:
 		rec.set_recording_active(false)
 		var rr := rec.get_recording()
 		if rr: rr.save_to_wav("/tmp/mrpg-audio.wav")
-		for n in ["menu", "goblin", "tomb", "crystal", "volcanic", "abyss", "boss"]:
+		for n in ["menu", "d_", "boss", "hellboss"]:
 			_ok(themes.keys().any(func(k): return str(k).begins_with(n)), "theme " + n + " was heard")
 		_ok(themes.keys().any(func(k): return str(k).begins_with("sanctuary")), "theme sanctuary was heard")
 		for n in ["swing", "hit", "hurt", "step", "dash", "coin"]: _ok(heard.has(n), "sound " + n + " was heard")

@@ -50,6 +50,10 @@ func _init() -> void:
 	test_roles_and_deep()
 	test_spells()
 	test_enemies_find_the_way()
+	test_two_doors()
+	test_speed_limit()
+	test_hell()
+	test_minions()
 	print("=== RESULT: %d failures ===" % fails)
 	quit(0 if fails == 0 else 1)
 
@@ -408,6 +412,7 @@ func test_biomes_and_light() -> void:
 	var bosses := {}
 	for fl in range(1, 101):
 		w.floor_num = fl
+		while w.is_hell(fl): w.map_seed += 1 # Hell has its own test
 		names[w.biome_idx()] = true
 		_assert_quiet(w.biome_idx() == int((fl - 1) / 10), "floor %d is in its biome" % fl)
 		if fl % 10 == 5:
@@ -1183,8 +1188,8 @@ func test_spells() -> void:
 		p["x"] = 3.5; p["y"] = 2.5; p["fx"] = 1.0; p["fy"] = 0.0; p["lv"] = 1
 		p["mp"] = 999.0; p["max_mp"] = 999.0
 		_assert_quiet(not w.cast_spell("1", 0), "%s spell 1 is locked at level 1" % cls)
-		p["lv"] = 10
-		for i in 3:
+		p["lv"] = 30
+		for i in Sp.N:
 			var sp: Array = Sp.of(cls)[i]
 			if not Act.CELL.has(str(sp[3])): icons = false; print("  missing icon ", sp[3])
 			w.enemies.clear(); _foe(w, "O", 5.0, 2.5)
@@ -1193,7 +1198,9 @@ func test_spells() -> void:
 			var ok := w.cast_spell("1", i)
 			_assert(ok and float(p["mp"]) < mp and float(Sp.cds(p)[i]) > 0.0, "%s casts %s" % [cls, sp[0]])
 			_assert_quiet(not w.cast_spell("1", i), "%s %s waits for its cooldown" % [cls, sp[0]])
-			for _k in 30: w.tick(0.05)
+			for _k in 60:
+				w.tick(0.05); p["hp"] = p["max_hp"]
+			_assert_quiet(int(p.get("spell_last", -1)) == i and float(p.get("chan_t", 0.0)) == 0.0, "%s %s goes off" % [cls, sp[0]])
 			p["hp"] = p["max_hp"]; p["x"] = 3.5; p["y"] = 2.5; p["alive"] = true
 	_assert(icons, "Every spell has an icon")
 	# A few spells, checked one by one
@@ -1266,3 +1273,68 @@ func test_enemies_find_the_way() -> void:
 	for o in w.enemies: o["zz"] = false
 	w.tick(0.05)
 	_assert(float(w.enemies[1].get("hunt_t", 0.0)) > 0.0, "A goblin that sees you warns its friend")
+
+func test_two_doors() -> void:
+	var w := World.new(); w.init_game(8); w.add_player("1", "A", "Warrior"); _walled(w)
+	var p: Dictionary = w.players["1"]
+	for y in w.h: # a corridor with two doors in a row
+		if y != 5: for x in [3, 4, 5, 6]: w._set_tile(x, y, "#")
+	w._set_tile(4, 5, "+"); w._set_tile(5, 5, "+")
+	p["x"] = 3.5; p["y"] = 5.5; p["fx"] = 1.0; p["fy"] = 0.0
+	w.use_door("1")
+	_assert(w._tile(4, 5) == "/", "The first door opens")
+	p["x"] = 4.5
+	_assert(w.door_near(p) == Vector2i(5, 5), "Inside it, the second one is offered")
+	w.use_door("1")
+	_assert(w._tile(5, 5) == "/", "The second door opens too")
+	var rows := 0
+	for sd in 25:
+		w.map_seed = sd; w.floor_num = 1 + sd * 3; w.gen_floor()
+		for y in w.h: for x in w.w:
+			if w._tile(x, y) == "+" and (w._tile(x + 1, y) == "+" or w._tile(x, y + 1) == "+"): rows += 1
+	_assert(rows == 0, "New floors never get two doors together (%d)" % rows)
+
+func test_speed_limit() -> void:
+	for cls in World.CLASSES.keys():
+		var w := World.new(); w.init_game(8); w.add_player("1", "A", cls)
+		var p: Dictionary = w.players["1"]
+		w.is_safe = true; p["gold"] = 999999
+		for _i in 60: w.buy_upgrade("1", 4)
+		_assert(float(p["spd"]) <= w.spd_cap(p) + 0.001, "%s cannot buy more speed than %.2f" % [cls, w.spd_cap(p)])
+	var w := World.new(); w.init_game(8); w.add_player("1", "A", "Warrior")
+	w.players["1"]["spd"] = 12.0
+	var v := World.new(); v.from_dict(JSON.parse_string(JSON.stringify(w.to_dict())))
+	_assert(float(v.players["1"]["spd"]) <= v.spd_cap(v.players["1"]) + 0.001, "Old saves come under the speed limit")
+
+func test_hell() -> void:
+	var w := World.new(); w.init_game(1); w.add_player("1", "A", "Warrior")
+	var n := 0
+	for sd in 400:
+		w.map_seed = sd
+		_assert_quiet(not w.is_hell(50) and not w.is_hell(41) and not w.is_hell(60), "no Hell before 51 or in sanctuaries")
+		if w.is_hell(71): n += 1
+		for fl in range(71, 80): _assert_quiet(w.is_hell(fl) == w.is_hell(71), "Hell takes the nine floors")
+	_assert(n > 60 and n < 140, "About one in four stretches is Hell (%d of 400)" % n)
+	while not w.is_hell(71): w.map_seed += 1
+	w.floor_num = 72; w.gen_floor()
+	_assert(w.biome_idx() == World.HELL and not w.dark, "Floor 72 is the " + w.biome_name())
+	var odd := w.enemies.filter(func(e): return not str(e["k"]) in World.HELL_POOL and not str(e["k"]) in ["Q", "B"])
+	_assert(odd.size() < w.enemies.size() / 4.0, "Only demons live there (%d others of %d)" % [odd.size(), w.enemies.size()])
+	w.floor_num = 79; w.gen_floor()
+	var b: Array = w.enemies.filter(func(e): return e["k"] == "B")
+	_assert(b.size() == 1 and str(b[0]["name"]).contains("Malgoroth") and not w.stairs_unlocked(), "The Archdemon guards the end of Hell")
+	for _k in 40: w.players["1"]["hp"] = w.players["1"]["max_hp"]; w.tick(0.05)
+	var v := World.new(); v.from_dict(JSON.parse_string(JSON.stringify(w.to_dict())))
+	_assert(v.biome_idx() == World.HELL, "Hell survives saves and reaches clients")
+
+func test_minions() -> void:
+	var Sp := load("res://spells.gd")
+	var w := World.new(); w.init_game(6); w.add_player("1", "S", "Summoner"); _walled(w)
+	var p: Dictionary = w.players["1"]; p["lv"] = 30; p["x"] = 3.5; p["y"] = 2.5; p["fx"] = 1.0; p["fy"] = 0.0
+	for mk in [[0, "archer"], [3, "golem"], [4, "demon"]]:
+		w.totems.clear(); w.enemies.clear(); p["mp"] = 999.0; p["sp_cd"] = []
+		_foe(w, "O", 6.0, 2.5); var e: Dictionary = w.enemies[0]; e["hp"] = 99999; e["max_hp"] = 99999
+		w.cast_spell("1", mk[0])
+		_assert_quiet(Sp.cast_time(p, mk[0]) == 0.0 or w.totems.is_empty(), "%s takes time to come" % mk[1])
+		for _k in 140: p["hp"] = p["max_hp"]; w.tick(0.05)
+		_assert(w.totems.size() >= 1 and str(w.totems[0]["mk"]) == mk[1] and int(e["hp"]) < 99999, "The %s fights for the summoner" % mk[1])

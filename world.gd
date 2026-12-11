@@ -41,6 +41,9 @@ const ENEMY_DEFS := {
 	"E": {"name": "Ember Imp",       "hp": 4,  "atk": 4, "spd": 3.0, "ai": "bomber"},
 	"J": {"name": "Splitter Jelly",  "hp": 10, "atk": 2, "spd": 1.3, "ai": "chase"},
 	"N": {"name": "Shield Knight",   "hp": 14, "atk": 3, "spd": 1.6, "ai": "shield"},
+	"F": {"name": "Hellhound",       "hp": 12, "atk": 5, "spd": 3.0, "ai": "flank"},
+	"U": {"name": "Tormentor",       "hp": 12, "atk": 6, "spd": 1.7, "ai": "kiter"},
+	"Y": {"name": "Hell Knight",     "hp": 22, "atk": 6, "spd": 1.7, "ai": "shield"},
 	"B": {"name": "Dungeon Boss",    "hp": 26, "atk": 4, "spd": 1.8, "ai": "boss"}
 }
 
@@ -81,6 +84,17 @@ const CLASS_WEAPONS := {
 	"Cleric":  ["Staff", "Hammer", "Scepter"]
 }
 # Bonus stats rolled on Rare+ gear (values are percent, thorns is flat)
+## How much faster than its start each class may ever get (shop, talents, relics). Tanks barely move faster.
+const SPD_ROOM := {"Warrior": 0.25, "Paladin": 0.15, "Rogue": 0.9, "Ranger": 0.7, "Mage": 0.35, "Shaman": 0.35, "Summoner": 0.35, "Cleric": 0.35}
+const SPD_GEAR_MAX := 25.0 ## percent of speed that gear, mods and the Cloak power may add together
+
+func spd_cap(p: Dictionary) -> float:
+	var c: Dictionary = CLASSES.get(str(p.get("cls", "Warrior")), CLASSES["Warrior"])
+	return float(c["spd"]) + float(SPD_ROOM.get(str(p.get("cls", "")), 0.35))
+
+func spd_full(p: Dictionary) -> bool:
+	return float(p["spd"]) >= spd_cap(p) - 0.001
+
 const MOD_KEYS := ["crit", "ls", "gold", "xp", "spd", "thorns"]
 const MOD_COUNT := {"Common": 0, "Uncommon": 0, "Rare": 1, "Epic": 1, "Legendary": 2, "Mythic": 2, "Ancient": 3}
 const BAG_SIZE := 20
@@ -97,8 +111,15 @@ const BIOMES := [
 	{"name": "Obsidian Vault", "natives": ["N", "T", "K"], "liquid": "LAVA", "dark": 0.45},
 	{"name": "Volcanic Core", "natives": ["E", "D", "O"], "liquid": "LAVA", "dark": 0.35},
 	{"name": "Flesh Pits", "natives": ["V", "J", "D"], "liquid": "ACID", "dark": 0.50},
-	{"name": "Abyssal Depths", "natives": ["Z", "L", "R"], "liquid": "VOID", "dark": 0.60}
+	{"name": "Abyssal Depths", "natives": ["Z", "L", "R"], "liquid": "VOID", "dark": 0.60},
+	# not in the rotation: past floor 50 a whole stretch of nine floors may turn into Hell (see is_hell)
+	{"name": "Infernal Rift", "natives": ["F", "U", "Y", "D", "E"], "liquid": "LAVA", "dark": 0.0}
 ]
+const ROTATION := 10 ## biomes that take turns; the last one of BIOMES is Hell
+const HELL := 10
+const HELL_FROM := 51 ## the first floor Hell may start on
+const HELL_CHANCE := 0.25 ## chance that a stretch of nine floors past floor 50 is Hell
+const HELL_POOL: Array[String] = ["F", "U", "Y", "D", "E", "Z"]
 
 # One unique boss per biome (every 5 floors), with its own minions and special attack
 const BOSS_KINDS := [
@@ -111,8 +132,11 @@ const BOSS_KINDS := [
 	{"name": "Obsidian Colossus", "minion": "T", "special": "shock", "zone": "slam"},
 	{"name": "Magma Lord",        "minion": "W", "special": "spiral", "zone": "meteor"},
 	{"name": "Flesh Titan",       "minion": "V", "special": "charge", "zone": "slam"},
-	{"name": "Abyss Herald",      "minion": "Z", "special": "blink", "zone": "cross"}
+	{"name": "Abyss Herald",      "minion": "Z", "special": "blink", "zone": "cross"},
+	{"name": "Gatekeeper of Hell", "minion": "F", "special": "spiral", "zone": "meteor"},
+	{"name": "Archdemon Malgoroth", "minion": "Y", "special": "inferno", "zone": "slam"}
 ]
+const ARCHDEMON := 11 ## the lord at the end of Hell, much stronger than any other boss
 
 var rng := RandomNumberGenerator.new()
 var map_seed := 1337
@@ -197,7 +221,23 @@ func biome_name() -> String:
 
 # Ten floors each: the place changes right after every sanctuary
 func biome_idx() -> int:
-	return int((floor_num - 1) / 10) % BIOMES.size()
+	if is_hell(floor_num): return HELL
+	return int((floor_num - 1) / 10) % ROTATION
+
+## Past floor 50, any stretch of nine floors between two sanctuaries may be Hell, by luck.
+## Comes from the seed of the run, so it is the same for every hero of the party and in saves.
+func is_hell(fl: int) -> bool:
+	if fl < HELL_FROM or is_safe_floor(fl): return false
+	var lr := RandomNumberGenerator.new()
+	lr.seed = map_seed * 131 + int((fl - 1) / 10) * 7919
+	return lr.randf() < HELL_CHANCE
+
+## The last floor of a Hell stretch, where the Archdemon waits
+func is_hell_end(fl: int) -> bool:
+	return is_hell(fl) and fl % 10 == 9
+
+func is_boss_floor(fl: int) -> bool:
+	return fl % 5 == 0 or is_hell_end(fl)
 
 func liquid() -> String:
 	var l := str(BIOMES[biome_idx()]["liquid"])
@@ -206,7 +246,7 @@ func liquid() -> String:
 # Dark floors: short sight, braziers "b" to light on the way (a lit one is "B"). Lit floors:
 # the rooms are seen whole. Comes from the seed, so saves and clients agree without sending it.
 func _pick_dark() -> bool:
-	if is_safe or floor_num < 3 or floor_num % 5 == 0: return false
+	if is_safe or floor_num < 3 or is_boss_floor(floor_num) or is_hell(floor_num): return false
 	if mutator == "Darkness" or floor_num == 3: return true
 	var lr := RandomNumberGenerator.new()
 	lr.seed = map_seed * 43 + floor_num * 32452843
@@ -272,7 +312,7 @@ func shop_cost(pid: String, slot: int) -> int:
 		1: return 15 + int(p["u_atk"]) * 12 # +2 ATK
 		2: return 15 + int(p["u_hp"]) * 12  # +6 MAX HP
 		3: return 20 + int(p["u_def"]) * 15 # +1 DEF
-		4: return 25 + int(p["u_spd"]) * 20 # +0.4 SPD & +1 VISION
+		4: return 999999 if spd_full(p) and int(p["vis"]) >= 9 else 30 + int(p["u_spd"]) * 30 # +0.1 SPD & +1 VISION
 		5: return 10 + floor_num            # +1 Potion
 	return 999
 
@@ -297,7 +337,7 @@ func spend_talent(pid: String, branch: int) -> bool:
 			_spawn_float(p["x"], p["y"], "ARCANA +1!", "ok")
 		4:
 			p["t_scout"] = int(p.get("t_scout", 0)) + 1
-			p["spd"] = minf(7.5, float(p["spd"]) + 0.15)
+			p["spd"] = minf(spd_cap(p), float(p["spd"]) + 0.05)
 			if int(p["t_scout"]) % 5 == 0: p["vis"] = min(10, int(p["vis"]) + 1)
 			_spawn_float(p["x"], p["y"], "SCOUTING +1!", "gold")
 		_:
@@ -317,7 +357,10 @@ func buy_upgrade(pid: String, slot: int) -> bool:
 		1: p["u_atk"] += 1; p["atk"] += 2; _spawn_float(p["x"], p["y"], "+2 ATK", "ok"); log_line = "%s upgraded Weapon" % p["name"]
 		2: p["u_hp"] += 1; p["max_hp"] += 6; p["hp"] = p["max_hp"]; _spawn_float(p["x"], p["y"], "+6 HP", "ok"); log_line = "%s upgraded Vitality" % p["name"]
 		3: p["u_def"] += 1; p["def"] += 1; _spawn_float(p["x"], p["y"], "+1 DEF", "ok"); log_line = "%s upgraded Armor" % p["name"]
-		4: p["u_spd"] += 1; p["spd"] += 0.4; p["vis"] = min(9, int(p["vis"]) + 1); _spawn_float(p["x"], p["y"], "+SPD +VIS", "ok"); log_line = "%s upgraded Boots & Torch" % p["name"]
+		4:
+			if spd_full(p) and int(p["vis"]) >= 9: p["gold"] += cost; log_line = "Boots & Torch are at the most for a %s" % p["cls"]; return false
+			p["u_spd"] += 1; p["spd"] = minf(spd_cap(p), float(p["spd"]) + 0.1); p["vis"] = min(9, int(p["vis"]) + 1)
+			_spawn_float(p["x"], p["y"], "+VIS" if spd_full(p) else "+SPD +VIS", "ok"); log_line = "%s upgraded Boots & Torch" % p["name"]
 		5: p["pot"] += 1; _spawn_float(p["x"], p["y"], "+1 POT", "ok"); log_line = "%s bought Potion" % p["name"]
 		6: return ascend_player(pid)
 		_: return false
@@ -398,7 +441,7 @@ func gen_floor() -> void:
 	mutator = ""
 	layout = ""
 	dark = false
-	if not is_safe and floor_num >= 4 and floor_num % 5 != 0 and rng.randf() < clampf(0.3 + (floor_num - 100) * 0.003, 0.3, 0.6):
+	if not is_safe and floor_num >= 4 and not is_boss_floor(floor_num) and rng.randf() < clampf(0.3 + (floor_num - 100) * 0.003, 0.3, 0.6):
 		var mk: Array = MUTATORS.keys()
 		if floor_num < 100: mk = mk.filter(func(m): return not m in DEEP_MUTATORS)
 		mutator = str(mk[rng.randi() % mk.size()])
@@ -441,7 +484,7 @@ func gen_floor() -> void:
 			var fb := Rect2i(2, 2, w - 4, h - 4)
 			_carve_room(fb); rooms.append(fb)
 
-		var is_boss_floor := (floor_num % 5 == 0)
+		var lord_floor := is_boss_floor(floor_num)
 		if rooms.size() > 2:
 			# The stairs go to the room farthest from the start
 			var far := 1
@@ -449,7 +492,7 @@ func gen_floor() -> void:
 				if rooms[i].get_center().distance_squared_to(rooms[0].get_center()) > rooms[far].get_center().distance_squared_to(rooms[0].get_center()): far = i
 			var fr := rooms[far]; rooms.remove_at(far); rooms.append(fr)
 		# Boss arena: the last room is grown into a bigger hall
-		if is_boss_floor and rooms.size() > 1:
+		if lord_floor and rooms.size() > 1:
 			var big := rooms[-1].grow(2).intersection(Rect2i(1, 1, w - 2, h - 2))
 			_carve_room(big)
 			rooms[-1] = big
@@ -475,12 +518,12 @@ func gen_floor() -> void:
 			var r := rooms[i]
 			var c := r.get_center()
 			var roll_s := rng.randf()
-			if layout == "" and roll_s < 0.25 and r.size.x >= 5 and r.size.y >= 5 and not (is_boss_floor and i == rooms.size() - 1):
+			if layout == "" and roll_s < 0.25 and r.size.x >= 5 and r.size.y >= 5 and not (lord_floor and i == rooms.size() - 1):
 				for py in range(r.position.y + 1, r.end.y - 1, 2):
 					for px in range(r.position.x + 1, r.end.x - 1, 2):
 						if Vector2i(px, py).distance_to(c) >= 1.5 and _tile(px, py) == ".":
 							_set_tile(px, py, "#")
-			elif pools and roll_s < 0.6 and r.size.x >= 4 and r.size.y >= 4:
+			elif pools and roll_s < (0.85 if biome_idx() == HELL else 0.6) and r.size.x >= 4 and r.size.y >= 4:
 				var lx := rng.randi_range(r.position.x, r.end.x - 3)
 				var ly := rng.randi_range(r.position.y, r.end.y - 2)
 				for oy in 2:
@@ -493,7 +536,7 @@ func gen_floor() -> void:
 			var r := rooms[i]
 			var count := int(room_enemies(floor_num) + rng.randf()) + (1 if mutator == "Swarm" else 0) + int(r.get_area() / 60)
 			# Boss floors: one boss, two after floor 100, three after floor 200
-			var lords := mini(3, 1 + int(floor_num / 100)) if is_boss_floor and i == rooms.size() - 1 else 0
+			var lords := mini(3, 1 + int(floor_num / 100)) if lord_floor and i == rooms.size() - 1 else 0
 			for c in maxi(count, lords):
 				var ep := _rand_floor_in(r)
 				if ep != st or c < lords:
@@ -528,14 +571,16 @@ func gen_floor() -> void:
 		_place_guardians()
 		_place_runes(rooms)
 		# Optional Trial Altar in a middle room (stand on it to start)
-		if floor_num >= 3 and not is_boss_floor and rooms.size() >= 5 and rng.randf() < 0.4:
+		if floor_num >= 3 and not lord_floor and rooms.size() >= 5 and rng.randf() < 0.4:
 			var tc := rooms[rng.randi_range(3, rooms.size() - 2)].get_center()
 			if tc != st and tc != spawn_c and _tile(tc.x, tc.y) == "." and not _rune_at(tc):
 				trial = {"x": tc.x + 0.5, "y": tc.y + 0.5, "wave": 0, "chg": 0.0}
 		_place_portals(rooms)
 		_place_mimics()
 		if floor_num >= REAPER_FLOOR: reaper = {"left": reaper_time(), "on": false, "x": 0.0, "y": 0.0, "cd": 0.0}
-		if mutator != "":
+		if is_hell(floor_num) and (mutator == "" or is_hell_end(floor_num) or floor_num % 10 == 1):
+			log_line = "The Archdemon Malgoroth rules here. Good luck!" if is_hell_end(floor_num) else "You fell into HELL. It ends at floor %d, if you live" % (int(floor_num / 10) * 10 + 9)
+		elif mutator != "":
 			log_line = "MUTATOR %s: %s" % [mutator.to_upper(), MUTATORS[mutator]]
 		else:
 			log_line = "%s F%d - " % [biome_name(), floor_num] + ("It is dark. Light the braziers" if dark else "Search the rooms") + ", clear enemies & reach LV %d" % req_level_for_next()
@@ -588,7 +633,7 @@ func _find_lit() -> void:
 
 # Own generator, so choosing a layout never shifts the other random rolls of the floor
 func _pick_layout() -> String:
-	if floor_num < 3 or floor_num % 5 == 0: return ""
+	if floor_num < 3 or is_boss_floor(floor_num): return ""
 	var lr := RandomNumberGenerator.new()
 	lr.seed = map_seed * 31 + floor_num * 7919
 	var roll := lr.randf()
@@ -969,6 +1014,7 @@ func _enemy_pool() -> Array[String]:
 	if fl >= 6: pool.append("E")
 	if fl >= 8: pool.append("J")
 	if fl >= 14: pool.append("N")
+	if biome_idx() == HELL: return HELL_POOL.duplicate() # only demons in Hell
 	# Half of the enemies are natives of the biome
 	var home: Array = BIOMES[biome_idx()]["natives"].filter(func(k): return k in pool)
 	var n := pool.size()
@@ -992,10 +1038,15 @@ func _spawn_enemy(ep: Vector2i, boss: bool) -> void:
 	var spd := float(d["spd"]) * (1.25 if affix == "Swift" else 1.0) * (1.25 if mutator == "Frenzy" else 1.0)
 	if mutator == "Swarm" and not boss: hp = maxi(1, int(hp * 0.65))
 	if mutator == "Ironhide": hp = int(hp * 1.5)
+	if biome_idx() == HELL: # Hell is much harder, and pays for it (see the drops)
+		hp = int(hp * 1.45); atk = int(round(atk * 1.3))
 	var ename: String = (affix + " " + str(d["name"])) if is_elite else str(d["name"])
 	var bk := -1
 	if boss:
 		bk = biome_idx()
+		if is_hell_end(fl):
+			bk = ARCHDEMON
+			hp = int(hp * 2.2); atk = int(round(atk * 1.25))
 		ename = str(BOSS_KINDS[bk]["name"])
 		if floor_num % 25 == 0:
 			ename = "Ancient " + ename
@@ -1155,6 +1206,13 @@ func tick(dt: float) -> void:
 						if e["id"] in pr["hit"]: continue
 						pr["hit"].append(e["id"])
 					if float(pr.get("stun", 0.0)) > 0.0: Spells._stun(e, float(pr["stun"]))
+					if float(pr.get("boom", 0.0)) > 0.0 and players.has(pr["pid"]): # Explosive Arrow
+						var bc := Vector2(pr["x"], pr["y"])
+						slashes.append({"x": bc.x, "y": bc.y, "t": 0.4, "crit": true, "rad": float(pr["boom"]), "fire": true})
+						for o in Spells._around(self, bc, float(pr["boom"])):
+							if o["id"] != e["id"]: Spells._hit(self, players[pr["pid"]], o, int(pr["boom_dmg"]), (Vector2(o["x"], o["y"]) - bc).normalized())
+						ei = mini(ei, enemies.size() - 1)
+						if ei < 0 or enemies[ei]["id"] != e["id"]: hit = true; break
 					if players.has(pr["pid"]):
 						_hit_enemy(players[pr["pid"]], ei, pr["dmg"], bool(pr.get("crit", false)), Vector2(pr["vx"], pr["vy"]).normalized())
 					if pr.get("pierce", false): continue
@@ -1196,7 +1254,7 @@ func tick(dt: float) -> void:
 		p["flash"] = maxf(0.0, p["flash"] - dt)
 		p["slow_t"] = maxf(0.0, float(p.get("slow_t", 0.0)) - dt)
 		p["taunt_t"] = maxf(0.0, float(p.get("taunt_t", 0.0)) - dt)
-		Spells.tick(p, dt)
+		Spells.tick(p, dt, self, pid)
 		if float(p.get("doom_t", 0.0)) > 0.0:
 			_tick_doom(p, dt)
 			if not p["alive"]: continue
@@ -1225,7 +1283,7 @@ func tick(dt: float) -> void:
 		var move_x: float = p["fx"] if p["dash_t"] > 0.0 else p["ix"]
 		var move_y: float = p["fy"] if p["dash_t"] > 0.0 else p["iy"]
 		var slow_mult := 0.6 if float(p.get("slow_t", 0.0)) > 0.0 else 1.0
-		var spd: float = float(p["spd"]) * (1.0 + (gear_mod(p, "spd") + minf(35.0, gear_stat(p, "spd")) + gpow(p, "Cloak")) / 100.0) * (2.5 if p["dash_t"] > 0.0 else slow_mult)
+		var spd: float = minf(float(p["spd"]), spd_cap(p)) * (1.0 + minf(SPD_GEAR_MAX, gear_mod(p, "spd") + gear_stat(p, "spd") + gpow(p, "Cloak")) / 100.0) * (2.5 if p["dash_t"] > 0.0 else slow_mult) * (0.45 if float(p.get("chan_t", 0.0)) > 0.0 else 1.0)
 		_move_player_smooth(p, move_x * spd * dt, move_y * spd * dt)
 		if p["dash_t"] > 0.0: _break_cracks(p["x"] + p["fx"] * 0.4, p["y"] + p["fy"] * 0.4, 0.35)
 
@@ -1314,7 +1372,7 @@ func _tick_totems(dt: float) -> void:
 			totems.remove_at(i); continue
 		if t.get("kind", "") == "skel":
 			_tick_skeleton(t, i, dt); continue
-		if t.get("kind", "") in ["holy", "trap", "rain"]:
+		if t.get("kind", "") in ["holy", "trap", "rain", "storm", "frost", "stormt"]:
 			if _tick_ground(t): totems.remove_at(i)
 			continue
 		if t["cd"] > 0.0: continue
@@ -1352,6 +1410,27 @@ func _tick_ground(t: Dictionary) -> bool:
 			for e in Spells._around(self, c, 2.4): Spells._hit(self, p, e, int(t["dmg"]), Vector2.ZERO)
 			for q in Spells._friends(self, c, 2.4):
 				if int(q["hp"]) < int(q["max_hp"]): _heal_hero(q, maxi(1, int(q["max_hp"] * 0.03)))
+		"storm": # Bladestorm follows its warrior
+			t["x"] = p["x"]; t["y"] = p["y"]; t["cd"] = 0.3
+			slashes.append({"x": c.x, "y": c.y, "t": 0.2, "crit": false, "rad": 1.8})
+			for e in Spells._around(self, c, 1.9): Spells._hit(self, p, e, int(t["dmg"]), (Vector2(e["x"], e["y"]) - c).normalized())
+		"frost": # Blizzard
+			t["cd"] = 0.4
+			var fa := Vector2.from_angle(rng.randf() * TAU) * rng.randf() * 2.6
+			slashes.append({"x": c.x + fa.x, "y": c.y + fa.y, "t": 0.25, "crit": false, "rad": 0.6, "ice": true})
+			for e in Spells._around(self, c, 3.2):
+				Spells._slow(e, 1.0)
+				if rng.randf() < 0.15: Spells._stun(e, 0.8, true)
+				Spells._hit(self, p, e, int(t["dmg"]), Vector2.ZERO)
+		"stormt": # Storm Totem: lightning to the 2 nearest enemies
+			t["cd"] = 0.5
+			var near: Array = Spells._around(self, c, 6.0)
+			near.sort_custom(func(a, b): return c.distance_squared_to(Vector2(a["x"], a["y"])) < c.distance_squared_to(Vector2(b["x"], b["y"])))
+			for k in mini(2, near.size()):
+				var e: Dictionary = near[k]
+				slashes.append({"x": e["x"], "y": e["y"], "t": 0.22, "crit": true, "rad": 0.6, "bx": c.x, "by": c.y - 0.5})
+				Spells._stun(e, 0.3)
+				Spells._hit(self, p, e, int(t["dmg"]), Vector2.ZERO)
 		"rain":
 			t["cd"] = 0.3
 			var a := Vector2.from_angle(rng.randf() * TAU) * rng.randf() * 1.6
@@ -1363,11 +1442,21 @@ func _tick_ground(t: Dictionary) -> bool:
 # Its hits stagger normal enemies (they attack later); bosses ignore that.
 const SKEL_MAX := 3
 const SKEL_LIFE := 20.0
+## Minion kinds: speed, reach, attack wait, how far it looks for enemies
+const MINIONS := {
+	"skel": {"spd": 4.0, "reach": 0.95, "cd": 0.75, "see": 6.0},
+	"archer": {"spd": 3.6, "reach": 6.0, "cd": 1.0, "see": 7.0},
+	"golem": {"spd": 2.6, "reach": 1.2, "cd": 1.4, "see": 6.0},
+	"wolf": {"spd": 6.2, "reach": 0.9, "cd": 0.5, "see": 7.0},
+	"demon": {"spd": 3.6, "reach": 1.2, "cd": 0.9, "see": 7.0},
+}
 func _tick_skeleton(t: Dictionary, idx: int, dt: float) -> void:
 	var p: Dictionary = players[t["pid"]]
 	t["hit_t"] = maxf(0.0, float(t.get("hit_t", 0.0)) - dt)
 	if not p["alive"]: return
-	var best := -1; var bd := 6.0
+	var mk := str(t.get("mk", "skel"))
+	var md: Dictionary = MINIONS.get(mk, MINIONS["skel"])
+	var best := -1; var bd: float = md["see"]
 	for ei in enemies.size():
 		var e: Dictionary = enemies[ei]
 		var d := Vector2(e["x"] - t["x"], e["y"] - t["y"]).length()
@@ -1382,19 +1471,37 @@ func _tick_skeleton(t: Dictionary, idx: int, dt: float) -> void:
 	if best >= 0:
 		var e: Dictionary = enemies[best]
 		var to_e := Vector2(e["x"] - t["x"], e["y"] - t["y"])
-		if bd < 0.95:
+		if bd < float(md["reach"]) or (mk == "demon" and bd < 5.0 and float(t["cd"]) <= 0.0):
 			if float(t["cd"]) <= 0.0:
-				t["cd"] = 0.75; t["hit_t"] = 0.2
-				slashes.append({"x": e["x"], "y": e["y"], "t": 0.12, "crit": false, "rad": 0.5})
-				if e["k"] != "B": e["cd"] = maxf(float(e.get("cd", 0.0)), 0.45)
-				_hit_enemy(p, best, int(t["dmg"]), false, to_e.normalized())
-			return
+				t["cd"] = float(md["cd"]); t["hit_t"] = 0.2
+				var dir := to_e.normalized()
+				match mk:
+					"archer":
+						projectiles.append({"x": t["x"], "y": t["y"], "vx": dir.x * 9.0, "vy": dir.y * 9.0, "dmg": int(t["dmg"]), "t": 1.0, "from_player": true, "pid": t["pid"], "col": "arc", "wt": "Bow"})
+					"golem": # crushes all around and stuns
+						slashes.append({"x": t["x"] + dir.x * 0.6, "y": t["y"] + dir.y * 0.6, "t": 0.3, "crit": true, "rad": 1.6})
+						for o in Spells._around(self, pos + dir * 0.6, 1.6):
+							Spells._stun(o, 0.6); Spells._hit(self, p, o, int(t["dmg"]), (Vector2(o["x"], o["y"]) - pos).normalized())
+					"demon":
+						if bd > 1.3: # a fireball from afar
+							projectiles.append({"x": t["x"], "y": t["y"], "vx": dir.x * 7.5, "vy": dir.y * 7.5, "dmg": int(t["dmg"]), "t": 1.0, "from_player": true, "pid": t["pid"], "col": "fire", "crit": true})
+						else:
+							slashes.append({"x": e["x"], "y": e["y"], "t": 0.3, "crit": true, "rad": 1.3, "fire": true})
+							for o in Spells._around(self, Vector2(e["x"], e["y"]), 1.3):
+								o["burn_t"] = 3.0; Spells._hit(self, p, o, int(t["dmg"]), dir)
+					_:
+						slashes.append({"x": e["x"], "y": e["y"], "t": 0.12, "crit": false, "rad": 0.5})
+						if e["k"] != "B": e["cd"] = maxf(float(e.get("cd", 0.0)), 0.45)
+						if mk == "wolf": Spells._slow(e, 1.2)
+						_hit_enemy(p, best, int(t["dmg"]), false, dir)
+			if mk != "demon" or bd < 1.3: return
 		goal = Vector2(e["x"], e["y"])
+		if mk == "archer" and bd < 3.0: goal = pos - to_e # keeps its distance
 	else:
 		goal = hero + Vector2.from_angle(float(idx) * 2.1 + 0.6) * 1.2
 		if not _can_stand(goal.x, goal.y): goal = hero
 		if pos.distance_to(goal) < 0.25: return
-	var mv := (goal - pos).normalized() * 4.0 * dt
+	var mv := (goal - pos).normalized() * float(md["spd"]) * dt
 	if _can_stand(pos.x + mv.x, pos.y): t["x"] = pos.x + mv.x
 	if _can_stand(t["x"], pos.y + mv.y): t["y"] = pos.y + mv.y
 
@@ -1498,7 +1605,7 @@ func _cast_class_skill(pid: String, p: Dictionary) -> void:
 			log_line = "%s planted a Spirit Totem!" % p["name"]
 		"Summoner":
 			# Max 3 skeletons: the oldest one crumbles when a fourth rises
-			var bones := totems.filter(func(t): return t["pid"] == pid and t.get("kind", "") == "skel")
+			var bones := totems.filter(func(t): return t["pid"] == pid and t.get("kind", "") == "skel" and str(t.get("mk", "skel")) == "skel")
 			if bones.size() >= SKEL_MAX: totems.erase(bones[0])
 			var sx: float = p["x"] + p["fx"] * 0.6; var sy: float = p["y"] + p["fy"] * 0.6
 			if not _can_stand(sx, sy): sx = p["x"]; sy = p["y"]
@@ -1792,7 +1899,8 @@ func _award_enemy_kill(p: Dictionary, e: Dictionary) -> void:
 		for qid in players.keys():
 			var q: Dictionary = players[qid]
 			if not q["alive"]: continue
-			_roll_gear_drop(q, "ancient" if floor_num % 25 == 0 else "boss")
+			var lord := int(e.get("bk", -1)) == ARCHDEMON # the lord of Hell pays three times, with the best odds
+			for _n in (3 if lord else 1): _roll_gear_drop(q, "ancient" if floor_num % 25 == 0 or lord else "boss")
 			_award_boss_relic(q)
 			if q != p: _grant_xp(q, int(xp_gain * 0.6))
 	elif is_gob:
@@ -1824,7 +1932,7 @@ func _award_boss_relic(p: Dictionary) -> void:
 	elif r == 2:
 		p["atk"] += 2; _spawn_float(p["x"], p["y"] - 0.6, "RELIC: War Crest (+2 ATK)!", "crit")
 	else:
-		p["spd"] = minf(7.5, float(p["spd"]) + 0.2); _spawn_float(p["x"], p["y"] - 0.6, "RELIC: Wind Feather (+SPD)!", "crit")
+		p["spd"] = minf(spd_cap(p), float(p["spd"]) + 0.1); _spawn_float(p["x"], p["y"] - 0.6, "RELIC: Wind Feather (+SPD)!", "crit")
 
 func make_item(slot: String, r_idx: int, cls: String = "Warrior", kind := "") -> Dictionary:
 	var rar: String = RARITIES[r_idx]
@@ -1845,7 +1953,7 @@ func make_item(slot: String, r_idx: int, cls: String = "Warrior", kind := "") ->
 	return it
 
 func _try_gear_drop(p: Dictionary, source: String) -> bool:
-	if rng.randf() >= Items.drop_chance(source, mutator == "Cursed"): return false
+	if rng.randf() >= Items.drop_chance(source, mutator == "Cursed" or biome_idx() == HELL): return false
 	_roll_gear_drop(p, source)
 	return true
 
@@ -1861,7 +1969,7 @@ func _pick_slot() -> String:
 # Gives one piece of gear that the class of the hero can use. How good it may be depends
 # on where it came from and how deep.
 func _roll_gear_drop(p: Dictionary, source: String) -> void:
-	var r_idx := Items.pick(Items.odds(source, floor_num, mutator == "Cursed"), rng.randf())
+	var r_idx := Items.pick(Items.odds(source, floor_num, mutator == "Cursed", biome_idx() == HELL), rng.randf())
 	var slot := _pick_slot()
 	var item := make_item(slot, r_idx, str(p.get("cls", "Warrior")))
 	var item_name: String = item["name"]
@@ -2278,6 +2386,16 @@ func _boss_phase(e: Dictionary, p: Dictionary, dir: Vector2, dt: float) -> void:
 			for k in 8:
 				var a := base + k * TAU / 8.0
 				projectiles.append({"x": e["x"], "y": e["y"], "vx": cos(a) * 4.6, "vy": sin(a) * 4.6, "dmg": dmg, "t": 2.0, "from_player": false, "col": "enemy"})
+		"inferno": # the Archdemon: a double spiral of fire and its knights
+			var base2: float = time_s * 2.1
+			for k in 14:
+				var a := base2 + k * TAU / 14.0
+				var sp := 4.2 if k % 2 == 0 else 3.0
+				projectiles.append({"x": e["x"], "y": e["y"], "vx": cos(a) * sp, "vy": sin(a) * sp, "dmg": dmg, "t": 2.4, "from_player": false, "col": "fire"})
+			var guards := 0
+			for o in enemies:
+				if o.get("minion", false): guards += 1
+			if guards < 3: _spawn_minion(str(kind["minion"]), e["x"], e["y"])
 		"blink":
 			var ang := rng.randf() * TAU
 			var bx: float = p["x"] + cos(ang) * 2.5; var by: float = p["y"] + sin(ang) * 2.5
@@ -2548,6 +2666,7 @@ func _damage_player(p: Dictionary, raw: int, src: String) -> void:
 		p["bone"] = int(p["bone"]) - soak; dmg -= soak
 		if dmg <= 0:
 			p["invuln"] = 0.2; _spawn_float(p["x"], p["y"], "ABSORB", "ok"); return
+	if float(p.get("guard_t", 0.0)) > 0.0: dmg = maxi(1, dmg / 2) # Avatar of War, Last Stand
 	p["hp"] -= dmg; p["flash"] = 0.16; p["invuln"] = 0.30
 	if p["hp"] <= 0 and float(p.get("angel_t", 0.0)) > 0.0:
 		p["angel_t"] = 0.0; p["hp"] = 1; p["invuln"] = 1.5
@@ -2729,7 +2848,7 @@ func _migrate_loaded_state() -> void:
 		p["kills"] = int(p.get("kills", 0)); p["asc"] = int(p.get("asc", 0)); p["relics"] = int(p.get("relics", 0)); p["best_fl"] = int(p.get("best_fl", floor_num))
 		p["combo"] = int(p.get("combo", 0)); p["combo_t"] = float(p.get("combo_t", 0.0)); p["ult"] = int(p.get("ult", 0))
 		p["u_atk"] = int(p.get("u_atk", 0)); p["u_hp"] = int(p.get("u_hp", 0))
-		p["u_def"] = int(p.get("u_def", 0)); p["u_spd"] = int(p.get("u_spd", 0))
+		p["u_def"] = int(p.get("u_def", 0)); p["u_spd"] = int(p.get("u_spd", 0)); p["spd"] = minf(float(p.get("spd", 3.5)), spd_cap(p)) # saves from before the speed limit
 		p["m_atk"] = int(p.get("m_atk", 1)); p["m_def"] = int(p.get("m_def", 1))
 		p["m_atk_xp"] = int(p.get("m_atk_xp", 0)); p["m_def_xp"] = int(p.get("m_def_xp", 0))
 		p["poison_t"] = float(p.get("poison_t", 0.0)); p["slow_t"] = float(p.get("slow_t", 0.0))
@@ -2778,7 +2897,7 @@ func to_ai_text(pid: String, radius: int = 4) -> String:
 			elif is_tile_visible(x, y) and _item_cell(x, y) != "": row += _item_cell(x, y)
 			else: row += "#" if _tile(x, y) == "%" else _tile(x, y)
 		out += row + "\n"
-	out += "LOG:%s\nCMD:N,S,E,W,STOP,ATK,DASH,SKILL,SPELL 1-3,U,BUY 1-5,TALENT 1-4,STATE" % log_line
+	out += "LOG:%s\nCMD:N,S,E,W,STOP,ATK,DASH,SKILL,SPELL 1-5,U,BUY 1-5,TALENT 1-4,STATE" % log_line
 	return out
 
 func _move_player_smooth(p: Dictionary, dx: float, dy: float) -> void:
@@ -2811,7 +2930,10 @@ func door_near(p: Dictionary) -> Vector2i:
 		for dx in range(-1, 2):
 			var ch := _tile(tx + dx, ty + dy)
 			if ch != "+" and ch != "/": continue
+			# an open door someone stands in cannot close, so the door next to it wins (two doors in a row)
+			if ch == "/" and _door_busy(Vector2i(tx + dx, ty + dy)): continue
 			var d := Vector2(tx + dx + 0.5 - p["x"], ty + dy + 0.5 - p["y"]).length()
+			if ch == "+": d -= 0.3 # a closed door is what the hero most likely wants
 			# prefer the door the hero is facing
 			d -= 0.4 * Vector2(tx + dx + 0.5 - p["x"], ty + dy + 0.5 - p["y"]).normalized().dot(Vector2(p["fx"], p["fy"]))
 			if d < bd: bd = d; best = Vector2i(tx + dx, ty + dy)
@@ -2828,13 +2950,17 @@ func use_door(pid: String) -> void:
 		_spawn_float(q.x + 0.5, q.y + 0.2, "OPEN", "ok")
 		return
 	# Closing: nobody may stand in the doorway
-	var cell := Rect2(q.x - P_RAD, q.y - P_RAD, 1.0 + P_RAD * 2.0, 1.0 + P_RAD * 2.0)
-	for k in players.keys():
-		if players[k]["alive"] and cell.has_point(Vector2(players[k]["x"], players[k]["y"])): return
-	for e in enemies:
-		if cell.has_point(Vector2(e["x"], e["y"])): return
+	if _door_busy(q): return
 	_set_tile(q.x, q.y, "+"); _vis_key = ""
 	_spawn_float(q.x + 0.5, q.y + 0.2, "CLOSED", "gold")
+
+func _door_busy(q: Vector2i) -> bool:
+	var cell := Rect2(q.x - P_RAD, q.y - P_RAD, 1.0 + P_RAD * 2.0, 1.0 + P_RAD * 2.0)
+	for k in players.keys():
+		if players[k]["alive"] and cell.has_point(Vector2(players[k]["x"], players[k]["y"])): return true
+	for e in enemies:
+		if cell.has_point(Vector2(e["x"], e["y"])): return true
+	return false
 
 func _place_doors(rooms: Array[Rect2i]) -> void:
 	for r in rooms:
@@ -2850,6 +2976,8 @@ func _try_door(x: int, y: int) -> void:
 	var h_walls := (_tile(x - 1, y) == "#" and _tile(x + 1, y) == "#")
 	var v_walls := (_tile(x, y - 1) == "#" and _tile(x, y + 1) == "#")
 	if h_walls != v_walls:
+		for n in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			if _tile(x + n.x, y + n.y) in ["+", "/"]: return # never two doors in a row
 		_set_tile(x, y, "+")
 
 func _can_stand(x: float, y: float) -> bool:

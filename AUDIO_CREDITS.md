@@ -41,7 +41,7 @@ All music is by human composers and all effects are from recorded sound packs. T
 
 ## Ambience
 
-The sounds of the dungeon itself live in a second small pack (`ambience-1.zip`), built by `tools/build_ambience.py`.
+The sounds of the dungeon itself live in a second small pack (`ambience-2.zip`), built by `tools/build_ambience.py`.
 
 | In the game | Work | Author | License |
 | --- | --- | --- | --- |
@@ -55,6 +55,19 @@ The sounds of the dungeon itself live in a second small pack (`ambience-1.zip`),
 | Goblin Warren, goblin voices, dragon growls | [Fantasy Sound Effects Library](https://opengameart.org/content/fantasy-sound-effects-library) | Little Robot Sound Factory ([littlerobotsoundfactory.com](https://www.littlerobotsoundfactory.com)) | [CC-BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
 | Ghosts in the dark | [Ghost](https://opengameart.org/content/ghost), [Dark Ambiences](https://opengameart.org/content/dark-ambiences) | Ogrebane | CC0 |
 | Brazier fire | [Fire Crackling](https://opengameart.org/content/fire-crackling) | AntumDeluge | CC0 |
+| Dark music | [Forgoten Tomb Ambience](https://opengameart.org/content/forgoten-tomb-ambience) | kindland | CC0 |
+| Dark music, Hell | [Post Apocalyptic Wastelands (Horror Atmosphere)](https://opengameart.org/content/horror-atmosphere) | Juhani Junkala (SubspaceAudio) | CC0 |
+| Dark music, Hell | [Dark Ambient Loop 13](https://opengameart.org/content/dark-ambient-loop-13) | MundoSound | [CC-BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
+| Dark music | [Ancient Apparitions](https://opengameart.org/content/ancient-apparitions) | marcelofg55 | [CC-BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
+| Dark music | [Echoes of the Past](https://opengameart.org/content/echoes-of-the-past) | isaiah658 | CC0 |
+| Dark music | [Scary Ambient Wind](https://opengameart.org/content/scary-ambient-wind) | Alexandr Zhelanov | [CC-BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
+| Dark music | [Cursed Temple](https://opengameart.org/content/cursed-temple) | SoManyWhales | [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| The Archdemon | [Dragged Through Hellfire](https://opengameart.org/content/dragged-through-hellfire) | Zander Noriega | [CC-BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
+| Dark floors | [Dark Cavern Ambient](https://opengameart.org/content/dark-cavern-ambient) | Paul Wortmann | CC0 |
+| Spirits | [Ghost Monster Voice Moaning Growling](https://opengameart.org/content/ghost-monster-voice-moaning-growling) | qubodup | CC0 |
+| Spirits | [Ghost Breath](https://opengameart.org/content/ghost-breath) | qubodup | CC0 |
+| Sudden horror | [Horror SFX](https://opengameart.org/content/horror-sfx) | TinyWorlds | CC0 |
+| Far screams | [Female Screams (tcrocker68, pushkin; the CC0 ones)](https://opengameart.org/content/female-screams) | congusbongus | CC0 |
 
 ## Art
 
