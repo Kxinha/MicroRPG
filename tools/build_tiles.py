@@ -31,6 +31,7 @@ B = [
     (n("grey_dirt_b_%d", [0, 1, 3, 4, 5, 7]), n("lab-rock_%d", [0, 1, 2, 3]), (1.3, 0.95, 0.75), 0.75, 0.12, 0.25),
     (n("demonic_red_%d", [1, 1, 7, 2, 5, 9]), n("wall_flesh_%d", [0, 2, 3, 6]), (1.25, 0.68, 0.72), 0.6, 0.14, 0.30),
     (n("black_cobalt_%d", [5, 9, 10, 6, 2, 12]), n("zot_blue_%d_new", [0, 1, 2, 3]), (0.95, 0.62, 1.35), 0.45, 0.11, 0.24),
+    (n("volcanic_floor_%d", [0, 1, 2, 3, 4, 6]), n("hell_%d", [1, 2, 4, 7]), (1.2, 0.85, 0.75), 0.38, 0.11, 0.24),
     (n("limestone_%d", [0, 1, 2, 4, 6, 9]), n("church_%d", [0, 1, 2, 4]), (0.85, 1.08, 1.1), 0.5, 0.24, 0.44),
 ]
 SPECIAL = [("doors/closed_door", None), ("doors/open_door", None), ("gateways/stone_stairs_down", None), ("gateways/stone_stairs_down", ((0.8, 0.9, 1.1), 0.0, 0.18)),

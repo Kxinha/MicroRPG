@@ -112,12 +112,76 @@ put("sp_soul_harvest", "gui/spells/necromancy/vampiric_draining")
 put("sp_smite", "gui/spells/conjuration/searing_ray")
 put("sp_sanctuary", "gui/invocations/elyvilon_heal_other")
 put("sp_guardian_angel", "gui/spells/necromancy/deaths_door")
+# spells of keys 4 and 5, the new Summoner spell and the minions (4.7.0)
+for n, f in {"bladestorm": "spells/enchantment/tukimas_dance", "avatar": "spells/fire/ring_of_flames", "shadow_dance": "invocations/dithmenos_shadow_step",
+        "death_mark": "spells/necromancy/death_channel", "meteor": "spells/fire/fire_storm", "blizzard": "spells/ice/ice_storm",
+        "lay_on_hands": "spells/necromancy/borgnjors_revivification", "last_stand": "spells/ice/ozocubus_armor", "explosive_arrow": "spells/fire/fireball",
+        "call_wild": "spells/summoning/call_canine_familiar", "chain_heal": "spells/summoning/summon_lightning_spire", "storm_totem": "spells/air/conjure_ball_lightning",
+        "raise_archer": "spells/necromancy/animate_dead", "bone_golem": "spells/summoning/summon_guardian_golem", "summon_demon": "spells/summoning/summon_demon",
+        "holy_nova": "spells/necromancy/dispel_undead", "divine_hymn": "spells/enchantment/song_of_slaying"}.items(): put("sp_" + n, "gui/" + f)
+for i in range(1, 5): put("d_mold%d" % i, "misc/mold_glowing_%d" % i); put("d_moss%d" % i, D + "mold_large_%d" % i)
+put("d_bone", "item/food/bone")
+# Hell (4.7.0)
+put("F0", M + "animals/hell_hound"); put("U0", M + "demons/tormentor"); put("Y0", M + "demons/executioner"); put("Y1", M + "demons/hell_sentinel")
+put("B10", M + "unique/cerebov"); put("B11", M + "demons/fiend")
+put("m_wolf", M + "animals/wolf"); put("m_golem", M + "nonliving/guardian_golem"); put("m_demon", M + "demons/hellion")
 
 def find(p):
     d, stem = os.path.split(os.path.join(SRC, p))
     for q in (stem + "_new", stem, stem + "_1_new", stem + "_1"):
         if os.path.exists(os.path.join(d, q + ".png")): return os.path.join(d, q + ".png")
     bad.append(p); return None
+# --- HD: every 32 px picture becomes 64 px. Scale2x twice keeps the pixel art edges smooth
+# instead of blocky, then a soft downscale. Creatures and props also get a dark outline,
+# light from above and a warm rim, so they stand out from the floor. Paper doll layers stay
+# without an outline (the game draws one around the whole hero) and effects stay as they are.
+import numpy as np
+PX = 64
+DOLL = ("base_", "armor_", "leather_", "robe_", "body_", "helm_", "hood_", "hat_", "legs_", "boots_", "Cloak_", "head_", "cape_", "off_") + tuple(k + "_" for k in list(HAND) + list(OFF))
+FLAT = ("blood", "goo", "arrow", "bolt", "ice", "arc", "flame", "spirit", "stone", "sp_", "spikes", "fire", "d_")
+def scale2x(a):
+    h, w = a.shape[:2]
+    p = np.pad(a, ((1, 1), (1, 1), (0, 0)), mode="edge")
+    E = p[1:-1, 1:-1]; B = p[:-2, 1:-1]; H = p[2:, 1:-1]; D = p[1:-1, :-2]; F = p[1:-1, 2:]
+    eq = lambda x, y: np.all(x == y, axis=2)
+    c = (~eq(B, H)) & (~eq(D, F))
+    o = np.zeros((h * 2, w * 2, 4), a.dtype)
+    o[0::2, 0::2] = np.where((c & eq(D, B))[..., None], D, E)
+    o[0::2, 1::2] = np.where((c & eq(B, F))[..., None], F, E)
+    o[1::2, 0::2] = np.where((c & eq(D, H))[..., None], D, E)
+    o[1::2, 1::2] = np.where((c & eq(H, F))[..., None], F, E)
+    return o
+def dilate(m, r):
+    o = m.copy()
+    for dy in range(-r, r + 1):
+        for dx in range(-r, r + 1):
+            if dx * dx + dy * dy <= r * r + 1: o |= np.roll(np.roll(m, dy, 0), dx, 1)
+    return o
+def hd(cell, name):
+    a = scale2x(scale2x(np.array(cell)))
+    im = Image.fromarray(a, "RGBA").convert("RGBa").resize((PX, PX), Image.LANCZOS).convert("RGBA")
+    if name.startswith(DOLL) or (name.startswith(FLAT) and not name.startswith("fire")):
+        return im
+    # room for the outline, or big creatures end in a hard square edge
+    small = im.resize((PX - 6, PX - 6), Image.LANCZOS); im = Image.new("RGBA", (PX, PX)); im.paste(small, (3, 4))
+    a = np.array(im).astype(np.float32)
+    m = a[..., 3] > 110
+    # light from above: the top is a little brighter, the feet darker
+    g = np.linspace(1.12, 0.80, PX)[:, None, None]
+    a[..., :3] *= g
+    # a warm rim where the light from the top left touches the edge
+    rim = m & ~np.roll(np.roll(m, 2, 0), 2, 1)
+    a[rim, :3] = a[rim, :3] * 0.6 + np.array([255, 235, 200]) * 0.4
+    a[..., :3] = np.clip((a[..., :3] - 128) * 1.08 + 128, 0, 255)
+    out = np.zeros_like(a)
+    soft = dilate(m, 3) & ~m; hard = dilate(m, 2) & ~m
+    out[soft] = [10, 6, 14, 90]; out[hard] = [14, 8, 18, 235]
+    keep = a[..., 3] > 0
+    w = (a[..., 3:4] / 255.0)
+    out[..., :3] = np.where(keep[..., None], a[..., :3] * w + out[..., :3] * (1 - w), out[..., :3])
+    out[..., 3] = np.maximum(out[..., 3], a[..., 3])
+    return Image.fromarray(out.clip(0, 255).astype(np.uint8), "RGBA")
+
 bad, cells = [], []
 for name, paths in S.items():
     cell = Image.new("RGBA", (32, 32))
@@ -127,13 +191,13 @@ for name, paths in S.items():
         im = Image.open(f).convert("RGBA")
         if im.size != (32, 32): print("size", p, im.size); im = im.crop((0, 0, 32, 32))
         cell.alpha_composite(im)
-    cells.append((name, cell))
+    cells.append((name, hd(cell, name)))
 if bad: raise SystemExit("missing " + " ".join(bad))
-cols = 16
-sheet = Image.new("RGBA", (34 * cols, 34 * -(-len(cells) // cols)))
-for i, (name, cell) in enumerate(cells): sheet.paste(cell, (i % cols * 34 + 1, i // cols * 34 + 1))
+cols = 16; st = PX + 2
+sheet = Image.new("RGBA", (st * cols, st * -(-len(cells) // cols)))
+for i, (name, cell) in enumerate(cells): sheet.paste(cell, (i % cols * st + 1, i // cols * st + 1))
 sheet.save(os.path.join(ROOT, "actors.png"), optimize=True)
 with open(os.path.join(ROOT, "actors.gd"), "w") as f:
-    f.write("# Made by tools/build_actors.py, do not edit. Where every sprite is in actors.png\nconst COLS := %d\nconst CELL := {" % cols)
+    f.write("# Made by tools/build_actors.py, do not edit. Where every sprite is in actors.png\nconst COLS := %d\nconst PX := %d\nconst CELL := {" % (cols, PX))
     f.write(", ".join('"%s": %d' % (n, i) for i, (n, _) in enumerate(cells)) + "}\n")
 print(len(cells), sheet.size, os.path.getsize(os.path.join(ROOT, "actors.png")))
