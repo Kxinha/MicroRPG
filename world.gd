@@ -59,17 +59,25 @@ const WEAPONS := {
 	"Hammer":   {"cd": 0.75, "reach": 0.85, "rad": 1.30, "mult": 1.65, "ranged": false, "crit": 0.00},
 	"Bow":      {"cd": 0.45, "ranged": true, "pspd": 7.5, "mult": 1.00, "crit": 0.04, "life": 1.3},
 	"Staff":    {"cd": 0.55, "ranged": true, "pspd": 5.5, "mult": 1.25, "crit": 0.00, "life": 1.3},
-	"Crossbow": {"cd": 0.85, "ranged": true, "pspd": 10.0, "mult": 1.75, "crit": 0.06, "life": 1.1}
+	"Crossbow": {"cd": 0.85, "ranged": true, "pspd": 10.0, "mult": 1.75, "crit": 0.06, "life": 1.1},
+	"Greatsword": {"cd": 0.68, "reach": 0.95, "rad": 1.50, "mult": 1.55, "ranged": false, "crit": 0.02},
+	"Katana":   {"cd": 0.34, "reach": 0.85, "rad": 0.95, "mult": 0.85, "ranged": false, "crit": 0.15},
+	"Wand":     {"cd": 0.32, "ranged": true, "pspd": 8.0, "mult": 0.75, "crit": 0.05, "life": 1.1},
+	"Flail":    {"cd": 0.62, "reach": 0.90, "rad": 1.40, "mult": 1.40, "ranged": false, "crit": 0.00},
+	"Longbow":  {"cd": 0.60, "ranged": true, "pspd": 9.5, "mult": 1.35, "crit": 0.08, "life": 1.5},
+	"Club":     {"cd": 0.55, "reach": 0.85, "rad": 1.20, "mult": 1.25, "ranged": false, "crit": 0.00},
+	"Scythe":   {"cd": 0.58, "reach": 1.20, "rad": 1.35, "mult": 1.20, "ranged": false, "crit": 0.02},
+	"Scepter":  {"cd": 0.50, "ranged": true, "pspd": 6.0, "mult": 1.10, "crit": 0.00, "life": 1.3}
 }
 const CLASS_WEAPONS := {
-	"Warrior": ["Sword", "Axe", "Hammer", "Spear"],
-	"Rogue":   ["Dagger", "Sword", "Spear"],
-	"Mage":    ["Staff"],
-	"Paladin": ["Hammer", "Sword", "Axe"],
-	"Ranger":  ["Bow", "Crossbow", "Spear"],
-	"Shaman":  ["Staff", "Hammer", "Spear"],
-	"Summoner": ["Staff", "Dagger", "Spear"],
-	"Cleric":  ["Staff", "Hammer"]
+	"Warrior": ["Sword", "Axe", "Hammer", "Spear", "Greatsword"],
+	"Rogue":   ["Dagger", "Sword", "Spear", "Katana"],
+	"Mage":    ["Staff", "Wand"],
+	"Paladin": ["Hammer", "Sword", "Axe", "Flail"],
+	"Ranger":  ["Bow", "Crossbow", "Spear", "Longbow"],
+	"Shaman":  ["Staff", "Hammer", "Spear", "Club"],
+	"Summoner": ["Staff", "Dagger", "Spear", "Scythe"],
+	"Cleric":  ["Staff", "Hammer", "Scepter"]
 }
 # Bonus stats rolled on Rare+ gear (values are percent, thorns is flat)
 const MOD_KEYS := ["crit", "ls", "gold", "xp", "spd", "thorns"]
@@ -215,11 +223,25 @@ func weapon_type(p: Dictionary) -> String:
 
 func gear_mod(p: Dictionary, key: String) -> float:
 	var total := 0.0
-	for sk in ["weapon", "armor", "ring"]:
-		var mods = p["gear"][sk].get("mods", {})
+	for sk in Items.SLOTS:
+		var mods = p["gear"].get(sk, {}).get("mods", {})
 		if typeof(mods) == TYPE_DICTIONARY:
 			total += float(mods.get(key, 0))
 	return total
+
+# Sum of the strength of the gear whose kind does this (items.gd STAT, weapons are "atk")
+func gear_stat(p: Dictionary, stat: String) -> int:
+	var total := 0
+	for sk in Items.SLOTS:
+		var it: Dictionary = p["gear"].get(sk, {})
+		if it.is_empty(): continue
+		var k := Items.kind_of(it)
+		if (sk == "weapon" and stat == "atk") or str(Items.STAT.get(k, "")) == stat: total += int(it.get("v", 0))
+	return total
+
+# Power of the worn piece of a kind, 0 when it has none
+func gpow(p: Dictionary, kind: String) -> int:
+	return Items.item_power(p["gear"].get(Items.slot_of(kind), {}), kind)
 
 func item_score(it: Dictionary) -> float:
 	var sc := float(it.get("v", 0))
@@ -1054,8 +1076,12 @@ func _default_gear(cls: String) -> Dictionary:
 	return {
 		"weapon": {"slot": "weapon", "name": "Rusty " + wt, "r": "Common", "v": 0, "wt": wt, "mods": {}},
 		"armor": {"slot": "armor", "name": "Cloth Tunic", "r": "Common", "v": 0, "mods": {}},
-		"ring": {"slot": "ring", "name": "Iron Band", "r": "Common", "v": 0, "mods": {}}
+		"ring": {"slot": "ring", "name": "Iron Band", "r": "Common", "v": 0, "mods": {}},
+		"head": _empty("head"), "off": _empty("off"), "neck": _empty("neck"), "back": _empty("back"), "feet": _empty("feet")
 	}
+
+func _empty(slot: String) -> Dictionary:
+	return {"slot": slot, "kd": "", "name": "Empty", "r": "Common", "v": 0, "mods": {}}
 
 func remove_player(pid: String) -> void:
 	players.erase(pid)
@@ -1075,7 +1101,7 @@ func set_input(pid: String, dx: float, dy: float, atk: bool, use_pot: bool, dash
 	if skill: p["skill_req"] = true
 	if use_pot and p["pot"] > 0 and (p["hp"] < p["max_hp"] or float(p.get("poison_t", 0.0)) > 0.0):
 		p["pot"] -= 1
-		var heal: int = maxi(1, int(maxf(8 + int(p["lv"]) * 2, int(p["max_hp"]) * 0.3) * deep_heal() * (0.5 if mutator == "Brittle" else 1.0)))
+		var heal: int = maxi(1, int(maxf(8 + int(p["lv"]) * 2, int(p["max_hp"]) * 0.3) * deep_heal() * (0.5 if mutator == "Brittle" else 1.0) * (1.0 + gpow(p, "Talisman") / 100.0)))
 		p["hp"] = min(p["max_hp"], p["hp"] + heal)
 		_soothe(p, heal)
 		p["poison_t"] = 0.0; p["slow_t"] = 0.0
@@ -1130,7 +1156,9 @@ func tick(dt: float) -> void:
 					var q: Dictionary = players[pid]
 					if pid == pr["pid"] or not q["alive"] or (int(q["hp"]) >= int(q["max_hp"]) and float(q.get("doom_t", 0.0)) <= 0.0): continue
 					if Vector2(q["x"] - pr["x"], q["y"] - pr["y"]).length() < 0.6:
-						_heal_hero(q, maxi(int(pr["dmg"]), int(q["max_hp"] * 0.05)))
+						var hb := maxi(int(pr["dmg"]), int(q["max_hp"] * 0.05))
+						if players.has(pr["pid"]): hb = int(hb * (1.0 + gpow(players[pr["pid"]], "Scepter") / 100.0))
+						_heal_hero(q, hb)
 						hit = true; break
 		else:
 			for pid in players.keys():
@@ -1172,12 +1200,12 @@ func tick(dt: float) -> void:
 				p["poison_tick"] = 0.0
 				p["hp"] = max(1, int(p["hp"]) - 1)
 				_spawn_float(p["x"], p["y"], "-1 PSN", "err")
-		p["mp"] = minf(float(p["max_mp"]), float(p["mp"]) + 1.3 * dt)
+		p["mp"] = minf(float(p["max_mp"]), float(p["mp"]) + 1.3 * dt * (1.0 + minf(300.0, gear_stat(p, "mana") * 2.0) / 100.0))
 		if enemies.is_empty() and mutator != "Cursed" and float(p.get("poison_t", 0.0)) <= 0.0 and p["hp"] < p["max_hp"] and int(time_s * 2.0) != int((time_s - dt) * 2.0):
 			p["hp"] = min(p["max_hp"], int(p["hp"]) + 1)
 
 		if p["dash_req"] and p["dash_cd"] <= 0.0:
-			p["dash_cd"] = 1.4; p["dash_t"] = 0.16; p["invuln"] = 0.22
+			p["dash_cd"] = 1.4 * (1.0 - gpow(p, "Boots") / 100.0); p["dash_t"] = 0.16; p["invuln"] = 0.22
 		p["dash_req"] = false
 
 		if p["skill_req"] and p["skill_cd"] <= 0.0:
@@ -1187,7 +1215,7 @@ func tick(dt: float) -> void:
 		var move_x: float = p["fx"] if p["dash_t"] > 0.0 else p["ix"]
 		var move_y: float = p["fy"] if p["dash_t"] > 0.0 else p["iy"]
 		var slow_mult := 0.6 if float(p.get("slow_t", 0.0)) > 0.0 else 1.0
-		var spd: float = float(p["spd"]) * (1.0 + gear_mod(p, "spd") / 100.0) * (2.5 if p["dash_t"] > 0.0 else slow_mult)
+		var spd: float = float(p["spd"]) * (1.0 + (gear_mod(p, "spd") + minf(35.0, gear_stat(p, "spd")) + gpow(p, "Cloak")) / 100.0) * (2.5 if p["dash_t"] > 0.0 else slow_mult)
 		_move_player_smooth(p, move_x * spd * dt, move_y * spd * dt)
 		if p["dash_t"] > 0.0: _break_cracks(p["x"] + p["fx"] * 0.4, p["y"] + p["fy"] * 0.4, 0.35)
 
@@ -1195,7 +1223,7 @@ func tick(dt: float) -> void:
 			var wt := weapon_type(p)
 			var wd: Dictionary = WEAPONS[wt]
 			p["cd"] = float(wd["cd"])
-			var eff_crit: float = minf(0.85, float(p["crit"]) + float(p["gear"]["ring"]["v"]) * 0.015 + float(wd["crit"]) + gear_mod(p, "crit") / 100.0)
+			var eff_crit: float = minf(0.85, float(p["crit"]) + gear_stat(p, "crit") * 0.015 + float(wd["crit"]) + (gear_mod(p, "crit") + gpow(p, "Hood")) / 100.0)
 			var is_crit := rng.randf() < eff_crit
 			var base_dmg := float(p["atk"]) * float(wd["mult"]) * (1.75 if is_crit else 1.0)
 			if wd["ranged"]:
@@ -1205,6 +1233,11 @@ func tick(dt: float) -> void:
 					"vx": p["fx"] * ps, "vy": p["fy"] * ps, "dmg": int(round(base_dmg)), "t": float(wd["life"]),
 					"from_player": true, "pid": pid, "col": "heal" if p["cls"] == "Cleric" else "arc", "crit": is_crit, "wt": wt
 				})
+				if gpow(p, "Quiver") > 0 and rng.randi() % 100 < gpow(p, "Quiver"):
+					var second: Dictionary = projectiles[-1].duplicate()
+					var sa := Vector2(p["fx"], p["fy"]).angle() + 0.18
+					second["vx"] = cos(sa) * ps; second["vy"] = sin(sa) * ps; second.erase("n")
+					projectiles.append(second)
 			else:
 				var reach := float(wd["reach"])
 				var hx: float = p["x"] + p["fx"] * reach
@@ -1368,11 +1401,11 @@ func _tick_downed(dt: float) -> bool:
 
 func _cast_class_skill(pid: String, p: Dictionary) -> void:
 	var cdef: Dictionary = CLASSES.get(p["cls"], CLASSES["Warrior"])
-	var cost := float(cdef["mp_cost"])
+	var cost := float(cdef["mp_cost"]) * (1.0 - gpow(p, "Hat") / 100.0)
 	if float(p["mp"]) < cost:
 		return
 	p["mp"] -= cost
-	p["skill_cd"] = 2.8
+	p["skill_cd"] = 2.8 * (1.0 - gpow(p, "Tome") / 100.0)
 	match p["cls"]:
 		"Warrior":
 			slashes.append({"x": p["x"], "y": p["y"], "t": 0.22, "crit": true})
@@ -1413,14 +1446,14 @@ func _cast_class_skill(pid: String, p: Dictionary) -> void:
 			for qid in players.keys():
 				var q: Dictionary = players[qid]
 				if Vector2(q["x"] - p["x"], q["y"] - p["y"]).length() > 6.0: continue
-				_heal_hero(q, maxi(6 + int(p["lv"]) * 2, int(q["max_hp"] * 0.22)))
+				_heal_hero(q, int(maxi(6 + int(p["lv"]) * 2, int(q["max_hp"] * 0.22)) * (1.0 + gpow(p, "Relic") / 100.0)))
 				if q["alive"]: q["poison_t"] = 0.0; q["slow_t"] = 0.0
 			log_line = "%s cast Mass Heal!" % p["name"]
 		"Shaman":
 			# Max 2 totems per Shaman: the oldest one fades when a third is planted
 			var mine := totems.filter(func(t): return t["pid"] == pid)
 			if mine.size() >= 2: totems.erase(mine[0])
-			totems.append({"x": p["x"] + p["fx"] * 0.6, "y": p["y"] + p["fy"] * 0.6, "t": 8.0, "cd": 0.0, "pid": pid, "dmg": int(p["atk"]) + 1})
+			totems.append({"x": p["x"] + p["fx"] * 0.6, "y": p["y"] + p["fy"] * 0.6, "t": 8.0 * (1.0 + gpow(p, "Fetish") / 100.0), "cd": 0.0, "pid": pid, "dmg": int(p["atk"]) + 1})
 			p["hp"] = min(p["max_hp"], p["hp"] + 3 + int(p["lv"]))
 			_spawn_float(p["x"], p["y"], "TOTEM!", "ok")
 			log_line = "%s planted a Spirit Totem!" % p["name"]
@@ -1430,7 +1463,7 @@ func _cast_class_skill(pid: String, p: Dictionary) -> void:
 			if bones.size() >= SKEL_MAX: totems.erase(bones[0])
 			var sx: float = p["x"] + p["fx"] * 0.6; var sy: float = p["y"] + p["fy"] * 0.6
 			if not _can_stand(sx, sy): sx = p["x"]; sy = p["y"]
-			totems.append({"kind": "skel", "x": sx, "y": sy, "t": SKEL_LIFE, "cd": 0.3, "hit_t": 0.0, "pid": pid, "dmg": maxi(2, int(p["atk"] * 0.7))})
+			totems.append({"kind": "skel", "x": sx, "y": sy, "t": SKEL_LIFE, "cd": 0.3, "hit_t": 0.0, "pid": pid, "dmg": maxi(2, int(p["atk"] * 0.7 * (1.0 + gpow(p, "Phylactery") / 100.0)))})
 			_spawn_float(sx, sy, "RISE!", "ok")
 			log_line = "%s raised a Skeleton!" % p["name"]
 		"Ranger":
@@ -1439,7 +1472,7 @@ func _cast_class_skill(pid: String, p: Dictionary) -> void:
 				var a: float = base_a + float(s)
 				projectiles.append({
 					"x": p["x"], "y": p["y"], "vx": cos(a) * 7.8, "vy": sin(a) * 7.8,
-					"dmg": int(p["atk"]) + 2, "t": 1.3, "from_player": true, "pid": pid, "col": "arc"
+					"dmg": int(p["atk"]) + 2, "t": 1.3, "from_player": true, "pid": pid, "col": "arc", "wt": "Bow"
 				})
 			log_line = "%s fired Volley!" % p["name"]
 
@@ -1486,7 +1519,7 @@ func cast_ult(pid: String) -> bool:
 			for k in 24:
 				var a := k * TAU / 24.0
 				projectiles.append({"x": p["x"], "y": p["y"], "vx": cos(a) * 8.0, "vy": sin(a) * 8.0,
-					"dmg": int(p["atk"] * 2.0), "t": 1.3, "from_player": true, "pid": pid, "col": "arc", "crit": true})
+					"dmg": int(p["atk"] * 2.0), "t": 1.3, "from_player": true, "pid": pid, "col": "arc", "crit": true, "wt": "Bow"})
 		"Shaman":
 			for k in 4:
 				var tp := Vector2(p["x"], p["y"]) + Vector2.from_angle(k * TAU / 4.0) * 1.3
@@ -1523,7 +1556,7 @@ func _ult_strike(p: Dictionary, rad: float, mult: float, max_hits: int, need_los
 
 func _hit_enemy(p: Dictionary, ei: int, dmg: int, is_crit: bool, kb: Vector2) -> void:
 	var e: Dictionary = enemies[ei]
-	var eff_dmg: int = dmg + int(p["gear"]["weapon"]["v"]) + int(p["m_atk"]) - 1
+	var eff_dmg: int = dmg + gear_stat(p, "atk") + int(p["m_atk"]) - 1
 	if e.get("affix", "") == "Armored":
 		eff_dmg = max(1, int(eff_dmg * 0.7))
 	var wkind := Items.kind_of(p["gear"]["weapon"])
@@ -1543,7 +1576,7 @@ func _hit_enemy(p: Dictionary, ei: int, dmg: int, is_crit: bool, kb: Vector2) ->
 	p["m_atk_xp"] = int(p.get("m_atk_xp", 0)) + 1
 	if p["m_atk_xp"] >= int(p["m_atk"]) * 15:
 		p["m_atk_xp"] = 0; p["m_atk"] += 1
-	if p["cls"] == "Mage" or weapon_type(p) == "Staff":
+	if p["cls"] == "Mage" or weapon_type(p) in ["Staff", "Wand"]:
 		e["burn_t"] = 3.0
 	if e.get("ai", "") != "tank":
 		var kx: float = e["x"] + kb.x * 0.32; var ky: float = e["y"] + kb.y * 0.32
@@ -1584,6 +1617,32 @@ func _weapon_power(p: Dictionary, e: Dictionary, kind: String, v: int, dmg: int,
 				o["hp"] -= hurt; o["flash"] = 0.14 # the dead are swept at the start of the next enemy tick
 				_spawn_float(o["x"], o["y"], "-%d" % hurt, "dmg")
 				break
+		"Greatsword":
+			if is_crit: return dmg + dmg * v / 100
+		"Katana":
+			if rng.randi() % 100 < v:
+				_spawn_float(e["x"], e["y"] - 0.4, "TWICE", "dmg")
+				return dmg * 2
+		"Wand":
+			if e["k"] != "B" and rng.randi() % 100 < v:
+				e["cd"] = maxf(float(e["cd"]), 1.0)
+				_spawn_float(e["x"], e["y"] - 0.4, "FROZEN", "dmg")
+		"Flail":
+			if e["k"] in ["A", "H", "V", "R", "L", "D", "E", "Z"] or e["k"] == "B": return dmg + dmg * v / 100
+		"Longbow":
+			if Vector2(e["x"] - p["x"], e["y"] - p["y"]).length() >= 4.0: return dmg + dmg * v / 100
+		"Club":
+			var low: Dictionary = {}; var lr := 1.0
+			for qid in players.keys():
+				var q: Dictionary = players[qid]
+				var qr := float(q["hp"]) / maxf(1.0, float(q["max_hp"]))
+				if q["alive"] and qr < lr and Vector2(q["x"] - p["x"], q["y"] - p["y"]).length() < 6.0: low = q; lr = qr
+			if not low.is_empty(): low["hp"] = mini(int(low["max_hp"]), int(low["hp"]) + maxi(1, int(low["max_hp"]) * v / 100))
+		"Scythe":
+			var bones := 0
+			for t in totems:
+				if t.get("kind", "") == "skel" and players.get(t["pid"]) == p: bones += 1
+			return dmg + dmg * v * bones / 100
 	return dmg
 
 func _check_floor_clear_bonus() -> void:
@@ -1667,8 +1726,8 @@ func _award_enemy_kill(p: Dictionary, e: Dictionary) -> void:
 	var min_mult := 0.3 if is_min else 1.0
 	var mut_xp := 1.3 if mutator in ["Darkness", "Swarm"] else (1.4 if mutator == "Frenzy" else (1.5 if mutator in DEEP_MUTATORS else 1.0))
 	var mut_g := 2.0 if mutator == "Gold Rush" else (1.5 if mutator == "Ironhide" else 1.0)
-	var xp_gain := int(round(((25 + floor_num * 6) if is_b else (6 + floor_num * 2.5)) * (1.6 if is_el else 1.0) * asc_mult * min_mult * mut_xp * (1.0 + gear_mod(p, "xp") / 100.0)))
-	var g_gain := int(round(((30 + floor_num * 7) if is_b else (3 + floor_num * 2)) * (1.6 if is_el else 1.0) * asc_mult * min_mult * mut_g * (1.0 + gear_mod(p, "gold") / 100.0)))
+	var xp_gain := int(round(((25 + floor_num * 6) if is_b else (6 + floor_num * 2.5)) * (1.6 if is_el else 1.0) * asc_mult * min_mult * mut_xp * (1.0 + (gear_mod(p, "xp") + minf(100.0, gear_stat(p, "xp"))) / 100.0)))
+	var g_gain := int(round(((30 + floor_num * 7) if is_b else (3 + floor_num * 2)) * (1.6 if is_el else 1.0) * asc_mult * min_mult * mut_g * (1.0 + (gear_mod(p, "gold") + minf(100.0, gear_stat(p, "gold"))) / 100.0)))
 	if is_gob: g_gain *= 8
 	_grant_xp(p, xp_gain)
 	p["gold"] += g_gain
@@ -1714,13 +1773,16 @@ func _award_boss_relic(p: Dictionary) -> void:
 	else:
 		p["spd"] = minf(7.5, float(p["spd"]) + 0.2); _spawn_float(p["x"], p["y"] - 0.6, "RELIC: Wind Feather (+SPD)!", "crit")
 
-func make_item(slot: String, r_idx: int, cls: String = "Warrior") -> Dictionary:
+func make_item(slot: String, r_idx: int, cls: String = "Warrior", kind := "") -> Dictionary:
 	var rar: String = RARITIES[r_idx]
-	var val := Items.base_value(floor_num, r_idx)
+	if kind == "":
+		var pool: Array = CLASS_WEAPONS.get(cls, ["Sword"]) if slot == "weapon" else Items.kinds_for(slot, cls)
+		if pool.is_empty(): pool = Items.kinds_for(slot, "")
+		kind = str(pool[rng.randi() % pool.size()])
+	var val := maxi(1, int(round(Items.base_value(floor_num, r_idx) * float(Items.SLOT_SCALE.get(slot, 1.0)))))
 	var it := {"slot": slot, "r": rar, "v": val, "mods": {}}
-	if slot == "weapon":
-		var pool: Array = CLASS_WEAPONS.get(cls, ["Sword"]) if rng.randf() < 0.9 else WEAPONS.keys()
-		it["wt"] = str(pool[rng.randi() % pool.size()])
+	if slot == "weapon": it["wt"] = kind
+	elif kind != slot: it["kd"] = kind
 	for _m in MOD_COUNT[rar]:
 		var mk: String = MOD_KEYS[rng.randi() % MOD_KEYS.size()]
 		var mv := rng.randi_range(3, 6) + r_idx * 2 + int(floor_num / 15)
@@ -1734,17 +1796,26 @@ func _try_gear_drop(p: Dictionary, source: String) -> bool:
 	_roll_gear_drop(p, source)
 	return true
 
-# Gives one piece of gear. How good it may be depends on where it came from and how deep.
+func _pick_slot() -> String:
+	var total := 0
+	for s in Items.SLOTS: total += int(Items.SLOT_WEIGHT[s])
+	var roll := rng.randi() % total
+	for s in Items.SLOTS:
+		roll -= int(Items.SLOT_WEIGHT[s])
+		if roll < 0: return s
+	return "weapon"
+
+# Gives one piece of gear that the class of the hero can use. How good it may be depends
+# on where it came from and how deep.
 func _roll_gear_drop(p: Dictionary, source: String) -> void:
 	var r_idx := Items.pick(Items.odds(source, floor_num, mutator == "Cursed"), rng.randf())
-	var slot_keys := ["weapon", "armor", "ring"]
-	var slot: String = slot_keys[rng.randi() % slot_keys.size()]
+	var slot := _pick_slot()
 	var item := make_item(slot, r_idx, str(p.get("cls", "Warrior")))
 	var item_name: String = item["name"]
 	if r_idx >= 4:
 		log_line = "*** %s found %s %s! ***" % [p["name"], RARITIES[r_idx].to_upper(), item_name]
 		_spawn_float(p["x"], p["y"] - 0.9, "* %s DROP! *" % RARITIES[r_idx].to_upper(), "crit")
-	var cur: Dictionary = p["gear"][slot]
+	var cur: Dictionary = p["gear"].get(slot, _empty(slot))
 	# Weapons of another type play differently, so they wait in the bag. The rusty starter is dropped for any of the class.
 	var same_type: bool = slot != "weapon" or str(item.get("wt", "")) == weapon_type(p) or (int(cur.get("v", 0)) == 0 and str(item["wt"]) in CLASS_WEAPONS.get(p["cls"], []))
 	if same_type and item_score(item) > item_score(cur):
@@ -1774,10 +1845,14 @@ func equip_inv_item(pid: String, idx: int) -> bool:
 	if idx < 0 or idx >= p["inv"].size(): return false
 	var it: Dictionary = p["inv"][idx]
 	var slot: String = it["slot"]
-	var old: Dictionary = p["gear"][slot]
+	if not Items.can_use(Items.kind_of(it), str(p["cls"])):
+		log_line = "Only %s can use %s" % [Items.users_text(Items.kind_of(it)), it["name"]]
+		return false
+	var old: Dictionary = p["gear"].get(slot, _empty(slot))
 	p["gear"][slot] = it
 	old["slot"] = slot
-	p["inv"][idx] = old
+	if str(old.get("name", "")) == "Empty": p["inv"].remove_at(idx) # an empty slot goes nowhere
+	else: p["inv"][idx] = old
 	log_line = "%s equipped %s" % [p["name"], it["name"]]
 	return true
 
@@ -1798,7 +1873,7 @@ func sell_junk(pid: String) -> int:
 	var total := 0
 	for i in range(p["inv"].size() - 1, -1, -1):
 		var it: Dictionary = p["inv"][i]
-		if item_score(it) <= item_score(p["gear"][it["slot"]]) and RARITIES.find(str(it["r"])) < 4:
+		if item_score(it) <= item_score(p["gear"].get(it["slot"], {})) and RARITIES.find(str(it["r"])) < 4:
 			total += sell_value(it)
 			p["inv"].remove_at(i)
 	p["gold"] += total
@@ -2291,9 +2366,24 @@ func is_tile_explored(x: int, y: int) -> bool:
 
 func _damage_player(p: Dictionary, raw: int, src: String) -> void:
 	if p["invuln"] > 0.0: return
-	var total_def: int = int(p["def"]) + int(p["gear"]["armor"]["v"]) + int(p["m_def"]) - 1
+	if rng.randi() % 100 < gpow(p, "Leather"):
+		p["invuln"] = 0.2; _spawn_float(p["x"], p["y"], "MISS", "ok"); return
+	var total_def: int = int(p["def"]) + gear_stat(p, "def") + int(p["m_def"]) - 1
 	var dmg: int = maxi(1, maxi(raw - total_def, ceili(raw * chip_damage())))
 	if is_tank(p): dmg = maxi(1, int(dmg * 0.65)) # tanks shrug off a third of every hit
+	if float(p["hp"]) < float(p["max_hp"]) * 0.3: dmg = maxi(1, dmg - dmg * gpow(p, "Helm") / 100)
+	if rng.randi() % 100 < gpow(p, "Shield"):
+		dmg = 1; _spawn_float(p["x"], p["y"] - 0.4, "BLOCK", "ok")
+	var shield := gpow(p, "Robe")
+	if shield > 0:
+		var paid := mini(dmg * shield / 100, int(p["mp"]))
+		dmg -= paid; p["mp"] = float(p["mp"]) - paid
+	var rip := gpow(p, "Buckler")
+	if rip > 0:
+		for ei in enemies.size():
+			if Vector2(enemies[ei]["x"] - p["x"], enemies[ei]["y"] - p["y"]).length() < 1.4:
+				enemies[ei]["hp"] -= maxi(1, int(p["atk"]) * rip / 100); enemies[ei]["flash"] = 0.14
+				break # the dead are swept at the start of the next enemy tick
 	p["hp"] -= dmg; p["flash"] = 0.16; p["invuln"] = 0.30
 	p["m_def_xp"] = int(p.get("m_def_xp", 0)) + 1
 	if p["m_def_xp"] >= int(p["m_def"]) * 12:
@@ -2307,7 +2397,7 @@ func _damage_player(p: Dictionary, raw: int, src: String) -> void:
 				enemies[ei]["hp"] -= thorns
 				_spawn_float(enemies[ei]["x"], enemies[ei]["y"], "-%d THORN" % thorns, "dmg")
 				break # killed enemies are cleaned up at the start of the next enemy tick
-	var px := Items.item_power(p["gear"]["armor"], "armor")
+	var px := gpow(p, "armor")
 	if p["hp"] <= 0 and px > 0 and int(p.get("phx", 0)) != floor_num:
 		p["phx"] = floor_num; p["invuln"] = 1.5
 		p["hp"] = maxi(1, int(p["max_hp"]) * px / 100)
@@ -2355,7 +2445,7 @@ func to_dict() -> Dictionary:
 		"st": [stairs.x, stairs.y], "log": log_line
 	}
 
-const NET_ENEMY_KEYS := ["id", "k", "name", "affix", "x", "y", "hp", "max_hp", "state", "flash", "tele_t", "chg_dx", "chg_dy", "burn_t", "fuse", "face_x", "face_y", "enr", "bk", "cr_t", "cr_id"]
+const NET_ENEMY_KEYS := ["id", "k", "name", "affix", "x", "y", "hp", "max_hp", "state", "flash", "tele_t", "chg_dx", "chg_dy", "burn_t", "fuse", "face_x", "face_y", "enr", "bk", "cr_t", "cr_id", "mim"]
 const NET_RANGE := 17.0
 
 func _near_any_player(x: float, y: float) -> bool:
@@ -2372,7 +2462,9 @@ func to_net(with_bags: bool) -> Dictionary:
 		if not with_bags: p.erase("inv")
 		ps[pid] = p
 	var left := enemies_left()
-	var all := enemies.size() <= 12 and left <= 3
+	var seer := 0 # a Hunter's Eye shows the last enemies, so guests need them too
+	for pid in players.keys(): seer = maxi(seer, gpow(players[pid], "Amulet"))
+	var all := (enemies.size() <= 12 and left <= 3) or enemies.size() <= seer
 	var es: Array = []
 	for e in enemies:
 		if not (all or e["k"] == "B" or _near_any_player(e["x"], e["y"])): continue
@@ -2479,7 +2571,7 @@ func _migrate_loaded_state() -> void:
 		if not p.has("gear") or typeof(p["gear"]) != TYPE_DICTIONARY:
 			p["gear"] = _default_gear(p["cls"])
 		var dg := _default_gear(p["cls"])
-		for sk in ["weapon", "armor", "ring"]:
+		for sk in Items.SLOTS:
 			if not p["gear"].has(sk) or typeof(p["gear"][sk]) != TYPE_DICTIONARY:
 				p["gear"][sk] = dg[sk]
 			var gi: Dictionary = p["gear"][sk]

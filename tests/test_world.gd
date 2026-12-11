@@ -327,7 +327,7 @@ func test_bugfixes_connectivity_and_no_softlock() -> void:
 
 	# 5. Full bag auto-sells loot into Gold
 	var p1: Dictionary = wl.players["1"]
-	p1["gear"]["weapon"]["v"] = 999; p1["gear"]["armor"]["v"] = 999; p1["gear"]["ring"]["v"] = 999
+	for sk in World.Items.SLOTS: p1["gear"][sk]["v"] = 999
 	p1["inv"] = []
 	for _k in World.BAG_SIZE: p1["inv"].append({"slot": "ring", "r": "Common", "v": 1, "mods": {}, "name": "x"})
 	var g0: int = p1["gold"]
@@ -1090,8 +1090,31 @@ func test_growth_and_rarity() -> void:
 		if Items.pick(Items.odds("enemy", 30), w.rng.randf()) >= 4: fancy += 1
 	_assert(drops > 60 and drops < 145 and fancy < 60, "Enemies rarely drop gear (%d of 4000)" % drops)
 	for k in Items.KINDS:
-		if Items.NAMES[k].size() != 7 or not Items.POWERS.has(k): good = false
-	_assert(good and Items.KINDS.size() == World.WEAPONS.size() + 2, "The catalog covers every kind of gear")
+		if Items.NAMES[k].size() != 7 or not Items.POWERS.has(k) or not Items.ROW.has(k): good = false
+		if Items.slot_of(k) == "weapon" and not World.WEAPONS.has(k): good = false
+	for wk in World.WEAPONS:
+		if not wk in Items.KINDS: good = false
+	for c in World.CLASSES:
+		for wk in World.WEAPONS:
+			if (wk in World.CLASS_WEAPONS[c]) != Items.can_use(wk, c): good = false
+		for s in Items.SLOTS:
+			if s != "weapon" and Items.kinds_for(s, c).is_empty(): good = false
+	_assert(good and Items.KINDS.size() >= 34, "The catalog covers every kind of gear (%d items)" % (Items.KINDS.size() * 7))
+	# Gear of another class never drops
+	var own := true
+	for c in World.CLASSES:
+		var hero := {"name": "t", "cls": c, "x": 1.0, "y": 1.0, "inv": [], "gold": 0, "gear": w._default_gear(c)}
+		for _i in 300:
+			hero["inv"] = []
+			w._roll_gear_drop(hero, "boss")
+			for it in hero["inv"] + hero["gear"].values():
+				if int(it.get("v", 0)) > 0 and not Items.can_use(Items.kind_of(it), c): own = false
+	_assert(own, "Nobody finds gear of another class")
+	var pw: Dictionary = w.players["1"]
+	pw["gear"]["neck"] = w.make_item("neck", 2, "Mage", "Amulet")
+	_assert(w.gpow(pw, "Amulet") == 2 and Items.power("Amulet", 1) == 0 and Items.power("Amulet", 6) == 12, "A Rare Hunter's Eye points to the last 2 enemies")
+	pw["gear"]["neck"] = w._empty("neck")
+	_assert(w.gpow(pw, "Amulet") == 0, "No amulet, no arrows")
 	# Powers
 	var p: Dictionary = w.players["1"]
 	p["gear"]["armor"] = {"slot": "armor", "r": "Legendary", "v": 1, "mods": {}, "name": "x"}

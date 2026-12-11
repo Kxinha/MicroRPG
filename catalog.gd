@@ -6,11 +6,6 @@ extends RefCounted
 const Items := preload("res://items.gd")
 const ICONS := preload("res://items.png") # tools/build_items.py: a row per kind, a column per rarity
 const FILE := "user://codex.json"
-const KIND_NAME := {"armor": "Armor", "ring": "Ring"}
-const KIND_INFO := {
-	"armor": "Its strength is added to your defense.",
-	"ring": "Every point of strength is worth 1.5% crit."
-}
 const MARKS := [1, 3, 5, 10, 25, 45, 75, 100]
 
 var m: Node2D # main.gd, which owns the drawing kit
@@ -70,7 +65,7 @@ func open(back: String) -> void:
 func key(k: int) -> bool: # false closes it
 	match k:
 		KEY_ESCAPE, KEY_C: return false
-		KEY_TAB: page = 1 - page
+		KEY_TAB: sel.y = int(Items.GROUPS[(Items.group_of(sel.y) + 1) % Items.GROUPS.size()][1])
 		KEY_1: page = 0
 		KEY_2: page = 1
 		KEY_Q, KEY_MINUS: step_floor(-1)
@@ -88,8 +83,15 @@ func step_floor(d: int) -> void:
 		if d < 0 and x < fl: next = x
 	fl = next
 
+func total() -> int:
+	return Items.KINDS.size() * Items.RARITIES.size()
+
 func icon(p: Vector2, px: float, kind: String, tier: int, mod := Color.WHITE) -> void:
-	m.draw_texture_rect_region(ICONS, Rect2(p, Vector2(px, px)), Rect2(tier * 34 + 1, Items.KINDS.find(kind) * 34 + 1, 32, 32), mod)
+	if not Items.ROW.has(kind): return
+	m.draw_texture_rect_region(ICONS, Rect2(p, Vector2(px, px)), Rect2(tier * 34 + 1, int(Items.ROW[kind]) * 34 + 1, 32, 32), mod)
+
+func _cls() -> String:
+	return str(m.world.players[m.net.my_pid]["cls"]) if m.help_return == "PLAY" and m.world.players.has(m.net.my_pid) else ""
 
 func item_icon(p: Vector2, px: float, it: Dictionary) -> void:
 	icon(p, px, Items.kind_of(it), Items.tier_of(it))
@@ -108,13 +110,13 @@ func draw(vs: Vector2) -> void:
 	else: m._menu_back(vs)
 	var r := Rect2(vs * 0.5 - Vector2(385, 270), Vector2(770, 540))
 	m._panel(r, "ITEM CATALOG", m.UI_GOLD)
-	m._t(r.position + Vector2(190, 31), "%d of %d found" % [found.size(), Items.KINDS.size() * 7], 13, m.UI_DIM)
-	m._bar(Rect2(r.position + Vector2(292, 21), Vector2(110, 9)), found.size() / 70.0, m.UI_GOLD)
+	m._t(r.position + Vector2(190, 31), "%d of %d found" % [found.size(), total()], 13, m.UI_DIM)
+	m._bar(Rect2(r.position + Vector2(300, 21), Vector2(102, 9)), float(found.size()) / total(), m.UI_GOLD)
 	m._btn_text(Rect2(r.end.x - 336, r.position.y + 10, 130, 30), "1", "Items", func(): page = 0, page == 0, m.UI_GOLD)
 	m._btn_text(Rect2(r.end.x - 198, r.position.y + 10, 178, 30), "2", "Rarity guide", func(): page = 1, page == 1, m.UI_GOLD)
 	if page == 0: _items(r)
 	else: _guide(r)
-	m._t(Vector2(r.position.x + 20, r.end.y - 12), "Arrows or mouse   |   ESC back", 11, m.UI_DIM)
+	m._t(Vector2(r.position.x + 20, r.end.y - 12), "Arrows or mouse   |   TAB next group   |   ESC back", 11, m.UI_DIM)
 
 func _floor_picker(p: Vector2) -> void:
 	for i in 2:
@@ -124,13 +126,23 @@ func _floor_picker(p: Vector2) -> void:
 	m._t(p + Vector2(40, 16), "on floor %d" % fl, 12, m.UI_TEXT, 92, 1)
 
 func _items(r: Rect2) -> void:
-	var o := r.position + Vector2(20, 72)
+	var g := Items.group_of(sel.y)
+	for i in Items.GROUPS.size():
+		var gr: Array = Items.GROUPS[i]
+		var cb := Rect2(r.position + Vector2(20 + i * 107, 50), Vector2(103, 22))
+		m._btns.append([cb, func(): sel.y = int(gr[1])])
+		m._box(cb, m.UI_HOVER if i == g else m.UI_CARD, m.UI_GOLD if i == g else m.UI_LINE, 5)
+		m._t(cb.position + Vector2(0, 15), str(gr[0]), 10, m.UI_GOLD if i == g else m.UI_DIM, 103, 1)
+	var o := r.position + Vector2(20, 92)
 	for x in 7: m._t(o + Vector2(74.5 + x * 50, 0), Items.RARITIES[x], 9, col(x), 49, 1)
-	for y in Items.KINDS.size():
+	var cls := _cls()
+	for y in range(int(Items.GROUPS[g][1]), int(Items.GROUPS[g][2])):
 		var kind: String = Items.KINDS[y]
-		m._t(o + Vector2(0, 31 + y * 43), KIND_NAME.get(kind, kind), 13, m.UI_TEXT)
+		var row := y - int(Items.GROUPS[g][1])
+		var mine := cls == "" or Items.can_use(kind, cls)
+		m._t(o + Vector2(0, 30 + row * 41), Items.kind_name(kind), 12, m.UI_TEXT if mine else m.UI_LINE, 74)
 		for x in 7:
-			var c := Rect2(o + Vector2(76 + x * 50, 8 + y * 43), Vector2(46, 39))
+			var c := Rect2(o + Vector2(76 + x * 50, 7 + row * 41), Vector2(46, 38))
 			var on := sel == Vector2i(x, y)
 			var has := found.has("%s:%d" % [kind, x])
 			m._btns.append([c, func(): sel = Vector2i(x, y)])
@@ -150,16 +162,18 @@ func _detail(d: Rect2) -> void:
 	if not has: m._t(Vector2(x, y + 49), "?", 32, c, 76, 1)
 	var nm: String = Items.NAMES[kind][t] if has else "Not found yet"
 	m.draw_multiline_string(ThemeDB.fallback_font, Vector2(x + 88, y + 18), nm, HORIZONTAL_ALIGNMENT_LEFT, wd - 88, 16, 2, c if has else m.UI_DIM)
-	m._t(Vector2(x + 88, y + 56), "%s %s" % [Items.RARITIES[t], KIND_NAME.get(kind, kind)], 12, c)
+	m._t(Vector2(x + 88, y + 56), "%s %s" % [Items.RARITIES[t], Items.kind_name(kind)], 12, c)
 	if has: m._t(Vector2(x + 88, y + 73), "First found on floor %d" % int(found[id]), 11, m.UI_DIM)
-	y += 98
+	var cls := _cls()
+	m._t(Vector2(x, y + 92), "Used by %s" % Items.users_text(kind), 11, m.UI_RED if cls != "" and not Items.can_use(kind, cls) else m.UI_BLUE, wd)
+	y += 108
 	var stat := ""
-	if KIND_INFO.has(kind): stat = KIND_INFO[kind]
+	if Items.STAT.has(kind): stat = Items.STAT_TEXT[Items.STAT[kind]]
 	else:
 		var wd_: Dictionary = World.WEAPONS[kind]
 		stat = "%s, damage x%.2f, every %.2f s" % ["Ranged" if wd_["ranged"] else "Melee", wd_["mult"], wd_["cd"]]
 	m._t(Vector2(x, y), stat, 12, m.UI_TEXT, wd)
-	m._t(Vector2(x, y + 19), "Strength +%d on floor %d" % [Items.base_value(fl, t), fl], 12, m.UI_TEXT)
+	m._t(Vector2(x, y + 19), "Strength +%d on floor %d" % [maxi(1, int(round(Items.base_value(fl, t) * float(Items.SLOT_SCALE[Items.slot_of(kind)])))), fl], 12, m.UI_TEXT)
 	var mods := int(World.MOD_COUNT[Items.RARITIES[t]])
 	m._t(Vector2(x, y + 38), "No bonus stats" if mods == 0 else "%d bonus stat%s" % [mods, "s" if mods > 1 else ""], 12, m.UI_GREEN if mods > 0 else m.UI_DIM)
 	y += 50
@@ -170,8 +184,8 @@ func _detail(d: Rect2) -> void:
 		m.draw_multiline_string(ThemeDB.fallback_font, Vector2(x + 10, y + 37), pw, HORIZONTAL_ALIGNMENT_LEFT, wd - 20, 12, 2, m.UI_TEXT)
 	else:
 		m._t(Vector2(x + 10, y + 19), "No power", 13, m.UI_DIM)
-		m._t(Vector2(x + 10, y + 37), "Powers begin at Legendary.", 12, m.UI_DIM)
-	y += 84
+		m._t(Vector2(x + 10, y + 37), "Its power begins at %s." % Items.RARITIES[mini(6, Items.first_power(kind))], 12, m.UI_DIM)
+	y += 76
 	m._t(Vector2(x, y), "ANY %s DROP" % Items.RARITIES[t].to_upper(), 11, c)
 	_floor_picker(Vector2(x + (wd - 172) * 0.5, y + 10))
 	y += 34
@@ -196,7 +210,7 @@ func _guide(r: Rect2) -> void:
 		var n := 0
 		for kd in Items.KINDS: n += int(found.has("%s:%d" % [kd, t]))
 		var mods := int(World.MOD_COUNT[Items.RARITIES[t]])
-		var cells := [Items.RARITIES[t], "floor %d" % Items.FIRST_FLOOR[t], "x%.2f" % (1.0 + t * 0.65), str(mods) if mods > 0 else "none", "yes" if t >= Items.FIRST_POWER else "no", "%d of %d" % [n, Items.KINDS.size()]]
+		var cells := [Items.RARITIES[t], "floor %d" % Items.FIRST_FLOOR[t], "x%.2f" % (1.0 + t * 0.65), str(mods) if mods > 0 else "none", _powers_at(t), "%d of %d" % [n, Items.KINDS.size()]]
 		for i in 6: m._t(b.position + Vector2(xs[i] + (12 if i == 0 else 0), 16), cells[i], 12, col(t) if i == 0 else (m.UI_DIM if cells[i] in ["none", "no"] else m.UI_TEXT))
 	y += 206
 	m._t(Vector2(x, y + 2), "HOW OFTEN IT DROPS", 12, m.UI_GOLD)
@@ -213,6 +227,11 @@ func _guide(r: Rect2) -> void:
 			var n := Items.one_in(s, fl, t)
 			m._t(b.position + Vector2(176 + t * 79, 16), ratio(n) if n > 0.0 else "never", 11, col(t) if n > 0.0 else m.UI_LINE, 76, 1)
 		row += 1
+
+func _powers_at(t: int) -> String:
+	var n := 0
+	for k in Items.KINDS: n += int(Items.power(k, t) > 0)
+	return "no" if n == 0 else ("all" if n == Items.KINDS.size() else "%d kinds" % n)
 
 # The card of a find, over the action bar
 func draw_card(vs: Vector2) -> void:

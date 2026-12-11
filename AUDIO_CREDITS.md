@@ -41,4 +41,4 @@ All music is by human composers and all effects are from recorded sound packs. T
 
 ## Art
 
-The dungeon tiles come from the [Dungeon Crawl Stone Soup tile set](https://opengameart.org/content/dungeon-crawl-32x32-tiles), by its many tile artists, CC0.
+The dungeon tiles come from the [Dungeon Crawl Stone Soup tile set](https://opengameart.org/content/dungeon-crawl-32x32-tiles), by its many tile artists, CC0. The same set gives the heroes, monsters, bosses, items and effects (`actors.png`, `items.png`).

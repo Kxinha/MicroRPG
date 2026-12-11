@@ -2,6 +2,14 @@
 
 Full releases include platform downloads. Subsequent code updates can ship through the in-game menu.
 
+## 4.5.0 (2026-12-10)
+- Heroes, monsters and bosses have real animated looks now instead of letters. Every boss has its own body.
+- Your hero wears what you equip: the helmet, armor, cloak, shield and weapon show on the character.
+- 238 items in 34 kinds and 8 gear slots: head, armor, weapon, off hand, ring, amulet, cloak and boots.
+- Every class has its own gear: Greatsword, Katana, Wand, Flail, Longbow, War Club, Scythe, Scepter, tomes, quivers, relics and more. You only find gear your class can use.
+- The arrows that pointed to the last enemies are gone. Now the Hunter's Eye amulet shows them, and better ones show more.
+- Blood and goo stay on the floor, fire burns on braziers, projectiles fly with real art.
+
 ## 4.4.0 (2026-12-10)
 - Floors start small and every floor is a little larger than the last, with more rooms and more enemies
 - The difficulty follows the floors: no more easy stretch, no more sudden jumps in enemies to kill

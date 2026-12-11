@@ -397,9 +397,9 @@ func _watch_hero(me: Dictionary) -> void:
 	if int(me.get("ult", 0)) >= World.ULT_MAX and int(old.get("ult", 0)) < World.ULT_MAX: play("draw")
 	if world.is_safe and int(me["gold"]) < int(old["gold"]): play("coins")
 	elif int(me["gold"]) > int(old["gold"]): play("coins" if main.inv_open else "coin")
-	for k in ["weapon", "armor", "ring"]:
-		if me["gear"][k].get("name", "") != old["gear"][k].get("name", ""):
-			play({"weapon": "draw", "armor": "armor", "ring": "ring"}[k])
+	for k in ["weapon", "armor", "head", "off", "ring", "neck", "back", "feet"]:
+		if me["gear"].get(k, {}).get("name", "") != old["gear"].get(k, {}).get("name", ""):
+			play({"weapon": "draw", "ring": "ring", "neck": "ring"}.get(k, "armor")); break
 
 func _on_skill(cls: String, x: float, y: float) -> void:
 	match cls:
@@ -414,9 +414,9 @@ func _on_skill(cls: String, x: float, y: float) -> void:
 func _on_slash(s: Dictionary) -> void:
 	var x := float(s["x"]); var y := float(s["y"])
 	match str(s.get("wt", "")):
-		"Sword", "Spear": at("swing", x, y)
-		"Dagger": at("swing", x, y, -2.0, 1.25)
-		"Axe", "Hammer": at("swing_big", x, y)
+		"Sword", "Spear", "Scythe": at("swing", x, y)
+		"Dagger", "Katana": at("swing", x, y, -2.0, 1.25)
+		"Axe", "Hammer", "Greatsword", "Flail", "Club": at("swing_big", x, y)
 		_:
 			if float(s.get("rad", 0.0)) >= 3.0: at("boom", x, y)
 			elif float(s.get("rad", 0.0)) >= 1.0: at("thud", x, y)
@@ -427,9 +427,9 @@ func _on_shot(p: Dictionary) -> void:
 		at("bolt", x, y, -3.0, 0.85)
 		return
 	match str(p.get("wt", "")):
-		"Bow": at("bow", x, y)
+		"Bow", "Longbow": at("bow", x, y)
 		"Crossbow": at("bow", x, y, 1.0, 0.8)
-		"Staff": at("bolt" if p.get("col", "") == "heal" else "cast", x, y)
+		"Staff", "Wand", "Scepter": at("bolt" if p.get("col", "") == "heal" else "cast", x, y)
 		_:
 			if p.get("col", "") == "spirit": at("bolt", x, y, -4.0)
 
