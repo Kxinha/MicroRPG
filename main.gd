@@ -164,16 +164,63 @@ func _physics_process(dt: float) -> void:
 	if door_key == KEY_E and _kp(KEY_E) and world.players.has(net.my_pid) and world.door_near(world.players[net.my_pid]).x >= 0: skill_down = false
 	var use_skill := skill_down and not _skill_was_down
 	_skill_was_down = skill_down
-	if (atk or use_skill) and (Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)) and world.players.has(net.my_pid):
-		var mdir := (get_local_mouse_position() - get_viewport_rect().size * 0.5).normalized()
-		if mdir.length_squared() > 0.01:
-			world.players[net.my_pid]["fx"] = mdir.x
-			world.players[net.my_pid]["fy"] = mdir.y
-	net.send_input(dx, dy, atk, use_pot, use_dash, use_skill)
+	var aim := _mouse_aim(dt)
+	if aim != Vector2.ZERO and world.players.has(net.my_pid): # a guest sees its own hero turn at once
+		world.players[net.my_pid]["fx"] = aim.normalized().x
+		world.players[net.my_pid]["fy"] = aim.normalized().y
+	net.send_input(dx, dy, atk, use_pot, use_dash, use_skill, aim)
 	queue_redraw()
 
+# Where the mouse points, in tiles from the hero. The hero always fights that way, wherever it walks.
+# Zero when the player has only used the keyboard for a while.
+var _mouse_t := 0.0       # seconds the mouse still rules after it last moved
+var _target := -1         # id of the enemy under the cursor
+func _mouse_aim(dt: float) -> Vector2:
+	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT): _mouse_t = 20.0
+	elif _kp(KEY_SPACE) or _kp(KEY_J): _mouse_t -= dt * 8.0 # attacking with the keyboard, the mouse is resting
+	_mouse_t = maxf(0.0, _mouse_t - dt)
+	_target = -1
+	if _mouse_t <= 0.0 or not world.players.has(net.my_pid): return Vector2.ZERO
+	var me: Dictionary = world.players[net.my_pid]
+	var at := Vector2(me["x"], me["y"]) + (get_local_mouse_position() - get_viewport_rect().size * 0.5) / (zoom * TILE)
+	var bd := 0.75 # a cursor close enough to an enemy aims at its heart
+	for e in world.enemies:
+		var r := bd + (0.6 if e["k"] == "B" else 0.0)
+		var d := at.distance_to(Vector2(e["x"], e["y"]))
+		if d < r and world.is_tile_visible(int(e["x"]), int(e["y"])): bd = minf(bd, d); _target = int(e["id"])
+	for e in world.enemies:
+		if int(e["id"]) == _target: at = Vector2(e["x"], e["y"])
+	var v := at - Vector2(me["x"], me["y"])
+	return v if v.length() > 0.12 else Vector2.ZERO
+
+# A crosshair made of pixels, drawn by the system so it never lags. Red over an enemy.
+var _cursors := []
+var _cursor_now := -1
+func _update_cursor() -> void:
+	if DisplayServer.get_name() == "headless": return
+	var want := 0
+	if screen == "PLAY" and not (inv_open or map_open or talent_open or pause_open): want = 2 if _target >= 0 else 1
+	if want == _cursor_now: return
+	_cursor_now = want
+	if _cursors.is_empty():
+		for col in [Color(1.0, 0.95, 0.8), Color(1.0, 0.25, 0.2)]:
+			var im := Image.create_empty(32, 32, false, Image.FORMAT_RGBA8)
+			for pass_n in 2: # a black edge, then the colour
+				for y in 32: for x in 32:
+					var v := Vector2(absf(x - 15.5), absf(y - 15.5))
+					var g := 1.2 if pass_n == 0 else 0.0
+					var tick := (minf(v.x, v.y) <= 1.0 + g and maxf(v.x, v.y) >= 6.0 - g and maxf(v.x, v.y) <= 13.0 + g)
+					if tick or v.length() <= 1.4 + g: im.set_pixel(x, y, Color(0, 0, 0, 0.8) if pass_n == 0 else col)
+			_cursors.append(ImageTexture.create_from_image(im))
+	Input.set_custom_mouse_cursor(null if want == 0 else _cursors[want - 1], Input.CURSOR_ARROW, Vector2(16, 16) if want > 0 else Vector2.ZERO)
+
+func _exit_tree() -> void:
+	if not _cursors.is_empty(): Input.set_custom_mouse_cursor(null); _cursors.clear()
+
 func _unhandled_input(ev: InputEvent) -> void:
-	if ev is InputEventMouseMotion: _hover_at(ev.position)
+	if ev is InputEventMouseMotion:
+		if ev.relative.length_squared() > 1.0: _mouse_t = 20.0
+		_hover_at(ev.position)
 	elif ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT: _click(ev.position)
 	elif ev is InputEventMouseButton and ev.pressed and screen == "PLAY" and ev.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 		zoom = clampf(zoom + (0.05 if ev.button_index == MOUSE_BUTTON_WHEEL_UP else -0.05), 0.65, 1.0)
@@ -425,6 +472,7 @@ func _cam_offset() -> Vector2:
 	return Vector2(40, 44) + jitter
 
 func _draw() -> void:
+	_update_cursor()
 	var vs := get_viewport_rect().size
 	var font := ThemeDB.fallback_font
 	_btns.clear()
@@ -562,6 +610,12 @@ func _draw() -> void:
 		elif sl.get("fire", false): scol = Color(1.0, 0.45, 0.12, clampf(sl["t"] * 3.0, 0.1, 0.7))
 		var srad := float(sl.get("rad", 0.6)) * TILE * 0.55
 		var sc := off + Vector2(sl["x"] * TILE, sl["y"] * TILE)
+		if sl.has("ox"): # a weapon: a blade of light sweeps from the hero to where it was aimed
+			var so := Vector2(sl["ox"], sl["oy"]); var sv := Vector2(sl["x"], sl["y"]) - so
+			var sp2: Dictionary = world.players.get(str(sl.get("pid", "")), {})
+			if not sp2.is_empty(): so = Vector2(sp2["x"], sp2["y"]) # it stays with a hero who keeps walking
+			_draw_swing(off + so * TILE, off + (so + sv) * TILE, sl)
+			continue
 		if sl.has("bx"): # lightning and drained souls: a jagged line from where it came
 			var a := off + Vector2(float(sl["bx"]), float(sl["by"])) * TILE
 			var pts := PackedVector2Array([a])
@@ -607,6 +661,11 @@ func _draw() -> void:
 			Color(0.65, 0.25, 0.85) if e["k"] in ["W", "H", "L", "Z"] else (
 			Color(0.9, 0.55, 0.2) if e["k"] == "A" else Color(0.85, 0.28, 0.3))))))))))))
 		_shadow(c + Vector2(0, sz * 0.42), sz * 0.42)
+		if int(e["id"]) == _target: # the one under the cursor
+			draw_set_transform((c + Vector2(0, sz * 0.42)) * zoom, 0.0, Vector2(1.0, 0.45) * zoom)
+			draw_arc(Vector2.ZERO, sz * 0.62, 0.0, TAU, 28, Color(1.0, 0.3, 0.2, 0.9), 3.0)
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2(zoom, zoom))
+			if not is_b: _to(c + Vector2(-90, -sz * 0.5 - 14), str(e["name"]), 13, Color(1.0, 0.82, 0.72), 180, 1)
 		_seen_enemies[int(e["id"])] = [float(e["x"]), float(e["y"]), ecol, str(e["k"])]
 		var mod := Color.WHITE
 		if float(e.get("flash", 0.0)) > 0.0: mod = Color(3, 3, 3)
@@ -743,16 +802,15 @@ func _draw() -> void:
 			continue
 		var c := off + Vector2(p["x"] * TILE, p["y"] * TILE)
 		var is_me: bool = (str(pid) == net.my_pid)
-		var base_col := Color(0.3, 0.65, 1.0) if is_me else (Color(0.75, 0.45, 0.95) if str(pid).begins_with("ai_") else Color(0.35, 0.9, 0.85))
 		var mod := Color(3, 3, 3) if float(p.get("flash", 0.0)) > 0.0 else (Color(0.7, 1.2, 1.5) if float(p.get("dash_t", 0.0)) > 0.0 else Color.WHITE)
-		# A ring at the feet in the colour of the player, and a notch where the hero aims
-		draw_texture_rect_region(_dot, Rect2(c + Vector2(-15, 6), Vector2(30, 11)), Rect2(64, 0, 64, 64), Color(base_col, 0.45))
 		_shadow(c + Vector2(0, 11), 11.0)
-		_circ(c + Vector2(p["fx"], p["fy"]) * 17.0 + Vector2(0, 6), 2.5, Color(base_col, 0.9))
 		var moving := absf(float(p.get("ix", 0.0))) + absf(float(p.get("iy", 0.0))) > 0.1
 		if moving: c.y += -absf(sin(world.time_s * 11.0)) * 3.0
 		var wcd := float(World.WEAPONS[world.weapon_type(p)]["cd"])
 		if float(p.get("cd", 0.0)) > wcd - 0.12: c += Vector2(p["fx"], p["fy"]) * 5.0 # attack lunge
+		if world.fury_full(p): # burning with fury
+			_glow(c, 34.0 + sin(world.time_s * 10.0) * 4.0, Color(1.0, 0.35, 0.05, 0.6))
+			for k in 3: _sprite("flame%d" % ((k + int(world.time_s * 10.0)) % 3), c + Vector2(k * 13.0 - 13.0, 8.0 - absf(sin(world.time_s * 5.0 + k)) * 5.0), 22.0, k == 1, Color(1, 1, 1, 0.75))
 		if float(p.get("rage_t", 0.0)) > 0.0: _glow(c, 30.0, Color(1.0, 0.25, 0.15, 0.5))
 		if float(p.get("hide_t", 0.0)) > 0.0: mod.a = 0.3 if is_me else 0.12
 		_draw_doll(str(p["cls"]), p["gear"], c - Vector2(0, 6), 42.0, float(p["fx"]) > 0.05, mod)
@@ -774,7 +832,7 @@ func _draw() -> void:
 		if float(p.get("doom_t", 0.0)) > 0.0:
 			draw_arc(c, 19.0, 0.0, TAU * clampf(float(p["doom_t"]) / World.DOOM_T, 0.05, 1.0), 20, UI_VIOLET, 4.0)
 			_to(c + Vector2(-40, -36), "HEAL ME", 15, UI_VIOLET, 80, 1)
-		if float(p.get("invuln", 0.0)) > 0.0:
+		if float(p.get("invuln", 0.0)) > 0.35: # a real shield, not the blink after a blow
 			draw_arc(c, 16.0, 0.0, TAU, 16, Color(0.45, 0.92, 1.0, 0.8), 2.0)
 		_draw_hp(c - Vector2(12, 30), 24.0, float(p["hp"]) / maxf(1.0, float(p["max_hp"])))
 		if world.players.size() > 1:
@@ -1066,6 +1124,33 @@ func _draw_doll(cls: String, gear: Dictionary, c: Vector2, px: float, flip := fa
 		for n in layers: _sprite(n, c + d, px, flip, Color(0, 0, 0, oc.a))
 	for n in layers: _sprite(n, c, px, flip, mod)
 
+func _draw_swing(o: Vector2, tip: Vector2, sl: Dictionary) -> void:
+	var t := clampf(1.0 - float(sl["t"]) / 0.15, 0.0, 1.0) # 0 as it starts, 1 as it ends
+	var dir := (tip - o).angle()
+	var crit: bool = sl.get("crit", false)
+	var col := Color(1.0, 0.72, 0.25) if crit else Color(1.0, 0.97, 0.88)
+	var far := o.distance_to(tip) + float(sl.get("rad", 1.0)) * TILE * 0.7
+	if str(sl.get("wt", "")) == "Spear": # a thrust
+		var v := Vector2.from_angle(dir); var n := v.orthogonal() * 5.0
+		var head := o + v * far * (0.6 + 0.4 * t)
+		draw_colored_polygon(PackedVector2Array([o + v * 10.0, head - v * 14.0 + n, head, head - v * 14.0 - n]), Color(col, 0.75 * (1.0 - t * 0.6)))
+		return
+	var half := 1.15 if float(sl.get("rad", 1.0)) >= 1.2 else 0.9
+	var side := 1.0 if int(sl.get("n", 0)) % 2 == 0 else -1.0 # one swing to the left, the next to the right
+	var lead := dir + side * half * (2.0 * minf(1.0, t * 1.5) - 1.0)
+	var tail := dir - side * half
+	var outer := PackedVector2Array(); var inner := PackedVector2Array()
+	for k in 11: # thin at the tail, thick at the edge of the blade
+		var f := k / 10.0
+		var a := Vector2.from_angle(lerpf(tail, lead, f))
+		outer.append(o + a * far); inner.append(o + a * (far - (3.0 + far * 0.42 * f)))
+	inner.reverse(); outer.append_array(inner)
+	var fade := 1.0 - t * 0.7
+	if absf(lead - tail) > 0.15:
+		draw_colored_polygon(outer, Color(col, (0.55 if crit else 0.42) * fade))
+		var edge := outer.slice(0, 11)
+		draw_polyline(edge, Color(1, 1, 1, 0.9 * fade), 3.0 if crit else 2.0)
+
 func _circ(c: Vector2, rad: float, col: Color) -> void:
 	draw_texture_rect_region(_dot, Rect2(c - Vector2(rad, rad), Vector2(rad, rad) * 2.0), Rect2(64, 0, 64, 64), col)
 
@@ -1347,7 +1432,11 @@ func _draw_hero_card(me: Dictionary) -> void:
 	var hc := _hp_col(hp_r)
 	if hp_r <= 0.25: hc = hc.lightened(0.25 + sin(world.time_s * 8.0) * 0.25)
 	_bar(Rect2(54, 14, 198, 18), hp_r, hc, "%s / %s" % [_short(int(me["hp"])), _short(int(me["max_hp"]))])
-	_bar(Rect2(54, 35, 198, 13), float(me["mp"]) / maxf(1.0, float(me["max_mp"])), Color(0.22, 0.48, 0.95), "%d / %d" % [int(me["mp"]), int(me["max_mp"])])
+	if world.uses_fury(me):
+		var fc := Color(0.85, 0.16, 0.10).lerp(Color(1.0, 0.55, 0.10), float(me["mp"]) / World.FURY_MAX)
+		if world.fury_full(me): fc = fc.lightened(0.2 + sin(world.time_s * 10.0) * 0.2)
+		_bar(Rect2(54, 35, 198, 13), float(me["mp"]) / World.FURY_MAX, fc, "FURY  %d" % int(me["mp"]) if not world.fury_full(me) else "FURY FULL")
+	else: _bar(Rect2(54, 35, 198, 13), float(me["mp"]) / maxf(1.0, float(me["max_mp"])), Color(0.22, 0.48, 0.95), "%d / %d" % [int(me["mp"]), int(me["max_mp"])])
 	_bar(Rect2(54, 51, 198, 5), float(me["xp"]) / maxf(1.0, float(world.xp_for_next(me["lv"]))), UI_GOLD)
 	_t(Vector2(54, 74), "ATK %s   DEF %s" % [_short(int(me["atk"])), _short(int(me["def"]))], 12, UI_DIM)
 	_t(Vector2(54, 74), "%s G" % _short(int(me["gold"])), 12, UI_GOLD, 196, 2)
@@ -1485,7 +1574,7 @@ func _spell_slot(p: Vector2, i: int, me: Dictionary) -> void:
 	var cd := float(Spells.cds(me)[i]) if me.get("sp_cd", null) is Array else 0.0
 	var ready := known and cd <= 0.0 and float(me["mp"]) >= cost
 	var r := Rect2(p, Vector2(46, 46))
-	_box(r, Color(0.05, 0.06, 0.10, 0.88), UI_VIOLET if ready else UI_LINE, 8, 2 if ready else 1)
+	_box(r, Color(0.05, 0.06, 0.10, 0.88), (Color(1.0, 0.45, 0.2) if world.uses_fury(me) else UI_VIOLET) if ready else UI_LINE, 8, 2 if ready else 1)
 	_sprite(str(sp[3]), p + Vector2(23, 21), 34.0, false, Color.WHITE if known else Color(0.25, 0.25, 0.3))
 	if not known:
 		_to(p + Vector2(0, 14), "LV%d" % Spells.LEVELS[i], 12, UI_DIM, 46, 1)
@@ -1503,8 +1592,8 @@ func _spell_slot(p: Vector2, i: int, me: Dictionary) -> void:
 
 func _draw_action_bar(vs: Vector2, me: Dictionary) -> void:
 	var y := vs.y - 54.0; var x := vs.x * 0.5 - 331.0
-	var cost := int(World.CLASSES[me["cls"]]["mp_cost"])
-	_slot(Vector2(x, y), "E", "skill", UI_BLUE, float(me.get("skill_cd", 0.0)) / 2.8, float(me["mp"]) >= cost, "%d" % cost)
+	var cost := ceili(world.skill_cost(me))
+	_slot(Vector2(x, y), "E", "skill", Color(1.0, 0.45, 0.2) if world.uses_fury(me) else UI_BLUE, float(me.get("skill_cd", 0.0)) / 2.8, float(me["mp"]) >= cost, "%d" % cost)
 	for i in Spells.N: _spell_slot(Vector2(x + 51 + i * 51, y), i, me)
 	x += 51.0 * Spells.N
 	_slot(Vector2(x + 51, y), "SHIFT", "dash", Color(0.55, 0.9, 1.0), float(me.get("dash_cd", 0.0)) / 1.4, true)
@@ -1632,7 +1721,7 @@ func _draw_slots(vs: Vector2, _font: Font) -> void:
 
 func _draw_class_select(vs: Vector2, _font: Font) -> void:
 	_menu_back(vs)
-	var r := Rect2(vs * 0.5 - Vector2(386, 266), Vector2(772, 532))
+	var r := Rect2(vs * 0.5 - Vector2(386, 276), Vector2(772, 552))
 	_panel(r, "CHOOSE YOUR CLASS")
 	for i in CLASS_LIST.size():
 		var cname: String = CLASS_LIST[i]
@@ -1647,13 +1736,14 @@ func _draw_class_select(vs: Vector2, _font: Font) -> void:
 		_t(b.position + Vector2(0, 26), "%s, %s" % [World.ROLES.get(cname, "DAMAGE"), "ranged" if c["ranged"] else "melee"], 11, _role_col(cname), 354, 2)
 		_t(b.position + Vector2(66, 47), "E  %s" % c["skill"], 12, UI_BLUE)
 		_t(b.position + Vector2(206, 47), "F  %s" % World.ULTS[cname], 12, UI_GOLD)
-		var st := [["Life", c["hp"] / 24.0, Color(0.25, 0.75, 0.38)], ["Mana", c["mp"] / 26.0, Color(0.25, 0.50, 0.95)], ["Attack", c["atk"] / 4.0, Color(0.92, 0.40, 0.35)], ["Defense", c["def"] / 2.0, Color(0.62, 0.66, 0.75)], ["Speed", (c["spd"] - 3.0) / 1.3, Color(0.45, 0.85, 0.90)], ["Crit", c["crit"] / 0.28, UI_GOLD]]
+		var st := [["Life", c["hp"] / 24.0, Color(0.25, 0.75, 0.38)], ["Fury", 1.0, Color(1.0, 0.40, 0.12)] if cname in World.FURY else ["Mana", c["mp"] / 26.0, Color(0.25, 0.50, 0.95)], ["Attack", c["atk"] / 4.0, Color(0.92, 0.40, 0.35)], ["Defense", c["def"] / 2.0, Color(0.62, 0.66, 0.75)], ["Speed", (c["spd"] - 3.0) / 1.3, Color(0.45, 0.85, 0.90)], ["Crit", c["crit"] / 0.28, UI_GOLD]]
 		for k in st.size():
 			var sp := b.position + Vector2(66 + (k % 2) * 146, 58 + int(k / 2) * 15)
 			_t(sp + Vector2(0, 9), st[k][0], 10, UI_DIM)
 			_bar(Rect2(sp + Vector2(46, 2), Vector2(86, 7)), st[k][1], st[k][2])
 	var foot := "Click or keys 1 to 8   |   ESC back   |   deep floors want a tank and a healer"
 	var fcol := UI_DIM
+	var special := "Warrior, Rogue and Ranger burn FURY: it fills only by hitting, and their spells hit 2.6 times as hard"
 	for i in CLASS_LIST.size(): # hovering a class shows its spells of keys 1 to 5
 		var hb := Rect2(r.position.x + 16 + (i % 2) * 374, r.position.y + 48 + int(i / 2) * 113, 366, 106)
 		if hb.has_point(get_local_mouse_position()):
@@ -1662,13 +1752,15 @@ func _draw_class_select(vs: Vector2, _font: Font) -> void:
 			for k in Spells.N: parts.append("%s %d" % [sl[k][0], Spells.LEVELS[k]])
 			foot = "Spells by level   " + ",  ".join(parts)
 			fcol = UI_BLUE
-	_t(Vector2(r.position.x, r.end.y - 14), foot, 12, fcol, 772, 1)
+			special = "%s   %s" % World.PASSIVES[CLASS_LIST[i]]
+	_t(Vector2(r.position.x, r.end.y - 32), special, 12, UI_GOLD, 772, 1)
+	_t(Vector2(r.position.x, r.end.y - 13), foot, 12, fcol, 772, 1)
 
 func _draw_help(vs: Vector2, _font: Font) -> void:
 	_menu_back(vs)
 	var r := Rect2(vs * 0.5 - Vector2(330, 272), Vector2(660, 544))
 	_panel(r, "HELP")
-	var keys := [["WASD", "Move"], ["SPACE", "Attack (or left click)"], ["E", "Class skill (or right click)"], ["1 to 5", "Spells, learned at levels 3, 6, 10, 16, 24"], ["F", "Ultimate, when full"], ["DOOR", "Open or close a door (R, set in menu)"], ["SHIFT", "Dash, also crosses lava"], ["WHEEL", "Zoom in or out"], ["Q", "Drink potion"], ["T", "Talents"], ["I", "Inventory"], ["M", "Map"], ["C", "Item catalog"], ["TAB", "Stats and party"], ["F5-F7", "Call your party"]]
+	var keys := [["WASD", "Move"], ["CLICK", "Attack where the mouse points"], ["E", "Class skill (or right click)"], ["1 to 5", "Spells, learned at levels 3, 6, 10, 16, 24"], ["F", "Ultimate, when full"], ["DOOR", "Open or close a door (R, set in menu)"], ["SHIFT", "Dash, also crosses lava"], ["WHEEL", "Zoom in or out"], ["Q", "Drink potion"], ["T", "Talents"], ["I", "Inventory"], ["M", "Map"], ["C", "Item catalog"], ["TAB", "Stats and party"], ["F5-F7", "Call your party"]]
 	for i in keys.size():
 		var p := r.position + Vector2(28 + (i % 2) * 310, 60 + int(i / 2) * 28)
 		_key(p, keys[i][0], 56)
@@ -1768,7 +1860,7 @@ func _draw_talents(vs: Vector2, _font: Font) -> void:
 	var r := Rect2(vs * 0.5 - Vector2(240, 180), Vector2(480, 360))
 	_panel(r, "TALENTS", UI_GOLD, 0.45)
 	_t(r.position + Vector2(0, 32), "%d to spend" % pts, 15, UI_GOLD if pts > 0 else UI_DIM, 460, 2)
-	var rows := [["Might", "t_might", "+1 attack and +2% crit", UI_RED], ["Fortitude", "t_fort", "+5 life and +1 defense", UI_GREEN], ["Arcana", "t_arc", "+3 mana, +5% life steal every 5", UI_BLUE], ["Scouting", "t_scout", "+speed, +5% XP and gold, +sight every 5", UI_GOLD]]
+	var rows := [["Might", "t_might", "+1 attack and +2% crit", UI_RED], ["Fortitude", "t_fort", "+5 life and +1 defense", UI_GREEN], ["Arcana", "t_arc", "+3 mana or fury gain, +5% life steal every 5", UI_BLUE], ["Scouting", "t_scout", "+speed, +5% XP and gold, +sight every 5", UI_GOLD]]
 	for i in 4:
 		var b := Rect2(r.position.x + 20, r.position.y + 52 + i * 66, 440, 58)
 		var n := int(me.get(rows[i][1], 0))

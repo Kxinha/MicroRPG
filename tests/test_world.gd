@@ -54,6 +54,9 @@ func _init() -> void:
 	test_speed_limit()
 	test_hell()
 	test_minions()
+	test_mouse_aim()
+	test_fury()
+	test_passives()
 	print("=== RESULT: %d failures ===" % fails)
 	quit(0 if fails == 0 else 1)
 
@@ -63,6 +66,7 @@ func test_classes_and_skills() -> void:
 	for cls in ["Warrior", "Rogue", "Mage", "Paladin", "Ranger", "Shaman", "Summoner", "Cleric"]:
 		var pid: String = "p_" + str(cls)
 		w.add_player(pid, cls, cls)
+		w.players[pid]["mp"] = w.players[pid]["max_mp"]
 		var p: Dictionary = w.players[pid]
 		_assert(p["cls"] == cls and p["max_mp"] > 0 and p["vis"] >= 5, "Class %s initialized with MP & Vision" % cls)
 		var mp_before: float = p["mp"]
@@ -1194,6 +1198,7 @@ func test_spells() -> void:
 			if not Act.CELL.has(str(sp[3])): icons = false; print("  missing icon ", sp[3])
 			w.enemies.clear(); _foe(w, "O", 5.0, 2.5)
 			var e: Dictionary = w.enemies[0]; e["max_hp"] = 9000; e["hp"] = 9000; e["zz"] = false
+			p["mp"] = 999.0
 			var mp := float(p["mp"])
 			var ok := w.cast_spell("1", i)
 			_assert(ok and float(p["mp"]) < mp and float(Sp.cds(p)[i]) > 0.0, "%s casts %s" % [cls, sp[0]])
@@ -1338,3 +1343,71 @@ func test_minions() -> void:
 		_assert_quiet(Sp.cast_time(p, mk[0]) == 0.0 or w.totems.is_empty(), "%s takes time to come" % mk[1])
 		for _k in 140: p["hp"] = p["max_hp"]; w.tick(0.05)
 		_assert(w.totems.size() >= 1 and str(w.totems[0]["mk"]) == mk[1] and int(e["hp"]) < 99999, "The %s fights for the summoner" % mk[1])
+
+func test_mouse_aim() -> void:
+	var w := World.new(); w.init_game(8); w.add_player("1", "A", "Warrior"); _walled(w)
+	var p: Dictionary = w.players["1"]; p["x"] = 4.5; p["y"] = 2.5; p["hp"] = 900; p["max_hp"] = 900
+	_foe(w, "T", 5.4, 2.5); var e: Dictionary = w.enemies[0]; e["hp"] = 900; e["max_hp"] = 900; e["atk"] = 0; e["spd"] = 0.0
+	w.set_input("1", -1.0, 0.0, true, false, false, false, Vector2(0.9, 0.0))
+	w.tick(0.02)
+	_assert(int(e["hp"]) < 900 and float(p["x"]) < 4.5, "Walking away from an enemy still hits where the mouse points")
+	_assert(float(p["fx"]) > 0.9, "The hero keeps looking at the mouse")
+	var x0: float = p["x"]
+	w.set_input("1", -1.0, 0.0, false, false, true, false, Vector2(0.9, 0.0))
+	for _k in 5: w.tick(0.03)
+	_assert(float(p["x"]) < x0 - 0.5, "The dash follows the feet, not the mouse")
+	# Keyboard only: the blow finds the enemy right behind
+	p["x"] = 4.5; p["cd"] = 0.0; p["dash_t"] = 0.0; e["hp"] = 900; e["x"] = 5.4; e["y"] = 2.5
+	w.set_input("1", -1.0, 0.0, true, false); w.tick(0.02)
+	_assert(int(e["hp"]) < 900, "With only the keyboard the blow turns to the enemy next to you")
+	# A shot goes to the mouse
+	w = World.new(); w.init_game(8); w.add_player("1", "A", "Ranger"); _walled(w)
+	p = w.players["1"]; p["x"] = 4.5; p["y"] = 4.5
+	w.set_input("1", 1.0, 0.0, true, false, false, false, Vector2(0.0, -3.0)); w.tick(0.02)
+	_assert(w.projectiles.size() == 1 and float(w.projectiles[0]["vy"]) < -5.0 and absf(float(w.projectiles[0]["vx"])) < 0.1, "Arrows fly to the mouse while running sideways")
+	# Spells land on the cursor
+	p["lv"] = 30; p["mp"] = 100.0; w.projectiles.clear()
+	w.set_input("1", 0.0, 0.0, false, false, false, false, Vector2(2.0, 0.0)); w.cast_spell("1", 2)
+	var rain: Array = w.totems.filter(func(t): return t.get("kind", "") == "rain")
+	_assert(rain.size() == 1 and absf(float(rain[0]["x"]) - 6.5) < 0.3, "Rain of Arrows falls on the cursor")
+
+func test_fury() -> void:
+	var w := World.new(); w.init_game(8); w.add_player("1", "A", "Warrior"); _walled(w)
+	var p: Dictionary = w.players["1"]; p["x"] = 4.5; p["y"] = 2.5; p["hp"] = 900; p["max_hp"] = 900; p["lv"] = 30
+	_assert(float(p["mp"]) == 0.0 and float(p["max_mp"]) == 100.0, "Fury starts empty")
+	for _k in 60: w.tick(0.05)
+	_assert(float(p["mp"]) == 0.0, "Fury never comes alone")
+	_assert(not w.cast_spell("1", 0), "No fury, no spell")
+	_foe(w, "T", 5.4, 2.5); var e: Dictionary = w.enemies[0]; e["hp"] = 90000; e["max_hp"] = 90000; e["atk"] = 0; e["spd"] = 0.0
+	var secs := 0.0
+	while not w.fury_full(p) and secs < 30.0:
+		w.set_input("1", 0.0, 0.0, true, false, false, false, Vector2(0.9, 0.0)); w.tick(0.02); secs += 0.02
+	_assert(secs > 3.0 and secs < 12.0, "Hitting fills the fury (%.1f s)" % secs)
+	w._grant_xp(p, 99999)
+	_assert(float(p["max_mp"]) == 100.0, "Levels do not change the fury bar")
+	_assert(w.cast_spell("1", 0) and float(p["mp"]) == 80.0, "A spell spends fury")
+	w.set_input("1", 0.0, 0.0, false, false)
+	w.enemies.clear()
+	for _k in 300: w.tick(0.1)
+	_assert(float(p["mp"]) == 0.0, "Fury fades out of combat")
+	p["mp"] = 25.0; p["max_mp"] = 70.0
+	var v := World.new(); v.from_dict(JSON.parse_string(JSON.stringify(w.to_dict())))
+	_assert(float(v.players["1"]["max_mp"]) == 100.0, "Old saves learn fury")
+	w.add_player("2", "M", "Mage")
+	_assert(not w.uses_fury(w.players["2"]) and float(w.players["2"]["mp"]) > 0.0, "A mage still has mana")
+
+func test_passives() -> void:
+	for cls in World.CLASSES.keys():
+		_assert_quiet(World.PASSIVES.has(cls), "%s has a passive" % cls)
+		var w := World.new(); w.init_game(8); w.add_player("1", "A", cls); _walled(w)
+		var p: Dictionary = w.players["1"]; p["x"] = 3.5; p["y"] = 2.5; p["max_hp"] = 100; p["hp"] = 50; p["hits"] = 59
+		_foe(w, "O", 7.5, 2.5); _foe(w, "O", 7.5, 3.5)
+		var e: Dictionary = w.enemies[0]; var o: Dictionary = w.enemies[1]
+		for q in [e, o]: q["hp"] = 900; q["max_hp"] = 900
+		e["burn_t"] = 1.0; e["state"] = "PATROL"
+		var dmg: int = w._class_passive(p, e, 100)
+		if cls in ["Warrior", "Rogue", "Mage", "Paladin", "Ranger"]: _assert(dmg > 115, "%s passive hits harder (%d)" % [cls, dmg])
+		if cls == "Shaman": _assert(int(o["hp"]) < 900, "Static jumps to another enemy")
+		if cls == "Cleric": _assert(int(p["hp"]) > 50, "Grace heals")
+		if cls == "Summoner":
+			p["mp"] = 0.0; w._award_enemy_kill(p, e); _assert(float(p["mp"]) > 0.0, "Soul Eater gives mana back")

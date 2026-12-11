@@ -1,20 +1,19 @@
 {
-  "version": "4.7.0",
+  "version": "4.8.0",
   "min_build": 1,
   "date": "2026-12-11",
   "notes": [
-    "Better graphics: heroes, monsters and bosses are redrawn in double resolution with outlines and light, they sway and lean as they move, and floors and walls have depth, shadows, moss and bones.",
-    "Hell: past floor 50, any stretch of nine floors may turn into Hell, by luck. Demons, lava, much harder enemies, double loot, and the Archdemon Malgoroth at the end, who drops three of the best items.",
-    "16 stronger spells on keys 4 and 5 for every class, learned at levels 16 and 24. They cost much more mana, recharge slower and the strongest need time to cast.",
-    "The Summoner raises archers, a bone golem and a fire demon. Raise Archer replaces Bone Spear.",
-    "Speed has a limit for each class now. Rogues and Rangers can go the fastest, Warriors and Paladins only a little. Old heroes over the limit are brought back to it.",
-    "Two doors in a row both open now, and new floors never place them together.",
-    "Dark music and cursed sounds: new heavy themes, far screams, moaning spirits, crows and sudden horrors. The new sound pack downloads once (19 MB)."
+    "Mouse combat. The hero always faces and hits where the mouse points, even when walking backwards",
+    "Ground spells, Leap and Blink land at the cursor, and a pixel crosshair turns red over an enemy",
+    "Warrior, Rogue and Ranger now use Fury. It only fills by hitting enemies, their abilities hit far harder, and a full bar attacks faster",
+    "Every class has a new passive, from Blood Rage to Backstab and Soul Eater",
+    "Weapon swings are now drawn by weapon and follow the hero",
+    "Removed the blue ring under the hero"
   ],
   "pack": {
-    "file": "MicroRPG-4.7.0.zip",
-    "sha256": "8f548a72f2befd1894548e38706c147a9d78d25bffe8b93ad441915e707095d9",
-    "size": 1811877
+    "file": "MicroRPG-4.8.0.zip",
+    "sha256": "18c96e75ec65ce72dc15820f57743e1ee7a644add9be636780dcc7640fee421f",
+    "size": 1816419
   },
   "release": {
     "version": "4.1.1",

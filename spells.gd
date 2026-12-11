@@ -7,6 +7,10 @@ extends RefCounted
 
 const LEVELS := [3, 6, 10, 16, 24]
 const N := 5
+## Fury classes pay these instead, wait less, and their spells hit FURY_POWER times as hard
+const FURY_COST := [20.0, 25.0, 35.0, 60.0, 100.0]
+const FURY_POWER := 2.6
+const FURY_WAIT := 0.7
 
 ## name, mana, cooldown in seconds, icon (a sprite of actors.png), what it does, cast time in seconds
 const LIST := {
@@ -75,10 +79,11 @@ static func known(p: Dictionary, i: int) -> bool:
 	return int(p.get("lv", 1)) >= LEVELS[i]
 
 static func cost(w, p: Dictionary, i: int) -> float:
+	if w.uses_fury(p): return FURY_COST[i] * (1.0 - w.gpow(p, "Hat") / 100.0)
 	return float(of(str(p["cls"]))[i][1]) * (1.0 - w.gpow(p, "Hat") / 100.0) * (1.0 + float(p.get("lv", 1)) * 0.02)
 
 static func cooldown(w, p: Dictionary, i: int) -> float:
-	return float(of(str(p["cls"]))[i][2]) * (1.0 - w.gpow(p, "Tome") / 100.0)
+	return float(of(str(p["cls"]))[i][2]) * (FURY_WAIT if w.uses_fury(p) else 1.0) * (1.0 - w.gpow(p, "Tome") / 100.0)
 
 ## Cooldowns left, one per spell
 static func cds(p: Dictionary) -> Array:
@@ -117,7 +122,7 @@ static func cast(w, pid: String, i: int) -> bool:
 	if float(c[i]) > 0.0 or float(p.get("chan_t", 0.0)) > 0.0: return false
 	var mp := cost(w, p, i)
 	if float(p["mp"]) < mp:
-		w._spawn_float(p["x"], p["y"] - 0.6, "NO MANA", "err"); return false
+		w._spawn_float(p["x"], p["y"] - 0.6, "NO FURY" if w.uses_fury(p) else "NO MANA", "err"); return false
 	var sp: Array = of(str(p["cls"]))[i]
 	p["mp"] = float(p["mp"]) - mp
 	c[i] = cooldown(w, p, i)
@@ -134,7 +139,7 @@ static func cast(w, pid: String, i: int) -> bool:
 static func _effect(w, pid: String, i: int) -> void:
 	var p: Dictionary = w.players[pid]
 	var sp: Array = of(str(p["cls"]))[i]
-	var atk := int(p["atk"])
+	var atk := int(p["atk"] * (FURY_POWER if w.uses_fury(p) else 1.0))
 	var at := Vector2(p["x"], p["y"]); var face := Vector2(p["fx"], p["fy"]).normalized()
 	if face.length_squared() < 0.5: face = Vector2.RIGHT
 	match str(sp[0]):
@@ -146,7 +151,7 @@ static func _effect(w, pid: String, i: int) -> void:
 			for q in _friends(w, at, 6.0): q["rage_t"] = 6.0; w._spawn_float(q["x"], q["y"] - 0.5, "RAGE!", "crit")
 			w.slashes.append({"x": at.x, "y": at.y, "t": 0.3, "crit": true, "rad": 3.0})
 		"Leap Slam":
-			var land := _reach(w, at, face, 3.5)
+			var land := _reach(w, at, face, _aimed(p, 3.5))
 			p["x"] = land.x; p["y"] = land.y; p["invuln"] = maxf(float(p["invuln"]), 0.4)
 			w.slashes.append({"x": land.x, "y": land.y, "t": 0.3, "crit": true, "rad": 3.2})
 			for e in _around(w, land, 2.1): _slow(e, 2.5); _hit(w, p, e, int(atk * 2.4), (Vector2(e["x"], e["y"]) - land).normalized())
@@ -164,7 +169,7 @@ static func _effect(w, pid: String, i: int) -> void:
 			for e in _around(w, at, 3.0): _stun(e, 2.5, true); _hit(w, p, e, atk, (Vector2(e["x"], e["y"]) - at).normalized())
 			w.slashes.append({"x": at.x, "y": at.y, "t": 0.35, "crit": false, "rad": 3.0, "ice": true})
 		"Blink":
-			var to := _reach(w, at, face, 4.5)
+			var to := _reach(w, at, face, _aimed(p, 4.5))
 			w.slashes.append({"x": at.x, "y": at.y, "t": 0.25, "crit": false, "rad": 0.8})
 			p["x"] = to.x; p["y"] = to.y; p["invuln"] = maxf(float(p["invuln"]), 0.3)
 			w._spawn_float(to.x, to.y - 0.4, "BLINK", "ok")
@@ -195,12 +200,12 @@ static func _effect(w, pid: String, i: int) -> void:
 		"Snare Trap":
 			var traps: Array = w.totems.filter(func(t): return t["pid"] == pid and t.get("kind", "") == "trap")
 			if traps.size() >= 3: w.totems.erase(traps[0])
-			var tp := _reach(w, at, face, 1.0)
+			var tp := _reach(w, at, face, _aimed(p, 1.0, 3.0))
 			w.totems.append({"kind": "trap", "x": tp.x, "y": tp.y, "t": 25.0, "cd": 0.0, "pid": pid, "dmg": int(atk * 3.0)})
 		"Piercing Shot":
 			_shot(w, pid, at, face, 12.0, int(atk * 2.6), 1.1, "Longbow", true)
 		"Rain of Arrows":
-			var spot := _reach(w, at, face, 4.0)
+			var spot := _reach(w, at, face, _aimed(p, 4.0, 6.5))
 			w.totems.append({"kind": "rain", "x": spot.x, "y": spot.y, "t": 3.0, "cd": 0.0, "pid": pid, "dmg": maxi(1, int(atk * 0.9))})
 		"Lightning Bolt":
 			var pr := _shot(w, pid, at, face, 11.0, int(atk * 1.8), 0.9, "")
@@ -263,14 +268,14 @@ static func _effect(w, pid: String, i: int) -> void:
 				w._spawn_float(best["x"], best["y"] - 0.9, "DEATH MARK", "crit")
 				_hit(w, p, best, int(atk * 9.0), face)
 		"Meteor":
-			var spot := _reach(w, at, face, 5.0)
+			var spot := _reach(w, at, face, _aimed(p, 5.0, 6.5))
 			w.slashes.append({"x": spot.x, "y": spot.y, "t": 0.5, "crit": true, "rad": 2.6, "fire": true})
 			for e in _around(w, spot, 2.6):
 				e["burn_t"] = 3.0
 				_hit(w, p, e, int(atk * 4.0), (Vector2(e["x"], e["y"]) - spot).normalized())
 			w._break_cracks(spot.x, spot.y, 1.6)
 		"Blizzard":
-			_ground(w, pid, _reach(w, at, face, 3.0), "frost", 7.0, maxi(1, int(atk * 0.9)))
+			_ground(w, pid, _reach(w, at, face, _aimed(p, 3.0, 5.5)), "frost", 7.0, maxi(1, int(atk * 0.9)))
 		"Lay on Hands":
 			var low: Dictionary = {}; var lr := 2.0
 			for q in _friends(w, at, 7.0):
@@ -369,6 +374,11 @@ static func _stun(e: Dictionary, t: float, ice := false) -> void:
 
 static func _slow(e: Dictionary, t: float) -> void:
 	e["slow_t"] = maxf(float(e.get("slow_t", 0.0)), t)
+
+## How far a spell lands: on the mouse cursor, up to far. Without a mouse, always at dist.
+static func _aimed(p: Dictionary, dist: float, far := 0.0) -> float:
+	var d := float(p.get("aim_d", 0.0))
+	return clampf(d, 0.5, maxf(dist, far)) if d > 0.0 else dist
 
 ## The farthest free spot along a line, never through walls
 static func _reach(w, from: Vector2, dir: Vector2, dist: float) -> Vector2:

@@ -2,6 +2,14 @@
 
 Full releases include platform downloads. Subsequent code updates can ship through the in-game menu.
 
+## 4.8.0 (2026-12-11)
+- Mouse combat. The hero always faces and hits where the mouse points, even when walking backwards
+- Ground spells, Leap and Blink land at the cursor, and a pixel crosshair turns red over an enemy
+- Warrior, Rogue and Ranger now use Fury. It only fills by hitting enemies, their abilities hit far harder, and a full bar attacks faster
+- Every class has a new passive, from Blood Rage to Backstab and Soul Eater
+- Weapon swings are now drawn by weapon and follow the hero
+- Removed the blue ring under the hero
+
 ## 4.7.0 (2026-12-11)
 - Better graphics: heroes, monsters and bosses are redrawn in double resolution with outlines and light, they sway and lean as they move, and floors and walls have depth, shadows, moss and bones.
 - Hell: past floor 50, any stretch of nine floors may turn into Hell, by luck. Demons, lava, much harder enemies, double loot, and the Archdemon Malgoroth at the end, who drops three of the best items.
