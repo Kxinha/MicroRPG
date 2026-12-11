@@ -12,8 +12,9 @@ func _process(_dt: float) -> bool:
 	if main: main.queue_redraw()
 	match frame:
 		5: main.et.file = "user://eternal_shot.json"; main.screen = "MENU"; main.et.embers = 37
-		10: _save("menu"); main.screen = "MULTI"
-		15: _save("multi"); main.pending_mode = "SOLO"; main.screen = "MODE"
+		10: _save("menu"); main.hero_name = "Zé da Silva"; main.net.my_name = main.hero_name; main.screen = "MULTI"
+		15: _save("multi"); main.join_ip = "26.84.120.7"; main.screen = "JOIN"
+		18: _save("join"); main.pending_mode = "SOLO"; main.screen = "MODE"
 		20: _save("mode"); main.screen = "OPTIONS"
 		25: _save("options"); main.screen = "SLOTS"
 		30:

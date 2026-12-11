@@ -1,17 +1,16 @@
 {
-  "version": "4.10.0",
+  "version": "4.10.1",
   "min_build": 1,
   "date": "2026-12-11",
   "notes": [
-    "New main menu with Singleplayer, Multiplayer (Host or Join by IP), Eternal Talents, Options and Quit. The pause and death screens can quit too, saving first",
-    "Three modes. Trial ends on floor 50 with a victory screen (rarely Hell opens on 51 to 59 and the run ends on 60), Hard ends on floor 100 with half of the deep turned into Hell, Endless never ends",
-    "Soul Embers. 1 for a cleared Trial, 3 for a cleared Hard run, and a 1% chance from the boss of every floor ending in 9",
-    "Eternal Talents. A permanent tree of 90 nodes in six branches with tier gates, keystone choices, bridges and a crown at the top, about 1500 embers to master, free reset. In co-op every hero brings their own tree"
+    "Multiplayer lets you name your hero (up to 14 letters, accents too). The name shows over the hero for the whole party and is kept for the next runs",
+    "Join by IP has a Paste button and Ctrl+V, takes IP or IP:port and cleans pasted links",
+    "Multiplayer shows your own addresses (LAN, Radmin VPN, ZeroTier) with a Copy button for friends, and says clearly that it works on a local network only and needs UDP port 7777 open on the host"
   ],
   "pack": {
-    "file": "MicroRPG-4.10.0.zip",
-    "sha256": "3b31c69abe06cea7fbdfc5fabe5f1fbfdd53df2a55ab5408a066bd33cef7ab3f",
-    "size": 2153650
+    "file": "MicroRPG-4.10.1.zip",
+    "sha256": "80037e69ed1ad639cdd7fa97c9bbacfcd5616d557f24663b4a9c39031ff4f53e",
+    "size": 2156220
   },
   "release": {
     "version": "4.1.1",

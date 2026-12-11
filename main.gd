@@ -49,6 +49,10 @@ var selected_class := "Warrior"
 var pending_mode := "SOLO" # SOLO | HOST | JOIN
 var run_mode := "TRIAL"    # TRIAL | HARD | ENDLESS (World.MODES)
 var opt_idx := 0
+var hero_name := ""        # typed in Multiplayer, kept in settings.cfg, every new run uses it
+var name_edit := false     # the name box has the keyboard
+var _copied_t := 0         # when an address was copied, for the "Copied" mark
+var _copied_ip := ""
 var join_ip := "127.0.0.1"
 var pause_open := false
 var inv_open := false
@@ -253,12 +257,15 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 	if screen == "JOIN":
 		match ev.keycode:
 			KEY_ESCAPE: screen = "MULTI"
-			KEY_ENTER, KEY_KP_ENTER: screen = "CLASS"
-			KEY_BACKSPACE: join_ip = join_ip.substr(0, maxi(0, join_ip.length() - 1))
+			KEY_ENTER, KEY_KP_ENTER: _join_go()
+			KEY_BACKSPACE: join_ip = "" if ev.ctrl_pressed else join_ip.substr(0, maxi(0, join_ip.length() - 1))
+			KEY_DELETE: join_ip = ""
 			_:
-				var ch := char(ev.unicode) if ev.unicode > 0 else ""
-				if ch != "" and join_ip.length() < 40 and (ch.is_valid_int() or ch == "." or ch.is_valid_identifier() or ch == "-"):
-					join_ip += ch
+				if ev.ctrl_pressed and ev.keycode == KEY_V: _paste_ip()
+				elif not ev.ctrl_pressed:
+					var ch := char(ev.unicode) if ev.unicode > 0 else ""
+					if ch != "" and join_ip.length() < 40 and (ch.is_valid_int() or ch in [".", "-", ":"] or ch.is_valid_identifier()):
+						join_ip += ch
 		queue_redraw(); return
 
 	if screen == "RANK":
@@ -294,9 +301,23 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 		queue_redraw(); return
 
 	if screen == "MULTI":
+		if name_edit:
+			match ev.keycode:
+				KEY_ENTER, KEY_KP_ENTER, KEY_TAB, KEY_ESCAPE: _end_name_edit()
+				KEY_BACKSPACE:
+					hero_name = "" if ev.ctrl_pressed else hero_name.substr(0, maxi(0, hero_name.length() - 1))
+				_:
+					if ev.ctrl_pressed and ev.keycode == KEY_V: hero_name = Net.clean_name(hero_name + DisplayServer.clipboard_get(), "")
+					elif not ev.ctrl_pressed and hero_name.length() < Net.NAME_MAX:
+						var c: int = ev.unicode
+						var ok := (c > 32 and c < 127) or (c >= 0xC0 and c <= 0x24F) or (c == 32 and hero_name != "" and not hero_name.ends_with(" "))
+						if ok: hero_name += char(c)
+			queue_redraw(); return
 		match ev.keycode:
 			KEY_1, KEY_H: _multi("HOST")
 			KEY_2, KEY_J: _multi("JOIN")
+			KEY_N, KEY_TAB: name_edit = true
+			KEY_C: _copy_ip(_my_addresses()[0][0] if not _my_addresses().is_empty() else "")
 			KEY_3, KEY_ESCAPE: screen = "MENU"
 		queue_redraw(); return
 
@@ -462,7 +483,14 @@ func _exec_menu(idx: int) -> void:
 		6: help_return = "MENU"; screen = "HELP"
 		7: get_tree().quit()
 
+func _end_name_edit() -> void:
+	name_edit = false
+	hero_name = Net.clean_name(hero_name, "")
+	net.my_name = hero_name
+	_save_settings()
+
 func _multi(kind: String) -> void:
+	if name_edit: _end_name_edit()
 	pending_mode = kind
 	if kind == "HOST":
 		screen = "MODE"; return
@@ -516,8 +544,11 @@ func _start_with_class(cls: String) -> void:
 		var ip := join_ip if join_ip != "" else "127.0.0.1"
 		var f := FileAccess.open("user://last_ip.txt", FileAccess.WRITE)
 		if f: f.store_string(ip); f.close()
-		if net.join(ip, Net.DEFAULT_PORT, cls) == OK:
-			screen = "PLAY"; pause_open = false; status_msg = "Client -> %s:7777 (%s)" % [ip, cls]
+		var port := Net.DEFAULT_PORT
+		if ip.count(":") == 1 and ip.get_slice(":", 1).is_valid_int(): # "26.1.2.3:7777"
+			port = clampi(int(ip.get_slice(":", 1)), 1, 65535); ip = ip.get_slice(":", 0)
+		if net.join(ip, port, cls) == OK:
+			screen = "PLAY"; pause_open = false; status_msg = "Client -> %s:%d (%s)" % [ip, port, cls]
 		else:
 			screen = "JOIN"; join_error = "Could not connect to %s" % ip
 		return
@@ -919,8 +950,8 @@ func _draw_frame() -> void:
 		if float(p.get("invuln", 0.0)) > 0.35: # a real shield, not the blink after a blow
 			draw_arc(c, 16.0, 0.0, TAU, 16, Color(0.45, 0.92, 1.0, 0.8), 2.0)
 		_draw_hp(c - Vector2(12, 30), 24.0, float(p["hp"]) / maxf(1.0, float(p["max_hp"])))
-		if world.players.size() > 1:
-			draw_string(font, c + Vector2(-18, -34), "%s L%d" % [str(p["name"]).substr(0, 6), int(p["lv"])], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.85, 0.92, 1.0))
+		var tag := "%s  %d" % [str(p["name"]).substr(0, Net.NAME_MAX), int(p["lv"])]
+		_to(c + Vector2(-90, -38 - (12.0 if world.ev(p, "crown") > 0.0 else 0.0)), tag, 16, Color(1.0, 0.9, 0.55) if is_me else CLS_COL.get(str(p["cls"]), UI_TEXT).lightened(0.25), 180, 1)
 
 	# The Reaper is seen even through walls and fog
 	if world.reaper.get("on", false):
@@ -1121,6 +1152,8 @@ func _gfx_setup() -> void:
 		if dk in DOOR_KEYS: door_key = dk
 		audio.music_vol = clampi(int(cf.get_value("audio", "music", 60)), 0, 100)
 		audio.sound_vol = clampi(int(cf.get_value("audio", "sound", 80)), 0, 100)
+		hero_name = Net.clean_name(str(cf.get_value("player", "name", "")), "")
+	net.my_name = hero_name
 	_apply_gfx()
 
 func _apply_gfx() -> void:
@@ -1138,6 +1171,7 @@ func _save_settings() -> void:
 	cf.set_value("video", "gfx", gfx_mode); cf.set_value("video", "vsync", vsync_on); cf.set_value("video", "zoom", zoom)
 	cf.set_value("input", "door", door_key)
 	cf.set_value("audio", "music", audio.music_vol); cf.set_value("audio", "sound", audio.sound_vol)
+	cf.set_value("player", "name", hero_name)
 	cf.save("user://settings.cfg")
 
 func _cycle_gfx() -> void:
@@ -1435,8 +1469,8 @@ func _btn(r: Rect2, act: Callable, sel := false, accent := UI_BLUE) -> bool:
 func _btn_text(r: Rect2, key: String, label: String, act: Callable, sel := false, accent := UI_BLUE, extra := "") -> void:
 	_btn(r, act, sel, accent)
 	var my := r.position.y + r.size.y * 0.5 + 5.0
-	_key(Vector2(r.position.x + 10, r.position.y + r.size.y * 0.5 - 9), key)
-	_t(Vector2(r.position.x + 52, my), label, 15, UI_TEXT)
+	if key != "": _key(Vector2(r.position.x + 10, r.position.y + r.size.y * 0.5 - 9), key)
+	_t(Vector2(r.position.x + (52 if key != "" else 14), my), label, 15, UI_TEXT)
 	if extra != "": _t(Vector2(r.position.x, my), extra, 12, UI_DIM, r.size.x - 14, 2)
 
 # A little keyboard key
@@ -1795,13 +1829,92 @@ func _draw_update(vs: Vector2) -> void:
 
 func _draw_multi(vs: Vector2) -> void:
 	_menu_back(vs)
-	var r := Rect2(vs * 0.5 - Vector2(230, 150), Vector2(460, 300))
+	var r := Rect2(vs * 0.5 - Vector2(260, 262), Vector2(520, 524))
 	_panel(r, "MULTIPLAYER")
-	var x := r.position.x + 26; var w := r.size.x - 52
-	_btn_text(Rect2(x, r.position.y + 56, w, 56), "1", "Host a game", _multi.bind("HOST"), false, UI_GREEN, "up to 6 heroes")
-	_btn_text(Rect2(x, r.position.y + 124, w, 56), "2", "Join by IP", _multi.bind("JOIN"), false, UI_BLUE, "LAN, ZeroTier, Radmin")
-	_btn_text(Rect2(x, r.position.y + 204, w, 40), "ESC", "Back", func(): screen = "MENU", false, UI_RED)
-	_t(Vector2(r.position.x, r.end.y - 16), "The host picks the mode. Each hero brings their own Eternal Talents", 12, UI_DIM, 460, 1)
+	var x := r.position.x + 24; var w := r.size.x - 48; var y := r.position.y
+	# The name the others see over your hero
+	_t(Vector2(x, y + 62), "YOUR HERO'S NAME", 11, UI_DIM)
+	_t(Vector2(x, y + 62), "Enter saves" if name_edit else "N or click to change", 11, UI_GOLD if name_edit else UI_DIM, w, 2)
+	var nb := Rect2(x, y + 68, w, 38)
+	_btn(nb, func(): name_edit = true, name_edit, UI_GOLD)
+	_box(nb.grow(-2), Color(0.03, 0.04, 0.07), UI_GOLD if name_edit else UI_LINE, 6, 2 if name_edit else 1)
+	var blink := "_" if name_edit and int(Time.get_ticks_msec() / 500) % 2 == 0 else ""
+	if hero_name == "" and not name_edit: _t(nb.position + Vector2(12, 25), "Hero (click to give your hero a name)", 15, UI_DIM)
+	else: _t(nb.position + Vector2(12, 25), hero_name + blink, 17, Color(1.0, 0.9, 0.55))
+	_t(nb.position + Vector2(0, 25), "%d/%d" % [hero_name.length(), Net.NAME_MAX], 11, UI_DIM, nb.size.x - 12, 2)
+	if name_edit: queue_redraw()
+	_btn_text(Rect2(x, y + 116, w, 46), "1", "Host a game", _multi.bind("HOST"), false, UI_GREEN, "up to 6 heroes, you pick the mode")
+	_btn_text(Rect2(x, y + 170, w, 46), "2", "Join by IP", _multi.bind("JOIN"), false, UI_BLUE, "type or paste the address")
+	# Where it works
+	var ib := Rect2(x, y + 228, w, 78)
+	_box(ib, Color(0.12, 0.08, 0.03, 0.85), UI_GOLD, 6)
+	_t(ib.position + Vector2(12, 20), "LOCAL NETWORK ONLY", 13, UI_GOLD)
+	_t(ib.position + Vector2(12, 41), "Works in the same house or on a virtual LAN like Radmin VPN or ZeroTier.", 12, UI_TEXT, w - 24)
+	_t(ib.position + Vector2(12, 61), "The host needs UDP port 7777 open in the firewall.", 12, Color(1.0, 0.72, 0.45), w - 24)
+	# The addresses of this PC, to send to friends
+	_t(Vector2(x, y + 328), "YOUR ADDRESS FOR FRIENDS (when you host)", 11, UI_DIM)
+	var adr := _my_addresses()
+	if adr.is_empty(): _t(Vector2(x, y + 354), "No network found on this PC", 13, UI_RED)
+	for i in adr.size():
+		var ay := y + 336 + i * 36
+		_box(Rect2(x, ay, w - 104, 30), UI_CARD, UI_LINE, 5)
+		_t(Vector2(x + 10, ay + 20), str(adr[i][0]), 15, UI_TEXT)
+		_t(Vector2(x + 10, ay + 20), str(adr[i][1]), 11, UI_BLUE, w - 124, 2)
+		var copied: bool = _copied_ip == adr[i][0] and Time.get_ticks_msec() - _copied_t < 1500
+		_btn_text(Rect2(x + w - 96, ay, 96, 30), "C" if i == 0 else "", "Copied" if copied else "Copy", _copy_ip.bind(str(adr[i][0])), copied, UI_GREEN)
+		if copied: queue_redraw()
+	_btn_text(Rect2(x, r.end.y - 62, w, 36), "ESC", "Back", func(): _end_name_edit(); screen = "MENU", false, UI_RED)
+	_t(Vector2(r.position.x, r.end.y - 10), "Each hero brings their own Eternal Talents", 11, UI_DIM, r.size.x, 1)
+
+var _addr_cache: Array = []
+var _addr_t := -99999
+## IPv4 addresses of this PC a friend can reach, VPNs first: [[ip, label], ...] (3 at most)
+func _my_addresses() -> Array:
+	if Time.get_ticks_msec() - _addr_t < 5000: return _addr_cache
+	_addr_t = Time.get_ticks_msec()
+	var out: Array = []
+	for itf in IP.get_local_interfaces():
+		var nm := (str(itf.get("name", "")) + " " + str(itf.get("friendly", ""))).to_lower()
+		if nm.begins_with("lo") or nm.contains("loopback") or nm.contains("docker") or nm.contains("veth") or nm.contains("virbr") or nm.contains("podman") or nm.begins_with("br-"): continue
+		for a in itf.get("addresses", []):
+			var ip := str(a)
+			if ip.contains(":") or ip.begins_with("127.") or ip.begins_with("169.254."): continue
+			var lbl := "LAN"
+			if nm.begins_with("zt") or nm.contains("zerotier"): lbl = "ZeroTier"
+			elif nm.contains("radmin") or ip.begins_with("26."): lbl = "Radmin VPN"
+			elif nm.contains("hamachi") or nm.begins_with("ham"): lbl = "Hamachi"
+			elif nm.contains("tailscale"): lbl = "Tailscale"
+			out.append([ip, lbl])
+	out.sort_custom(func(a, b): return a[1] != "LAN" and b[1] == "LAN")
+	_addr_cache = out.slice(0, 3)
+	return _addr_cache
+
+func _copy_ip(ip: String) -> void:
+	if ip == "": return
+	DisplayServer.clipboard_set(ip)
+	_copied_ip = ip; _copied_t = Time.get_ticks_msec()
+	queue_redraw()
+
+## Ctrl+V or the Paste button: takes the first address in the clipboard, without spaces, links or ports words
+func _paste_ip() -> void:
+	var out := clean_addr(DisplayServer.clipboard_get())
+	if out == "": join_error = "The clipboard has no address. Copy the host's IP first"
+	else: join_ip = out.substr(0, 40); join_error = ""
+	queue_redraw()
+
+static func clean_addr(text: String) -> String:
+	var s := text.strip_edges()
+	for pre in ["https://", "http://", "udp://", "enet://"]: s = s.trim_prefix(pre)
+	s = s.split("\n")[0].strip_edges().split(" ")[0].split("/")[0]
+	var out := ""
+	for ch in s:
+		if ch.is_valid_int() or ch in [".", "-", ":"] or ch.is_valid_identifier(): out += ch
+	return out.substr(0, 40)
+
+func _join_go() -> void:
+	join_ip = join_ip.strip_edges()
+	if join_ip == "": join_error = "Type or paste the host's address first"; return
+	screen = "CLASS"
 
 const MODE_INFO := {
 	"TRIAL": ["Floors 1 to 50", "Reach floor 50 and the run is won. Rarely (3%) Hell opens past 50 and you must cross floors 51 to 59 to finish.", "Clear it: 1 Soul Ember", ""],
@@ -2152,16 +2265,28 @@ func _draw_inventory(vs: Vector2, _font: Font) -> void:
 
 func _draw_join(vs: Vector2, _font: Font) -> void:
 	_menu_back(vs)
-	var r := Rect2(vs * 0.5 - Vector2(230, 130), Vector2(460, 260))
+	var r := Rect2(vs * 0.5 - Vector2(250, 200), Vector2(500, 400))
 	_panel(r, "JOIN A GAME")
-	var x := r.position.x + 26; var y := r.position.y + 40
-	_t(Vector2(x, y + 30), "Host address (LAN, ZeroTier, Radmin)", 13, UI_DIM)
-	var b := Rect2(x, y + 42, 408, 38)
+	var x := r.position.x + 24; var w := r.size.x - 48; var y := r.position.y
+	_t(Vector2(x, y + 64), "Joining as", 12, UI_DIM)
+	_t(Vector2(x + 74, y + 64), Net.clean_name(hero_name, "Hero"), 14, Color(1.0, 0.9, 0.55))
+	_t(Vector2(x, y + 64), "change it in Multiplayer", 11, UI_DIM, w, 2)
+	_t(Vector2(x, y + 92), "HOST ADDRESS", 11, UI_DIM)
+	var b := Rect2(x, y + 100, w - 116, 40)
 	_box(b, Color(0.03, 0.04, 0.07), UI_BLUE, 6, 2)
-	_t(b.position + Vector2(12, 25), join_ip + ("_" if int(Time.get_ticks_msec() / 500) % 2 == 0 else ""), 17)
-	_btn_text(Rect2(x, y + 100, 408, 40), "ENT", "Choose class", func(): screen = "CLASS", false, UI_GREEN)
-	if join_error != "": draw_multiline_string(ThemeDB.fallback_font, Vector2(x, y + 160), join_error, HORIZONTAL_ALIGNMENT_LEFT, 408, 13, 3, UI_RED)
-	_t(Vector2(x, r.end.y - 18), "ESC back   |   port 7777", 12, UI_DIM, 408, 2)
+	if join_ip == "": _t(b.position + Vector2(12, 26), "26.12.34.56" + ("_" if int(Time.get_ticks_msec() / 500) % 2 == 0 else ""), 17, Color(UI_DIM, 0.5))
+	else: _t(b.position + Vector2(12, 26), join_ip + ("_" if int(Time.get_ticks_msec() / 500) % 2 == 0 else ""), 17)
+	_btn_text(Rect2(x + w - 108, y + 100, 108, 40), "^V", "Paste", _paste_ip, false, UI_GOLD)
+	_t(Vector2(x, y + 158), "IP or IP:port.  Ctrl+V pastes, Delete clears", 11, UI_DIM)
+	_btn_text(Rect2(x, y + 170, w, 42), "ENT", "Choose class and join", _join_go, false, UI_GREEN)
+	if join_error != "": draw_multiline_string(ThemeDB.fallback_font, Vector2(x, y + 234), join_error, HORIZONTAL_ALIGNMENT_LEFT, w, 13, 2, UI_RED)
+	var ib := Rect2(x, y + 266, w, 78)
+	_box(ib, Color(0.12, 0.08, 0.03, 0.85), UI_GOLD, 6)
+	_t(ib.position + Vector2(12, 20), "LOCAL NETWORK ONLY", 13, UI_GOLD)
+	_t(ib.position + Vector2(12, 41), "Same house, or a virtual LAN like Radmin VPN or ZeroTier.", 12, UI_TEXT, w - 24)
+	_t(ib.position + Vector2(12, 61), "The host needs UDP port 7777 open in the firewall.", 12, Color(1.0, 0.72, 0.45), w - 24)
+	_t(Vector2(x, r.end.y - 16), "ESC back", 12, UI_DIM, w, 2)
+	queue_redraw() # the cursor blinks
 
 func _draw_rank(vs: Vector2, _font: Font) -> void:
 	_menu_back(vs)

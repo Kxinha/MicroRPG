@@ -131,7 +131,7 @@ func start_solo(seed_val: int = 1337, cls: String = "Warrior", slot: int = 1, ru
 	my_pid = "1"
 	active_slot = slot
 	world.init_game(seed_val, run_mode)
-	world.add_player(my_pid, "Hero", cls)
+	world.add_player(my_pid, clean_name(my_name, "Hero"), cls)
 	world.set_eternal(world.players[my_pid], Eternal.bonuses_of(my_ranks), true)
 	_last_floor = world.floor_num
 	SaveMgr.save_slot(active_slot, world, my_pid)
@@ -145,7 +145,9 @@ func load_solo(slot: int) -> bool:
 	world.net_left = -1
 	if not SaveMgr.load_slot(slot, world):
 		return false
-	if world.players.has(my_pid): world.set_eternal(world.players[my_pid], Eternal.bonuses_of(my_ranks), false) # the tree as it is now
+	if world.players.has(my_pid):
+		world.set_eternal(world.players[my_pid], Eternal.bonuses_of(my_ranks), false) # the tree as it is now
+		world.players[my_pid]["name"] = clean_name(my_name, str(world.players[my_pid]["name"]))
 	active = true
 	paused = false
 	_last_floor = world.floor_num
@@ -159,13 +161,25 @@ func host(port: int = DEFAULT_PORT, seed_val: int = 1337, cls: String = "Warrior
 	multiplayer.multiplayer_peer = peer
 	is_host = true; active = true; paused = false; my_pid = "1"
 	world.init_game(seed_val, run_mode)
-	world.add_player(my_pid, "Host", cls)
+	world.add_player(my_pid, clean_name(my_name, "Host"), cls)
 	world.set_eternal(world.players[my_pid], Eternal.bonuses_of(my_ranks), true)
 	_last_floor = world.floor_num
 	_sent_rev = -1
 	return OK
 
 var join_class := "Warrior"
+var my_name := "" ## the hero name typed in Multiplayer (main.gd settings), "" keeps the default
+
+const NAME_MAX := 14
+## A name that every font and every screen can show: letters (accents too), digits, a few signs, 14 at most
+static func clean_name(s: String, fallback: String) -> String:
+	var out := ""
+	for ch in s.strip_edges():
+		var c := ch.unicode_at(0)
+		if (c >= 32 and c < 127) or (c >= 0xC0 and c <= 0x24F): out += ch
+		if out.length() >= NAME_MAX: break
+	out = out.strip_edges()
+	return out if out != "" else fallback
 
 func join(ip: String = "127.0.0.1", port: int = DEFAULT_PORT, cls: String = "Warrior") -> Error:
 	join_class = cls
@@ -338,16 +352,16 @@ func _on_peer_disconnected(id: int) -> void:
 
 func _on_connected() -> void:
 	my_pid = str(multiplayer.get_unique_id())
-	req_hello.rpc_id(1, join_class, my_ranks)
+	req_hello.rpc_id(1, join_class, my_ranks, my_name)
 
 # Client tells the host which class it picked and its Eternal Talents; host swaps the fresh hero to that class
 @rpc("any_peer", "reliable")
-func req_hello(cls: String, ranks: Dictionary = {}) -> void:
+func req_hello(cls: String, ranks: Dictionary = {}, pname: String = "") -> void:
 	if not is_host: return
 	var pid := str(multiplayer.get_remote_sender_id())
 	if not World.CLASSES.has(cls) or not world.players.has(pid): return
 	if int(world.players[pid]["lv"]) > 1: return
-	var name: String = world.players[pid]["name"]
+	var name := clean_name(pname, str(world.players[pid]["name"]))
 	world.remove_player(pid)
 	world.add_player(pid, name, cls)
 	world.set_eternal(world.players[pid], Eternal.bonuses_of(ranks), true) # clean() keeps only real nodes and ranks

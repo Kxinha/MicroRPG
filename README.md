@@ -53,7 +53,7 @@ Open `project.godot` in Godot 4.7.2 stable or run `godot --path .` from the repo
 
 Soul Embers are also dropped by the boss of every floor ending in 9, with a 1% chance per hero. They are spent in **Eternal Talents** on the main menu, a permanent tree of 90 nodes in six branches (Wrath, Bulwark, Arcana, Spirit, Swiftness, Fortune) with tier gates, keystone choices, bridges between branches and a crown at the top. Mastering it costs about 1500 embers. The tree is stored in `user://eternal.json`, applies to every hero of the PC and can be reset for free. In co-op each player brings their own tree; the host applies it.
 
-For co-op, the host opens **Multiplayer > Host a game** and picks the mode. Other players choose **Multiplayer > Join by IP** and enter the host's address. Allow UDP port 7777 on the host and use the same game version on every machine.
+For co-op, every player can name their hero at the top of **Multiplayer**; the name shows over the hero for the whole party. The host opens **Host a game** and picks the mode. The same screen lists the host's addresses (LAN, Radmin VPN, ZeroTier) with a Copy button. Other players choose **Join by IP** and type or paste the address (Paste button or Ctrl+V, `IP` or `IP:port`). Multiplayer works on a local network only, at home or on a virtual LAN such as Radmin VPN or ZeroTier. The host needs UDP port 7777 open in its firewall, and every machine needs the same game version.
 
 ## Publishing changes
 

@@ -14,6 +14,8 @@ func _process(dt: float) -> bool:
 			var d := Vector2(net.world.players[pid]["x"] - net.world.players["1"]["x"], net.world.players[pid]["y"] - net.world.players["1"]["y"]).length()
 			var et: Dictionary = net.world.players[pid].get("et", {})
 			if float(et.get("hp", 0.0)) <= 0.0: print("HOST_FAIL the Eternal Talents of the client did not arrive %s" % str(et)); quit(1); return false
-			print("HOST_OK client is Mage, dist to host %.1f, its tree gives %s" % [d, str(et)]); quit(0)
+			var nm := str(net.world.players[pid]["name"])
+			if nm != "Ana Lúcia the " .strip_edges(): print("HOST_FAIL the name did not arrive clean: '%s'" % nm); quit(1); return false
+			print("HOST_OK client %s is Mage, dist to host %.1f, its tree gives %s" % [nm, d, str(et)]); quit(0)
 	if t > 8.0: print("HOST_TIMEOUT"); quit(1)
 	return false

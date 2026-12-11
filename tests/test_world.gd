@@ -59,6 +59,7 @@ func _init() -> void:
 	test_boss_strength()
 	test_modes()
 	test_eternal()
+	test_names()
 	test_mouse_aim()
 	test_fury()
 	test_passives()
@@ -1566,6 +1567,13 @@ func test_modes() -> void:
 	var hits := 0
 	for _k in 20000: if randf() < World.EMBER_CHANCE: hits += 1
 	_assert(hits > 120 and hits < 290, "1 in 100 is really rare (%d of 20000)" % hits)
+
+func test_names() -> void:
+	_assert(Net.clean_name("  Zé da Silva the Great  ", "Hero") == "Zé da Silva th", "Names keep accents and stop at 14")
+	_assert(Net.clean_name("\t\n  ", "Host") == "Host" and Net.clean_name("😀😀", "Hero") == "Hero", "Empty or emoji names fall back")
+	var w := World.new(); w.init_game(1); w.add_player("1", Net.clean_name("Aria", "Hero"), "Mage")
+	var v := World.new(); v.from_dict(JSON.parse_string(JSON.stringify(w.to_dict())))
+	_assert(v.players["1"]["name"] == "Aria", "The name reaches the clients")
 
 func test_eternal() -> void:
 	var E := load("res://eternal.gd")
