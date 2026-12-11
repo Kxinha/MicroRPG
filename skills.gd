@@ -12,15 +12,14 @@ func _init(main: Node2D) -> void:
 func open(me: Dictionary) -> void:
 	tab = 0 if int(me.get("tp", 0)) > 0 and m.world.ab_points(me) <= 0 else 1
 
-func key(k: int) -> bool: # false closes it
+func key(k: int, act := "") -> bool: # false closes it; act is the game action of the key
 	if k == KEY_ESCAPE: return false
-	if k in [KEY_TAB, KEY_LEFT, KEY_RIGHT, KEY_A, KEY_D]: tab = 1 - tab
+	if k in [KEY_TAB, KEY_LEFT, KEY_RIGHT]: tab = 1 - tab
 	elif tab == 0:
 		if k >= KEY_1 and k <= KEY_4: m.net.send_talent(k - KEY_1 + 1)
 	else:
-		if k >= KEY_1 and k <= KEY_5: m.net.send_inv("ability", k - KEY_1 + 1)
-		elif k == KEY_E: m.net.send_inv("ability", 0)
-		elif k == KEY_F: m.net.send_inv("ability", 6)
+		var i: int = m.Controls.SLOTS.find(act)
+		if i >= 0: m.net.send_inv("ability", i)
 	return true
 
 func draw(vs: Vector2, me: Dictionary) -> void:
@@ -35,7 +34,7 @@ func draw(vs: Vector2, me: Dictionary) -> void:
 		m._t(b.position + Vector2(0, 20), "%d point%s" % [n, "" if n == 1 else "s"], 12, m.UI_GOLD if n > 0 else m.UI_DIM, 166, 2)
 	if tab == 1: _abilities(r, me, ap)
 	else: _talents(r, me, tp)
-	m._t(Vector2(r.position.x, r.end.y - 12), ("Click or keys E, 1 to 5, F raise a rank" if tab == 1 else "Click or keys 1 to 4") + "   |   TAB changes page   |   T or ESC closes", 11, m.UI_DIM, W, 1)
+	m._t(Vector2(r.position.x, r.end.y - 12), ("Click or the ability keys raise a rank" if tab == 1 else "Click or keys 1 to 4") + "   |   TAB changes page   |   %s or ESC closes" % m.ctl.name("skills"), 11, m.UI_DIM, W, 1)
 
 func _abilities(r: Rect2, me: Dictionary, ap: int) -> void:
 	var w: World = m.world
@@ -49,8 +48,8 @@ func _abilities(r: Rect2, me: Dictionary, ap: int) -> void:
 		m._grad(ic, Color(0.2, 0.17, 0.2), Color(0.05, 0.05, 0.07))
 		m._sprite(m.hud.icon_of(cls, i), ic.get_center(), 40.0, false, Color.WHITE if known else Color(0.2, 0.2, 0.24))
 		m._box(ic, Color(0, 0, 0, 0), m.UI_GOLD if known else m.UI_LINE, 5, 2)
-		m._key(b.position + Vector2(58, 6), m.hud.KEYS[i], 22)
-		m._t(b.position + Vector2(86, 21), w.ab_name(me, i), 15, m.UI_TEXT if known else m.UI_DIM)
+		m._key(b.position + Vector2(58, 6), m.hud.key_of(i), maxf(22.0, 10.0 + m.hud.key_of(i).length() * 7.0))
+		m._t(b.position + Vector2(maxf(86.0, 74.0 + m.hud.key_of(i).length() * 7.0), 21), w.ab_name(me, i), 15, m.UI_TEXT if known else m.UI_DIM)
 		if not known: m._t(b.position + Vector2(0, 20), "learned at level %d" % Spells.LEVELS[i - 1], 12, m.UI_RED, b.size.x - 12, 2)
 		m._t(b.position + Vector2(58, 36), m.hud.text_of(cls, i), 11, m.UI_DIM, 392)
 		if not known: continue

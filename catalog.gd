@@ -246,4 +246,4 @@ func draw_card(vs: Vector2) -> void:
 	m._t(r.position + Vector2(0, 19), Items.RARITIES[t], 11, c, 318, 2)
 	m._t(r.position + Vector2(66, 38), m._item_line(it), 14, c, 256)
 	var pw := Items.power_text(Items.kind_of(it), t)
-	m._t(r.position + Vector2(66, 54), pw if pw != "" else (m._mods_text(it) if m._mods_text(it) != "" else "Press I to see your gear"), 11, m.UI_TEXT, 256)
+	m._t(r.position + Vector2(66, 54), pw if pw != "" else (m._mods_text(it) if m._mods_text(it) != "" else "Press %s to see your gear" % m.ctl.name("inventory")), 11, m.UI_TEXT, 256)

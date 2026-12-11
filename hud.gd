@@ -6,7 +6,6 @@ const Spells := preload("res://spells.gd")
 const Items := preload("res://items.gd")
 const SLOT := 52.0
 const STEP := 56.0
-const KEYS := ["E", "1", "2", "3", "4", "5", "F"]
 ## Buffs and ailments: [key of the hero, icon, name, what it does, good]
 const BUFFS := [
 	["rage_t", "sp_b_rage", "Rage", "You hit 30% harder", true],
@@ -107,6 +106,9 @@ func _slot(r: Rect2, icon: String, key: String, left: float, full: float, ok: bo
 	return hov
 
 ## Icon of an ability: 0 the class skill, 1 to 5 the spells, 6 the ultimate
+func key_of(i: int) -> String:
+	return m.ctl.name(m.Controls.SLOTS[i])
+
 func icon_of(cls: String, i: int) -> String:
 	if i == 0: return "sp_e_" + cls
 	return "sp_f_" + cls if i == 6 else str(Spells.of(cls)[i - 1][3])
@@ -200,7 +202,7 @@ func draw(vs: Vector2, me: Dictionary) -> void:
 				m._glow(r.get_center(), 48.0 + sin(w.time_s * 6.0) * 5.0, Color(1.0, 0.75, 0.2, 0.75))
 				m.draw_arc(r.get_center(), 38.0, w.time_s * 2.0, w.time_s * 2.0 + TAU * 0.75, 26, Color(1.0, 0.85, 0.4, 0.8), 2.0)
 			else: ok = false
-			var hov6 := _slot(r, icon_of(cls, i), KEYS[i], 0.0, 1.0, true, _cast.bind(i), accent if ur >= 1.0 else Color(0.34, 0.29, 0.22), "")
+			var hov6 := _slot(r, icon_of(cls, i), key_of(i), 0.0, 1.0, true, _cast.bind(i), accent if ur >= 1.0 else Color(0.34, 0.29, 0.22), "")
 			if ur < 1.0:
 				_pie(r.get_center(), SLOT * 0.5 - 2.0, 1.0 - ur)
 				m._to(Vector2(r.position.x, r.get_center().y + 6), "%d%%" % int(ur * 100.0), 14, m.UI_TEXT, SLOT, 1)
@@ -212,7 +214,7 @@ func draw(vs: Vector2, me: Dictionary) -> void:
 			if i == 0: left = float(me.get("skill_cd", 0.0))
 			elif me.get("sp_cd", null) is Array: left = float(Spells.cds(me)[i - 1])
 			note = str(ceili(cost)) if known else ""
-			if _slot(r, icon_of(cls, i), KEYS[i], left, full, ok, _cast.bind(i), accent, note, known): _ability_tip(me, i, r)
+			if _slot(r, icon_of(cls, i), key_of(i), left, full, ok, _cast.bind(i), accent, note, known): _ability_tip(me, i, r)
 			if not known:
 				m._to(Vector2(r.position.x, r.get_center().y + 2), "LEVEL", 9, m.UI_DIM, SLOT, 1)
 				m._to(Vector2(r.position.x, r.get_center().y + 16), str(Spells.LEVELS[i - 1]), 14, m.UI_DIM, SLOT, 1)
@@ -228,9 +230,9 @@ func draw(vs: Vector2, me: Dictionary) -> void:
 	# Dash and potion
 	var dx := x + STEP * 7.0 + 12.0
 	var dash_full := 1.4 * (1.0 - w.gpow(me, "Boots") / 100.0) * (1.0 - w.ev(me, "dash") / 100.0)
-	if _slot(Rect2(dx, y + 8, 42, 42), "sp_dash", "SHIFT", float(me.get("dash_cd", 0.0)), dash_full, true, func(): m.click_dash = true, Color(0.5, 0.85, 1.0)):
+	if _slot(Rect2(dx, y + 8, 42, 42), "sp_dash", m.ctl.name("dash"), float(me.get("dash_cd", 0.0)), dash_full, true, func(): m.click_dash = true, Color(0.5, 0.85, 1.0)):
 		tip(Vector2(dx + 21, y), "Dash", [["A quick step that nothing can hurt. It also crosses lava.", m.UI_TEXT]], Color(0.5, 0.85, 1.0))
-	if _slot(Rect2(dx + 46, y + 8, 42, 42), "sp_i_potion", "Q", 0.0, 1.0, int(me["pot"]) > 0, func(): m.click_pot = true, Color(0.95, 0.35, 0.4), "x%d" % int(me["pot"])):
+	if _slot(Rect2(dx + 46, y + 8, 42, 42), "sp_i_potion", m.ctl.name("potion"), 0.0, 1.0, int(me["pot"]) > 0, func(): m.click_pot = true, Color(0.95, 0.35, 0.4), "x%d" % int(me["pot"])):
 		tip(Vector2(dx + 67, y), "Potion", [["Heals 30% of your life and cures poison. You have %d." % int(me["pot"]), m.UI_TEXT]], m.UI_RED)
 	# Globes
 	var hr := float(me["hp"]) / maxf(1.0, float(me["max_hp"]))
@@ -256,7 +258,7 @@ func _ability_tip(me: Dictionary, i: int, r: Rect2) -> void:
 		if i == 6: lines.append(["Charges as you hit and kill", m.UI_DIM])
 		else: lines.append(["%d %s, every %.1f s" % [ceili(cost_of(me, i)), "fury" if w.uses_fury(me) else "mana", skill_wait(me, i)], m.UI_DIM])
 		lines.append(["Rank %d of 10   %s" % [up + 1, rank_text(up)], m.UI_GOLD])
-		if w.ab_can(me, i): lines.append(["Click + or press Ctrl+%s to raise it" % KEYS[i], m.UI_GREEN])
+		if w.ab_can(me, i): lines.append(["Click + or press Ctrl+%s to raise it" % key_of(i), m.UI_GREEN])
 	tip(Vector2(r.get_center().x, r.position.y - 28.0), w.ab_name(me, i), lines, m.CLS_COL.get(cls, m.UI_BLUE))
 
 # ---------- buffs ----------
@@ -282,7 +284,7 @@ func _buffs(vs: Vector2, me: Dictionary) -> void:
 # ---------- the small buttons on the right ----------
 func _side(vs: Vector2, me: Dictionary) -> void:
 	var tp: int = int(me.get("tp", 0)) + m.world.ab_points(me)
-	var l := [["sp_i_bag", "I", "Inventory", m.open_bag, str(me["inv"].size())], ["sp_i_book", "T", "Abilities and talents", m.open_skills, str(tp) if tp > 0 else ""], ["sp_i_map", "M", "Map", func(): m.map_open = true, ""], ["sp_i_anvil", "ESC", "Menu", m.open_pause, ""]]
+	var l := [["sp_i_bag", m.ctl.name("inventory"), "Inventory", m.open_bag, str(me["inv"].size())], ["sp_i_book", m.ctl.name("skills"), "Abilities and talents", m.open_skills, str(tp) if tp > 0 else ""], ["sp_i_map", m.ctl.name("map"), "Map", func(): m.map_open = true, ""], ["sp_i_anvil", "ESC", "Menu", m.open_pause, ""]]
 	for i in l.size():
 		var r := Rect2(vs.x - 42.0, vs.y - 170.0 + i * 41.0, 36, 36)
 		m._btns.append([r, l[i][3]])

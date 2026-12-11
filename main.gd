@@ -18,6 +18,8 @@ const Eternal := preload("res://eternal.gd")
 const Hud := preload("res://hud.gd")
 const Bag := preload("res://bag.gd")
 const Skills := preload("res://skills.gd")
+const Controls := preload("res://controls.gd")
+var ctl: Controls # every game key, Options > Controls
 var hud: Hud      # globes, action bar, buffs
 var bag: Bag      # inventory and forge
 var skills: Skills # abilities and talents (T)
@@ -72,8 +74,6 @@ var map_open := false
 var talent_open := false
 var victory_hidden := false # ESC on the victory card lets the hero walk the last floor
 var vsync_on := false
-const DOOR_KEYS := [KEY_R, KEY_E, KEY_C, KEY_X, KEY_Z, KEY_V]
-var door_key: int = KEY_R
 var shake_t := 0.0
 var particles: Array = [] # [{x,y,vx,vy,col,t,sz}]
 var _last_hp := -1
@@ -84,6 +84,7 @@ var _dash_was_down := false
 var _skill_was_down := false
 
 func _ready() -> void:
+	ctl = Controls.new(self) # before the settings are read
 	_gfx_setup()
 	cat = Catalog.new(self)
 	et = Eternal.new(self)
@@ -177,18 +178,18 @@ func _physics_process(dt: float) -> void:
 		if float(me.get("dash_t", 0.0)) > 0.0:
 			_spawn_burst(float(me["x"]), float(me["y"]), Color(0.5, 0.88, 1.0), 2)
 		_last_hp = hp_now
-	var dx := float(_kp(KEY_D) or _kp(KEY_RIGHT)) - float(_kp(KEY_A) or _kp(KEY_LEFT))
-	var dy := float(_kp(KEY_S) or _kp(KEY_DOWN)) - float(_kp(KEY_W) or _kp(KEY_UP))
-	var atk := _kp(KEY_SPACE) or _kp(KEY_J) or (Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not _over_ui())
-	var pot_down := _kp(KEY_U) or _kp(KEY_Q)
+	var dx := float(ctl.held("right")) - float(ctl.held("left"))
+	var dy := float(ctl.held("down")) - float(ctl.held("up"))
+	var atk := ctl.held("attack") or (Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not _over_ui())
+	var pot_down := ctl.held("potion")
 	var use_pot := (pot_down and not _pot_was_down) or click_pot
 	_pot_was_down = pot_down
-	var dash_down := _kp(KEY_SHIFT) or _kp(KEY_K)
+	var dash_down := ctl.held("dash")
 	var use_dash := (dash_down and not _dash_was_down) or click_dash
 	_dash_was_down = dash_down
-	var skill_down := _kp(KEY_E) or _kp(KEY_L) or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
-	# When E opens doors, E next to a door does not also cast the skill
-	if door_key == KEY_E and _kp(KEY_E) and world.players.has(net.my_pid) and world.door_near(world.players[net.my_pid]).x >= 0: skill_down = false
+	var skill_down := ctl.held("skill") or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
+	# A key that both opens doors and casts (a hand edited file) only opens the door next to one
+	if ctl.code("door") == ctl.code("skill") and ctl.held("skill") and world.players.has(net.my_pid) and world.door_near(world.players[net.my_pid]).x >= 0: skill_down = false
 	var use_skill := (skill_down and not _skill_was_down) or click_skill
 	click_pot = false; click_dash = false; click_skill = false
 	_skill_was_down = skill_down
@@ -205,7 +206,7 @@ var _mouse_t := 0.0       # seconds the mouse still rules after it last moved
 var _target := -1         # id of the enemy under the cursor
 func _mouse_aim(dt: float) -> Vector2:
 	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT): _mouse_t = 20.0
-	elif _kp(KEY_SPACE) or _kp(KEY_J): _mouse_t -= dt * 8.0 # attacking with the keyboard, the mouse is resting
+	elif ctl.held("attack"): _mouse_t -= dt * 8.0 # attacking with the keyboard, the mouse is resting
 	_mouse_t = maxf(0.0, _mouse_t - dt)
 	_target = -1
 	if _mouse_t <= 0.0 or not world.players.has(net.my_pid): return Vector2.ZERO
@@ -369,6 +370,10 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 				if i >= 0 and i < net.offers.size(): _continue_hero(i)
 		queue_redraw(); return
 
+	if screen == "CONTROLS":
+		if not ctl.key(ev.keycode): screen = "OPTIONS"
+		queue_redraw(); return
+
 	if screen == "OPTIONS":
 		match ev.keycode:
 			KEY_UP, KEY_W: opt_idx = posmod(opt_idx - 1, OPT_N)
@@ -419,20 +424,21 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 			KEY_M: _victory_act("menu"); return
 			KEY_Q: _victory_act("quit"); return
 			KEY_ESCAPE, KEY_ENTER, KEY_SPACE: _victory_act("stay"); return
-	if ev.keycode == KEY_T and not pause_open and not inv_open and not map_open:
+	var act := ctl.action_of(ev.keycode)
+	if act == "skills" and not pause_open and not inv_open and not map_open:
 		if talent_open: talent_open = false
 		else: open_skills()
 		queue_redraw(); return
 
 	if talent_open:
-		if not skills.key(ev.keycode): talent_open = false
+		if not skills.key(ev.keycode, act): talent_open = false
 		queue_redraw(); return
 
-	if ev.keycode == KEY_M and not pause_open and not inv_open:
+	if act == "map" and not pause_open and not inv_open:
 		map_open = not map_open
 		queue_redraw(); return
 
-	if ev.keycode == KEY_I and not pause_open:
+	if act == "inventory" and not pause_open:
 		if inv_open: inv_open = false
 		else: open_bag()
 		queue_redraw(); return
@@ -449,7 +455,7 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 		net.paused = pause_open and net.is_offline()
 		queue_redraw(); return
 
-	if ev.keycode == KEY_H:
+	if act == "help":
 		help_return = "PLAY"; screen = "HELP"; net.paused = net.is_offline()
 		queue_redraw(); return
 
@@ -472,27 +478,23 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 		elif ev.keycode == KEY_Q: _pause_act("quit")
 		queue_redraw(); return
 
-	if ev.keycode == door_key and world.players.has(net.my_pid) and world.door_near(world.players[net.my_pid]).x >= 0:
+	if act == "door" and world.players.has(net.my_pid) and world.door_near(world.players[net.my_pid]).x >= 0:
 		net.send_inv("door"); return
 	if ev.ctrl_pressed:
-		var ai: int = {KEY_E: 0, KEY_1: 1, KEY_2: 2, KEY_3: 3, KEY_4: 4, KEY_5: 5, KEY_F: 6}.get(ev.keycode, -1)
+		var ai: int = Controls.SLOTS.find(act)
 		if ai >= 0: net.send_inv("ability", ai); queue_redraw(); return
-	if ev.keycode == KEY_C: cat.open("PLAY"); queue_redraw(); return
-	if ev.keycode == KEY_F: net.send_inv("ult"); return
-	if ev.keycode == KEY_F5: net.send_callout("Follow me!"); return
-	if ev.keycode == KEY_F6: net.send_callout("Need Heal!"); return
-	if ev.keycode == KEY_F7: net.send_callout("Boss here!"); return
-
-	if not world.is_safe and ev.keycode in [KEY_1, KEY_2, KEY_3, KEY_4, KEY_5]:
-		net.send_inv("spell", ev.keycode - KEY_1); return
+	match act:
+		"catalog": cat.open("PLAY"); queue_redraw(); return
+		"ult": net.send_inv("ult"); return
+		"call1": net.send_callout("Follow me!"); return
+		"call2": net.send_callout("Need Heal!"); return
+		"call3": net.send_callout("Boss here!"); return
+	var si := ["spell1", "spell2", "spell3", "spell4", "spell5"].find(act)
+	if not world.is_safe and si >= 0:
+		net.send_inv("spell", si); return
 	if world.is_safe:
-		match ev.keycode:
-			KEY_1: net.send_buy(1)
-			KEY_2: net.send_buy(2)
-			KEY_3: net.send_buy(3)
-			KEY_4: net.send_buy(4)
-			KEY_5: net.send_buy(5)
-			KEY_6: net.send_buy(6)
+		if si >= 0: net.send_buy(si + 1)
+		elif ev.keycode == KEY_6: net.send_buy(6)
 	queue_redraw()
 
 const MENU_N := 8
@@ -571,9 +573,7 @@ func _option(i: int) -> void:
 	match i:
 		0: vsync_on = not vsync_on; _apply_vsync(); _save_settings()
 		1: _cycle_gfx()
-		2:
-			door_key = DOOR_KEYS[(DOOR_KEYS.find(door_key) + 1) % DOOR_KEYS.size()]
-			_save_settings()
+		2: ctl.sel = 0; ctl.waiting = false; ctl.note = ""; screen = "CONTROLS"
 		3: _set_volume("music")
 		4: _set_volume("sound")
 		5: screen = "MENU"
@@ -680,6 +680,7 @@ func _draw_frame() -> void:
 	if screen == "MULTI": _draw_multi(vs); return
 	if screen == "MODE": _draw_mode(vs); return
 	if screen == "OPTIONS": _draw_options(vs); return
+	if screen == "CONTROLS": ctl.draw(vs); return
 	if screen == "ETERNAL": et.draw(vs); return
 	if screen == "CLASS": _draw_class_select(vs, font); return
 	if screen == "HELP": _draw_help(vs, font); return
@@ -1080,7 +1081,7 @@ func _draw_frame() -> void:
 	if talent_open and world.players.has(net.my_pid): skills.draw(vs, world.players[net.my_pid])
 	if map_open: _draw_big_map(vs, font)
 	if inv_open and world.players.has(net.my_pid): bag.draw(vs)
-	if (_kp(KEY_TAB) or force_tab) and not (inv_open or talent_open or pause_open): _draw_tab_panel(vs, font)
+	if (ctl.held("info") or force_tab) and not (inv_open or talent_open or pause_open): _draw_tab_panel(vs, font)
 	if world.players.has(net.my_pid) and not world.players[net.my_pid]["alive"]:
 		if dead_rank == -1: dead_rank = net.submit_rank()
 		_draw_dead(vs, font)
@@ -1243,8 +1244,7 @@ func _gfx_setup() -> void:
 		gfx_mode = clampi(int(cf.get_value("video", "gfx", 0)), 0, 2)
 		zoom = clampf(float(cf.get_value("video", "zoom", 0.7)), 0.65, 1.0)
 		vsync_on = bool(cf.get_value("video", "vsync", false))
-		var dk := int(cf.get_value("input", "door", KEY_R))
-		if dk in DOOR_KEYS: door_key = dk
+		ctl.load_from(cf)
 		audio.music_vol = clampi(int(cf.get_value("audio", "music", 60)), 0, 100)
 		audio.sound_vol = clampi(int(cf.get_value("audio", "sound", 80)), 0, 100)
 		hero_name = Net.clean_name(str(cf.get_value("player", "name", "")), "")
@@ -1271,7 +1271,7 @@ func _apply_gfx() -> void:
 func _save_settings() -> void:
 	var cf := ConfigFile.new()
 	cf.set_value("video", "gfx", gfx_mode); cf.set_value("video", "vsync", vsync_on); cf.set_value("video", "zoom", zoom)
-	cf.set_value("input", "door", door_key)
+	ctl.save_to(cf)
 	cf.set_value("audio", "music", audio.music_vol); cf.set_value("audio", "sound", audio.sound_vol)
 	cf.set_value("player", "name", hero_name); cf.set_value("player", "id", player_id)
 	cf.save("user://settings.cfg")
@@ -1689,7 +1689,7 @@ func _hp_col(r: float) -> Color:
 # ---------- HUD ----------
 var force_tab := false
 func _overlay_open() -> bool:
-	return pause_open or inv_open or map_open or talent_open or _kp(KEY_TAB)
+	return pause_open or inv_open or map_open or talent_open or ctl.held("info")
 
 func _draw_hud(vs: Vector2) -> void:
 	if not world.players.has(net.my_pid): return
@@ -1703,7 +1703,7 @@ func _draw_hud(vs: Vector2) -> void:
 	if me["alive"]:
 		var dq := world.door_near(me)
 		if dq.x >= 0:
-			var txt := "%s  %s door" % [OS.get_keycode_string(door_key), "Open" if world._tile(dq.x, dq.y) == "+" else "Close"]
+			var txt := "%s  %s door" % [ctl.name("door"), "Open" if world._tile(dq.x, dq.y) == "+" else "Close"]
 			var bw := ThemeDB.fallback_font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 18.0
 			var bp := Vector2(vs.x * 0.5 - bw * 0.5, vs.y * 0.5 - 52)
 			_box(Rect2(bp, Vector2(bw, 20)), Color(0.04, 0.05, 0.08, 0.85), UI_GOLD, 8)
@@ -2074,7 +2074,7 @@ func _draw_options(vs: Vector2) -> void:
 	_menu_back(vs)
 	var r := Rect2(vs * 0.5 - Vector2(210, 200), Vector2(420, 400))
 	_panel(r, "OPTIONS")
-	var opts := [["VSync", "ON" if vsync_on else "OFF"], ["Graphics", _gfx_name()], ["Door key", OS.get_keycode_string(door_key)], ["Music", _vol_name(audio.music_vol)], ["Sounds", _vol_name(audio.sound_vol)], ["Back", ""]]
+	var opts := [["VSync", "ON" if vsync_on else "OFF"], ["Graphics", _gfx_name()], ["Controls", "change every key"], ["Music", _vol_name(audio.music_vol)], ["Sounds", _vol_name(audio.sound_vol)], ["Back", ""]]
 	for i in opts.size():
 		var cb := func(): opt_idx = i; _option(i)
 		_btn_text(Rect2(r.position.x + 30, r.position.y + 56 + i * 48 + (12 if i == 5 else 0), 360, 40), "ESC" if i == 5 else str(i + 1), opts[i][0], cb, i == opt_idx, UI_RED if i == 5 else UI_BLUE, opts[i][1])
@@ -2254,7 +2254,8 @@ func _draw_help(vs: Vector2, _font: Font) -> void:
 	_menu_back(vs)
 	var r := Rect2(vs * 0.5 - Vector2(330, 272), Vector2(660, 544))
 	_panel(r, "HELP")
-	var keys := [["WASD", "Move"], ["CLICK", "Attack where the mouse points"], ["E", "Class skill (or right click)"], ["1 to 5", "Spells, learned at levels 3, 6, 10, 16, 24"], ["F", "Ultimate, when full"], ["DOOR", "Open or close a door (R, set in menu)"], ["SHIFT", "Dash, also crosses lava"], ["WHEEL", "Zoom in or out"], ["Q", "Drink potion"], ["T", "Abilities and talents"], ["I", "Inventory and forge"], ["M", "Map"], ["C", "Item catalog"], ["TAB", "Stats and party"], ["F5-F7", "Call your party"], ["CTRL+KEY", "Raise that ability a rank"]]
+	var k := ctl.name
+	var keys := [[k.call("up") + k.call("left") + k.call("down") + k.call("right") if (k.call("up") + k.call("left") + k.call("down") + k.call("right")).length() == 4 else "MOVE", "Move"], ["CLICK", "Attack where the mouse points"], [k.call("skill"), "Class skill (or right click)"], [k.call("spell1") + " to " + k.call("spell5") if k.call("spell1") == "1" and k.call("spell5") == "5" else "SPELLS", "Spells, learned at levels 3, 6, 10, 16, 24"], [k.call("ult"), "Ultimate, when full"], [k.call("door"), "Open or close a door"], [k.call("dash"), "Dash, also crosses lava"], ["WHEEL", "Zoom in or out"], [k.call("potion"), "Drink potion"], [k.call("skills"), "Abilities and talents"], [k.call("inventory"), "Inventory and forge"], [k.call("map"), "Map"], [k.call("catalog"), "Item catalog"], [k.call("info"), "Stats and party"], ["OPTIONS", "Change every key in Options, Controls"], ["CTRL+KEY", "Raise that ability a rank"]]
 	for i in keys.size():
 		var p := r.position + Vector2(28 + (i % 2) * 310, 58 + int(i / 2) * 25)
 		_key(p, keys[i][0], 56)
