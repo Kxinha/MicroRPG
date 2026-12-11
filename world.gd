@@ -160,7 +160,7 @@ const HELL_FROM := 51 ## the first floor Hell may start on
 const HELL_CHANCE := 0.03 ## chance that a stretch of nine floors past floor 50 is Hell
 const HELL_POOL: Array[String] = ["F", "U", "Y", "D", "E", "Z"]
 
-# One unique boss per biome (every 5 floors), with its own minions and special attack
+# One unique boss per biome (floors x5 and x9), with its own minions and special attack
 const BOSS_KINDS := [
 	{"name": "Bone Tyrant",       "minion": "A", "special": "summon", "zone": "rain"},
 	{"name": "Goblin Warlord",    "minion": "G", "special": "charge", "zone": "line"},
@@ -284,7 +284,7 @@ func is_hell_end(fl: int) -> bool:
 	return is_hell(fl) and fl % 10 == 9
 
 func is_boss_floor(fl: int) -> bool:
-	return fl % 5 == 0 or is_hell_end(fl)
+	return fl % 10 in [5, 9] # x5 and x9, right before the sanctuary. Hell ends on x9
 
 func liquid() -> String:
 	var l := str(BIOMES[biome_idx()]["liquid"])

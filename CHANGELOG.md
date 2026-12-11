@@ -2,6 +2,9 @@
 
 Full releases include platform downloads. Subsequent code updates can ship through the in-game menu.
 
+## 4.9.2 (2026-12-11)
+- Every floor that ends in 5 or 9 now has a boss
+
 ## 4.9.1 (2026-12-11)
 - Hell is now a rare disaster. Only 3% of the stretches past floor 50 turn into Hell
 - Its demons hit almost twice as hard as a normal floor and live longer. Going alone takes real skill

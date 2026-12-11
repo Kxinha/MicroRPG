@@ -1,16 +1,14 @@
 {
-  "version": "4.9.1",
+  "version": "4.9.2",
   "min_build": 1,
   "date": "2026-12-11",
   "notes": [
-    "Hell is now a rare disaster. Only 3% of the stretches past floor 50 turn into Hell",
-    "Its demons hit almost twice as hard as a normal floor and live longer. Going alone takes real skill",
-    "Hell pays for it with three times the drops, far better gear, double gold and experience, and five of the best items from the Archdemon"
+    "Every floor that ends in 5 or 9 now has a boss"
   ],
   "pack": {
-    "file": "MicroRPG-4.9.1.zip",
-    "sha256": "18acf827a48e072abd57cde33a0a65a831e6e8165815bb23415b04c525a642bc",
-    "size": 2134491
+    "file": "MicroRPG-4.9.2.zip",
+    "sha256": "4c0bdaaf68cd41b35054966e82d25d06a0ecab2dab850270468667fd7ffa307f",
+    "size": 2134525
   },
   "release": {
     "version": "4.1.1",
