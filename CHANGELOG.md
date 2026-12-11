@@ -2,6 +2,11 @@
 
 Full releases include platform downloads. Subsequent code updates can ship through the in-game menu.
 
+## 4.9.4 (2026-12-11)
+- Trials grow with the floor. 5 waves on floors 30 to 50, 20 on floor 100, 30 on floor 200 and up to 50 in the deep
+- In long trials every wave is stronger than the last, and a champion leads every fifth wave. Beat it to heal a little
+- Longer trials pay more gold and more prizes, and the Reaper waits for them to end
+
 ## 4.9.3 (2026-12-11)
 - Bosses are real bosses now. They have ten times the life of a plain enemy of their floor and hit twice as hard, with a softer start on the first floors
 - The bosses of Hell have fourteen times the life, and the Archdemon more than twenty

@@ -1,17 +1,16 @@
 {
-  "version": "4.9.3",
+  "version": "4.9.4",
   "min_build": 1,
   "date": "2026-12-11",
   "notes": [
-    "Bosses are real bosses now. They have ten times the life of a plain enemy of their floor and hit twice as hard, with a softer start on the first floors",
-    "The bosses of Hell have fourteen times the life, and the Archdemon more than twenty",
-    "No other enemy has more than half the life of the boss of its floor",
-    "The Reaper waits longer on boss floors"
+    "Trials grow with the floor. 5 waves on floors 30 to 50, 20 on floor 100, 30 on floor 200 and up to 50 in the deep",
+    "In long trials every wave is stronger than the last, and a champion leads every fifth wave. Beat it to heal a little",
+    "Longer trials pay more gold and more prizes, and the Reaper waits for them to end"
   ],
   "pack": {
-    "file": "MicroRPG-4.9.3.zip",
-    "sha256": "abe22a10ca4719efcb1ca2be88c072f217dd97082c4b3b72a13e1ba1749a5233",
-    "size": 2134847
+    "file": "MicroRPG-4.9.4.zip",
+    "sha256": "18e544299239c2a935b53ac71cf074d8ee4cf9bd85f002f6717f61dd2b8433f1",
+    "size": 2135490
   },
   "release": {
     "version": "4.1.1",

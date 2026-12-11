@@ -89,7 +89,6 @@ const Items := preload("res://items.gd") # names, powers and rarity of all gear
 const Deep := preload("res://deep.gd") # the creatures of floor 61 and deeper
 const Spells := preload("res://spells.gd") # mana spells on keys 1, 2, 3
 const RARITIES := Items.RARITIES
-const TRIAL_WAVES := 3
 const TRIAL_CHARGE := 1.2 # seconds standing on the altar to start it
 const AFFIXES := ["Vampiric", "Swift", "Armored", "Berserk", "Arcane"]
 
@@ -245,7 +244,7 @@ var runes: Array = []
 var portals: Array = []
 var reaper: Dictionary = {} # {left, on, x, y, cd}
 const REAPER_FLOOR := 30
-var trial: Dictionary = {} # Trial Altar: {x,y,wave,chg}; wave 0 = waiting, 1..TRIAL_WAVES = fighting
+var trial: Dictionary = {} # Trial Altar: {x,y,wave,chg}; wave 0 = waiting, 1..trial_waves() = fighting, left = enemies of the wave
 
 func init_game(seed_val: int = 1337) -> void:
 	net_left = -1
@@ -942,6 +941,7 @@ func reaper_time() -> float:
 
 func _tick_reaper(dt: float) -> void:
 	if reaper.is_empty() or players.is_empty(): return
+	if trial_active() and not reaper["on"]: return # it waits for a trial to end
 	var before := float(reaper["left"])
 	reaper["left"] = before - dt
 	if before > 60.0 and reaper["left"] <= 60.0: log_line = "A cold wind blows... the Reaper is one minute away"
@@ -1980,39 +1980,78 @@ func _tick_trial(dt: float) -> void:
 		trial["chg"] = minf(TRIAL_CHARGE, float(trial["chg"]) + dt) if on_it else 0.0
 		if float(trial["chg"]) >= TRIAL_CHARGE: _trial_wave(1)
 		return
+	var left := 0
 	for e in enemies:
-		if e.get("trial", false): return
-	if int(trial["wave"]) < TRIAL_WAVES:
-		_trial_wave(int(trial["wave"]) + 1)
-	else:
-		_finish_trial()
+		if not e.get("trial", false): continue
+		left += 1
+		if float(e.get("hunt_t", 0.0)) <= 0.0: _trial_hunt(e) # nobody wanders off
+	trial["left"] = left
+	if left > 0: return
+	var n := int(trial["wave"])
+	if n >= trial_waves():
+		_finish_trial(); return
+	if n % 5 == 0: # a breath after each champion
+		for p in players.values():
+			if p["alive"]: _heal_hero(p, int(p["max_hp"] * 0.25))
+	_trial_wave(n + 1)
+
+# 3 waves at first, 5 on floors 30 to 50, 20 on floor 100, 30 on floor 200, then one more each 25 floors up to 50
+func trial_waves() -> int:
+	var fl := float(floor_num)
+	if fl < 30: return 3
+	if fl <= 50: return 5
+	if fl <= 100: return int(lerpf(5.0, 20.0, (fl - 50.0) / 50.0))
+	if fl <= 200: return int(lerpf(20.0, 30.0, (fl - 100.0) / 100.0))
+	return mini(50, 30 + int((fl - 200.0) / 25.0))
+
+func _trial_hunt(e: Dictionary) -> void:
+	var best := INF
+	for pid in players:
+		var p: Dictionary = players[pid]
+		var d := Vector2(p["x"] - e["x"], p["y"] - e["y"]).length_squared()
+		if p["alive"] and d < best:
+			best = d; e["hunt"] = pid; e["hunt_t"] = HUNT_T
 
 func _trial_wave(n: int) -> void:
 	trial["wave"] = n
+	var waves := trial_waves()
 	var pool := _enemy_pool()
-	var count := mini(6, n + 1 + int(floor_num / 15) + maxi(0, players.size() - 1))
+	var top := 6 if waves <= 5 else 8 + mini(4, int(floor_num / 100))
+	var count := n + 1 + int(floor_num / 15)
+	if waves > 3: count = int(lerpf(4.0 if waves <= 5 else 6.0, top, float(n) / waves)) # long trials grow little by little
+	count = mini(top, count + maxi(0, players.size() - 1))
+	var grow := float(n - 1) * 0.02 if waves > 3 else 0.0 # each wave is a bit stronger than the last
 	for i in count:
-		_spawn_minion(pool[rng.randi() % pool.size()], trial["x"], trial["y"])
+		var k: String = pool[rng.randi() % pool.size()]
+		if floor_num > 60 and biome_idx() != HELL and rng.randf() < Deep.share(floor_num): k = Deep.pick(floor_num, rng)
+		_spawn_minion(k, trial["x"], trial["y"])
 		var e: Dictionary = enemies[-1]
 		e["trial"] = true
-		if n == TRIAL_WAVES and i == 0:
+		_trial_hunt(e)
+		var life := 1.0 + grow
+		e["atk"] = int(round(e["atk"] * (1.0 + grow * 0.6)))
+		if i == 0 and (n == waves or (waves > 3 and n % 5 == 0)):
 			e["affix"] = str(AFFIXES[rng.randi() % AFFIXES.size()])
 			e["name"] = "Champion " + str(e["name"])
-			e["max_hp"] = int(e["max_hp"]) * 2; e["hp"] = e["max_hp"]
-	_spawn_float(trial["x"], trial["y"] - 0.6, "WAVE %d/%d" % [n, TRIAL_WAVES], "err")
-	log_line = "Trial wave %d of %d!" % [n, TRIAL_WAVES]
+			life *= 2.0 if waves == 3 else (6.0 if n == waves else 3.0)
+		e["max_hp"] = int(e["max_hp"] * life); e["hp"] = e["max_hp"]
+	trial["left"] = count
+	_spawn_float(trial["x"], trial["y"] - 0.6, "WAVE %d/%d" % [n, waves], "err")
+	log_line = "Trial wave %d of %d!" % [n, waves]
 
 func _finish_trial() -> void:
 	trial = {}
-	var gold := 20 + floor_num * 6
+	var waves := trial_waves()
+	var prizes := maxi(1, int(waves / 4)) # longer trials pay more
+	var gold := (20 + floor_num * 6) * waves / 3
 	for pid in players.keys():
 		var p: Dictionary = players[pid]
 		if not p["alive"]: continue
 		p["gold"] += gold
 		p["hp"] = mini(int(p["max_hp"]), int(p["hp"]) + int(p["max_hp"] * 0.4))
 		_spawn_float(p["x"], p["y"] - 0.6, "TRIAL WON +%dG!" % gold, "gold")
-		_roll_gear_drop(p, "prize")
-	log_line = "Trial complete! A prize for every living hero"
+		for _i in prizes: _roll_gear_drop(p, "prize")
+	log_line = "Trial complete! %s for every living hero" % ("A prize" if prizes == 1 else "%d prizes" % prizes)
 	_check_floor_clear_bonus()
 
 func _award_enemy_kill(p: Dictionary, e: Dictionary) -> void:
