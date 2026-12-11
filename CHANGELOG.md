@@ -2,6 +2,11 @@
 
 Full releases include platform downloads. Subsequent code updates can ship through the in-game menu.
 
+## 4.10.1 (2026-12-11)
+- Multiplayer lets you name your hero (up to 14 letters, accents too). The name shows over the hero for the whole party and is kept for the next runs
+- Join by IP has a Paste button and Ctrl+V, takes IP or IP:port and cleans pasted links
+- Multiplayer shows your own addresses (LAN, Radmin VPN, ZeroTier) with a Copy button for friends, and says clearly that it works on a local network only and needs UDP port 7777 open on the host
+
 ## 4.10.0 (2026-12-11)
 - New main menu with Singleplayer, Multiplayer (Host or Join by IP), Eternal Talents, Options and Quit. The pause and death screens can quit too, saving first
 - Three modes. Trial ends on floor 50 with a victory screen (rarely Hell opens on 51 to 59 and the run ends on 60), Hard ends on floor 100 with half of the deep turned into Hell, Endless never ends

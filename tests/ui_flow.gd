@@ -16,6 +16,13 @@ func _ok(c: bool, m: String) -> void:
 	print("[PASS] " if c else "[FAIL] ", m)
 	if not c: fails += 1
 
+func _type(ch: String) -> void:
+	var e := InputEventKey.new(); e.pressed = true; e.unicode = ch.unicode_at(0)
+	e.keycode = OS.find_keycode_from_string(ch.to_upper()) if ch != " " else KEY_SPACE
+	if ch == ".": e.keycode = KEY_PERIOD
+	if ch == ":": e.keycode = KEY_COLON
+	main._unhandled_key_input(e)
+
 func _process(_dt: float) -> bool:
 	frame += 1
 	if frame != 3: return false
@@ -35,7 +42,20 @@ func _process(_dt: float) -> bool:
 	_k(KEY_1); _k(KEY_3); _ok(main.screen == "PLAY" and main.world.mode == "TRIAL", "the save loads straight into its run")
 	main._pause_act("menu")
 	_k(KEY_2); _ok(main.screen == "MULTI", "2 opens Multiplayer")
+	_k(KEY_N); _ok(main.name_edit, "N edits the hero name")
+	main.hero_name = ""
+	for ch in " Zé da Silva 1234567": _type(ch)
+	_k(KEY_ENTER)
+	_ok(main.hero_name == "Zé da Silva 12" and not main.name_edit and main.net.my_name == "Zé da Silva 12", "the name is typed, 14 letters at most (%s)" % main.hero_name)
+	var cf := ConfigFile.new(); cf.load("user://settings.cfg")
+	_ok(cf.get_value("player", "name", "") == "Zé da Silva 12", "the name is kept in the settings")
+	_ok(main.clean_addr("  https://26.10.20.30:7777/ \n other") == "26.10.20.30:7777", "a pasted link becomes an address")
+	_ok(main.clean_addr("my ip is") == "my", "only the first word is taken")
 	_k(KEY_2); _ok(main.screen == "JOIN", "Join by IP")
+	main.join_ip = ""; _k(KEY_ENTER); _ok(main.screen == "JOIN" and main.join_error != "", "an empty address does not go on")
+	for ch in "192.168.0.9:7777": _type(ch)
+	_ok(main.join_ip == "192.168.0.9:7777", "the address takes a port (%s)" % main.join_ip)
+	_k(KEY_DELETE); _ok(main.join_ip == "", "Delete clears it")
 	_k(KEY_ESCAPE); _ok(main.screen == "MULTI", "ESC back to Multiplayer")
 	_k(KEY_1); _ok(main.screen == "MODE" and main.pending_mode == "HOST", "Host asks for the mode")
 	_k(KEY_ESCAPE); _ok(main.screen == "MULTI", "ESC back to Multiplayer")
