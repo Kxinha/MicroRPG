@@ -5,7 +5,7 @@ var net: Net; var t := 0.0; var dropped := false; var was_rec := false; var quie
 var port := int(OS.get_environment("SOAK_PORT")) if OS.get_environment("SOAK_PORT") != "" else 27778
 var length := float(OS.get_environment("SOAK_TIME")) if OS.get_environment("SOAK_TIME") != "" else 60.0
 var delay := float(OS.get_environment("SOAK_DELAY")) if OS.get_environment("SOAK_DELAY") != "" else 0.0 # a second copy joins later
-var cls := OS.get_environment("SOAK_CLASS") if OS.get_environment("SOAK_CLASS") != "" else "Warrior"
+var cls := OS.get_environment("SOAK_CLASS") if OS.get_environment("SOAK_CLASS") != "" else "Warrior" # "continue" takes the first saved hero
 func _process(dt: float) -> bool:
 	if net == null:
 		delay -= dt
@@ -13,7 +13,12 @@ func _process(dt: float) -> bool:
 		net = Net.new(); root.add_child(net); net.setup(World.new())
 		net.my_name = "Friend"
 		net.session_ended.connect(func(r): dropped = true; print("CLIENT t=%.1f SESSION ENDED: %s" % [t, r]))
-		net.join("127.0.0.1", port, cls)
+		if cls == "continue":
+			net.heroes_offered.connect(func():
+				print("CLIENT t=%.1f offered %s" % [t, str(net.offers.map(func(o): return "%s %s LV %d" % [o["name"], o["cls"], int(o["lv"])]))])
+				if net.offers.is_empty(): net.pick_new("Warrior")
+				else: net.pick(str(net.offers[0]["hid"])))
+		net.join("127.0.0.1", port, "" if cls == "continue" else cls)
 		return false
 	t += dt
 	if not dropped: net.send_input(sin(t), cos(t * 1.3), true, false, false, false, Vector2(1, 0))

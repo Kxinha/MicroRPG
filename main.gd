@@ -37,7 +37,7 @@ var join_error := ""       # why the last join failed or ended
 var _boot_ok := false      # Boot.started_ok() sent once the menu is on screen
 var _recheck_t := 0.0
 
-var screen := "MENU" # MENU | SLOTS | MODE | MULTI | OPTIONS | ETERNAL | CLASS | JOIN | PLAY | HELP | RANK | CATALOG
+var screen := "MENU" # MENU | SLOTS | MODE | MULTI | MPSLOTS | OPTIONS | ETERNAL | CLASS | JOIN | HEROES | PLAY | HELP | RANK | CATALOG
 var inv_sel := 0
 var rank_cache: Array = []
 var dead_rank := -1
@@ -54,6 +54,10 @@ var name_edit := false     # the name box has the keyboard
 var _copied_t := 0         # when an address was copied, for the "Copied" mark
 var _copied_ip := ""
 var join_ip := "127.0.0.1"
+var player_id := ""      # random id of this PC in settings.cfg: hosts know our saved heroes by it
+var mp_metas: Array = [] # the 3 multiplayer saves, read when the screen opens
+var mp_pick := 0         # multiplayer slot the new hosted game goes to
+var mp_error := ""
 var pause_open := false
 var inv_open := false
 var map_open := false
@@ -84,6 +88,7 @@ func _ready() -> void:
 	net.setup(world)
 	net.state_updated.connect(queue_redraw)
 	net.session_ended.connect(_on_session_ended)
+	net.heroes_offered.connect(_on_heroes_offered)
 	net.embers_won.connect(func(n: int, why: String, kind: String): et.add(n, why, kind); queue_redraw())
 	ai_bridge.start(world, net)
 	add_child(upd)
@@ -226,6 +231,10 @@ func _update_cursor() -> void:
 			_cursors.append(ImageTexture.create_from_image(im))
 	Input.set_custom_mouse_cursor(null if want == 0 else _cursors[want - 1], Input.CURSOR_ARROW, Vector2(16, 16) if want > 0 else Vector2.ZERO)
 
+# The window's X saves like Quit does: solo slot, or the hosted game with the friends' heroes
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and net.active: net.stop_session()
+
 func _exit_tree() -> void:
 	if not _cursors.is_empty(): Input.set_custom_mouse_cursor(null); _cursors.clear()
 
@@ -326,7 +335,26 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 			KEY_1: _pick_mode("TRIAL")
 			KEY_2: _pick_mode("HARD")
 			KEY_3: _pick_mode("ENDLESS")
-			KEY_ESCAPE: screen = "SLOTS" if pending_mode == "SOLO" else "MULTI"
+			KEY_ESCAPE: screen = "SLOTS" if pending_mode == "SOLO" else "MPSLOTS"
+		queue_redraw(); return
+
+	if screen == "MPSLOTS":
+		match ev.keycode:
+			KEY_ESCAPE: screen = "MULTI"
+			KEY_1, KEY_2, KEY_3:
+				var s: int = ev.keycode - KEY_1 + 1
+				if _kp(KEY_SHIFT): SaveMgr.delete_mp(s); _read_mp_metas()
+				else: _pick_mp_slot(s)
+		queue_redraw(); return
+
+	if screen == "HEROES":
+		match ev.keycode:
+			KEY_ESCAPE: _heroes_back()
+			KEY_N:
+				if net.offers_in: _heroes_new()
+			_:
+				var i: int = ev.keycode - KEY_1
+				if i >= 0 and i < net.offers.size(): _continue_hero(i)
 		queue_redraw(); return
 
 	if screen == "OPTIONS":
@@ -358,7 +386,10 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 
 	if screen == "CLASS":
 		match ev.keycode:
-			KEY_ESCAPE: screen = "JOIN" if pending_mode == "JOIN" else "MODE"
+			KEY_ESCAPE:
+				if pending_mode != "JOIN": screen = "MODE"
+				elif net.active and not net.offers.is_empty(): screen = "HEROES"
+				else: net.stop_session(); screen = "JOIN"
 			KEY_1: _start_with_class(CLASS_LIST[0])
 			KEY_2: _start_with_class(CLASS_LIST[1])
 			KEY_3: _start_with_class(CLASS_LIST[2])
@@ -493,13 +524,52 @@ func _multi(kind: String) -> void:
 	if name_edit: _end_name_edit()
 	pending_mode = kind
 	if kind == "HOST":
-		screen = "MODE"; return
+		mp_error = ""; _read_mp_metas(); screen = "MPSLOTS"; return
 	screen = "JOIN"; join_error = ""
 	if FileAccess.file_exists("user://last_ip.txt"):
 		join_ip = FileAccess.get_file_as_string("user://last_ip.txt").strip_edges()
 
 func _pick_mode(m: String) -> void:
 	run_mode = m; screen = "CLASS"
+
+func _read_mp_metas() -> void:
+	mp_metas = []
+	for s in range(1, SaveMgr.MAX_SLOTS + 1): mp_metas.append(SaveMgr.get_mp_meta(s))
+
+# A saved multiplayer game opens at once with its friends' heroes; an empty or cleared one asks for the mode
+func _pick_mp_slot(slot: int) -> void:
+	mp_pick = slot; mp_error = ""
+	var meta: Dictionary = mp_metas[slot - 1] if slot <= mp_metas.size() else {}
+	if meta.is_empty() or meta.get("won", false):
+		screen = "MODE"; return
+	net.my_ranks = et.ranks.duplicate()
+	var err := net.host_saved(slot)
+	if err != OK:
+		mp_error = _host_error(err); return
+	if world.players.has(net.my_pid): selected_class = str(world.players[net.my_pid]["cls"])
+	_enter_play("Host :%d | Slot %d | AI :7778" % [Net.DEFAULT_PORT, slot])
+
+func _host_error(err: Error) -> String:
+	if err == ERR_FILE_NOT_FOUND: return "That save could not be read."
+	return "Could not open UDP port %d. Another game may be hosting on this PC already." % Net.DEFAULT_PORT
+
+func _enter_play(msg: String) -> void:
+	screen = "PLAY"; pause_open = false; inv_open = false; map_open = false; talent_open = false
+	_last_hp = -1; _last_lv = -1; shake_t = 0.0; victory_hidden = false
+	status_msg = msg
+
+# The host told which heroes of ours it keeps: none means a new hero, else the list to pick from
+func _on_heroes_offered() -> void:
+	pause_open = false; inv_open = false; map_open = false; talent_open = false
+	pending_mode = "JOIN"
+	screen = "CLASS" if net.offers.is_empty() else "HEROES"
+	queue_redraw()
+
+func _continue_hero(i: int) -> void:
+	var o: Dictionary = net.offers[i]
+	net.pick(str(o["hid"]))
+	selected_class = str(o["cls"])
+	_enter_play("Client -> %s (%s LV %d)" % [join_ip, o["cls"], int(o["lv"])])
 
 func _option(i: int) -> void:
 	match i:
@@ -540,21 +610,17 @@ func _start_with_class(cls: String) -> void:
 	inv_open = false; map_open = false; talent_open = false; _last_hp = -1; _last_lv = -1; shake_t = 0.0
 	victory_hidden = false
 	net.my_ranks = et.ranks.duplicate() # the host adds our Eternal Talents to the hero
-	if pending_mode == "JOIN":
-		var ip := join_ip if join_ip != "" else "127.0.0.1"
-		var f := FileAccess.open("user://last_ip.txt", FileAccess.WRITE)
-		if f: f.store_string(ip); f.close()
-		var port := Net.DEFAULT_PORT
-		if ip.count(":") == 1 and ip.get_slice(":", 1).is_valid_int(): # "26.1.2.3:7777"
-			port = clampi(int(ip.get_slice(":", 1)), 1, 65535); ip = ip.get_slice(":", 0)
-		if net.join(ip, port, cls) == OK:
-			screen = "PLAY"; pause_open = false; status_msg = "Client -> %s:%d (%s)" % [ip, port, cls]
-		else:
-			screen = "JOIN"; join_error = "Could not connect to %s" % ip
+	if pending_mode == "JOIN": # already connected: the host makes the new hero
+		if not net.active: screen = "JOIN"; return
+		net.pick_new(cls)
+		_enter_play("Client -> %s (%s)" % [join_ip, cls])
 		return
 	if pending_mode == "HOST":
-		if net.host(Net.DEFAULT_PORT, randi() % 99999, cls, run_mode) == OK:
-			screen = "PLAY"; pause_open = false; status_msg = "Host :7777 | AI :7778"
+		var err := net.host(Net.DEFAULT_PORT, randi() % 99999, cls, run_mode, mp_pick)
+		if err == OK:
+			screen = "PLAY"; pause_open = false; status_msg = "Host :%d | Slot %d | AI :7778" % [Net.DEFAULT_PORT, mp_pick]
+		else:
+			mp_error = _host_error(err); _read_mp_metas(); screen = "MPSLOTS"
 	else:
 		net.start_solo(randi() % 99999, cls, selected_slot, run_mode)
 		screen = "PLAY"; pause_open = false; status_msg = "Slot %d (%s)" % [selected_slot, cls]
@@ -566,6 +632,11 @@ func _draw_net_note(vs: Vector2) -> void:
 		_box(r, Color(0.10, 0.04, 0.05, 0.92), UI_RED, 8, 2)
 		_t(Vector2(r.position.x, r.position.y + 24), "LOST THE HOST, RECONNECTING  (try %d)" % net.rejoin_tries, 15, UI_RED, r.size.x, 1)
 		_t(Vector2(r.position.x, r.position.y + 46), "Your hero waits on the host. Gives up in %d s, ESC to leave" % ceili(net.rejoin_left), 12, UI_DIM, r.size.x, 1)
+	elif not net.is_host and not world.players.has(net.my_pid):
+		var rj := Rect2(vs.x * 0.5 - 150, 96, 300, 34)
+		_box(rj, Color(0.04, 0.08, 0.06, 0.92), UI_GREEN, 8, 2)
+		_t(Vector2(rj.position.x, rj.position.y + 22), "Joining the party" + ".".repeat(1 + int(Time.get_ticks_msec() / 400) % 3), 14, UI_GREEN, rj.size.x, 1)
+		queue_redraw()
 	elif not net.is_host and net.quiet_s() > 1.5:
 		_box(r, Color(0.10, 0.08, 0.03, 0.92), UI_GOLD, 8, 2)
 		_t(Vector2(r.position.x, r.position.y + 24), "WAITING FOR THE HOST  %d s" % int(net.quiet_s()), 15, UI_GOLD, r.size.x, 1)
@@ -619,6 +690,8 @@ func _draw_frame() -> void:
 	if screen == "RANK": _draw_rank(vs, font); return
 	if screen == "CATALOG": cat.draw(vs); return
 	if screen == "JOIN": _draw_join(vs, font); return
+	if screen == "MPSLOTS": _draw_mp_slots(vs); return
+	if screen == "HEROES": _draw_heroes(vs); return
 
 	var off := _cam_offset()
 	var px_me := 0.0; var py_me := 0.0; var vis_rad := 5.0
@@ -1174,7 +1247,12 @@ func _gfx_setup() -> void:
 		audio.music_vol = clampi(int(cf.get_value("audio", "music", 60)), 0, 100)
 		audio.sound_vol = clampi(int(cf.get_value("audio", "sound", 80)), 0, 100)
 		hero_name = Net.clean_name(str(cf.get_value("player", "name", "")), "")
+		player_id = str(cf.get_value("player", "id", "")).substr(0, 32)
 	net.my_name = hero_name
+	if player_id == "":
+		player_id = "%08x%08x" % [randi(), randi()]
+		_save_settings()
+	net.my_id = player_id
 	_apply_gfx()
 
 func _apply_gfx() -> void:
@@ -1184,6 +1262,8 @@ func _apply_gfx() -> void:
 	if not hi: particles.clear()
 	# Low paints 800x560 and lets the screen enlarge it: the weakest GPUs fill far fewer pixels
 	get_window().content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS if hi else Window.CONTENT_SCALE_MODE_VIEWPORT
+	# Any screen shape is filled: 16:9 or 21:9 shows more of the dungeon to the sides instead of black bars
+	get_window().content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
 	_ground_key = []
 	queue_redraw()
 
@@ -1192,7 +1272,7 @@ func _save_settings() -> void:
 	cf.set_value("video", "gfx", gfx_mode); cf.set_value("video", "vsync", vsync_on); cf.set_value("video", "zoom", zoom)
 	cf.set_value("input", "door", door_key)
 	cf.set_value("audio", "music", audio.music_vol); cf.set_value("audio", "sound", audio.sound_vol)
-	cf.set_value("player", "name", hero_name)
+	cf.set_value("player", "name", hero_name); cf.set_value("player", "id", player_id)
 	cf.save("user://settings.cfg")
 
 func _cycle_gfx() -> void:
@@ -1932,10 +2012,22 @@ static func clean_addr(text: String) -> String:
 		if ch.is_valid_int() or ch in [".", "-", ":"] or ch.is_valid_identifier(): out += ch
 	return out.substr(0, 40)
 
+# Connects first: the host then lists the heroes it saved for us (HEROES) or we pick a class for a new one
 func _join_go() -> void:
 	join_ip = join_ip.strip_edges()
 	if join_ip == "": join_error = "Type or paste the host's address first"; return
-	screen = "CLASS"
+	var f := FileAccess.open("user://last_ip.txt", FileAccess.WRITE)
+	if f: f.store_string(join_ip); f.close()
+	var ip := join_ip
+	var port := Net.DEFAULT_PORT
+	if ip.count(":") == 1 and ip.get_slice(":", 1).is_valid_int(): # "26.1.2.3:7777"
+		port = clampi(int(ip.get_slice(":", 1)), 1, 65535); ip = ip.get_slice(":", 0)
+	if name_edit: _end_name_edit()
+	net.my_ranks = et.ranks.duplicate() # the host adds our Eternal Talents to the hero
+	net.my_id = player_id
+	if net.join(ip, port, "") != OK:
+		join_error = "Could not connect to %s" % ip; return
+	join_error = ""; pending_mode = "JOIN"; screen = "HEROES"
 
 const MODE_INFO := {
 	"TRIAL": ["Floors 1 to 50", "Reach floor 50 and the run is won. Rarely (3%) Hell opens past 50 and you must cross floors 51 to 59 to finish.", "Clear it: 1 Soul Ember", ""],
@@ -2043,6 +2135,79 @@ func _draw_slots(vs: Vector2, _font: Font) -> void:
 			_t(b.position + Vector2(0, 28), "%s G" % _short(int(meta["gold"])), 14, UI_GOLD, 404, 2)
 	_t(Vector2(r.position.x, r.end.y - 18), "An empty slot asks for the mode   |   Shift + 1, 2, 3 deletes   |   ESC back", 12, UI_DIM, 460, 1)
 
+# Host: 3 multiplayer saves, each keeps the world, the host's hero and every friend's hero
+func _draw_mp_slots(vs: Vector2) -> void:
+	_menu_back(vs)
+	if mp_metas.size() < SaveMgr.MAX_SLOTS: _read_mp_metas()
+	var r := Rect2(vs * 0.5 - Vector2(290, 206), Vector2(580, 412))
+	_panel(r, "HOST A GAME", UI_GREEN)
+	_t(Vector2(r.position.x, r.position.y + 32), "multiplayer saves", 12, UI_DIM, r.size.x - 24, 2)
+	for s in range(1, SaveMgr.MAX_SLOTS + 1):
+		var meta: Dictionary = mp_metas[s - 1]
+		var b := Rect2(r.position.x + 20, r.position.y + 52 + (s - 1) * 100, 540, 92)
+		_btn(b, _pick_mp_slot.bind(s), false, UI_GREEN)
+		_key(b.position + Vector2(12, 37), str(s))
+		var x := b.position.x + 58
+		if meta.is_empty():
+			_t(Vector2(x, b.position.y + 40), "New game with friends", 16, UI_DIM)
+			_t(Vector2(x, b.position.y + 62), "Pick the mode. Every friend who joins is saved here too", 12, UI_DIM)
+			continue
+		var cls := str(meta.get("cls", "Warrior"))
+		_t(Vector2(x, b.position.y + 26), "%s   %s LV %d" % [meta.get("name", "Host"), cls, int(meta.get("lv", 1))], 16, CLS_COL.get(cls, UI_TEXT))
+		_t(b.position + Vector2(0, 26), "%s G" % _short(int(meta.get("gold", 0))), 14, UI_GOLD, b.size.x - 16, 2)
+		var mname: String = World.MODES.get(meta.get("mode", "ENDLESS"), World.MODES["ENDLESS"])["name"]
+		if meta.get("won", false):
+			_t(Vector2(x, b.position.y + 48), "%s CLEARED, floor %d   (pick it for a new game)" % [mname, int(meta.get("floor", 1))], 13, UI_GOLD)
+		else:
+			var goal := int(meta.get("goal", 0))
+			_t(Vector2(x, b.position.y + 48), "%s, floor %d%s, %s" % [mname, int(meta.get("floor", 1)), (" of %d" % goal) if goal > 0 else "", meta.get("biome", "")], 13, UI_TEXT)
+		var fr: Array = meta.get("friends", []) if meta.get("friends", []) is Array else []
+		if fr.is_empty():
+			_t(Vector2(x, b.position.y + 72), "No friends saved yet", 12, UI_DIM)
+			continue
+		var names := PackedStringArray()
+		for f in fr.slice(0, 3): names.append("%s %s %d" % [f[0], f[1], int(f[2])])
+		var more := (",  +%d more" % (fr.size() - 3)) if fr.size() > 3 else ""
+		_t(Vector2(x, b.position.y + 72), "Friends   " + ",  ".join(names) + more, 12, UI_GREEN)
+	if mp_error != "": _t(Vector2(r.position.x, r.end.y - 40), mp_error, 13, UI_RED, r.size.x, 1)
+	_t(Vector2(r.position.x, r.end.y - 16), "A saved game opens with its friends' heroes   |   Shift + 1, 2, 3 deletes   |   ESC back", 12, UI_DIM, r.size.x, 1)
+
+# Guest: the heroes this host kept for us, or a new one
+func _draw_heroes(vs: Vector2) -> void:
+	_menu_back(vs)
+	var n := net.offers.size() if net.offers_in else 0
+	var h := 206.0 + n * 58.0 if net.offers_in else 200.0
+	var r := Rect2(vs * 0.5 - Vector2(280, h * 0.5), Vector2(560, h))
+	_panel(r, "JOIN A GAME", UI_GREEN)
+	var x := r.position.x + 24; var w := r.size.x - 48; var y := r.position.y
+	if not net.offers_in:
+		var dots := ".".repeat(1 + int(Time.get_ticks_msec() / 400) % 3)
+		_t(Vector2(x, y + 84), "Connecting to %s%s" % [join_ip, dots], 16, UI_TEXT, w, 1)
+		_t(Vector2(x, y + 110), "Then you continue a hero this host saved, or make a new one", 12, UI_DIM, w, 1)
+		_btn_text(Rect2(x, r.end.y - 56, w, 36), "ESC", "Cancel", _heroes_back, false, UI_RED)
+		queue_redraw(); return
+	_t(Vector2(x, y + 64), "This host saved %d hero%s of yours. Continue or start from zero." % [n, "" if n == 1 else "es"], 13, UI_TEXT, w)
+	for i in n:
+		var o: Dictionary = net.offers[i]
+		var cls := str(o.get("cls", "Warrior"))
+		var col: Color = CLS_COL.get(cls, UI_TEXT)
+		var b := Rect2(x, y + 76 + i * 58, w, 52)
+		_btn(b, _continue_hero.bind(i), false, col)
+		_key(b.position + Vector2(10, 17), str(i + 1))
+		_draw_doll(cls, world._default_gear(cls), b.position + Vector2(66, 26), 34.0)
+		_t(b.position + Vector2(94, 23), "%s   %s LV %d" % [o.get("name", "?"), cls, int(o.get("lv", 1))], 16, col)
+		_t(b.position + Vector2(94, 42), "Best floor %d" % int(o.get("fl", 1)), 12, UI_DIM)
+		_t(b.position + Vector2(0, 23), "%s G" % _short(int(o.get("gold", 0))), 14, UI_GOLD, w - 14, 2)
+		_t(b.position + Vector2(0, 42), "Continue", 12, UI_GREEN, w - 14, 2)
+	_btn_text(Rect2(x, y + 84 + n * 58, w, 42), "N", "New hero", _heroes_new, false, UI_BLUE, "from zero, the saved ones stay")
+	_btn_text(Rect2(x, r.end.y - 52, w, 36), "ESC", "Leave", _heroes_back, false, UI_RED)
+
+func _heroes_new() -> void:
+	pending_mode = "JOIN"; screen = "CLASS"
+
+func _heroes_back() -> void:
+	net.stop_session(); screen = "JOIN"
+
 func _draw_class_select(vs: Vector2, _font: Font) -> void:
 	_menu_back(vs)
 	var r := Rect2(vs * 0.5 - Vector2(386, 276), Vector2(772, 552))
@@ -2090,7 +2255,7 @@ func _draw_help(vs: Vector2, _font: Font) -> void:
 		_key(p, keys[i][0], 56)
 		_t(p + Vector2(68, 14), keys[i][1], 13)
 	var y := r.position.y + 270
-	for l in [["Trial ends at floor 50, Hard at 100, Endless never. Cleared runs pay Soul Embers.", Color(1.0, 0.72, 0.3)], ["Kill enough enemies to open the stairs. The deeper the floor, the bigger the map.", UI_TEXT], ["Floors get larger forever. Cracked walls hide vaults, hit them.", UI_TEXT], ["A boss waits on floors that end in 5 or 9. Every 10 there is a sanctuary with a shop.", UI_GREEN], ["Below floor 25, wake the runes and slay their wardens to open the stairs.", UI_BLUE], ["Violet altars start a trial: the deeper, the more waves and prizes.", UI_VIOLET], ["A fallen ally rises if you stand next to them for 2.5 seconds.", UI_GREEN], ["Below floor 30 the Reaper comes for the slow. Below 40, portals link far rooms.", UI_VIOLET], ["In the deep, potions and life steal fade. Bring a tank and a healer.", UI_RED], ["Deep bosses: tanks block the CRUSH beam, healers cure DOOM, all share the gold circle.", UI_RED], ["Gear is rare. From Legendary up it has a power, see the item catalog.", UI_GOLD], ["Solo games save by themselves on every new floor. Credits are in AUDIO_CREDITS.md.", UI_DIM]]:
+	for l in [["Trial ends at floor 50, Hard at 100, Endless never. Cleared runs pay Soul Embers.", Color(1.0, 0.72, 0.3)], ["Kill enough enemies to open the stairs. The deeper the floor, the bigger the map.", UI_TEXT], ["Floors get larger forever. Cracked walls hide vaults, hit them.", UI_TEXT], ["A boss waits on floors that end in 5 or 9. Every 10 there is a sanctuary with a shop.", UI_GREEN], ["Below floor 25, wake the runes and slay their wardens to open the stairs.", UI_BLUE], ["Violet altars start a trial: the deeper, the more waves and prizes.", UI_VIOLET], ["A fallen ally rises if you stand next to them for 2.5 seconds.", UI_GREEN], ["Below floor 30 the Reaper comes for the slow. Below 40, portals link far rooms.", UI_VIOLET], ["In the deep, potions and life steal fade. Bring a tank and a healer.", UI_RED], ["Deep bosses: tanks block the CRUSH beam, healers cure DOOM, all share the gold circle.", UI_RED], ["Gear is rare. From Legendary up it has a power, see the item catalog.", UI_GOLD], ["Solo and hosted games (friends' heroes too) save on every new floor. Credits: AUDIO_CREDITS.md", UI_DIM]]:
 		_t(Vector2(r.position.x + 28, y), l[0], 13, l[1]); y += 21
 	_t(Vector2(r.position.x, r.end.y - 16), "ESC, H or Enter to go back", 12, UI_DIM, 660, 1)
 
@@ -2106,6 +2271,8 @@ func _pause_act(a: String) -> void:
 			if net.is_offline():
 				SaveMgr.save_slot(net.active_slot, world, net.my_pid)
 				status_msg = "Saved Slot %d!" % net.active_slot
+			elif net.is_host and net.mp_slot > 0 and net.save_mp():
+				status_msg = "Saved Slot %d!" % net.mp_slot
 		"restart":
 			if net.is_offline():
 				pause_open = false
@@ -2119,11 +2286,14 @@ func _pause_act(a: String) -> void:
 
 func _draw_pause(vs: Vector2, _font: Font) -> void:
 	var opts := [["ESC", "Resume", "resume", ""], ["H", "Help", "help", ""], ["C", "Item catalog", "catalog", "%d of %d" % [cat.found.size(), cat.total()]], ["V", "VSync", "vsync", "ON" if vsync_on else "OFF"], ["G", "Graphics", "gfx", _gfx_name()], ["N", "Music", "music", _vol_name(audio.music_vol)], ["B", "Sounds", "sound", _vol_name(audio.sound_vol)]]
+	var mp_save := net.is_host and not net.is_offline() and net.mp_slot > 0
 	if net.is_offline():
 		opts.append(["S", "Save", "save", status_msg if status_msg.begins_with("Saved") else "slot %d" % net.active_slot])
 		opts.append(["R", "New run", "restart", "same class"])
-	opts.append(["M", "Main menu", "menu", ""])
-	opts.append(["Q", "Quit game", "quit", "saves first" if net.is_offline() else ""])
+	elif mp_save:
+		opts.append(["S", "Save", "save", status_msg if status_msg.begins_with("Saved") else "you and the friends"])
+	opts.append(["M", "Main menu", "menu", "saves first" if mp_save else ""])
+	opts.append(["Q", "Quit game", "quit", "saves first" if net.is_offline() or mp_save else ""])
 	var step := minf(46.0, (vs.y - 90.0) / opts.size())
 	var h := 64.0 + opts.size() * step
 	var r := Rect2(vs * 0.5 - Vector2(170, h * 0.5), Vector2(340, h))
@@ -2299,7 +2469,7 @@ func _draw_join(vs: Vector2, _font: Font) -> void:
 	else: _t(b.position + Vector2(12, 26), join_ip + ("_" if int(Time.get_ticks_msec() / 500) % 2 == 0 else ""), 17)
 	_btn_text(Rect2(x + w - 108, y + 100, 108, 40), "^V", "Paste", _paste_ip, false, UI_GOLD)
 	_t(Vector2(x, y + 158), "IP or IP:port.  Ctrl+V pastes, Delete clears", 11, UI_DIM)
-	_btn_text(Rect2(x, y + 170, w, 42), "ENT", "Choose class and join", _join_go, false, UI_GREEN)
+	_btn_text(Rect2(x, y + 170, w, 42), "ENT", "Join", _join_go, false, UI_GREEN, "continue your hero or make one")
 	if join_error != "": draw_multiline_string(ThemeDB.fallback_font, Vector2(x, y + 234), join_error, HORIZONTAL_ALIGNMENT_LEFT, w, 13, 2, UI_RED)
 	var ib := Rect2(x, y + 266, w, 78)
 	_box(ib, Color(0.12, 0.08, 0.03, 0.85), UI_GOLD, 6)

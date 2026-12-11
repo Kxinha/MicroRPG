@@ -43,7 +43,7 @@ Open `project.godot` in Godot 4.7.2 stable or run `godot --path .` from the repo
 
 ## Modes and Eternal Talents
 
-**Singleplayer** and **Multiplayer > Host** ask for a mode before the class.
+**Singleplayer** and **Multiplayer > Host** ask for a mode before the class. The window fills any screen shape (4:3, 16:9, 21:9): a wider screen shows more of the dungeon instead of black bars.
 
 | Mode | Goal | Hell (demon floors) | Reward |
 | --- | --- | --- | --- |
@@ -53,7 +53,7 @@ Open `project.godot` in Godot 4.7.2 stable or run `godot --path .` from the repo
 
 Soul Embers are also dropped by the boss of every floor ending in 9, with a 1% chance per hero. They are spent in **Eternal Talents** on the main menu, a permanent tree of 90 nodes in six branches (Wrath, Bulwark, Arcana, Spirit, Swiftness, Fortune) with tier gates, keystone choices, bridges between branches and a crown at the top. Mastering it costs about 1500 embers. The tree is stored in `user://eternal.json`, applies to every hero of the PC and can be reset for free. In co-op each player brings their own tree; the host applies it.
 
-For co-op, every player can name their hero at the top of **Multiplayer**; the name shows over the hero for the whole party. The host opens **Host a game** and picks the mode. The same screen lists the host's addresses (LAN, Radmin VPN, ZeroTier) with a Copy button. Other players choose **Join by IP** and type or paste the address (Paste button or Ctrl+V, `IP` or `IP:port`). Multiplayer works on a local network only, at home or on a virtual LAN such as Radmin VPN or ZeroTier. The host needs UDP port 7777 open in its firewall, and every machine needs the same game version. A shaky link does not end the game: the party waits up to about 15 s for a quiet VPN, and a guest that loses the host reconnects by itself for a minute and gets the same hero back (joining again with the same name later in the session works too).
+For co-op, every player can name their hero at the top of **Multiplayer**; the name shows over the hero for the whole party. The host opens **Host a game**, which has three multiplayer saves: an empty one asks for the mode, a saved one opens at once with its floor, the host's hero and the hero of every friend who played in it (shown on the save card). Hosted games save on every new floor, from Save in the menu and when the host leaves. The same screen lists the host's addresses (LAN, Radmin VPN, ZeroTier) with a Copy button. Other players choose **Join by IP** and type or paste the address (Paste button or Ctrl+V, `IP` or `IP:port`). After connecting, a friend the host already knows sees the heroes it saved for them (class, level, best floor, gold) and can **Continue** one or make a **New hero** from zero; the old ones stay saved. The host knows a friend by a random player id kept in that PC's `settings.cfg`, or by the hero name when the friend plays from another PC. Multiplayer works on a local network only, at home or on a virtual LAN such as Radmin VPN or ZeroTier. The host needs UDP port 7777 open in its firewall, and every machine needs the same game version. A shaky link does not end the game: the party waits up to about 15 s for a quiet VPN, and a guest that loses the host reconnects by itself for a minute and gets the same hero back without asking.
 
 ## Publishing changes
 

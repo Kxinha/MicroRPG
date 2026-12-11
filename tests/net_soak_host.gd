@@ -10,9 +10,9 @@ var quit_at := float(OS.get_environment("SOAK_HOST_QUIT")) if OS.get_environment
 func _process(dt: float) -> bool:
 	if net == null:
 		net = Net.new(); root.add_child(net); net.setup(World.new())
-		net.host(port, 89560, "Cleric", "TRIAL")
+		net.host(port, 89560, "Cleric", "TRIAL", 1) # slot 1 in the throwaway folder: saves on every floor
 		net.world.floor_num = 16; net.world.gen_floor()
-		net.multiplayer.peer_disconnected.connect(func(id): print("HOST t=%.1f guest %d DROPPED, heroes kept for rejoin %d" % [t, id, net.away.size()]))
+		net.multiplayer.peer_disconnected.connect(func(id): print("HOST t=%.1f guest %d DROPPED, heroes kept for rejoin %d" % [t, id, net.roster.size()]))
 		net.multiplayer.peer_connected.connect(func(id): print("HOST t=%.1f guest %d joined" % [t, id]))
 		return false
 	t += dt
