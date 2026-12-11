@@ -2,6 +2,11 @@
 
 Full releases include platform downloads. Subsequent code updates can ship through the in-game menu.
 
+## 4.9.1 (2026-12-11)
+- Hell is now a rare disaster. Only 3% of the stretches past floor 50 turn into Hell
+- Its demons hit almost twice as hard as a normal floor and live longer. Going alone takes real skill
+- Hell pays for it with three times the drops, far better gear, double gold and experience, and five of the best items from the Archdemon
+
 ## 4.9.0 (2026-12-11)
 - The deep is alive. 16 new kinds of enemies, each with its own trick, keep appearing from floor 61 to floor 1501
 - Four elder bosses take turns on floors 195, 295, 395 and on

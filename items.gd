@@ -182,7 +182,7 @@ static func power_text(kind: String, tier: int) -> String:
 # Chance of each rarity once something drops there. They add up to 1.
 static func odds(source: String, fl: int, cursed := false, hell := false) -> Array[float]:
 	var s: Dictionary = SOURCES[source]
-	var luck := float(s["luck"]) * (1.0 + 0.5 * minf(fl, 100.0) / 100.0) * (1.25 if cursed else 1.0) * (1.6 if hell else 1.0)
+	var luck := float(s["luck"]) * (1.0 + 0.5 * minf(fl, 100.0) / 100.0) * (1.25 if cursed else 1.0) * (HELL_LUCK if hell else 1.0)
 	var out: Array[float] = []
 	var total := 0.0
 	for i in RARITIES.size():
@@ -192,8 +192,10 @@ static func odds(source: String, fl: int, cursed := false, hell := false) -> Arr
 	for i in out.size(): out[i] /= total
 	return out
 
-static func drop_chance(source: String, cursed := false) -> float:
-	return minf(1.0, float(SOURCES[source]["chance"]) * (2.0 if cursed else 1.0))
+const HELL_LUCK := 2.6 ## Hell is rare and brutal, so its gear is the best there is
+const HELL_DROPS := 3.0
+static func drop_chance(source: String, cursed := false, hell := false) -> float:
+	return minf(1.0, float(SOURCES[source]["chance"]) * (2.0 if cursed else 1.0) * (HELL_DROPS if hell else 1.0))
 
 # What fights or openings it takes to see this rarity there, 0 when it cannot happen
 static func one_in(source: String, fl: int, tier: int) -> float:

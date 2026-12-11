@@ -1,17 +1,16 @@
 {
-  "version": "4.9.0",
+  "version": "4.9.1",
   "min_build": 1,
   "date": "2026-12-11",
   "notes": [
-    "The deep is alive. 16 new kinds of enemies, each with its own trick, keep appearing from floor 61 to floor 1501",
-    "Four elder bosses take turns on floors 195, 295, 395 and on",
-    "Dread, Mythic and Eternal veterans from floor 101 on, tougher and with more loot",
-    "Slimes, goblins, archers and orcs no longer roam past floor 150"
+    "Hell is now a rare disaster. Only 3% of the stretches past floor 50 turn into Hell",
+    "Its demons hit almost twice as hard as a normal floor and live longer. Going alone takes real skill",
+    "Hell pays for it with three times the drops, far better gear, double gold and experience, and five of the best items from the Archdemon"
   ],
   "pack": {
-    "file": "MicroRPG-4.9.0.zip",
-    "sha256": "8ff2728cfd69b93547433d42cb692013f95d22e77b3478a432570a771dda8db6",
-    "size": 2134313
+    "file": "MicroRPG-4.9.1.zip",
+    "sha256": "18acf827a48e072abd57cde33a0a65a831e6e8165815bb23415b04c525a642bc",
+    "size": 2134491
   },
   "release": {
     "version": "4.1.1",

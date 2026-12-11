@@ -1320,7 +1320,7 @@ func test_hell() -> void:
 		_assert_quiet(not w.is_hell(50) and not w.is_hell(41) and not w.is_hell(60), "no Hell before 51 or in sanctuaries")
 		if w.is_hell(71): n += 1
 		for fl in range(71, 80): _assert_quiet(w.is_hell(fl) == w.is_hell(71), "Hell takes the nine floors")
-	_assert(n > 60 and n < 140, "About one in four stretches is Hell (%d of 400)" % n)
+	_assert(n > 3 and n < 26, "Hell is rare, about 3 in 100 stretches (%d of 400)" % n)
 	while not w.is_hell(71): w.map_seed += 1
 	w.floor_num = 72; w.gen_floor()
 	_assert(w.biome_idx() == World.HELL and not w.dark, "Floor 72 is the " + w.biome_name())

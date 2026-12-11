@@ -2040,7 +2040,7 @@ func _draw_floor_banner(vs: Vector2, font: Font) -> void:
 		tcol = Color(1.0, 0.85, 0.4, a)
 	if world.is_hell(world.floor_num): # the bad luck of the deep
 		var last := world.is_hell_end(world.floor_num)
-		sub = "The Archdemon Malgoroth waits for you" if last else ("You fell into Hell. Harder demons, double loot" if world.floor_num % 10 == 1 else "Harder demons, double loot")
+		sub = "The Archdemon Malgoroth waits for you" if last else ("You fell into Hell. Brutal demons, the best loot there is" if world.floor_num % 10 == 1 else "Brutal demons, the best loot there is")
 		tcol = Color(1.0, 0.28, 0.12, a)
 	if world.mutator != "" and not world.is_hell_end(world.floor_num):
 		sub = "%s: %s" % [world.mutator.to_upper(), World.MUTATORS[world.mutator]]
