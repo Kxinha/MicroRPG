@@ -123,8 +123,18 @@ for i in range(1, 5): put("d_mold%d" % i, "misc/mold_glowing_%d" % i); put("d_mo
 put("d_bone", "item/food/bone")
 # Hell (4.7.0)
 put("F0", M + "animals/hell_hound"); put("U0", M + "demons/tormentor"); put("Y0", M + "demons/executioner"); put("Y1", M + "demons/hell_sentinel")
+# The deep (4.9.0): kinds of deep.gd and the elder bosses, kept after everything older
+DEEP = {"a": ["eyes/great_orb_of_eyes", "eyes/eye_of_devastation"], "c": ["undead/rotting_hulk", "undead/bog_body"], "d": ["undead/flayed_ghost", "undead/silent_spectre"],
+    "e": ["nonliving/air_elemental", "nonliving/electric_golem"], "f": ["deep_elf_high_priest", "orc_high_priest"], "g": ["yaktaur_captain", "centaur_warrior"],
+    "h": ["demons/rakshasa"], "i": ["dragons/hydra_5", "unique/lernaean_hydra"], "j": ["juggernaut", "nonliving/iron_golem"],
+    "l": ["dragons/shadow_dragon", "dragons/dragon", "golden_dragon"], "m": ["death_knight", "undead/revenant"], "n": ["holy/ophan", "angel"],
+    "o": ["demons/cigotuvis_monster", "aberration/unseen_horror"], "p": ["sphinx"], "q": ["demons/chaos_spawn_5", "demons/neqoxec"], "r": ["unique/mnoleg", "unique/lom_lobon"]}
+def deep():
+    for k, l in DEEP.items(): seq(k, M, l)
+    for i, f in enumerate(["unique/jormungandr", "eyes/shining_eye", "titan", "demons/sun_demon"]): put("B%d" % (12 + i), M + f)
 put("B10", M + "unique/cerebov"); put("B11", M + "demons/fiend")
 put("m_wolf", M + "animals/wolf"); put("m_golem", M + "nonliving/guardian_golem"); put("m_demon", M + "demons/hellion")
+deep()
 
 def find(p):
     d, stem = os.path.split(os.path.join(SRC, p))

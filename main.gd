@@ -25,6 +25,7 @@ static func _smooth(tex: Texture2D) -> CanvasTexture:
 	return ct
 const Actors := preload("res://actors.gd")
 const Spells := preload("res://spells.gd")
+const Deep := preload("res://deep.gd")
 const BODY_CELL := {"armor": "armor_", "Leather": "leather_", "Robe": "robe_"}
 const HEAD_CELL := {"Helm": "helm_", "Hood": "hood_", "Hat": "hat_"}
 var _var_n := {} # monster letter -> how many looks it has
@@ -643,6 +644,10 @@ func _draw() -> void:
 		var c := off + Vector2(e["x"] * TILE, e["y"] * TILE)
 		var is_b: bool = (e["k"] == "B")
 		var sz := (72.0 if int(e.get("bk", 0)) == World.ARCHDEMON else 46.0) if is_b else (30.0 if e["k"] in ["O", "T", "X", "D", "N", "Y"] else (22.0 if e.get("minion", false) and e["k"] == "S" else 26.0))
+		if Deep.DEFS.has(e["k"]): sz = float(Deep.DEFS[e["k"]]["px"]) * (0.75 if e.get("minion", false) else 1.0)
+		elif int(e.get("bk", 0)) >= Deep.FIRST_ELDER: sz = 64.0
+		var rk := int(e.get("rk", 0))
+		if rk > 0: sz *= 1.0 + 0.08 * rk
 		# Simple animation: idle bob, hit squash, chase wobble (all math, no textures)
 		var ph := float(e["id"]) * 1.7
 		var bob := sin(world.time_s * (7.0 if e.get("state", "") == "CHASE" else 3.0) + ph) * (2.0 if e.get("state", "") == "CHASE" else 1.0)
@@ -673,6 +678,7 @@ func _draw() -> void:
 			mod = Color(3, 2, 2)
 			draw_arc(c, 1.8 * TILE, 0.0, TAU, 28, Color(1.0, 0.3, 0.1, 0.7), 2.0)
 		if int(e.get("bk", -1)) == World.ARCHDEMON: _glow(c, sz * (1.15 + sin(world.time_s * 4.0) * 0.08), Color(1.0, 0.4, 0.05, 0.6))
+		if rk > 0: _glow(c, sz * 1.05, Deep.RANK_COL[rk - 1])
 		if str(e.get("affix", "")) != "": _glow(c, sz * 0.95, Color(1.0, 0.8, 0.2, 0.55))
 		var eyes := false
 		if dark_now:

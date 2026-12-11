@@ -54,6 +54,7 @@ func _init() -> void:
 	test_speed_limit()
 	test_hell()
 	test_minions()
+	test_deep()
 	test_mouse_aim()
 	test_fury()
 	test_passives()
@@ -1411,3 +1412,54 @@ func test_passives() -> void:
 		if cls == "Cleric": _assert(int(p["hp"]) > 50, "Grace heals")
 		if cls == "Summoner":
 			p["mp"] = 0.0; w._award_enemy_kill(p, e); _assert(float(p["mp"]) > 0.0, "Soul Eater gives mana back")
+
+func test_deep() -> void:
+	var De := load("res://deep.gd")
+	var w := World.new(); w.init_game(6); w.add_player("1", "S", "Warrior")
+	var kinds := {}; var ranks := {}; var n60 := 0
+	for fl in [55, 61, 151, 301, 601, 1001, 1501, 1999]:
+		while w.is_hell(fl): w.map_seed += 1
+		w.floor_num = fl; w.gen_floor()
+		for e in w.enemies:
+			if De.DEFS.has(e["k"]):
+				if fl < 61: n60 += 1
+				_assert_quiet(int(De.DEFS[e["k"]]["from"]) <= fl, "%s waits for its floor" % e["name"])
+				kinds[e["k"]] = true
+			ranks[int(e.get("rk", 0))] = true
+	_assert(n60 == 0 and kinds.size() == De.DEFS.size() and ranks.size() == 4, "Every deep kind and rank shows up (%d of %d)" % [kinds.size(), De.DEFS.size()])
+	var acts := load("res://actors.gd")
+	for k in De.DEFS: _assert_quiet(acts.CELL.has(k + "0"), "%s has a sprite" % k)
+	var p: Dictionary = w.players["1"]
+	for k in De.DEFS: # each one fights next to a hero and something happens
+		w.floor_num = 1505; _walled(w); w.enemies.clear(); w.zones.clear(); w.projectiles.clear(); w.floats.clear()
+		p["x"] = 3.5; p["y"] = 2.5; p["slow_t"] = 0.0; p["max_hp"] = 9000000; p["hp"] = 9000000
+		_foe(w, k, 6.0, 2.5); var e: Dictionary = w.enemies[0]
+		e["max_hp"] = 100000; e["hp"] = 50000; e["ai"] = De.DEFS[k]["ai"]; e["spd"] = 0.5
+		_foe(w, "O", 7.0, 2.5); w.enemies[1]["max_hp"] = 99999; w.enemies[1]["hp"] = 5; w.enemies[1]["spd"] = 0.0
+		var seen := false
+		for _k in 200:
+			p["hp"] = p["max_hp"]; p["invuln"] = 0.0; w.tick(0.05)
+			if not w.zones.is_empty() or not w.projectiles.is_empty(): seen = true
+			for fx in w.floats:
+				if str(fx["txt"]) == "BLOOD HEAL": seen = true
+		if k == "m":
+			e["hp"] = 1; e["burn_t"] = 2.0; e["burn_tick"] = 0.89
+			for _k in 3: w.tick(0.05)
+			seen = e.get("risen", false) and int(e["hp"]) > 1
+		_assert_quiet(seen, "%s does its trick" % De.DEFS[k]["name"])
+		_assert_quiet(w.zones.size() <= De.ZONES_MAX + 8, "the floor stays readable")
+	while w.is_hell(195) or w.is_hell(295): w.map_seed += 1
+	var els := {}
+	for fl in [195, 295, 395, 495]:
+		while w.is_hell(fl): w.map_seed += 1
+		w.floor_num = fl; w.gen_floor()
+		for e in w.enemies:
+			if e["k"] == "B": els[e["name"]] = true
+		for _k in 100: p["hp"] = p["max_hp"]; w.tick(0.05)
+	_assert(els.size() == 4, "Four elder bosses (%s)" % [els.keys()])
+	for bk in range(De.FIRST_ELDER, World.BOSS_KINDS.size()):
+		w.zones.clear(); w.projectiles.clear()
+		De.boss_special(w, {"x": p["x"], "y": p["y"], "atk": 50}, World.BOSS_KINDS[bk], Vector2(1, 0))
+		_assert_quiet(w.zones.size() + w.projectiles.size() > 0, "elder %d has a special" % bk)
+	var v := World.new(); v.from_dict(JSON.parse_string(JSON.stringify(w.to_dict())))
+	_assert(v.enemies.size() == w.enemies.size(), "Deep floors survive saves")
