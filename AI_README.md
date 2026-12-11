@@ -3,7 +3,7 @@
 ## v4.0 additions
 - Weapons: 8 types in `World.WEAPONS` (Sword, Axe, Spear, Dagger, Hammer, Bow, Staff, Crossbow) with own cooldown, reach, area, damage; class pools in `CLASS_WEAPONS`; `weapon_type(p)`.
 - Loot: Rare+ items roll bonus mods (`crit`, `ls`, `gold`, `xp`, `spd`, `thorns`, summed by `gear_mod`); Mythic/Ancient get unique names; old gear goes to the bag on auto-equip; bag `BAG_SIZE` 20; `sell_inv_item`, `sell_junk`, `sort_inv`, `sell_value`, `item_score`.
-- Bosses on floors x5 and x9 (`is_boss_floor`): one unique boss per biome (`BOSS_KINDS`, ten biomes of ten floors, `BIOMES`), enrage at 50% HP with minions, specials (summon, charge, nova, shock, spiral, blink), Ancient version every 25 floors, boss loot and relic shared with the party, boss HP bar.
+- Bosses on floors x5 and x9 (`is_boss_floor`): one unique boss per biome (`BOSS_KINDS`, ten biomes of ten floors, `BIOMES`), enrage at 50% HP with minions, specials (summon, charge, nova, shock, spiral, blink), Ancient version every 25 floors, life and attack measured against a plain enemy of the floor (`boss_life`, `boss_might`), nothing else on the floor above half the boss's life, boss loot and relic shared with the party, boss HP bar.
 - Treasure Goblin (`Q`, ai `flee`): rare, runs away, escapes 12 s after being seen, drops gold x8 and 2 rare+ items.
 - Maps: bigger boss arena, extra loop corridors, pillar rooms, pools `=` (lava, acid, tar, frost or void by biome, dash crosses safely), dark floors with braziers `b` (lit `B`), enemy HP scaling `1.035^floor`.
 - `ranking.gd` (`Ranking`): local top 10 in `user://ranking.json`, score = asc*100 + floor, submitted on floor change, death and leaving.

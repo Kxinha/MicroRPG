@@ -937,7 +937,8 @@ func _wake_mimic(it: Dictionary) -> void:
 	log_line = "The chest has teeth!"
 
 func reaper_time() -> float:
-	return 240.0 + w * h / 30.0 + runes.size() * 40.0
+	var lord := (120.0 if is_hell(floor_num) else 60.0) if is_boss_floor(floor_num) else 0.0 # bosses take long
+	return 240.0 + w * h / 30.0 + runes.size() * 40.0 + lord
 
 func _tick_reaper(dt: float) -> void:
 	if reaper.is_empty() or players.is_empty(): return
@@ -1010,6 +1011,15 @@ func deep_atk(base: float, per_floor: float, growth: float) -> float:
 	var v := (base + fl * per_floor) * (1.0 + fl * growth)
 	# Past 100 it outgrows any armor: veterans must lean on the team
 	return v if floor_num <= 100 else v * pow(float(floor_num) / 100.0, 1.55)
+
+# Life of a boss, in plain enemies of its floor: 4 at the start, 10 from floor 40 on, 14 in Hell
+func boss_life() -> float:
+	return lerpf(4.0, 10.0, clampf((floor_num - 5) / 35.0, 0.0, 1.0)) * (1.4 if biome_idx() == HELL else 1.0)
+
+# Attack of a boss against a plain enemy: up to double. Very deep in Hell less, or one hit would be death
+func boss_might() -> float:
+	var v := lerpf(1.3, 2.0, clampf((floor_num - 5) / 35.0, 0.0, 1.0))
+	return minf(v, lerpf(2.0, 1.5, clampf((floor_num - 100) / 200.0, 0.0, 1.0))) if biome_idx() == HELL else v
 
 # Bigger teams meet tougher enemies (solo is not affected)
 func party_hp() -> float:
@@ -1086,7 +1096,7 @@ func _spawn_enemy(ep: Vector2i, boss: bool) -> void:
 	var grow := 1.0 + 0.65 * clampf(float(fl - 1) / 24.0, 0.0, 1.0) # heroes outgrow the first floors
 	var is_elite := (not boss) and floor_num >= 4 and rng.randf() < (minf(0.45, (floor_num - 3) * 0.009) if floor_num <= 100 else minf(0.75, 0.45 + (floor_num - 100) * 0.0005))
 	var affix: String = str(AFFIXES[rng.randi() % AFFIXES.size()]) if is_elite else ""
-	var hp := int(round((float(d["hp"]) + fl * (6 if boss else 2.5)) * scale * grow * (1.8 if is_elite else 1.0) * party_hp()))
+	var hp := int(round((float(d["hp"]) + fl * 2.5) * scale * grow * (1.8 if is_elite else 1.0) * party_hp()))
 	var atk := int(round(deep_atk(float(d["atk"]), 1.1, 0.025) * (1.35 if is_elite else 1.0) * party_atk()))
 	var spd := float(d["spd"]) * (1.25 if affix == "Swift" else 1.0) * (1.25 if mutator == "Frenzy" else 1.0)
 	if mutator == "Swarm" and not boss: hp = maxi(1, int(hp * 0.65))
@@ -1099,19 +1109,24 @@ func _spawn_enemy(ep: Vector2i, boss: bool) -> void:
 	if rk > 0: # a veteran of the deep
 		var rd: Array = Deep.RANKS[rk - 1]
 		hp = int(hp * float(rd[2])); atk = int(round(atk * float(rd[3]))); ename = str(rd[1]) + " " + ename
+	# Bosses are measured against a plain enemy of their floor, and nothing else has more than half their life
+	var boss_hp := (9.0 + fl * 2.5) * scale * grow * party_hp() * (1.5 if mutator == "Ironhide" else 1.0) * (HELL_HP if biome_idx() == HELL else 1.0) * boss_life()
+	if not boss: hp = mini(hp, int(boss_hp * 0.5))
 	var bk := -1
 	if boss:
+		hp = int(boss_hp)
+		atk = int(round(atk * boss_might()))
 		bk = biome_idx()
 		if is_hell_end(fl):
 			bk = ARCHDEMON
-			hp = int(hp * 2.2); atk = int(round(atk * 1.25))
+			hp = int(hp * 1.7); atk = int(round(atk * 1.15))
 		elif Deep.is_elder_floor(fl) and biome_idx() != HELL:
 			bk = Deep.elder(fl)
-			hp = int(hp * 1.8); atk = int(round(atk * 1.15))
+			hp = int(hp * 1.5); atk = int(round(atk * 1.1))
 		ename = str(BOSS_KINDS[bk]["name"])
 		if floor_num % 25 == 0:
 			ename = "Ancient " + ename
-			hp = int(hp * 1.5); atk = int(round(atk * 1.2))
+			hp = int(hp * 1.25); atk = int(round(atk * 1.1))
 	enemies.append({
 		"id": _next_eid, "k": k, "name": ename, "ai": d["ai"], "affix": affix,
 		"x": ep.x + 0.5, "y": ep.y + 0.5, "hx": ep.x + 0.5, "hy": ep.y + 0.5,
