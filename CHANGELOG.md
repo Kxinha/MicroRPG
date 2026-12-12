@@ -2,6 +2,16 @@
 
 Full releases include platform downloads. Subsequent code updates can ship through the in-game menu.
 
+## 5.2.0 (2026-12-12)
+- Gems and sockets. Ten gems in five qualities, each one more common in its own biome. Pieces come with sockets: open more, fuse three gems into a better one, take them out again (G in the inventory)
+- Loot falls on the ground and every hero sees only their own drops. A pet fetches your loot over walls, and gems and Legendary pieces left behind reach you when the floor ends
+- Rare floor events: Gold Rain, Blood Moon, Horde and the Ghost Merchant
+- Party pings on the map (G or middle mouse) with arrows when they are off screen
+- 33 achievements that pay Soul Embers, like the Archdemon alone or a Hell with no potions
+- Characters for multiplayer: your player name is asked once, then up to six characters to pick, make and name, with Always use this one. Singleplayer stays as it was
+- Daily Challenge: the same 30 floors for every player each UTC day, cruel on purpose (foes 2.6x life and 2.4x attack, a mutator on every floor, weaker potions). Needs 25 Embers in Eternal Talents, only the first try of the day is ranked, clearing it pays 2 Embers
+- Ranking with This PC, Online deepest and Today's Daily. Only scores go online, the game itself stays on LAN
+
 ## 5.1.0 (2026-12-11)
 - Every key can be changed in Options, Controls. Movement, attack, class skill, dash, potion, ultimate, the five spells, door, inventory, abilities, map, catalog, stats, help and the party shouts
 - Picking a key that another action uses swaps the two, Default keys brings the original layout back, and the choice is kept for the next runs

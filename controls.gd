@@ -7,7 +7,7 @@ const ACTIONS := [
 	["ult", "Ultimate", KEY_F], ["spell1", "Spell 1", KEY_1], ["spell2", "Spell 2", KEY_2], ["spell3", "Spell 3", KEY_3],
 	["spell4", "Spell 4", KEY_4], ["spell5", "Spell 5", KEY_5], ["door", "Open door", KEY_R], ["inventory", "Inventory", KEY_I],
 	["skills", "Abilities", KEY_T], ["map", "Map", KEY_M], ["catalog", "Item catalog", KEY_C], ["info", "Stats (hold)", KEY_TAB],
-	["help", "Help", KEY_H], ["call1", "Shout Follow me", KEY_F5], ["call2", "Shout Need Heal", KEY_F6], ["call3", "Shout Boss here", KEY_F7],
+	["help", "Help", KEY_H], ["call1", "Shout Follow me", KEY_F5], ["call2", "Shout Need Heal", KEY_F6], ["call3", "Shout Boss here", KEY_F7], ["ping", "Ping the map (or middle mouse)", KEY_G],
 ]
 ## The ability slots of the action bar: class skill, spells 1 to 5, ultimate
 const SLOTS := ["skill", "spell1", "spell2", "spell3", "spell4", "spell5", "ult"]
@@ -110,9 +110,9 @@ func _pick(i: int) -> void:
 
 func draw(vs: Vector2) -> void:
 	m._menu_back(vs)
-	var r := Rect2(vs * 0.5 - Vector2(330, 270), Vector2(660, 540))
+	var r := Rect2(vs * 0.5 - Vector2(330, 290), Vector2(660, 580))
 	m._panel(r, "CONTROLS")
-	var half := 12
+	var half := int((ACTIONS.size() + 1) / 2)
 	for i in ACTIONS.size():
 		var b := Rect2(r.position.x + 18 + int(i / half) * 316.0, r.position.y + 48 + (i % half) * 32.0, 308, 29)
 		var on: bool = i == sel and waiting

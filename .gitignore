@@ -2,6 +2,8 @@
 .godot/
 build/
 dist/
+server/.wrangler/
+server/wrangler.toml
 *.tmp
 *.part
 # editor/OS junk

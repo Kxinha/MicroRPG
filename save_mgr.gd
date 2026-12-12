@@ -2,25 +2,29 @@ class_name SaveMgr
 extends RefCounted
 
 const MAX_SLOTS := 3
+const DAILY_SLOT := 0
 
 static func slot_path(slot: int, base_dir: String = "user://") -> String:
+	if slot == DAILY_SLOT: return base_dir + "save_daily.json"
 	return "%ssave_slot_%d.json" % [base_dir, clampi(slot, 1, MAX_SLOTS)]
 
 static func save_slot(slot: int, world: World, my_pid: String = "1", base_dir: String = "user://") -> bool:
 	var data := world.to_dict()
-	var meta := {"slot": slot, "floor": world.floor_num, "biome": world.biome_name(), "lv": 1, "cls": "Warrior", "gold": 0, "mode": world.mode, "won": world.won, "goal": world.shown_goal()}
+	var meta := {"slot": slot, "floor": world.floor_num, "biome": world.biome_name(), "lv": 1, "cls": "Warrior", "gold": 0, "mode": world.mode, "won": world.won, "goal": world.shown_goal(), "day": world.daily_day}
 	if world.players.has(my_pid):
 		var p: Dictionary = world.players[my_pid]
 		meta["lv"] = p.get("lv", 1)
 		meta["cls"] = p.get("cls", "Warrior")
 		meta["gold"] = p.get("gold", 0)
 	var payload := {"meta": meta, "world": data}
-	var f := FileAccess.open(slot_path(slot, base_dir), FileAccess.WRITE)
+	var path := slot_path(slot, base_dir)
+	var tmp := path + ".tmp"
+	var f := FileAccess.open(tmp, FileAccess.WRITE)
 	if f == null:
 		return false
 	f.store_string(JSON.stringify(payload))
 	f.close()
-	return true
+	return DirAccess.rename_absolute(tmp, path) == OK
 
 static func load_slot(slot: int, world: World, base_dir: String = "user://") -> bool:
 	var path := slot_path(slot, base_dir)

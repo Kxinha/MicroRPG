@@ -27,6 +27,18 @@ var click_skill := false # a click on the action bar asks for the class skill, t
 var click_dash := false
 var click_pot := false
 var et: Eternal # Eternal Talents and the Soul Embers of this PC
+const Achievements := preload("res://achievements.gd")
+var ach: Achievements
+const Chars := preload("res://chars.gd")
+var chars: Chars # the user name and the multiplayer characters of this PC
+var _char_t := 0.0
+const Daily := preload("res://daily.gd")
+var daily := Daily.new() # today's Daily Challenge on this PC: tries, ranked run
+const Online := preload("res://online.gd")
+var online: Online # online ranking, scores only
+var rank_tab := 0 # 0 this PC, 1 online deepest, 2 today's Daily
+var _deep_sent := 0 # best deep score sent in this run
+var _deep_run := -1
 const ACTORS_PNG := preload("res://actors.png") # tools/build_actors.py: heroes, monsters, props, effects (64 px HD)
 var ACTORS := _smooth(ACTORS_PNG)
 
@@ -69,6 +81,7 @@ var mp_metas: Array = [] # the 3 multiplayer saves, read when the screen opens
 var mp_pick := 0         # multiplayer slot the new hosted game goes to
 var mp_error := ""
 var pause_open := false
+var pet_on := true # Options: draw the pet (it still fetches loot when hidden)
 var inv_open := false
 var map_open := false
 var talent_open := false
@@ -88,6 +101,8 @@ func _ready() -> void:
 	_gfx_setup()
 	cat = Catalog.new(self)
 	et = Eternal.new(self)
+	ach = Achievements.new(self)
+	chars = Chars.new(self)
 	hud = Hud.new(self); bag = Bag.new(self); skills = Skills.new(self)
 	_load_title_font()
 	OS.low_processor_usage_mode = true # only draws when something changed: weak PCs stay cool
@@ -104,18 +119,21 @@ func _ready() -> void:
 	ai_bridge.start(world, net)
 	add_child(upd)
 	upd.changed.connect(queue_redraw)
+	online = Online.new(); online.name = "Online"; add_child(online)
 	var cli := OS.get_cmdline_user_args()
 	if "--update" in cli or "--check-update" in cli: upd.changed.connect(_cli_update.bind("--update" in cli))
 	upd.check()
 	add_child(audio)
 	if not ("--update" in cli or "--check-update" in cli): audio.setup(self)
 	if DisplayServer.get_name() != "headless": DisplayServer.window_set_title("MicroRPG " + _version_text())
+	if chars.user == "" and not "--update" in cli and not "--check-update" in cli and OS.get_environment("MICRORPG_NO_WELCOME") == "":
+		chars.new_name = Chars.clean_user(hero_name); chars.note = ""; screen = "WELCOME"
 	queue_redraw()
 
 func _version_text() -> String:
 	var b := get_node_or_null("/root/Boot")
 	if b == null: return "dev"
-	return "v%s%s" % [b.version, " (source)" if b.from_source else ""]
+	return "v%s%s" % [net.game_version(), " (source)" if b.from_source else ""]
 
 # Command line: `MicroRPG -- --check-update` prints the state and exits
 # (0 up to date, 10 update pending, 2 offline, 1 failed); `-- --update` also
@@ -139,6 +157,7 @@ func _cli_update(install: bool) -> void:
 		S.RESTARTING: print("update: installed, restarting")
 
 func _on_session_ended(reason: String) -> void:
+	store_char()
 	join_error = reason
 	screen = "JOIN"; pause_open = false; inv_open = false; map_open = false; talent_open = false
 	queue_redraw()
@@ -161,6 +180,10 @@ func _physics_process(dt: float) -> void:
 		return
 	_gfx_watch(dt)
 	cat.watch(dt, world, net.my_pid)
+	ach.check(dt)
+	_char_t += dt
+	if _char_t > 10.0: _char_t = 0.0; store_char()
+	_rank_watch()
 	_check_enemy_deaths()
 	if inv_open or map_open or talent_open:
 		net.send_input(0.0, 0.0, false, false, false, false)
@@ -245,7 +268,7 @@ func _update_cursor() -> void:
 
 # The window's X saves like Quit does: solo slot, or the hosted game with the friends' heroes
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_WM_CLOSE_REQUEST and net.active: net.stop_session()
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and net.active: _rank_watch(); store_char(); net.stop_session()
 
 func _exit_tree() -> void:
 	if not _cursors.is_empty(): Input.set_custom_mouse_cursor(null); _cursors.clear()
@@ -257,7 +280,10 @@ func _unhandled_input(ev: InputEvent) -> void:
 		if ev.relative.length_squared() > 1.0: _mouse_t = 20.0
 		_hover_at(ev.position)
 	elif ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT: _click(ev.position)
+	elif ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_MIDDLE and screen == "PLAY" and (map_open or not _overlay_open()): _ping_here()
 	elif ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_RIGHT and screen == "PLAY" and inv_open: bag.right_click(ev.position); queue_redraw()
+	elif ev is InputEventMouseButton and ev.pressed and screen == "ACHIEVE" and ev.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+		ach.scroll += -46.0 if ev.button_index == MOUSE_BUTTON_WHEEL_UP else 46.0; queue_redraw()
 	elif ev is InputEventMouseButton and ev.pressed and screen == "PLAY" and ev.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 		zoom = clampf(zoom + (0.05 if ev.button_index == MOUSE_BUTTON_WHEEL_UP else -0.05), 0.65, 1.0)
 		_save_settings(); queue_redraw()
@@ -291,8 +317,11 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 		queue_redraw(); return
 
 	if screen == "RANK":
-		if ev.keycode in [KEY_ESCAPE, KEY_ENTER, KEY_SPACE, KEY_R]:
-			screen = "MENU"
+		match ev.keycode:
+			KEY_ESCAPE, KEY_ENTER, KEY_SPACE, KEY_R: screen = "MENU"
+			KEY_1, KEY_2, KEY_3: _rank_tab(ev.keycode - KEY_1)
+			KEY_TAB, KEY_RIGHT, KEY_D: _rank_tab((rank_tab + 1) % 3)
+			KEY_LEFT, KEY_A: _rank_tab((rank_tab + 2) % 3)
 		queue_redraw(); return
 
 	if screen == "MENU" and upd.blocks_play():
@@ -310,16 +339,29 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 			KEY_ESCAPE: menu_idx = MENU_N - 1 # lands on Quit, Enter closes the game
 			KEY_T: _exec_menu(2)
 			KEY_C: _exec_menu(3)
-			KEY_R: _exec_menu(4)
-			KEY_O: _exec_menu(5)
-			KEY_H: _exec_menu(6)
-			KEY_Q: _exec_menu(7)
+			KEY_A: _exec_menu(4)
+			KEY_R: _exec_menu(5)
+			KEY_O: _exec_menu(6)
+			KEY_H: _exec_menu(7)
+			KEY_Q: _exec_menu(8)
 			_:
 				if ev.keycode >= KEY_1 and ev.keycode < KEY_1 + MENU_N: _exec_menu(ev.keycode - KEY_1)
 		queue_redraw(); return
 
 	if screen == "ETERNAL":
 		if not et.key(ev.keycode): screen = "MENU"
+		queue_redraw(); return
+
+	if screen in ["WELCOME", "CHARS", "CHARNEW"]:
+		chars.key(ev); queue_redraw(); return
+
+	if screen == "ACHIEVE":
+		match ev.keycode:
+			KEY_ESCAPE, KEY_A, KEY_ENTER, KEY_BACKSPACE: screen = "MENU"
+			KEY_UP, KEY_W: ach.scroll -= 46.0
+			KEY_DOWN, KEY_S: ach.scroll += 46.0
+			KEY_PAGEUP: ach.scroll -= 400.0
+			KEY_PAGEDOWN: ach.scroll += 400.0
 		queue_redraw(); return
 
 	if screen == "MULTI":
@@ -338,7 +380,7 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 		match ev.keycode:
 			KEY_1, KEY_H: _multi("HOST")
 			KEY_2, KEY_J: _multi("JOIN")
-			KEY_N, KEY_TAB: name_edit = true
+			KEY_N, KEY_TAB: chars.open_pick("")
 			KEY_C: _copy_ip(_my_addresses()[0][0] if not _my_addresses().is_empty() else "")
 			KEY_3, KEY_ESCAPE: screen = "MENU"
 		queue_redraw(); return
@@ -399,12 +441,14 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 			KEY_3:
 				if sh: SaveMgr.delete_slot(3)
 				else: _pick_slot(3)
+			KEY_4: _pick_daily()
 		queue_redraw(); return
 
 	if screen == "CLASS":
 		match ev.keycode:
 			KEY_ESCAPE:
-				if pending_mode != "JOIN": screen = "MODE"
+				if pending_mode == "SOLO" and run_mode == "DAILY": screen = "SLOTS"
+				elif pending_mode != "JOIN": screen = "MODE"
 				elif net.active and not net.offers.is_empty(): screen = "HEROES"
 				else: net.stop_session(); screen = "JOIN"
 			KEY_1: _start_with_class(CLASS_LIST[0])
@@ -478,7 +522,7 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 		elif ev.keycode == KEY_Q: _pause_act("quit")
 		queue_redraw(); return
 
-	if act == "door" and world.players.has(net.my_pid) and world.door_near(world.players[net.my_pid]).x >= 0:
+	if act == "door" and world.players.has(net.my_pid) and (world.door_near(world.players[net.my_pid]).x >= 0 or _near_merchant()):
 		net.send_inv("door"); return
 	if ev.ctrl_pressed:
 		var ai: int = Controls.SLOTS.find(act)
@@ -487,8 +531,15 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 		"catalog": cat.open("PLAY"); queue_redraw(); return
 		"ult": net.send_inv("ult"); return
 		"call1": net.send_callout("Follow me!"); return
-		"call2": net.send_callout("Need Heal!"); return
-		"call3": net.send_callout("Boss here!"); return
+		"call2":
+			net.send_callout("Need Heal!")
+			if world.players.has(net.my_pid): net.send_ping(float(world.players[net.my_pid]["x"]), float(world.players[net.my_pid]["y"]), "help")
+			return
+		"ping": _ping_here(); return
+		"call3":
+			net.send_callout("Boss here!")
+			_ping_here("foe")
+			return
 	var si := ["spell1", "spell2", "spell3", "spell4", "spell5"].find(act)
 	if not world.is_safe and si >= 0:
 		net.send_inv("spell", si); return
@@ -497,7 +548,7 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 		elif ev.keycode == KEY_6: net.send_buy(6)
 	queue_redraw()
 
-const MENU_N := 8
+const MENU_N := 9
 const OPT_N := 6
 func _exec_menu(idx: int) -> void:
 	if idx <= 1 and upd.blocks_play(): return # no runs while an update is pending
@@ -507,10 +558,11 @@ func _exec_menu(idx: int) -> void:
 		1: screen = "MULTI"
 		2: et.open(); screen = "ETERNAL"
 		3: cat.open("MENU")
-		4: rank_cache = Ranking.load_top(); screen = "RANK"
-		5: opt_idx = 0; screen = "OPTIONS"
-		6: help_return = "MENU"; screen = "HELP"
-		7: get_tree().quit()
+		4: ach.scroll = 0.0; screen = "ACHIEVE"
+		5: _open_rank()
+		6: opt_idx = 0; screen = "OPTIONS"
+		7: help_return = "MENU"; screen = "HELP"
+		8: get_tree().quit()
 
 func _end_name_edit() -> void:
 	name_edit = false
@@ -520,6 +572,23 @@ func _end_name_edit() -> void:
 
 func _multi(kind: String) -> void:
 	if name_edit: _end_name_edit()
+	if chars.find(chars.auto) >= 0 and kind != "": char_picked(chars.auto, kind); return
+	chars.open_pick(kind)
+
+## A character was picked on the CHARS screen (or by "Always use this one"): it plays the next game
+func char_picked(cid: String, kind: String) -> void:
+	var c := chars.get_char(cid)
+	if c.is_empty(): return
+	net.my_char = c
+	net.my_name = str(c["name"])
+	selected_class = str(c["cls"])
+	if kind == "":
+		if chars.auto != "" and chars.auto != cid: chars.auto = cid; chars.save()
+		screen = "MULTI"
+		return
+	_multi_go(kind)
+
+func _multi_go(kind: String) -> void:
 	pending_mode = kind
 	if kind == "HOST":
 		mp_error = ""; _read_mp_metas(); screen = "MPSLOTS"; return
@@ -528,7 +597,9 @@ func _multi(kind: String) -> void:
 		join_ip = FileAccess.get_file_as_string("user://last_ip.txt").strip_edges()
 
 func _pick_mode(m: String) -> void:
-	run_mode = m; screen = "CLASS"
+	run_mode = m
+	if pending_mode == "HOST" and not net.my_char.is_empty(): _start_with_class(str(net.my_char["cls"])); return
+	screen = "CLASS"
 
 func _read_mp_metas() -> void:
 	mp_metas = []
@@ -560,6 +631,8 @@ func _enter_play(msg: String) -> void:
 func _on_heroes_offered() -> void:
 	pause_open = false; inv_open = false; map_open = false; talent_open = false
 	pending_mode = "JOIN"
+	if not net.my_char.is_empty(): # our character was sent to the host
+		_enter_play("Client -> %s (%s %s)" % [join_ip, net.my_char["name"], net.my_char["cls"]]); queue_redraw(); return
 	screen = "CLASS" if net.offers.is_empty() else "HEROES"
 	queue_redraw()
 
@@ -592,14 +665,27 @@ func _pick_slot(slot: int) -> void:
 	selected_slot = slot
 	var meta := SaveMgr.get_slot_meta(slot)
 	if not meta.is_empty() and not meta.get("won", false): # a cleared run starts a new one in its slot
-		net.my_ranks = et.ranks.duplicate()
-		if net.load_solo(slot):
-			if world.players.has(net.my_pid): selected_class = str(world.players[net.my_pid]["cls"]) # retry keeps the class
-			screen = "PLAY"; pause_open = false; inv_open = false; map_open = false; talent_open = false; _last_hp = -1; _last_lv = -1; shake_t = 0.0
-			status_msg = "Loaded Slot %d" % slot
-			victory_hidden = false
-			return
+		if _resume_solo(slot, "Loaded Slot %d" % slot): return
 	screen = "MODE"
+
+func _resume_solo(slot: int, message: String) -> bool:
+	net.my_char = {}; net.my_name = hero_name
+	net.my_ranks = et.ranks.duplicate()
+	if not net.load_solo(slot): return false
+	if world.players.has(net.my_pid): selected_class = str(world.players[net.my_pid]["cls"])
+	if world.mode == "DAILY": daily.load_day(world.daily_day)
+	_enter_play(message)
+	return true
+
+const DAILY_TALENT_COST := 25
+
+func _pick_daily() -> void:
+	if et.spent() < DAILY_TALENT_COST: return
+	var today := World.daily_date()
+	var meta := SaveMgr.get_slot_meta(SaveMgr.DAILY_SLOT)
+	if meta.get("day", "") == today and not meta.get("won", false):
+		if _resume_solo(SaveMgr.DAILY_SLOT, "Daily Challenge"): return
+	_pick_mode("DAILY")
 
 func _start_with_class(cls: String) -> void:
 	selected_class = cls
@@ -618,8 +704,13 @@ func _start_with_class(cls: String) -> void:
 		else:
 			mp_error = _host_error(err); _read_mp_metas(); screen = "MPSLOTS"
 	else:
-		net.start_solo(randi() % 99999, cls, selected_slot, run_mode)
-		screen = "PLAY"; pause_open = false; status_msg = "Slot %d (%s)" % [selected_slot, cls]
+		net.my_char = {}; net.my_name = hero_name
+		if run_mode == "DAILY":
+			_begin_daily(cls)
+			_enter_play("Daily Challenge")
+		else:
+			net.start_solo(randi() % 99999, cls, selected_slot, run_mode)
+			_enter_play("Slot %d (%s)" % [selected_slot, cls])
 
 # A shaky link shows up here instead of ending the game: the guest waits or reconnects, the host sees who is quiet
 func _draw_net_note(vs: Vector2) -> void:
@@ -660,6 +751,7 @@ func _draw() -> void:
 	if screen == "PLAY" and net.active and not net.is_offline(): _draw_net_note(get_viewport_rect().size)
 	if not (screen == "PLAY" and world.won and not victory_hidden): # the victory card already shows the prize
 		et.draw_toast(get_viewport_rect().size) # a Soul Ember shows up on any screen
+		ach.draw_toast(get_viewport_rect().size)
 
 func _draw_frame() -> void:
 	_update_cursor()
@@ -686,6 +778,10 @@ func _draw_frame() -> void:
 	if screen == "HELP": _draw_help(vs, font); return
 	if screen == "RANK": _draw_rank(vs, font); return
 	if screen == "CATALOG": cat.draw(vs); return
+	if screen == "ACHIEVE": ach.draw(vs); return
+	if screen == "WELCOME": chars.draw_welcome(vs); return
+	if screen == "CHARS": chars.draw_pick(vs); return
+	if screen == "CHARNEW": chars.draw_new(vs); return
 	if screen == "JOIN": _draw_join(vs, font); return
 	if screen == "MPSLOTS": _draw_mp_slots(vs); return
 	if screen == "HEROES": _draw_heroes(vs); return
@@ -768,7 +864,14 @@ func _draw_frame() -> void:
 	# Items (visible only)
 	for it in world.items:
 		if not world.is_tile_visible(int(it["x"]), int(it["y"])): continue
+		if it.has("o") and str(it["o"]) != net.my_pid: continue
 		var c := off + Vector2(it["x"] * TILE, it["y"] * TILE)
+		if it["k"] in ["G", "M"]:
+			_draw_loot(it, c, font)
+			continue
+		if it["k"] == "P":
+			_draw_ghost_merchant(c, font)
+			continue
 		if it["k"] == "C":
 			var glow := 12.0 + sin(world.time_s * 5.0) * 2.0
 			var mim: bool = it.get("mim", false)
@@ -782,6 +885,9 @@ func _draw_frame() -> void:
 				_sprite("bless", c - Vector2(0, 4), 34.0)
 				continue
 			draw_texture_rect_region(Catalog.ICONS, Rect2(c - Vector2(14, 14), Vector2(28, 28)), Rect2(1 if it["k"] == "!" else 35, Items.MISC_ROW * 34 + 1, 32, 32))
+
+	_draw_pets(off)
+	_draw_pings(off, font)
 
 	# Projectiles & Slashes
 	for pr in world.projectiles:
@@ -1143,6 +1249,12 @@ func _draw_map_marks(o: Vector2, view: Rect2, s: float, m: float) -> void:
 		marks.append([Vector2(world.trial["x"], world.trial["y"]), 2.0, Color(0.78, 0.5, 1.0)])
 	for e in world.enemies:
 		if world.is_tile_visible(int(e["x"]), int(e["y"])) or _radar_on(): marks.append([Vector2(e["x"], e["y"]), 1.6, Color(0.95, 0.25, 0.3)])
+	for it in world.items:
+		if it["k"] in ["G", "M"] and str(it.get("o", "")) == net.my_pid and world.is_tile_explored(int(it["x"]), int(it["y"])): marks.append([Vector2(it["x"], it["y"]), 1.5, Color(0.8, 0.55, 1.0)])
+	if world.event.get("k", "") == "merchant" and world.is_tile_explored(int(world.event["x"]), int(world.event["y"])): marks.append([Vector2(world.event["x"], world.event["y"]), 2.4, Color(0.6, 0.95, 1.0)])
+	for g in world.pings:
+		var pulse := 2.4 + sin(world.time_s * 8.0) * 0.8
+		marks.append([Vector2(g["x"], g["y"]), pulse + 1.0, Color.BLACK]); marks.append([Vector2(g["x"], g["y"]), pulse, PING_COL.get(str(g["k"]), Color.WHITE)])
 	for pid in world.players.keys():
 		var p: Dictionary = world.players[pid]
 		marks.append([Vector2(p["x"], p["y"]), 2.2, Color(0.3, 0.75, 1.0) if pid == net.my_pid else (Color(0.35, 1.0, 0.55) if p["alive"] else Color(0.6, 0.6, 0.6))])
@@ -1165,15 +1277,21 @@ func _draw_minimap(vs: Vector2) -> void:
 	draw_texture_rect_region(_map_tex, Rect2(o, sz), view)
 	_draw_map_marks(o, view, s, 1.0)
 
+func _big_map_rect(vs: Vector2) -> Rect2:
+	var scale := minf((vs.x - 120.0) / world.w, (vs.y - 140.0) / world.h)
+	var size := Vector2(world.w, world.h) * scale
+	return Rect2((vs - size) * 0.5, size)
+
 func _draw_big_map(vs: Vector2, font: Font) -> void:
-	var s := minf((vs.x - 120.0) / maxf(1.0, float(world.w)), (vs.y - 140.0) / maxf(1.0, float(world.h)))
-	var mw := world.w * s; var mh := world.h * s
-	var ox := (vs.x - mw) * 0.5; var oy := (vs.y - mh) * 0.5
+	var bounds := _big_map_rect(vs)
+	var ox := bounds.position.x; var oy := bounds.position.y
+	var mw := bounds.size.x; var mh := bounds.size.y
+	var s := mw / world.w
 	draw_rect(Rect2(Vector2(ox - 12, oy - 30), Vector2(mw + 24, mh + 44)), Color(0.03, 0.04, 0.07, 0.94))
 	draw_rect(Rect2(Vector2(ox - 12, oy - 30), Vector2(mw + 24, mh + 44)), Color(0.3, 0.45, 0.65), false, 2.0)
-	draw_string(font, Vector2(ox, oy - 10), "FLOOR %d MAP (%s) - Press M to close" % [world.floor_num, world.biome_name()], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.4, 0.82, 1.0))
+	draw_string(font, Vector2(ox, oy - 10), "FLOOR %d  |  %s to close  |  %s or middle mouse to ping" % [world.floor_num, ctl.name("map"), ctl.name("ping")], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.4, 0.82, 1.0))
 	_update_map_tex()
-	draw_texture_rect(_map_tex, Rect2(Vector2(ox, oy), Vector2(mw, mh)), false)
+	draw_texture_rect(_map_tex, bounds, false)
 	_draw_map_marks(Vector2(ox, oy), Rect2(0, 0, world.w, world.h), s, clampf(s * 0.35, 1.0, 2.2))
 
 func _rarity_col(r: String) -> Color:
@@ -1758,6 +1876,7 @@ func _draw_objective(vs: Vector2, me: Dictionary) -> void:
 	_box(Rect2(x0, 8, wd, 44), Color(0.04, 0.05, 0.08, 0.80), UI_LINE, 8)
 	var goal := world.shown_goal()
 	var title := ("FLOOR %d OF %d   %s" % [world.floor_num, goal, world.biome_name()]) if goal > 0 else ("FLOOR %d   %s" % [world.floor_num, world.biome_name()])
+	if world.mode == "DAILY": title = ("DAILY RANKED   " if world.daily_ranked and not daily.dead else "DAILY PRACTICE   ") + title
 	_t(Vector2(x0 + 8, 25), title, 13, UI_TEXT, wd - 16, 1)
 	var mw := 0.0
 	if world.mutator != "":
@@ -1772,6 +1891,19 @@ func _draw_objective(vs: Vector2, me: Dictionary) -> void:
 			_box(Rect2(sx, 56, 112, 17), Color(0.06, 0.03, 0.12, 0.85), UI_VIOLET, 8)
 			_t(Vector2(sx, 69), "SHRINE HIDDEN", 10, UI_VIOLET, 112, 1)
 			break
+	var ek := str(world.event.get("k", ""))
+	if ek != "": # the rare event of the floor, right under the title
+		var et_txt: String = Events.NAME[ek] + "  " + Events.INFO[ek]
+		if ek == "horde":
+			var hw := int(world.event.get("wave", 0))
+			et_txt = "THE HORDE  " + ("wave %d of %d, %d left" % [hw, Events.HORDE_WAVES, int(world.event.get("left", 0))] if hw > 0 else "comes in %d s" % maxi(0, int(float(world.event.get("next", 0.0)) - float(world.event.get("t", 0.0)))))
+			if world.event.get("done", false): et_txt = "THE HORDE IS BROKEN"
+		elif ek == "rain" and float(world.event.get("t", 0.0)) > Events.RAIN_T: et_txt = "GOLD RAIN is over"
+		var ew := ThemeDB.fallback_font.get_string_size(et_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 34.0
+		var ecol: Color = {"rain": UI_GOLD, "moon": UI_RED, "horde": Color(1.0, 0.5, 0.3), "merchant": Color(0.6, 0.95, 1.0)}[ek]
+		_box(Rect2(x0, 76, ew, 19), Color(0.04, 0.05, 0.08, 0.88), ecol, 8)
+		_sprite({"rain": "ev_rain", "moon": "ev_moon", "horde": "ev_horde", "merchant": "merchant"}[ek], Vector2(x0 + 12, 85), 16.0)
+		_t(Vector2(x0 + 24, 90), et_txt, 10, ecol)
 	if not world.reaper.is_empty() and float(world.reaper["left"]) < 90.0:
 		var rt := "THE REAPER HUNTS YOU" if world.reaper["on"] else "REAPER IN %d s" % int(world.reaper["left"])
 		_box(Rect2(x0 + wd - 170, 56, 170, 17), Color(0.15, 0.0, 0.02, 0.9), UI_RED, 8)
@@ -1850,12 +1982,12 @@ func _draw_menu(vs: Vector2, _font: Font) -> void:
 	_rule(Vector2(x + 40, r.position.y + 78), pw - 80)
 	_t(Vector2(x, r.position.y + 98), "A dungeon with no bottom. How deep can you go?", 12, UI_DIM, pw, 1)
 	var emb := "%d Soul Ember%s" % [et.embers, "" if et.embers == 1 else "s"]
-	var opts := [["Singleplayer", "Trial, Hard, Endless", "1"], ["Multiplayer", "host or join by IP", "2"], ["Eternal Talents", emb, "T"], ["Item Catalog", "%d of %d found" % [cat.found.size(), cat.total()], "C"], ["Ranking", "top 10", "R"], ["Options", "video, sound, keys", "O"], ["Help", "controls", "H"], ["Quit", "close the game", "Q"]]
+	var opts := [["Singleplayer", "Trial, Hard, Endless", "1"], ["Multiplayer", "host or join by IP", "2"], ["Eternal Talents", emb, "T"], ["Item Catalog", "%d of %d found" % [cat.found.size(), cat.total()], "C"], ["Achievements", "%d of %d" % [ach.got.size(), Achievements.LIST.size()], "A"], ["Ranking", "this PC, online, daily", "R"], ["Options", "video, sound, keys", "O"], ["Help", "controls", "H"], ["Quit", "close the game", "Q"]]
 	var top := r.position.y + 112.0
 	var step := minf(50.0, (r.end.y - 30.0 - top - 16.0) / opts.size())
 	for i in opts.size():
-		var col := UI_RED if i == 7 else (Color(1.0, 0.62, 0.25) if i == 2 else UI_GOLD)
-		var by := top + i * step + (8.0 if i >= 2 else 0.0) + (8.0 if i == 7 else 0.0)
+		var col := UI_RED if i == 8 else (Color(1.0, 0.62, 0.25) if i == 2 else UI_GOLD)
+		var by := top + i * step + (8.0 if i >= 2 else 0.0) + (8.0 if i == 8 else 0.0)
 		_btn_text(Rect2(x + 18, by, pw - 36, step - 6.0), opts[i][2], opts[i][0], _menu_click.bind(i), i == menu_idx, col, opts[i][1])
 		if i == 2 and et.embers > 0: et.ember_icon(Vector2(x + 190, by + (step - 6.0) * 0.5), 6.0)
 	_t(Vector2(x, r.end.y - 12), "Mouse, arrows + Enter or the keys", 11, UI_DIM, pw, 1)
@@ -1938,17 +2070,16 @@ func _draw_multi(vs: Vector2) -> void:
 	var r := Rect2(vs * 0.5 - Vector2(260, 262), Vector2(520, 524))
 	_panel(r, "MULTIPLAYER")
 	var x := r.position.x + 24; var w := r.size.x - 48; var y := r.position.y
-	# The name the others see over your hero
-	_t(Vector2(x, y + 62), "YOUR HERO'S NAME", 11, UI_DIM)
-	_t(Vector2(x, y + 62), "Enter saves" if name_edit else "N or click to change", 11, UI_GOLD if name_edit else UI_DIM, w, 2)
+	# The character that plays: picked each time, or always the same one
+	_t(Vector2(x, y + 62), "CHARACTER OF %s" % chars.user.to_upper(), 11, UI_DIM)
+	_t(Vector2(x, y + 62), "N or click to change", 11, UI_DIM, w, 2)
 	var nb := Rect2(x, y + 68, w, 38)
-	_btn(nb, func(): name_edit = true, name_edit, UI_GOLD)
-	_box(nb.grow(-2), Color(0.03, 0.04, 0.07), UI_GOLD if name_edit else UI_LINE, 6, 2 if name_edit else 1)
-	var blink := "_" if name_edit and int(Time.get_ticks_msec() / 500) % 2 == 0 else ""
-	if hero_name == "" and not name_edit: _t(nb.position + Vector2(12, 25), "Hero (click to give your hero a name)", 15, UI_DIM)
-	else: _t(nb.position + Vector2(12, 25), hero_name + blink, 17, Color(1.0, 0.9, 0.55))
-	_t(nb.position + Vector2(0, 25), "%d/%d" % [hero_name.length(), Net.NAME_MAX], 11, UI_DIM, nb.size.x - 12, 2)
-	if name_edit: queue_redraw()
+	_btn(nb, chars.open_pick.bind(""), false, UI_GOLD)
+	var ac := chars.get_char(chars.auto) if chars.auto != "" else net.my_char
+	if ac.is_empty(): _t(nb.position + Vector2(12, 25), "You choose one when you host or join (up to 6)", 14, UI_DIM)
+	else:
+		_t(nb.position + Vector2(12, 25), str(ac["name"]), 17, CLS_COL.get(str(ac["cls"]), UI_GOLD))
+		_t(nb.position + Vector2(0, 25), "%s LV %d%s" % [ac["cls"], int(ac.get("lv", 1)), ", always" if chars.auto == str(ac["cid"]) else ""], 12, UI_DIM, nb.size.x - 12, 2)
 	_btn_text(Rect2(x, y + 116, w, 46), "1", "Host a game", _multi.bind("HOST"), false, UI_GREEN, "up to 6 heroes, you pick the mode")
 	_btn_text(Rect2(x, y + 170, w, 46), "2", "Join by IP", _multi.bind("JOIN"), false, UI_BLUE, "type or paste the address")
 	# Where it works
@@ -2041,8 +2172,9 @@ const MODE_INFO := {
 }
 func _draw_mode(vs: Vector2) -> void:
 	_menu_back(vs)
+	var solo := pending_mode == "SOLO"
 	var r := Rect2(vs * 0.5 - Vector2(380, 230), Vector2(760, 460))
-	_panel(r, "CHOOSE THE MODE" + ("" if pending_mode == "SOLO" else "  (you host)"))
+	_panel(r, "CHOOSE THE MODE" + ("" if solo else "  (you host)"))
 	var keys := ["TRIAL", "HARD", "ENDLESS"]
 	var cols := [UI_GREEN, UI_RED, UI_VIOLET]
 	var cw := 234.0
@@ -2069,6 +2201,18 @@ func _draw_mode(vs: Vector2) -> void:
 			_t(b.position + Vector2(0, 310), "good for a first run", 12, UI_GREEN, cw, 1)
 	_t(Vector2(r.position.x, r.end.y - 40), "Bosses on floors ending in 9 may drop a Soul Ember (1%, very rare)", 12, Color(1.0, 0.72, 0.3), 760, 1)
 	_t(Vector2(r.position.x, r.end.y - 16), "Keys 1 to 3 or click   |   ESC back", 12, UI_DIM, 760, 1)
+
+const DAILY_COL := Color(1.0, 0.32, 0.38)
+func _draw_daily_card(b: Rect2, mp: Vector2) -> void:
+	var today := World.daily_date()
+	var spent := et.spent()
+	_btn(b, _pick_daily, b.has_point(mp), DAILY_COL)
+	_key(b.position + Vector2(12, 12), "4")
+	_title(b.position + Vector2(50, 26), "DAILY CHALLENGE", 19, DAILY_COL)
+	_t(b.position + Vector2(50, 47), "%s UTC  |  30 floors  |  2 Embers for clearing" % today, 12, UI_TEXT)
+	_t(b.position + Vector2(50, 66), "%.1fx enemy life, %.1fx attack, %d%% potion healing" % [World.DAILY_HP, World.DAILY_ATK, int(World.DAILY_POT * 100)], 12, UI_DIM)
+	var status := daily.status_text(today) if spent >= DAILY_TALENT_COST else "Spend %d Soul Embers on Eternal Talents (%d/%d)" % [DAILY_TALENT_COST, spent, DAILY_TALENT_COST]
+	_t(b.position + Vector2(50, 86), status, 12, UI_GOLD)
 
 func _draw_options(vs: Vector2) -> void:
 	_menu_back(vs)
@@ -2097,8 +2241,8 @@ func _draw_victory(vs: Vector2) -> void:
 	_glow(r.get_center(), 260.0, Color(1.0, 0.7, 0.25, 0.10 + sin(t * 2.0) * 0.03))
 	_box(r, UI_BG, gold, 12, 3)
 	var x := r.position.x; var y := r.position.y
-	var hard := world.mode == "HARD"
-	_t(Vector2(x, y + 50), "HARD CONQUERED" if hard else "TRIAL COMPLETE", 32, gold, 500, 1)
+	var title: String = {"HARD": "HARD CONQUERED", "DAILY": "DAILY COMPLETE"}.get(world.mode, "TRIAL COMPLETE")
+	_t(Vector2(x, y + 50), title, 32, gold, 500, 1)
 	_t(Vector2(x, y + 82), "You did it. Be happy!", 18, UI_GREEN, 500, 1)
 	var line := "Floors 1 to %d, all of them" % world.floor_num
 	if world.is_hell(51): line = "Floors 1 to %d, through the fire of Hell" % world.floor_num
@@ -2120,7 +2264,7 @@ func _draw_victory(vs: Vector2) -> void:
 
 func _draw_slots(vs: Vector2, _font: Font) -> void:
 	_menu_back(vs)
-	var r := Rect2(vs * 0.5 - Vector2(230, 160), Vector2(460, 320))
+	var r := Rect2(vs * 0.5 - Vector2(230, 210), Vector2(460, 420))
 	_panel(r, "CHOOSE A SAVE")
 	for s in range(1, 4):
 		var meta := SaveMgr.get_slot_meta(s)
@@ -2138,6 +2282,7 @@ func _draw_slots(vs: Vector2, _font: Font) -> void:
 				var goal := int(meta.get("goal", 0))
 				_t(b.position + Vector2(58, 49), "%s, floor %d%s, %s" % [mname, int(meta["floor"]), (" of %d" % goal) if goal > 0 else "", meta["biome"]], 13, UI_TEXT)
 			_t(b.position + Vector2(0, 28), "%s G" % _short(int(meta["gold"])), 14, UI_GOLD, 404, 2)
+	_draw_daily_card(Rect2(r.position + Vector2(20, 272), Vector2(420, 96)), get_local_mouse_position())
 	_t(Vector2(r.position.x, r.end.y - 18), "An empty slot asks for the mode   |   Shift + 1, 2, 3 deletes   |   ESC back", 12, UI_DIM, 460, 1)
 
 # Host: 3 multiplayer saves, each keeps the world, the host's hero and every friend's hero
@@ -2275,26 +2420,30 @@ func _pause_act(a: String) -> void:
 		"music", "sound": _set_volume(a)
 		"save":
 			if net.is_offline():
-				SaveMgr.save_slot(net.active_slot, world, net.my_pid)
-				status_msg = "Saved Slot %d!" % net.active_slot
+				if SaveMgr.save_slot(net.active_slot, world, net.my_pid):
+					status_msg = "Saved Daily Challenge" if world.mode == "DAILY" else "Saved Slot %d!" % net.active_slot
+				else: status_msg = "Save failed"
 			elif net.is_host and net.mp_slot > 0 and net.save_mp():
 				status_msg = "Saved Slot %d!" % net.mp_slot
 		"restart":
 			if net.is_offline():
 				pause_open = false
 				_retry()
-				status_msg = "Slot %d (New Run)" % net.active_slot
+				status_msg = "Daily practice" if world.mode == "DAILY" else "Slot %d (New Run)" % net.active_slot
 		"menu":
+			_rank_watch()
 			upd.check_if_stale()
+			store_char()
 			net.stop_session(); screen = "MENU"; pause_open = false; inv_open = false; map_open = false; talent_open = false; _last_hp = -1; _last_lv = -1; shake_t = 0.0
 		"quit": # solo runs are saved by stop_session, then the window closes
-			net.stop_session(); get_tree().quit()
+			_rank_watch(); store_char(); net.stop_session(); get_tree().quit()
 
 func _draw_pause(vs: Vector2, _font: Font) -> void:
 	var opts := [["ESC", "Resume", "resume", ""], ["H", "Help", "help", ""], ["C", "Item catalog", "catalog", "%d of %d" % [cat.found.size(), cat.total()]], ["V", "VSync", "vsync", "ON" if vsync_on else "OFF"], ["G", "Graphics", "gfx", _gfx_name()], ["N", "Music", "music", _vol_name(audio.music_vol)], ["B", "Sounds", "sound", _vol_name(audio.sound_vol)]]
 	var mp_save := net.is_host and not net.is_offline() and net.mp_slot > 0
 	if net.is_offline():
-		opts.append(["S", "Save", "save", status_msg if status_msg.begins_with("Saved") else "slot %d" % net.active_slot])
+		var slot := "Daily Challenge" if world.mode == "DAILY" else "slot %d" % net.active_slot
+		opts.append(["S", "Save", "save", status_msg if status_msg.begins_with("Save") else slot])
 		opts.append(["R", "New run", "restart", "same class"])
 	elif mp_save:
 		opts.append(["S", "Save", "save", status_msg if status_msg.begins_with("Saved") else "you and the friends"])
@@ -2312,7 +2461,11 @@ func _retry() -> void:
 	net.my_ranks = et.ranks.duplicate()
 	var m := world.mode if world.mode in World.MODES else run_mode
 	victory_hidden = false
-	net.start_solo(randi() % 99999, selected_class, net.active_slot, m)
+	if m == "DAILY":
+		_rank_watch()
+		daily.forfeit(world)
+		_begin_daily(selected_class)
+	else: net.start_solo(randi() % 99999, selected_class, net.active_slot, m)
 
 func _draw_dead(vs: Vector2, _font: Font) -> void:
 	var me: Dictionary = world.players[net.my_pid]
@@ -2323,7 +2476,8 @@ func _draw_dead(vs: Vector2, _font: Font) -> void:
 	_t(Vector2(x, y + 46), "YOU FELL", 30, UI_RED, 380, 1)
 	_t(Vector2(x, y + 76), "Floor %d, %s" % [world.floor_num, world.biome_name()], 15, UI_TEXT, 380, 1)
 	_t(Vector2(x, y + 98), "%s LV %d   |   best floor %d" % [me["cls"], int(me["lv"]), int(me.get("best_fl", world.floor_num))], 13, UI_DIM, 380, 1)
-	if dead_rank > 0: _t(Vector2(x, y + 122), "Number %d of the Top 10!" % dead_rank, 14, UI_GOLD, 380, 1)
+	if world.mode == "DAILY": _t(Vector2(x, y + 122), "Daily: ranked on floor %d. Again is practice" % daily.best if world.daily_ranked else "Daily practice run", 13, DAILY_COL, 380, 1)
+	elif dead_rank > 0: _t(Vector2(x, y + 122), "Number %d of the Top 10!" % dead_rank, 14, UI_GOLD, 380, 1)
 	if net.is_offline():
 		_btn_text(Rect2(x + 20, y + 172, 110, 40), "R", "Again", _retry, false, UI_GREEN)
 		_btn_text(Rect2(x + 135, y + 172, 110, 40), "M", "Menu", _pause_act.bind("menu"), false, UI_BLUE)
@@ -2389,23 +2543,63 @@ func _draw_join(vs: Vector2, _font: Font) -> void:
 
 func _draw_rank(vs: Vector2, _font: Font) -> void:
 	_menu_back(vs)
-	var r := Rect2(vs * 0.5 - Vector2(320, 225), Vector2(640, 450))
-	_panel(r, "DEEPEST RUNS", UI_GOLD)
-	var x := r.position.x + 24; var y := r.position.y + 66
+	var r := Rect2(vs * 0.5 - Vector2(340, 270), Vector2(680, 540))
+	_panel(r, "RANKING", UI_GOLD)
+	var tabs := ["This PC", "Online deepest", "Today's Daily"]
+	for i in 3:
+		var tb := Rect2(r.position.x + 24 + i * 212, r.position.y + 50, 204, 32)
+		_btn_text(tb, str(i + 1), tabs[i], _rank_tab.bind(i), i == rank_tab, DAILY_COL if i == 2 else (UI_GOLD if i == 0 else UI_BLUE))
+	if rank_tab == 0: _draw_rank_local(r)
+	else: _draw_rank_online(r)
+
+func _draw_rank_local(r: Rect2) -> void:
+	var x := r.position.x + 34; var y := r.position.y + 106
 	var xs := [8, 44, 140, 240, 320, 376, 440, 510]
 	var heads := ["", "NAME", "CLASS", "FLOOR", "LV", "KILLS", "BOSSES", "DATE"]
 	for c in heads.size(): _t(Vector2(x + xs[c], y), heads[c], 11, UI_DIM)
 	if rank_cache.is_empty():
-		_t(Vector2(r.position.x, y + 120), "No runs yet. Go down and come back with a story.", 14, UI_DIM, 640, 1)
+		_t(Vector2(r.position.x, y + 120), "No runs yet. Go down and come back with a story.", 14, UI_DIM, r.size.x, 1)
 	for i in rank_cache.size():
 		var e: Dictionary = rank_cache[i]
-		var by := y + 10 + i * 32
-		_box(Rect2(x, by, 592, 28), UI_CARD, UI_GOLD if i == 0 else UI_LINE, 5)
+		var by := y + 10 + i * 34
+		_box(Rect2(x, by, 612, 30), UI_CARD, UI_GOLD if i == 0 else UI_LINE, 5)
 		var fl_txt := ("A%d " % int(e.get("asc", 0)) if int(e.get("asc", 0)) > 0 else "") + str(int(e.get("floor", 1)))
 		var cols := [str(i + 1), str(e.get("name", "?")).substr(0, 11), str(e.get("cls", "")), fl_txt, str(int(e.get("lv", 1))), str(int(e.get("kills", 0))), str(int(e.get("bosses", 0))), str(e.get("date", ""))]
 		for c in cols.size():
-			_t(Vector2(x + xs[c], by + 19), cols[c], 13, UI_GOLD if i == 0 or c == 3 else (CLS_COL.get(cols[2], UI_TEXT) if c == 2 else UI_TEXT))
-	_t(Vector2(r.position.x, r.end.y - 14), "Each ascension is worth 100 floors   |   ESC back", 12, UI_DIM, 640, 1)
+			_t(Vector2(x + xs[c], by + 20), cols[c], 13, UI_GOLD if i == 0 or c == 3 else (CLS_COL.get(cols[2], UI_TEXT) if c == 2 else UI_TEXT))
+	_t(Vector2(r.position.x, r.end.y - 14), "Each ascension is worth 100 floors   |   1 2 3 or Tab switch   |   ESC back", 12, UI_DIM, r.size.x, 1)
+
+static func _clock(t: int) -> String:
+	return "%d:%02d:%02d" % [t / 3600, (t / 60) % 60, t % 60] if t >= 3600 else "%d:%02d" % [t / 60, t % 60]
+
+func _draw_rank_online(r: Rect2) -> void:
+	var board := _rank_board(rank_tab)
+	var x := r.position.x + 34; var y := r.position.y + 106
+	var d: Dictionary = online.boards.get(board, {})
+	var foot := "Shown as %s on this PC   |   1 2 3 or Tab switch   |   ESC back" % (chars.user if chars.user != "" else "?")
+	if rank_tab == 2: foot = "Board of %s UTC, only the first run of the day counts   |   ESC back" % World.daily_date()
+	_t(Vector2(r.position.x, r.end.y - 14), foot, 12, UI_DIM, r.size.x, 1)
+	if d.is_empty():
+		var msg := "Asking the server..." if online.loading == board else (online.error if online.error != "" else "Nothing yet")
+		_t(Vector2(r.position.x, y + 150), msg, 15, UI_DIM, r.size.x, 1)
+		return
+	var xs := [8, 50, 190, 330, 430, 500, 556]
+	var heads := ["", "PLAYER", "HERO", "CLASS", "FLOOR", "LV", "TIME" if rank_tab == 2 else "DEPTH"]
+	for c in heads.size(): _t(Vector2(x + xs[c], y), heads[c], 11, UI_DIM)
+	var top: Array = d["top"]
+	if top.is_empty(): _t(Vector2(r.position.x, y + 150), "Nobody yet. Be the first!" if rank_tab == 1 else "Nobody has tried today's Daily yet. Be the first!", 15, UI_GOLD, r.size.x, 1)
+	for i in mini(top.size(), 11):
+		var e: Dictionary = top[i]
+		var by := y + 10 + i * 32
+		var me := i + 1 == int(d.get("me", 0))
+		_box(Rect2(x, by, 612, 28), UI_CARD, UI_GOLD if i == 0 else (UI_GREEN if me else UI_LINE), 5)
+		var sc := int(e.get("score", 0))
+		var cols := [str(i + 1), str(e.get("user", "?")).substr(0, 16), str(e.get("name", "?")).substr(0, 14), str(e.get("cls", "")), str(int(e.get("floor", 1))), str(int(e.get("lv", 1))),
+			_clock(int(e.get("t", 0))) if rank_tab == 2 else str(sc)]
+		for c in cols.size():
+			_t(Vector2(x + xs[c], by + 19), cols[c], 13, UI_GOLD if i == 0 or c == 4 else (CLS_COL.get(cols[3], UI_TEXT) if c == 3 else UI_TEXT))
+	var mine := int(d.get("me", 0))
+	_t(Vector2(r.position.x, r.end.y - 40), ("You are number %d of %d" % [mine, int(d.get("players", 0))]) if mine > 0 else "%d players on this board" % int(d.get("players", 0)), 13, UI_GREEN if mine > 0 else UI_DIM, r.size.x, 1)
 
 # Hunter's Eye amulets (items.gd) point to the last enemies of the floor. Nothing else does.
 func _radar_n() -> int:
@@ -2519,3 +2713,155 @@ func _draw_hp(pos: Vector2, w: float, ratio: float) -> void:
 # physical key: accept either one
 func _kp(k: Key) -> bool:
 	return Input.is_key_pressed(k) or Input.is_physical_key_pressed(k)
+
+# ---------- 5.2.0: loot on the floor, the pet, the Ghost Merchant, party pings ----------
+const Gems := preload("res://gems.gd")
+const Events := preload("res://events.gd")
+func _draw_loot(it: Dictionary, c: Vector2, font: Font) -> void:
+	var bob := sin(world.time_s * 3.0 + float(it["x"]) * 2.0) * 2.0
+	if it["k"] == "M":
+		var gc := str(it.get("g", ""))
+		_glow(c, 18.0, Color(Gems.col(gc), 0.45))
+		_sprite(Gems.sprite(gc), c + Vector2(0, bob - 2), 26.0)
+		return
+	var ti := int(it.get("ti", 0))
+	var col := _rarity_col(str(World.RARITIES[clampi(ti, 0, World.RARITIES.size() - 1)]))
+	if ti >= 2: # a beam of light shows rare loot from afar
+		var bh := 30.0 + ti * 12.0
+		draw_rect(Rect2(c.x - 2.5, c.y - bh, 5.0, bh), Color(col, 0.20 + 0.05 * ti))
+		draw_rect(Rect2(c.x - 1.0, c.y - bh, 2.0, bh), Color(col.lightened(0.4), 0.45))
+	_glow(c, 16.0 + ti * 2.0, Color(col, 0.40))
+	cat.icon(c - Vector2(13, 15 - bob), 26.0, str(it.get("ik", "Sword")), ti)
+	var me: Dictionary = world.players.get(net.my_pid, {})
+	if not me.is_empty() and Vector2(me["x"], me["y"]).distance_to(Vector2(it["x"], it["y"])) < 4.5:
+		var nm := str(it.get("nm", ""))
+		draw_string_outline(font, c + Vector2(-90, -22), nm, HORIZONTAL_ALIGNMENT_CENTER, 180, 12, 4, Color.BLACK)
+		draw_string(font, c + Vector2(-90, -22), nm, HORIZONTAL_ALIGNMENT_CENTER, 180, 12, col)
+
+func _draw_ghost_merchant(c: Vector2, font: Font) -> void:
+	var a := 0.55 + sin(world.time_s * 2.0) * 0.15
+	_glow(c, 30.0, Color(0.55, 0.85, 1.0, 0.35))
+	_sprite("merchant", c - Vector2(0, 6 + sin(world.time_s * 1.5) * 3.0), 40.0, false, Color(0.7, 0.95, 1.0, a))
+	var o: Dictionary = world.event.get("offers", {}).get(net.my_pid, {})
+	var txt := "GHOST MERCHANT"
+	var col := Color(0.7, 0.95, 1.0)
+	if not o.is_empty():
+		if o.get("sold", false): txt = "Sold. Farewell..."
+		else:
+			txt = "%s  %sG  [%s]" % [o["nm"], _short(int(o["price"])), ctl.name("door")]
+			col = _rarity_col(str(o["r"]))
+	draw_string_outline(font, c + Vector2(-150, -34), txt, HORIZONTAL_ALIGNMENT_CENTER, 300, 13, 4, Color.BLACK)
+	draw_string(font, c + Vector2(-150, -34), txt, HORIZONTAL_ALIGNMENT_CENTER, 300, 13, col)
+
+func _draw_pets(off: Vector2) -> void:
+	if not pet_on: return
+	for pid in world.pets.keys():
+		var pet: Dictionary = world.pets[pid]
+		if not world.is_tile_visible(int(pet["x"]), int(pet["y"])) and pid != net.my_pid: continue
+		var c := off + Vector2(float(pet["x"]), float(pet["y"])) * TILE
+		var flap := 1.0 + sin(world.time_s * 18.0 + pid.hash() % 7) * 0.06
+		var carry: Dictionary = pet.get("c", {})
+		_shadow(c + Vector2(0, 16), 10.0)
+		var hero: Dictionary = world.players.get(pid, {})
+		var flip: bool = not hero.is_empty() and float(hero["x"]) < float(pet["x"])
+		_sprite("pet_bat", c, 26.0 * flap, flip)
+		if not carry.is_empty():
+			if carry.get("k", "") == "M": _sprite(Gems.sprite(str(carry.get("g", ""))), c + Vector2(0, 12), 14.0)
+			elif carry.get("k", "") == "$":
+				draw_texture_rect_region(Catalog.ICONS, Rect2(c + Vector2(-7, 6), Vector2(14, 14)), Rect2(35, Items.MISC_ROW * 34 + 1, 32, 32))
+			else: cat.icon(c + Vector2(-7, 6), 14.0, str(carry.get("ik", "Sword")), int(carry.get("ti", 0)))
+
+const PING_COL := {"go": Color(1.0, 0.85, 0.3), "foe": Color(1.0, 0.35, 0.3), "help": Color(0.4, 1.0, 0.55), "loot": Color(0.7, 0.5, 1.0)}
+const PING_TXT := {"go": "GO HERE", "foe": "ATTACK", "help": "HELP ME", "loot": "LOOT"}
+func _draw_pings(off: Vector2, font: Font) -> void:
+	var vs := get_viewport_rect().size
+	for g in world.pings:
+		var c := off + Vector2(float(g["x"]), float(g["y"])) * TILE
+		var col: Color = PING_COL.get(str(g["k"]), Color.WHITE)
+		var age := 6.0 - float(g["t"])
+		var fade := clampf(float(g["t"]) / 1.5, 0.0, 1.0)
+		for i in 2:
+			var ph := fmod(age * 1.2 + i * 0.5, 1.0)
+			draw_arc(c, 10.0 + ph * 26.0, 0, TAU, 32, Color(col, (1.0 - ph) * 0.8 * fade), 3.0)
+		_diamond(c - Vector2(0, 26 + sin(age * 6.0) * 3.0), 8.0, Color(col, fade))
+		var txt := "%s  %s" % [PING_TXT.get(str(g["k"]), ""), str(g.get("nm", ""))]
+		draw_string_outline(font, c + Vector2(-100, -40), txt, HORIZONTAL_ALIGNMENT_CENTER, 200, 13, 4, Color(0, 0, 0, fade))
+		draw_string(font, c + Vector2(-100, -40), txt, HORIZONTAL_ALIGNMENT_CENTER, 200, 13, Color(col, fade))
+		# off screen: an arrow at the edge points to it
+		var view := Rect2(Vector2(40, 40), vs - Vector2(80, 80))
+		if not view.has_point(c):
+			var mid := vs * 0.5
+			var d := (c - mid).normalized()
+			var t := minf(absf((view.size.x * 0.5) / d.x) if absf(d.x) > 0.001 else INF, absf((view.size.y * 0.5) / d.y) if absf(d.y) > 0.001 else INF)
+			var at := mid + d * t
+			var n := d.orthogonal()
+			draw_colored_polygon(PackedVector2Array([at + d * 14.0, at - d * 6.0 + n * 9.0, at - d * 6.0 - n * 9.0]), Color(col, fade))
+
+## Middle mouse or the ping key: a mark where the mouse points. On an enemy it says ATTACK.
+func _ping_here(kind := "") -> void:
+	if not world.players.has(net.my_pid): return
+	var me: Dictionary = world.players[net.my_pid]
+	var vs := get_viewport_rect().size
+	var mouse := get_local_mouse_position()
+	var wp := Vector2(me["x"], me["y"]) + (mouse - vs * 0.5) / (zoom * TILE)
+	if map_open:
+		var bounds := _big_map_rect(vs)
+		if not bounds.has_point(mouse): return
+		wp = (mouse - bounds.position) * world.w / bounds.size.x
+	var k := kind
+	if k == "":
+		k = "go"
+		for e in world.enemies:
+			if world.is_tile_visible(int(e["x"]), int(e["y"])) and Vector2(e["x"], e["y"]).distance_to(wp) < 1.2: k = "foe"; break
+		if k == "go":
+			for it in world.items:
+				if str(it.get("o", net.my_pid)) == net.my_pid and it["k"] in ["G", "M", "C"] and Vector2(it["x"], it["y"]).distance_to(wp) < 0.8: k = "loot"; break
+	net.send_ping(wp.x, wp.y, k)
+
+func _near_merchant() -> bool:
+	if world.event.get("k", "") != "merchant" or not world.players.has(net.my_pid): return false
+	var me: Dictionary = world.players[net.my_pid]
+	return Vector2(me["x"], me["y"]).distance_to(Vector2(float(world.event["x"]), float(world.event["y"]))) <= 1.8
+
+func _open_rank() -> void:
+	rank_cache = Ranking.load_top(); screen = "RANK"
+	_rank_tab(rank_tab)
+
+func _rank_board(tab: int) -> String:
+	return "deep" if tab == 1 else "daily-" + World.daily_date()
+
+func _rank_tab(t: int) -> void:
+	rank_tab = clampi(t, 0, 2)
+	if rank_tab > 0: online.fetch(_rank_board(rank_tab), player_id)
+
+## A Daily run starts on today's map: the first one of the day is the ranked one
+func _begin_daily(cls: String) -> void:
+	var today := World.daily_date()
+	var ranked := daily.begin(today, cls)
+	net.my_name = chars.user
+	net.start_solo(World.daily_seed(today), cls, SaveMgr.DAILY_SLOT, "DAILY", today, ranked)
+	world.log_line = "DAILY CHALLENGE %s: %s" % [today, "RANKED, one life" if world.daily_ranked else "practice, it does not count"]
+
+## Sends the hero's best to the online ranking when it gets better. Cheap: two int checks a frame.
+func _rank_watch() -> void:
+	if not net.active or not world.players.has(net.my_pid): return
+	var me: Dictionary = world.players[net.my_pid]
+	if world.mode == "DAILY":
+		if net.is_offline() and daily.track(world, me):
+			online.submit("daily-" + world.daily_day, player_id, chars.user, str(me["name"]), str(me["cls"]), daily.best, daily.best, daily.best_t, int(me["lv"]))
+			if daily.dead: SaveMgr.save_slot(net.active_slot, world, net.my_pid)
+		return
+	if chars.user == "": return
+	if _deep_run != world.map_seed: _deep_run = world.map_seed; _deep_sent = 0
+	var sc := Online.deep_score(world.floor_num, int(me.get("asc", 0)))
+	if sc > _deep_sent and sc >= 5:
+		_deep_sent = sc
+		online.submit("deep", player_id, chars.user, str(me["name"]), str(me["cls"]), world.floor_num, sc, world.time_s, int(me["lv"]))
+
+## The multiplayer character keeps the hero as it is now: level, gear, bag, gold
+func store_char() -> void:
+	if net.my_char.is_empty() or not net.active or net.is_offline() or not world.players.has(net.my_pid): return
+	var p: Dictionary = world.players[net.my_pid]
+	if not p.has("gear") or not p.has("inv"): return
+	chars.store(str(net.my_char["cid"]), p)
+	net.my_char = chars.get_char(str(net.my_char["cid"]))
