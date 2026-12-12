@@ -156,8 +156,11 @@ func test_long_term_progression() -> void:
 	_assert(asc_ok and int(w.players["1"]["asc"]) == 1 and w.floor_num == 1, "Ascension resets to Floor 1 with permanent Tier 1 bonus")
 	w.floor_num = 120
 	w._roll_gear_drop(w.players["1"], "boss")
+	_assert(w.items.any(func(it): return it["k"] == "G" and it["o"] == "1"), "Gear drops fall on the floor for their hero")
+	w.pick_up_all("1")
 	var g: Dictionary = w.players["1"]["gear"]
-	var total_g: int = int(g["weapon"]["v"]) + int(g["armor"]["v"]) + int(g["ring"]["v"])
+	var total_g := 0
+	for sk in g.keys(): total_g += int(g[sk].get("v", 0))
 	_assert(total_g > 0, "Procedural gear drop equipped (total bonus=+%d)" % total_g)
 	# Talent tree spending
 	w.players["1"]["tp"] = 2
@@ -308,10 +311,14 @@ func test_bugfixes_connectivity_and_no_softlock() -> void:
 
 	# 2. Burn kill awards XP and Gold
 	w.players["1"]["xp"] = 0; w.players["1"]["gold"] = 0
+	w.clear_awarded = true # isolate kill loot from the separate floor clear bonus
+	w.items.clear()
 	w._spawn_enemy(Vector2i(int(w.players["1"]["x"]) + 1, int(w.players["1"]["y"])), false)
 	w.enemies[0]["hp"] = 1; w.enemies[0]["burn_t"] = 2.0; w.enemies[0]["k"] = "S"
 	w.tick(0.95)
-	_assert(w.enemies.is_empty() and int(w.players["1"]["xp"]) > 0 and int(w.players["1"]["gold"]) > 0, "Burn kill awards XP & Gold cleanly")
+	_assert(w.enemies.is_empty() and int(w.players["1"]["xp"]) > 0 and int(w.players["1"]["gold"]) == 0, "Burn kill awards XP and leaves gold on the floor")
+	w.pick_up_all("1")
+	_assert(int(w.players["1"]["gold"]) > 0, "The killer collects the gold from the burn kill")
 
 	# 3. 20-seed BFS connectivity check: stairs always reachable from spawn
 	var all_ok := true
@@ -353,6 +360,7 @@ func test_bugfixes_connectivity_and_no_softlock() -> void:
 	for _k in World.BAG_SIZE: p1["inv"].append({"slot": "ring", "r": "Common", "v": 1, "mods": {}, "name": "x"})
 	var g0: int = p1["gold"]
 	wl._roll_gear_drop(p1, "boss")
+	wl.pick_up_all("1")
 	_assert(p1["gold"] > g0, "Full bag auto-sells extra gear drops into Gold")
 
 func test_save_load_slots_isolated() -> void:
@@ -1038,6 +1046,7 @@ func test_portals_reaper() -> void:
 	w._wake_mimic({"x": p["x"], "y": p["y"]})
 	var bag := str(p["inv"], p["gear"])
 	w._award_enemy_kill(p, w.enemies[0])
+	w.pick_up_all(w._pid_of(p))
 	_assert(w.enemies[0]["name"] == "Mimic" and str(p["inv"], p["gear"]) != bag, "A mimic fights and pays")
 
 func test_milestones() -> void:

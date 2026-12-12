@@ -1,16 +1,21 @@
 {
-  "version": "5.1.0",
+  "version": "5.2.0",
   "min_build": 1,
-  "date": "2026-12-11",
+  "date": "2026-12-12",
   "notes": [
-    "Every key can be changed in Options, Controls.",
-    "Picking a key another action uses swaps the two. Default keys brings the original layout back.",
-    "The action bar, help and tips show the keys you chose."
+    "Gems and sockets. Ten gems in five qualities, each one more common in its own biome. Pieces come with sockets: open more, fuse three gems into a better one, take them out again (G in the inventory)",
+    "Loot falls on the ground and every hero sees only their own drops. A pet fetches your loot over walls, and gems and Legendary pieces left behind reach you when the floor ends",
+    "Rare floor events: Gold Rain, Blood Moon, Horde and the Ghost Merchant",
+    "Party pings on the map (G or middle mouse) with arrows when they are off screen",
+    "33 achievements that pay Soul Embers, like the Archdemon alone or a Hell with no potions",
+    "Characters for multiplayer: your player name is asked once, then up to six characters to pick, make and name, with Always use this one. Singleplayer stays as it was",
+    "Daily Challenge: the same 30 floors for every player each UTC day, cruel on purpose (foes 2.6x life and 2.4x attack, a mutator on every floor, weaker potions). Needs 25 Embers in Eternal Talents, only the first try of the day is ranked, clearing it pays 2 Embers",
+    "Ranking with This PC, Online deepest and Today's Daily. Only scores go online, the game itself stays on LAN"
   ],
   "pack": {
-    "file": "MicroRPG-5.1.0.zip",
-    "sha256": "2b0d1b5f6607147f0f77a218923b0d1bb1b4994e4de1573e3624ac41c9b70613",
-    "size": 2395867
+    "file": "MicroRPG-5.2.0.zip",
+    "sha256": "99c9036d40dc26f30c0b04655a533cd0d1f89da6175b986af91939b380cac563",
+    "size": 2529258
   },
   "release": {
     "version": "5.1.0",

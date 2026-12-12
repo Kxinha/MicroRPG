@@ -2,6 +2,7 @@ extends RefCounted
 # The inventory (key I): the hero with what it wears, the bag, and the forge that upgrades, reforges and locks pieces.
 # A piece is 0 to 19 in the bag, or 100 + its place in Items.SLOTS when it is worn.
 const Items := preload("res://items.gd")
+const Gems := preload("res://gems.gd")
 const W := 784.0
 const H := 546.0
 const CELL := 52.0
@@ -11,6 +12,8 @@ var m: Node2D
 var sel := 0
 var _last_click := 0
 var _last_sel := -1
+var gem_tab := false ## the lower box shows the gems instead of the forge (G)
+var gem_sel := ""    ## gem picked in the pouch
 
 func _init(main: Node2D) -> void:
 	m = main
@@ -41,6 +44,13 @@ func act(a: String) -> void:
 		"upgrade", "reforge", "lock":
 			if real(it): m.net.send_inv(a, sel)
 		"junk", "sort": m.net.send_inv(a); sel = 0
+		"tab": gem_tab = not gem_tab
+		"drill":
+			if real(it): m.net.send_inv("drill", sel)
+		"socket":
+			if real(it) and gem_sel != "": m.net.send_inv("gem_put:" + gem_sel, sel)
+		"fuse":
+			if gem_sel != "": m.net.send_inv("fuse:" + gem_sel)
 		"all": m.net.send_sell_all(); sel = 0
 		"catalog":
 			if not real(it): it = _me()["gear"]["weapon"]
@@ -74,6 +84,11 @@ func key(k: int, shift: bool) -> bool: # false closes it
 		KEY_J: act("junk")
 		KEY_O: act("sort")
 		KEY_C: act("catalog")
+		KEY_G: act("tab")
+		KEY_F:
+			if gem_tab: act("fuse")
+		KEY_K:
+			if gem_tab: act("socket")
 		_:
 			if k >= KEY_1 and k <= KEY_9 and real(item(k - KEY_1)): sel = k - KEY_1; act("equip")
 	return true
@@ -103,7 +118,7 @@ func stats(p: Dictionary) -> Array:
 	var rate := (1.0 + w.ev(p, "aspd") / 100.0) / float(wd["cd"])
 	return [["Damage", hit, ""], ["Per second", hit * rate * (1.0 + crit * 0.0075), ""], ["Defense", float(int(p["def"]) + w.gear_stat(p, "def") + int(p.get("m_def", 1)) - 1), ""], ["Crit", crit, "%"],
 		["Life steal", float(p["ls"]) * 100.0 + w.gear_mod(p, "ls"), "%"], ["Speed", minf(World.SPD_GEAR_MAX + w.ev(p, "spdcap"), w.gear_mod(p, "spd") + w.gear_stat(p, "spd") + w.gpow(p, "Cloak")), "%"],
-		["Mana speed", minf(300.0, w.gear_stat(p, "mana") * 2.0), "%"], ["More gold", w.gear_mod(p, "gold") + minf(100.0, w.gear_stat(p, "gold")), "%"], ["More XP", w.gear_mod(p, "xp") + minf(100.0, w.gear_stat(p, "xp")), "%"], ["Thorns", w.gear_mod(p, "thorns"), ""]]
+		["Mana speed", minf(300.0, w.gear_stat(p, "mana") * 2.0) + w.gear_mod(p, "mana"), "%"], ["More damage", w.gear_mod(p, "dmg"), "%"], ["Less damage taken", minf(30.0, w.gear_mod(p, "dr")), "%"], ["Better loot", w.gear_mod(p, "luck"), "%"], ["More gold", w.gear_mod(p, "gold") + minf(100.0, w.gear_stat(p, "gold")), "%"], ["More XP", w.gear_mod(p, "xp") + minf(100.0, w.gear_stat(p, "xp")), "%"], ["Thorns", w.gear_mod(p, "thorns"), ""]]
 
 func _with(p: Dictionary, it: Dictionary) -> Dictionary:
 	var q := p.duplicate()
@@ -125,7 +140,8 @@ func draw(vs: Vector2) -> void:
 	m._title(r.position + Vector2(0, 33), m._short(int(me["gold"])), 18, m.UI_GOLD, W - 24.0, 2)
 	_hero(Rect2(r.position + Vector2(14, 50), Vector2(230, 482)), me)
 	_grid(Rect2(r.position + Vector2(256, 50), Vector2(286, 290)), me)
-	_forge(Rect2(r.position + Vector2(256, 350), Vector2(286, 182)), me)
+	if gem_tab: _gems(Rect2(r.position + Vector2(256, 350), Vector2(286, 182)), me)
+	else: _forge(Rect2(r.position + Vector2(256, 350), Vector2(286, 182)), me)
 	_detail(Rect2(r.position + Vector2(554, 50), Vector2(216, 482)), me)
 
 ## One square with a piece in it
@@ -179,6 +195,7 @@ func _hero(r: Rect2, me: Dictionary) -> void:
 	var sh: Array = []
 	for s in rows:
 		if s[0] in ["Mana speed"] and m.world.uses_fury(me): continue
+		if s[0] in ["More damage", "Less damage taken", "Better loot"] and float(s[1]) <= 0.0: continue
 		sh.append(s)
 	for i in sh.size():
 		var yy := y + i * 19.0
@@ -206,6 +223,7 @@ func _forge(r: Rect2, me: Dictionary) -> void:
 	m._inset(r)
 	m._sprite("sp_i_anvil", r.position + Vector2(24, 20), 26.0)
 	m._title(r.position + Vector2(42, 26), "FORGE", 15, m.UI_GOLD)
+	_tab_btn(r, me)
 	var it := item(sel)
 	if not real(it) or int(it.get("v", 0)) <= 0:
 		m._t(Vector2(r.position.x, r.position.y + 96), "Pick a piece to make it stronger" if not real(it) else "This piece is too plain to upgrade", 13, m.UI_DIM, r.size.x, 1)
@@ -266,6 +284,13 @@ func _detail(r: Rect2, me: Dictionary) -> void:
 	var mods: Dictionary = it.get("mods", {})
 	for k in mods:
 		m._t(Vector2(x, y), {"crit": "+%d%% crit", "ls": "+%d%% life steal", "gold": "+%d%% gold", "xp": "+%d%% XP", "spd": "+%d%% speed", "thorns": "%d thorns"}.get(k, "%d") % int(mods[k]), 13, Color(0.55, 0.75, 1.0)); y += 17.0
+	for g in it.get("so", []):
+		var gc := str(g)
+		if gc == "": m._t(Vector2(x, y), "( ) empty socket", 12, m.UI_DIM)
+		else:
+			m._sprite(Gems.sprite(gc), Vector2(x + 7, y - 4), 16.0)
+			m._t(Vector2(x + 18, y), Gems.text(gc), 12, Gems.col(gc))
+		y += 16.0
 	var pw := Items.power_text(kind, t)
 	if pw != "":
 		var ph: float = ThemeDB.fallback_font.get_multiline_string_size(pw, HORIZONTAL_ALIGNMENT_LEFT, w - 12, 11).y
@@ -297,3 +322,73 @@ func _detail(r: Rect2, me: Dictionary) -> void:
 	_big(Rect2(x - 4, by + 44, w + 8, 38), "L", "Unlock" if it.get("lk", false) else "Lock", "lock", -1, true, m.UI_GOLD)
 	if not worn and not it.get("lk", false): _big(Rect2(x - 4, by + 88, w + 8, 38), "X", "Sell", "sell", wl.sell_value(it), true, m.UI_RED)
 	else: _big(Rect2(x - 4, by + 88, w + 8, 38), "C", "See in catalog", "catalog", -1, true, m.UI_BLUE)
+
+## FORGE / GEMS switch at the top right of the lower box
+func _tab_btn(r: Rect2, _me: Dictionary) -> void:
+	var b := Rect2(r.end.x - 92, r.position.y + 8, 82, 24)
+	m._btn_text(b, "G", "Gems" if not gem_tab else "Forge", act.bind("tab"), false, m.UI_VIOLET)
+
+## The gems: sockets of the picked piece, the pouch, socket and fuse
+func _gems(r: Rect2, me: Dictionary) -> void:
+	m._inset(r)
+	m._sprite("gem_7", r.position + Vector2(24, 20), 24.0)
+	m._title(r.position + Vector2(42, 26), "GEMS", 15, m.UI_VIOLET)
+	_tab_btn(r, me)
+	var w: World = m.world
+	var gold := int(me["gold"])
+	var it := item(sel)
+	# sockets of the piece
+	var y := r.position.y + 40.0
+	if real(it) and int(it.get("v", 0)) > 0:
+		var so: Array = it.get("so", [])
+		for i in so.size():
+			var c := Vector2(r.position.x + 26 + i * 40.0, y + 18)
+			var b := Rect2(c - Vector2(17, 17), Vector2(34, 34))
+			var gc := str(so[i])
+			m.draw_circle(c, 16.0, Color(0.03, 0.03, 0.05))
+			m.draw_arc(c, 16.0, 0, TAU, 24, Gems.col(gc) if gc != "" else m.UI_LINE, 2.0)
+			if gc != "":
+				m._sprite(Gems.sprite(gc), c, 30.0)
+				m._btns.append([b, _unsocket.bind(i)])
+				if b.has_point(m.get_local_mouse_position()):
+					m._t(Vector2(r.position.x + 140, y + 8), "click: take out", 10, m.UI_DIM)
+					m._t(Vector2(r.position.x + 140, y + 24), "%sG" % m._short(Gems.unsocket_cost(gc, w.floor_num)), 11, m.UI_GOLD)
+		if so.size() < Gems.socket_max(it):
+			var dc := Gems.drill_cost(it, w.floor_num)
+			_mini(Rect2(r.end.x - 120, y + 4, 110, 28), "Drill %sG" % m._short(dc), "drill", gold >= dc)
+		elif so.is_empty(): m._t(Vector2(r.position.x + 12, y + 22), "No sockets", 12, m.UI_DIM)
+	else:
+		m._t(Vector2(r.position.x + 12, y + 22), "Pick a piece for its sockets", 12, m.UI_DIM)
+	# the pouch
+	y += 42.0
+	var pouch: Dictionary = me.get("gems", {}) if me.get("gems", {}) is Dictionary else {}
+	var codes := pouch.keys()
+	codes.sort_custom(func(a, b): return Gems.parse(a)[0] * 10 + Gems.parse(a)[1] < Gems.parse(b)[0] * 10 + Gems.parse(b)[1])
+	if not gem_sel in codes: gem_sel = ""
+	if codes.is_empty(): m._t(Vector2(r.position.x, y + 30), "No gems yet. They drop in every biome", 12, m.UI_DIM, r.size.x, 1)
+	for i in mini(codes.size(), 16):
+		var gc := str(codes[i])
+		var b := Rect2(r.position + Vector2(10 + (i % 8) * 33.5, y + int(i / 8) * 33.0), Vector2(31, 31))
+		m._btns.append([b, func(): gem_sel = gc])
+		m._grad(b, Color(Gems.col(gc), 0.25), Color(0.03, 0.03, 0.05))
+		m._box(b, Color(0, 0, 0, 0), Color.WHITE if gem_sel == gc else Color(Gems.col(gc), 0.6), 4, 2 if gem_sel == gc else 1)
+		m._sprite(Gems.sprite(gc), b.get_center(), 28.0)
+		m._to(b.end - Vector2(3, 3), str(int(pouch[gc])), 10, Color.WHITE, -1, 2)
+	y = r.end.y - 34.0
+	if gem_sel != "":
+		m._t(Vector2(r.position.x + 12, y - 4), "%s: %s" % [Gems.name_of(gem_sel), Gems.text(gem_sel)], 11, Gems.col(gem_sel), r.size.x - 24)
+		var can_put := real(it) and Gems.free_socket(it) >= 0
+		_mini(Rect2(r.position.x + 10, y + 2, 128, 28), "K  Socket it", "socket", can_put)
+		var t := int(Gems.parse(gem_sel)[1])
+		var fc := Gems.fuse_cost(t, w.floor_num)
+		_mini(Rect2(r.end.x - 138, y + 2, 128, 28), "F  Fuse 3: %sG" % m._short(fc) if t < Gems.TIERS else "Best tier", "fuse", t < Gems.TIERS and int(pouch.get(gem_sel, 0)) >= 3 and gold >= fc)
+
+func _unsocket(i: int) -> void:
+	m.net.send_inv("gem_out:%d" % i, sel)
+
+func _mini(b: Rect2, label: String, a: String, ok: bool) -> void:
+	m._btns.append([b, act.bind(a)])
+	var hov := b.has_point(m.get_local_mouse_position())
+	m._grad(b, m.UI_VIOLET.darkened(0.45 if hov else 0.6) if ok else Color(0.13, 0.12, 0.13), m.UI_VIOLET.darkened(0.8) if ok else Color(0.07, 0.07, 0.08))
+	m._box(b, Color(0, 0, 0, 0), m.UI_VIOLET if ok else m.UI_LINE, 4, 1)
+	m._t(Vector2(b.position.x, b.get_center().y + 5), label, 12, Color.WHITE if ok else m.UI_DIM, b.size.x, 1)

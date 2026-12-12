@@ -1,0 +1,44 @@
+// Runs the worker against node:sqlite as a stand in for D1: node --experimental-sqlite test_worker.mjs
+import { DatabaseSync } from "node:sqlite";
+import { readFileSync } from "node:fs";
+import worker from "./worker.js";
+const db = new DatabaseSync(":memory:");
+db.exec(readFileSync(new URL("./schema.sql", import.meta.url), "utf8"));
+const D1 = { prepare(sql) { const st = db.prepare(sql); let args = []; const o = {
+  bind(...a) { args = a; return o; }, async all() { return { results: st.all(...args) }; },
+  async first() { return st.get(...args) ?? null; }, async run() { st.run(...args); return {}; } }; return o; } };
+const env = { DB: D1 };
+let fails = 0;
+const ok = (c, m) => { console.log((c ? "[PASS] " : "[FAIL] ") + m); if (!c) fails++; };
+const post = (b) => worker.fetch(new Request("https://x/submit", { method: "POST", body: JSON.stringify(b) }), env);
+const get = (q) => worker.fetch(new Request("https://x/top?" + q), env).then((r) => r.json());
+const today = new Date().toISOString().slice(0, 10);
+const base = { board: "deep", pid: "0123456789abcdef", user: "kxinha", name: "Zé", cls: "Mage", floor: 40, score: 40, t: 900, lv: 20 };
+ok((await post(base)).status === 200, "a run is taken");
+ok((await post({ ...base, score: 30, floor: 30 })).status === 200, "a worse one is answered too");
+let top = await get("board=deep&pid=0123456789abcdef");
+ok(top.top.length === 1 && top.top[0].score === 40 && top.me === 1, "but the best stays (" + JSON.stringify(top) + ")");
+await post({ ...base, pid: "fedcba9876543210", user: "ana", score: 55, floor: 55 });
+top = await get("board=deep&pid=0123456789abcdef");
+ok(top.top[0].user === "ana" && top.me === 2 && top.players === 2, "the deepest comes first and I am 2nd");
+ok((await post({ ...base, user: "a" })).status === 400, "a short user name is refused");
+ok((await post({ ...base, pid: "aaaaaaaaaaaaaaaa", user: "João", score: 140 })).status === 200, "an accented user and a valid ascension are accepted");
+ok((await post({ ...base, score: 42 })).status === 400, "depth must match the floor plus whole ascensions");
+ok((await post(null)).status === 400, "JSON null is refused");
+ok((await post({ ...base, t: 1.5 })).status === 400, "fractional values are refused");
+ok((await post({ ...base, cls: "Ninja" })).status === 400, "an unknown class is refused");
+ok((await post({ ...base, board: "daily-2001-01-01", floor: 3, score: 3 })).status === 400, "an old day is refused");
+ok((await post({ ...base, board: "daily-" + today, floor: 31, score: 31 })).status === 400, "a Daily has 30 floors at most");
+ok((await post({ ...base, board: "daily-" + today, floor: 12, score: 12, t: 800 })).status === 200, "today's Daily is taken");
+await post({ ...base, pid: "fedcba9876543210", board: "daily-" + today, floor: 12, score: 12, t: 500 });
+top = await get("board=daily-" + today + "&pid=0123456789abcdef");
+ok(top.top[0].t === 500 && top.me === 2, "same floor, the faster comes first");
+await post({ ...base, pid: "abcdefabcdefabcd", user: "Ana", board: "daily-" + today, floor: 12, score: 12, t: 500 });
+top = await get("board=daily-" + today + "&pid=fedcba9876543210");
+ok(top.top[0].user === "Ana" && top.me === 2 && top.players === 3, "ties have a stable position matching the ranking");
+ok((await worker.fetch(new Request("https://x/submit", { method: "POST", body: "x".repeat(700) }), env)).status === 413, "big bodies are refused");
+ok((await worker.fetch(new Request("https://x/top?board=../../etc"), env)).status === 400, "a bad board is refused");
+await worker.scheduled({}, env);
+ok((await get("board=daily-" + today)).top.length === 3, "the cleanup keeps today's board");
+console.log("=== WORKER: " + fails + " failures ===");
+process.exit(fails ? 1 : 0);

@@ -108,7 +108,7 @@ put("sp_healing_wave", "gui/spells/necromancy/regeneration")
 put("sp_earthquake", "gui/invocations/qazlal_upheaval")
 put("sp_bone_spear", "gui/spells/necromancy/bone_shards")
 put("sp_bone_shield", "gui/spells/necromancy/animate_skeleton")
-put("sp_soul_harvest", "gui/spells/necromancy/vampiric_draining")
+put("sp_soul_harvest", "gui/spells/necromancy/vampiric_draining_new")
 put("sp_smite", "gui/spells/conjuration/searing_ray")
 put("sp_sanctuary", "gui/invocations/elyvilon_heal_other")
 put("sp_guardian_angel", "gui/spells/necromancy/deaths_door")
@@ -142,6 +142,12 @@ for n, f in {"e_Warrior": "invocations/ru_draw_out_power", "e_Rogue": "invocatio
         "f_Ranger": "spells/conjuration/fulminant_prism", "f_Shaman": "invocations/qazlal_elemental_force", "f_Summoner": "spells/summoning/demonic_horde", "f_Cleric": "spells/necromancy/regeneration",
         "dash": "spells/enchantment/haste", "b_haste": "spells/air/swiftness", "b_rage": "spells/enchantment/berserker_rage", "b_renew": "spells/poison/cure_poison", "b_ward": "spells/earth/stoneskin"}.items(): put("sp_" + n, "gui/" + f)
 for n, f in {"bag": "dungeon/chest_2_closed", "map": "gui/commands/display_map", "book": "item/book/gold", "potion": "item/potion/ruby", "gold": "item/gold/gold_pile_10", "anvil": "item/weapon/war_hammer"}.items(): put("sp_i_" + n, f)
+# Pets, gems and achievements (5.2.0), after everything older so the cells keep their place
+put("pet_bat", M + "animals/bat"); put("pet_fire", M + "animals/fire_bat"); put("pet_hound", M + "animals/jackal_new")
+for i, f in enumerate(["rune_demonic_4", "rune_demonic_2", "rune_lom_lobon_new", "rune_demonic_3", "rune_cocytus_new",
+        "rune_demonic_1", "rune_gehenna_new", "rune_vaults", "rune_slime", "rune_demonic_6"]): put("gem_%d" % i, "item/misc/runes/" + f)
+put("ev_rain", "item/gold/gold_pile_25"); put("ev_moon", "gui/spells/necromancy/vampiric_draining_new"); put("ev_horde", "gui/spells/summoning/summon_horrible_things")
+put("trophy", "item/misc/misc_crystal_new")
 
 def find(p):
     d, stem = os.path.split(os.path.join(SRC, p))

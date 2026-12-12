@@ -84,6 +84,7 @@ var version_override := ""
 func game_version() -> String:
 	if version_override != "": return version_override
 	var b := get_node_or_null("/root/Boot")
+	if b and b.from_source: return "5.2.0-beta"
 	return str(b.version) if b else "dev"
 
 const AUTH_HELLO := "MICRORPG "
@@ -230,7 +231,7 @@ func _hand_out_embers() -> void:
 func got_embers(n: int, why: String, kind: String) -> void:
 	embers_won.emit(clampi(n, 0, 3), why.substr(0, 80), kind)
 
-func start_solo(seed_val: int = 1337, cls: String = "Warrior", slot: int = 1, run_mode := "ENDLESS") -> void:
+func start_solo(seed_val: int = 1337, cls: String = "Warrior", slot: int = 1, run_mode := "ENDLESS", daily_day := "", daily_ranked := false) -> void:
 	multiplayer.multiplayer_peer = null
 	is_host = true
 	active = true
@@ -238,6 +239,8 @@ func start_solo(seed_val: int = 1337, cls: String = "Warrior", slot: int = 1, ru
 	my_pid = "1"
 	active_slot = slot
 	world.init_game(seed_val, run_mode)
+	world.daily_day = daily_day
+	world.daily_ranked = daily_ranked
 	world.add_player(my_pid, clean_name(my_name, "Hero"), cls)
 	world.set_eternal(world.players[my_pid], Eternal.bonuses_of(my_ranks), true)
 	_last_floor = world.floor_num
@@ -254,7 +257,7 @@ func load_solo(slot: int) -> bool:
 		return false
 	if world.players.has(my_pid):
 		world.set_eternal(world.players[my_pid], Eternal.bonuses_of(my_ranks), false) # the tree as it is now
-		world.players[my_pid]["name"] = clean_name(my_name, str(world.players[my_pid]["name"]))
+		if world.mode != "DAILY": world.players[my_pid]["name"] = clean_name(my_name, str(world.players[my_pid]["name"]))
 	active = true
 	paused = false
 	_last_floor = world.floor_num
@@ -267,6 +270,7 @@ func host(port: int = DEFAULT_PORT, seed_val: int = 1337, cls: String = "Warrior
 	world.init_game(seed_val, run_mode)
 	world.add_player(my_pid, clean_name(my_name, "Host"), cls)
 	world.set_eternal(world.players[my_pid], Eternal.bonuses_of(my_ranks), true)
+	_host_char(true)
 	_last_floor = world.floor_num
 	mp_slot = slot; roster.clear(); _autosave_t = 0.0
 	if mp_slot > 0: save_mp()
@@ -284,6 +288,7 @@ func host_saved(slot: int, port: int = DEFAULT_PORT) -> Error:
 		world.set_eternal(world.players[my_pid], Eternal.bonuses_of(my_ranks), false) # the tree as it is now
 		world.players[my_pid]["name"] = clean_name(my_name, str(world.players[my_pid]["name"]))
 	roster = data.get("roster", {}) if data.get("roster", {}) is Dictionary else {}
+	_host_char(false)
 	_last_floor = world.floor_num
 	mp_slot = slot; _autosave_t = 0.0
 	return OK
@@ -311,6 +316,7 @@ func _entry(pid: String) -> Dictionary:
 	return {"owner": str(_seat[pid]["owner"]), "name": str(p["name"]), "fl": world.floor_num, "p": p.duplicate(true)}
 
 var join_class := ""
+var my_char := {} ## multiplayer character of this PC (chars.gd): {cid, name, cls, p}. {} = the old way (pick on the host)
 var my_name := "" ## the hero name typed in Multiplayer (main.gd settings), "" keeps the default
 
 const NAME_MAX := 14
@@ -372,7 +378,7 @@ func send_sell_all() -> void:
 	elif online(): req_sell_all.rpc_id(1)
 
 func submit_rank() -> int:
-	if world == null or not world.players.has(my_pid): return -1
+	if world == null or world.mode == "DAILY" or not world.players.has(my_pid): return -1
 	return Ranking.submit(Ranking.entry_for(world, my_pid))
 
 func send_inv(action: String, idx: int = -1) -> void:
@@ -393,6 +399,11 @@ func _apply_inv(pid: String, action: String, idx: int) -> void:
 		"ult": world.cast_ult(pid)
 		"spell": world.cast_spell(pid, idx)
 		"door": world.use_door(pid)
+		"drill": world.drill_socket(pid, idx)
+		_:
+			if action.begins_with("gem_put:"): world.socket_gem(pid, idx, action.substr(8, 8))
+			elif action.begins_with("gem_out:"): world.unsocket_gem(pid, idx, int(action.substr(8, 2)))
+			elif action.begins_with("fuse:"): world.fuse_gems(pid, action.substr(5, 8))
 
 @rpc("any_peer", "reliable")
 func req_inv(action: String, idx: int) -> void:
@@ -403,6 +414,16 @@ func send_callout(msg: String) -> void:
 	if not active: return
 	if is_host: _apply_callout(my_pid, msg)
 	elif online(): req_callout.rpc_id(1, msg)
+
+func send_ping(x: float, y: float, k: String) -> void:
+	if not active: return
+	if is_host: world.add_ping(my_pid, x, y, k)
+	elif online(): req_ping.rpc_id(1, x, y, k)
+
+@rpc("any_peer", "reliable")
+func req_ping(x: float, y: float, k: String) -> void:
+	if not is_host: return
+	world.add_ping(str(multiplayer.get_remote_sender_id()), x, y, k.substr(0, 6))
 
 func send_talent(branch: int) -> void:
 	if not active: return
@@ -458,21 +479,58 @@ func _pack(d: Variant) -> PackedByteArray:
 func _unpack(raw: PackedByteArray) -> Variant:
 	return bytes_to_var(raw.decompress_dynamic(4 * 1024 * 1024, FileAccess.COMPRESSION_DEFLATE))
 
-func _pack_full() -> PackedByteArray:
-	return _pack(world.to_dict())
+func _for_guest(state: Dictionary, id: int) -> PackedByteArray:
+	var pid := str(id)
+	var data := state.duplicate()
+	var visible: Array = []
+	for it in state["i"]:
+		if not it.has("o") or str(it["o"]) == pid:
+			visible.append(World.Loot.net_copy(it))
+	data["i"] = visible
+	var pets := {}
+	for owner in state.get("pet", {}):
+		var pet: Dictionary = state["pet"][owner].duplicate()
+		var carried: Dictionary = pet.get("c", {})
+		pet["c"] = World.Loot.net_copy(carried) if owner == pid and not carried.is_empty() else {}
+		pets[owner] = pet
+	data["pet"] = pets
+	return _pack(data)
 
 func _broadcast() -> void:
+	var peers := multiplayer.get_peers()
 	if _sent_rev != world.map_rev:
 		_sent_rev = world.map_rev
-		sync_full.rpc(_pack_full())
+		var full := world.to_dict()
+		for id in peers: sync_full.rpc_id(id, _for_guest(full, id))
 		world.tile_log.clear()
 	elif not world.tile_log.is_empty():
 		sync_tiles.rpc(world.tile_log)
 		world.tile_log.clear()
 	_sync_n += 1
-	var raw := _pack(world.to_net(_sync_n % 10 == 0))
-	for id in multiplayer.get_peers():
-		if _greeted.has(id): sync_state.rpc_id(id, raw)
+	var state := world.to_net(_sync_n % 10 == 0)
+	var shared: Array = []
+	var private := {}
+	for it in state["i"]:
+		if not it.has("o"):
+			shared.append(it)
+			continue
+		var owner := str(it["o"])
+		if not private.has(owner): private[owner] = []
+		private[owner].append(it)
+	state["i"] = shared
+	var pets := {}
+	for owner in state["pet"]:
+		var pet: Dictionary = state["pet"][owner]
+		pets[owner] = {"x": pet["x"], "y": pet["y"], "c": {}}
+	var all_pets: Dictionary = state["pet"]
+	state["pet"] = pets
+	var raw := _pack(state)
+	for id in peers:
+		if not _greeted.has(id): continue
+		var pid := str(id)
+		var carry: Dictionary = all_pets.get(pid, {}).get("c", {})
+		var visible := _pack([private.get(pid, []), World.Loot.net_copy(carry) if not carry.is_empty() else {}])
+		sync_state.rpc_id(id, raw, visible)
 
 @rpc("authority", "reliable")
 func sync_full(raw: PackedByteArray) -> void:
@@ -491,9 +549,13 @@ func sync_tiles(list: Array) -> void:
 	world._vis_key = ""
 
 @rpc("authority", "unreliable_ordered")
-func sync_state(raw: PackedByteArray) -> void:
+func sync_state(raw: PackedByteArray, visible: PackedByteArray) -> void:
 	var data = _unpack(raw)
 	if typeof(data) != TYPE_DICTIONARY: return
+	var own = _unpack(visible)
+	if own is Array and own.size() == 2:
+		data["i"].append_array(own[0])
+		if data["pet"].has(my_pid): data["pet"][my_pid]["c"] = own[1]
 	last_rx = Time.get_ticks_msec()
 	world.apply_net(data)
 	_after_sync()
@@ -512,7 +574,7 @@ func _on_peer_connected(id: int) -> void:
 	var pp := ep.get_peer(id) if ep else null
 	_addr[pid] = pp.get_remote_address() if pp else ""
 	_last_in[pid] = Time.get_ticks_msec()
-	sync_full.rpc_id(id, _pack_full()) # the hero comes when the guest picks one (req_pick)
+	sync_full.rpc_id(id, _for_guest(world.to_dict(), id)) # the hero comes when the guest picks one (req_pick)
 
 # A guest that drops leaves its hero in the roster: joining again offers it back, and the save keeps it
 func _on_peer_disconnected(id: int) -> void:
@@ -587,6 +649,9 @@ func offer_heroes(list: Array) -> void:
 		for o in list:
 			if str(o.get("hid", "")) == my_hid: pick(my_hid); return
 	if join_class != "": pick_new(join_class); return
+	if not my_char.is_empty():
+		var snap: Dictionary = my_char.get("p", {}) if my_char.get("p") is Dictionary else {}
+		req_char.rpc_id(1, str(my_char["cid"]), str(my_char["cls"]), str(my_char["name"]), _pack(snap))
 	heroes_offered.emit()
 
 ## Guest: continue a saved hero (hid from offers)
@@ -652,3 +717,65 @@ func _seat_hero(pid: String, got: Dictionary, who: Dictionary) -> void:
 	world.set_eternal(p, Eternal.bonuses_of(who["ranks"]), false) # the tree as it is now
 	world.update_visibility()
 	world.log_line = "%s is back" % p["name"]
+
+# ---------- Characters (5.2.0): a hero that belongs to its player, not to a host ----------
+const SNAP_SKIP := ["x", "y", "fx", "fy", "ix", "iy", "atk_req", "dash_req", "skill_req", "alive", "cid", "name", "cls", "doom_t", "chan_t"]
+
+## A hero of class cls made from a saved character: what it earned stays, the rest is fresh
+func hero_from(snap: Dictionary, cls: String, pname: String) -> Dictionary:
+	world.add_player("__c", pname, cls)
+	var p: Dictionary = world.players["__c"]
+	world.players.erase("__c")
+	for k in snap.keys():
+		if str(k) in SNAP_SKIP or not p.has(k) and not str(k) in ["st", "gems", "tp", "ab", "boss_kills", "rg", "hpot", "hin"]: continue
+		if typeof(snap[k]) != typeof(p.get(k, snap[k])) and not (typeof(snap[k]) in [TYPE_INT, TYPE_FLOAT] and typeof(p.get(k)) in [TYPE_INT, TYPE_FLOAT]): continue
+		p[k] = snap[k]
+	p["alive"] = true; p["hp"] = int(p["max_hp"]); p["invuln"] = 2.0
+	return p
+
+static func _better(a: Dictionary, b: Dictionary) -> bool: # a has played more than b
+	return [int(a.get("lv", 1)), int(a.get("xp", 0))] > [int(b.get("lv", 1)), int(b.get("xp", 0))]
+
+## The host plays its own character: a fresh game gets it, a saved game keeps whichever went further
+func _host_char(fresh: bool) -> void:
+	if my_char.is_empty() or not world.players.has(my_pid): return
+	var snap: Dictionary = my_char.get("p", {}) if my_char.get("p") is Dictionary else {}
+	var cur: Dictionary = world.players[my_pid]
+	var same := str(cur.get("cid", "")) == str(my_char["cid"])
+	if not snap.is_empty() and (fresh or not same or _better(snap, cur)):
+		var p := hero_from(snap, str(my_char["cls"]), clean_name(str(my_char["name"]), "Host"))
+		p["x"] = cur["x"]; p["y"] = cur["y"]
+		world.players[my_pid] = p
+		world._migrate_loaded_state()
+		world.set_eternal(p, Eternal.bonuses_of(my_ranks), fresh)
+	elif not same and snap.is_empty(): # a new character in an old save: a new hero of its class
+		world.players.erase(my_pid)
+		world.add_player(my_pid, clean_name(str(my_char["name"]), "Host"), str(my_char["cls"]))
+		world.set_eternal(world.players[my_pid], Eternal.bonuses_of(my_ranks), true)
+	world.players[my_pid]["cid"] = str(my_char["cid"])
+	world.players[my_pid]["name"] = clean_name(str(my_char["name"]), "Host")
+	world.update_visibility()
+
+## Guest: this is my character. The host takes the copy that went further: its own saved one or ours.
+@rpc("any_peer", "reliable")
+func req_char(cid: String, cls: String, pname: String, snap_raw: PackedByteArray) -> void:
+	if not is_host: return
+	var id := multiplayer.get_remote_sender_id()
+	var pid := str(id)
+	if world.players.has(pid) or not _who.has(pid) or cid.length() > 32 or cid == "": return
+	if not World.CLASSES.has(cls): cls = "Warrior"
+	var who: Dictionary = _who[pid]
+	who["name"] = clean_name(pname, "P" + pid.substr(0, 3))
+	var snap = _unpack(snap_raw) if snap_raw.size() < 400000 else {}
+	if not snap is Dictionary or str(snap.get("cls", cls)) != cls: snap = {}
+	var got := _claim(pid, cid, who)
+	if not got.is_empty() and str(got["p"].get("cls", "")) == cls and (snap.is_empty() or not _better(snap, got["p"])):
+		_seat_hero(pid, got, who)
+	elif not snap.is_empty():
+		_seat_hero(pid, {"p": hero_from(snap, cls, who["name"]), "fl": world.floor_num}, who)
+	else:
+		world.add_player(pid, who["name"], cls)
+		world.set_eternal(world.players[pid], Eternal.bonuses_of(who["ranks"]), true)
+	world.players[pid]["cid"] = cid
+	_seat[pid] = {"hid": cid, "owner": str(who["owner"])}
+	you_are.rpc_id(id, cid)
