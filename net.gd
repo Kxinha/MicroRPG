@@ -404,6 +404,7 @@ func _apply_inv(pid: String, action: String, idx: int) -> void:
 			if action.begins_with("gem_put:"): world.socket_gem(pid, idx, action.substr(8, 8))
 			elif action.begins_with("gem_out:"): world.unsocket_gem(pid, idx, int(action.substr(8, 2)))
 			elif action.begins_with("fuse:"): world.fuse_gems(pid, action.substr(5, 8))
+			elif action.begins_with("void:"): world.void_infuse(pid, idx, int(action.substr(5, 2)))
 
 @rpc("any_peer", "reliable")
 func req_inv(action: String, idx: int) -> void:

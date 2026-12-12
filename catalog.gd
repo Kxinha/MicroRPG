@@ -4,6 +4,9 @@ extends RefCounted
 # The numbers come from items.gd, the same ones that roll the drops.
 
 const Items := preload("res://items.gd")
+const VoidR := preload("res://voidrealm.gd")
+const NR := 8 ## rarity columns (Items.RARITIES)
+const SHORT := ["Common", "Uncom.", "Rare", "Epic", "Legend.", "Mythic", "Ancient", "Void"]
 const ICONS := preload("res://items.png") # tools/build_items.py: a row per kind, a column per rarity
 const FILE := "user://codex.json"
 const MARKS := [1, 3, 5, 10, 25, 45, 75, 100]
@@ -53,6 +56,16 @@ func watch(dt: float, world: World, pid: String) -> void:
 		var new := not found.has(id)
 		if new: found[id] = world.floor_num; dirty = true
 		if not first and (new or Items.tier_of(it) >= 3): _queue.append({"it": it.duplicate(), "new": new, "t": 4.0})
+	# The things of the Void are remembered once seen (page 3)
+	if world.biome_idx() == World.VOID:
+		for e in world.enemies:
+			var k := str(e["k"])
+			var vk := ("B%d" % int(e.get("bk", -1))) if k == "B" else k
+			if (k == "B" or VoidR.DEFS.has(k)) and not found.has("v:" + vk) and world.is_tile_visible(int(e["x"]), int(e["y"])):
+				found["v:" + vk] = world.floor_num; dirty = true
+	for i in VoidR.LORDS.size():
+		if not found.has("ve:%d" % i) and p.get("ve") is Dictionary and int(p["ve"].get(str(i), 0)) > 0:
+			found["ve:%d" % i] = world.floor_num; dirty = true
 	if dirty: _save()
 
 func open(back: String) -> void:
@@ -68,10 +81,11 @@ func key(k: int) -> bool: # false closes it
 		KEY_TAB: sel.y = int(Items.GROUPS[(Items.group_of(sel.y) + 1) % Items.GROUPS.size()][1])
 		KEY_1: page = 0
 		KEY_2: page = 1
+		KEY_3: page = 2
 		KEY_Q, KEY_MINUS: step_floor(-1)
 		KEY_E, KEY_EQUAL: step_floor(1)
-		KEY_LEFT, KEY_A: sel.x = posmod(sel.x - 1, 7)
-		KEY_RIGHT, KEY_D: sel.x = posmod(sel.x + 1, 7)
+		KEY_LEFT, KEY_A: sel.x = posmod(sel.x - 1, NR)
+		KEY_RIGHT, KEY_D: sel.x = posmod(sel.x + 1, NR)
 		KEY_UP, KEY_W: sel.y = posmod(sel.y - 1, Items.KINDS.size())
 		KEY_DOWN, KEY_S: sel.y = posmod(sel.y + 1, Items.KINDS.size())
 	return true
@@ -110,12 +124,16 @@ func draw(vs: Vector2) -> void:
 	else: m._menu_back(vs)
 	var r := Rect2(vs * 0.5 - Vector2(385, 270), Vector2(770, 540))
 	m._panel(r, "ITEM CATALOG", m.UI_GOLD)
-	m._t(r.position + Vector2(190, 31), "%d of %d found" % [found.size(), total()], 13, m.UI_DIM)
-	m._bar(Rect2(r.position + Vector2(300, 21), Vector2(102, 9)), float(found.size()) / total(), m.UI_GOLD)
-	m._btn_text(Rect2(r.end.x - 336, r.position.y + 10, 130, 30), "1", "Items", func(): page = 0, page == 0, m.UI_GOLD)
-	m._btn_text(Rect2(r.end.x - 198, r.position.y + 10, 178, 30), "2", "Rarity guide", func(): page = 1, page == 1, m.UI_GOLD)
+	var nf := 0
+	for id in found: nf += int(not str(id).begins_with("v"))
+	m._t(r.position + Vector2(204, 31), "%d of %d found" % [nf, total()], 13, m.UI_DIM)
+	m._bar(Rect2(r.position + Vector2(320, 22), Vector2(88, 8)), float(nf) / total(), m.UI_GOLD)
+	m._btn_text(Rect2(r.end.x - 400, r.position.y + 10, 104, 30), "1", "Items", func(): page = 0, page == 0, m.UI_GOLD)
+	m._btn_text(Rect2(r.end.x - 290, r.position.y + 10, 150, 30), "2", "Rarity guide", func(): page = 1, page == 1, m.UI_GOLD)
+	m._btn_text(Rect2(r.end.x - 134, r.position.y + 10, 114, 30), "3", "The Void", func(): page = 2, page == 2, VOID_COL)
 	if page == 0: _items(r)
-	else: _guide(r)
+	elif page == 1: _guide(r)
+	else: _void_page(r)
 	m._t(Vector2(r.position.x + 20, r.end.y - 12), "Arrows or mouse   |   TAB next group   |   ESC back", 11, m.UI_DIM)
 
 func _floor_picker(p: Vector2) -> void:
@@ -134,21 +152,21 @@ func _items(r: Rect2) -> void:
 		m._box(cb, m.UI_HOVER if i == g else m.UI_CARD, m.UI_GOLD if i == g else m.UI_LINE, 5)
 		m._t(cb.position + Vector2(0, 15), str(gr[0]), 10, m.UI_GOLD if i == g else m.UI_DIM, 103, 1)
 	var o := r.position + Vector2(20, 92)
-	for x in 7: m._t(o + Vector2(74.5 + x * 50, 0), Items.RARITIES[x], 9, col(x), 49, 1)
+	for x in NR: m._t(o + Vector2(74.5 + x * 44, 0), SHORT[x], 9, col(x), 44, 1)
 	var cls := _cls()
 	for y in range(int(Items.GROUPS[g][1]), int(Items.GROUPS[g][2])):
 		var kind: String = Items.KINDS[y]
 		var row := y - int(Items.GROUPS[g][1])
 		var mine := cls == "" or Items.can_use(kind, cls)
 		m._t(o + Vector2(0, 30 + row * 41), Items.kind_name(kind), 12, m.UI_TEXT if mine else m.UI_LINE, 74)
-		for x in 7:
-			var c := Rect2(o + Vector2(76 + x * 50, 7 + row * 41), Vector2(46, 38))
+		for x in NR:
+			var c := Rect2(o + Vector2(76 + x * 44, 7 + row * 41), Vector2(41, 38))
 			var on := sel == Vector2i(x, y)
 			var has := found.has("%s:%d" % [kind, x])
 			m._btns.append([c, func(): sel = Vector2i(x, y)])
 			m._box(c, col(x).darkened(0.72) if has else Color(0.05, 0.06, 0.09), Color.WHITE if on else (col(x) if has else col(x).darkened(0.6)), 5, 2 if on else 1)
-			icon(c.position + Vector2(7, 3), 32, kind, x, Color.WHITE if has else Color(0, 0, 0, 0.75))
-			if not has: m._t(c.position + Vector2(0, 25), "?", 14, col(x).darkened(0.25), 46, 1)
+			icon(c.position + Vector2(4.5, 3), 32, kind, x, Color.WHITE if has else Color(0, 0, 0, 0.75))
+			if not has: m._t(c.position + Vector2(0, 25), "?", 14, col(x).darkened(0.25), 41, 1)
 	_detail(Rect2(r.position + Vector2(462, 54), Vector2(288, 460)))
 
 func _detail(d: Rect2) -> void:
@@ -161,7 +179,7 @@ func _detail(d: Rect2) -> void:
 	icon(Vector2(x + 6, y + 6), 64, kind, t, Color.WHITE if has else Color(0, 0, 0, 0.8))
 	if not has: m._t(Vector2(x, y + 49), "?", 32, c, 76, 1)
 	var nm: String = Items.NAMES[kind][t] if has else "Not found yet"
-	m.draw_multiline_string(ThemeDB.fallback_font, Vector2(x + 88, y + 18), nm, HORIZONTAL_ALIGNMENT_LEFT, wd - 88, 16, 2, c if has else m.UI_DIM)
+	m.draw_multiline_string(ThemeDB.fallback_font, Vector2(x + 88, y + 16), nm, HORIZONTAL_ALIGNMENT_LEFT, wd - 88, 16 if nm.length() <= 20 else 13, 2, c if has else m.UI_DIM)
 	m._t(Vector2(x + 88, y + 56), "%s %s" % [Items.RARITIES[t], Items.kind_name(kind)], 12, c)
 	if has: m._t(Vector2(x + 88, y + 73), "First found on floor %d" % int(found[id]), 11, m.UI_DIM)
 	var cls := _cls()
@@ -186,6 +204,10 @@ func _detail(d: Rect2) -> void:
 		m._t(Vector2(x + 10, y + 19), "No power", 13, m.UI_DIM)
 		m._t(Vector2(x + 10, y + 37), "Its power begins at %s." % Items.RARITIES[mini(6, Items.first_power(kind))], 12, m.UI_DIM)
 	y += 76
+	if t >= Items.VOID_T:
+		m._t(Vector2(x, y), "ONLY IN THE VOID", 11, c)
+		m.draw_multiline_string(ThemeDB.fallback_font, Vector2(x, y + 22), "Never drops by luck. Each Void lord gives every hero 1 in %d, Nhal'Zeth 1 in 2.5. Or the Void forge: an Ancient piece and %d Essences of one lord. The Essence adds a big bonus stat, every socket opens." % [int(round(1.0 / VoidR.VOID_ITEM)), VoidR.INFUSE], HORIZONTAL_ALIGNMENT_LEFT, wd, 12, 7, m.UI_TEXT)
+		return
 	m._t(Vector2(x, y), "ANY %s DROP" % Items.RARITIES[t].to_upper(), 11, c)
 	_floor_picker(Vector2(x + (wd - 172) * 0.5, y + 10))
 	y += 34
@@ -203,30 +225,65 @@ func _guide(r: Rect2) -> void:
 	var xs := [0, 118, 250, 380, 520, 640]
 	var heads := ["WHAT IT MEANS", "FOUND FROM", "STRENGTH", "BONUS STATS", "POWER", "YOU FOUND"]
 	for i in 6: m._t(Vector2(x + xs[i], y), heads[i], 10, m.UI_DIM)
-	for t in 7:
-		var b := Rect2(x, y + 6 + t * 24, wd, 22)
+	for t in NR:
+		var b := Rect2(x, y + 6 + t * 22, wd, 20)
 		m._box(b, m.UI_CARD, Color(0, 0, 0, 0), 4)
 		m.draw_rect(Rect2(b.position + Vector2(0, 2), Vector2(4, 18)), col(t))
 		var n := 0
 		for kd in Items.KINDS: n += int(found.has("%s:%d" % [kd, t]))
 		var mods := int(World.MOD_COUNT[Items.RARITIES[t]])
-		var cells := [Items.RARITIES[t], "floor %d" % Items.FIRST_FLOOR[t], "x%.2f" % (1.0 + t * 0.65), str(mods) if mods > 0 else "none", _powers_at(t), "%d of %d" % [n, Items.KINDS.size()]]
-		for i in 6: m._t(b.position + Vector2(xs[i] + (12 if i == 0 else 0), 16), cells[i], 12, col(t) if i == 0 else (m.UI_DIM if cells[i] in ["none", "no"] else m.UI_TEXT))
-	y += 206
+		var cells := [Items.RARITIES[t], "the Void" if t >= Items.VOID_T else "floor %d" % Items.FIRST_FLOOR[t], "x%.2f" % (1.0 + t * 0.65), str(mods) if mods > 0 else "none", _powers_at(t), "%d of %d" % [n, Items.KINDS.size()]]
+		for i in 6: m._t(b.position + Vector2(xs[i] + (12 if i == 0 else 0), 15), cells[i], 12, col(t) if i == 0 else (m.UI_DIM if cells[i] in ["none", "no"] else m.UI_TEXT))
+	y += 190
 	m._t(Vector2(x, y + 2), "HOW OFTEN IT DROPS", 12, m.UI_GOLD)
 	m._t(Vector2(x + 150, y + 2), "Gear is rare. Deeper floors bring better odds.", 12, m.UI_DIM)
 	_floor_picker(Vector2(r.end.x - 192, y - 14))
 	y += 24
-	for t in 7: m._t(Vector2(x + 176 + t * 79, y), Items.RARITIES[t], 10, col(t), 76, 1)
+	for t in NR: m._t(Vector2(x + 166 + t * 70, y), Items.RARITIES[t], 10, col(t), 68, 1)
 	var row := 0
 	for s in Items.SOURCES:
 		var b := Rect2(x, y + 6 + row * 25, wd, 23)
 		m._box(b, m.UI_CARD, Color(0, 0, 0, 0), 4)
 		m._t(b.position + Vector2(10, 16), Items.SOURCES[s]["name"], 12, m.UI_TEXT)
-		for t in 7:
+		for t in NR:
 			var n := Items.one_in(s, fl, t)
-			m._t(b.position + Vector2(176 + t * 79, 16), ratio(n) if n > 0.0 else "never", 11, col(t) if n > 0.0 else m.UI_LINE, 76, 1)
+			var txt := ratio(n) if n > 0.0 else ("lords" if t >= Items.VOID_T and s in ["boss", "ancient"] else "never")
+			m._t(b.position + Vector2(166 + t * 70, 16), txt, 11, col(t) if n > 0.0 or txt == "lords" else m.UI_LINE, 68, 1)
 		row += 1
+
+const VOID_COL := Color(0.55, 1.0, 0.92)
+## Page 3: the lords of the Void, their servants and Essences, and the things that crawl there.
+## Unknown ones stay dark until seen.
+func _void_page(r: Rect2) -> void:
+	var x := r.position.x + 20; var y := r.position.y + 58; var wd := r.size.x - 40
+	m._t(Vector2(x, y + 12), "1% of the stretches from floor 81 on. Pitch black, crowded, two or more lords on x5 and x9, the dark pulses away from the light.", 11, m.UI_DIM, wd)
+	y += 24
+	m._t(Vector2(x, y + 12), "LORD", 10, m.UI_DIM); m._t(Vector2(x + 300, y + 12), "SERVANT", 10, m.UI_DIM); m._t(Vector2(x + 520, y + 12), "ESSENCE (VOID FORGE)", 10, m.UI_DIM)
+	for i in VoidR.LORDS.size():
+		var L: Dictionary = VoidR.LORDS[i]
+		var b := Rect2(x, y + 18 + i * 48, wd, 44)
+		m._box(b, m.UI_CARD, Color(0, 0, 0, 0), 5)
+		var bk := int(L["bk"]); var mk := str(L["minion"])
+		var seen := found.has("v:B%d" % bk); var seen_m := found.has("v:" + mk); var seen_e := found.has("ve:%d" % i)
+		m._sprite("B%d" % bk, b.position + Vector2(24, 22), 40.0, false, Color.WHITE if seen else Color(0, 0, 0, 0.85))
+		m._t(b.position + Vector2(50, 19), str(World.BOSS_KINDS[bk]["name"]) if seen else "???", 13, VOID_COL if seen else m.UI_LINE, 240)
+		m._t(b.position + Vector2(50, 36), str(L["lore"]) if seen else "Not met yet", 10, m.UI_DIM, 240)
+		m._sprite(mk + "0", b.position + Vector2(318, 22), 34.0, false, Color.WHITE if seen_m else Color(0, 0, 0, 0.85))
+		m._t(b.position + Vector2(340, 19), str(VoidR.DEFS[mk]["name"]) if seen_m else "???", 12, m.UI_TEXT if seen_m else m.UI_LINE, 170)
+		m._t(b.position + Vector2(340, 36), "drops its lord's Essence", 10, m.UI_DIM, 170)
+		m.essence_icon(b.position + Vector2(522, 8), 28.0, i)
+		if not seen_e: m.draw_rect(Rect2(b.position + Vector2(522, 8), Vector2(28, 28)), Color(0, 0, 0, 0.8))
+		m._t(b.position + Vector2(558, 19), str(L["ess"]) if seen_e else "???", 12, m.ESS_COL[i] if seen_e else m.UI_LINE, 170)
+		m._t(b.position + Vector2(558, 36), "Void piece with +%s" % L["mod"], 10, m.UI_DIM, 170)
+	y += 18 + VoidR.LORDS.size() * 48 + 6
+	m._t(Vector2(x, y + 12), "THINGS OF THE VOID", 11, VOID_COL)
+	var n := 0
+	for k in ["b", "k", "s", "t", "u", "v", "w", "x"]:
+		var seen := found.has("v:" + k)
+		var c := Vector2(x + 30 + n * 90, y + 44)
+		m._sprite(k + "0", c, 40.0, false, Color.WHITE if seen else Color(0, 0, 0, 0.85))
+		m._t(c + Vector2(-45, 34), str(VoidR.DEFS[k]["name"]) if seen else "???", 10, m.UI_TEXT if seen else m.UI_LINE, 90, 1)
+		n += 1
 
 func _powers_at(t: int) -> String:
 	var n := 0

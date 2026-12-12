@@ -2,7 +2,9 @@ extends RefCounted
 # Every piece of gear in the game: names, powers and how rare it is. No state here.
 # world.gd rolls the drops with odds(), and the catalog shows the same odds(), so it never lies.
 
-const RARITIES := ["Common", "Uncommon", "Rare", "Epic", "Legendary", "Mythic", "Ancient"]
+const RARITIES := ["Common", "Uncommon", "Rare", "Epic", "Legendary", "Mythic", "Ancient", "Void"]
+const VOID_T := 7 ## the Void rarity never drops by luck: only the lords of the Void and the Void forge give it
+const ESSENCE_ROW := 35 ## the six Essences of the Void lords, in items.png
 # The catalog shows the kinds in this order, in groups. ROW is the row of each one in items.png.
 const KINDS := ["Sword", "Axe", "Spear", "Dagger", "Hammer", "Bow", "Crossbow", "Staff",
 	"Greatsword", "Katana", "Wand", "Flail", "Longbow", "Club", "Scythe", "Scepter",
@@ -39,40 +41,40 @@ const USERS := {"Sword": ["Warrior", "Rogue", "Paladin"], "Axe": ["Warrior", "Pa
 const KIND_NAME := {"armor": "Plate", "ring": "Ring", "Club": "War Club", "Fetish": "Spirit Rune", "Relic": "Holy Relic"}
 # Rows as KINDS, columns as RARITIES. tools/build_items.py holds the icons.
 const NAMES := {
-	"Sword": ["Worn Sword", "Soldier's Sword", "Blue Falchion", "Royal Claymore", "Ashen Oath", "Starfall Edge", "Dawn of the First King"],
-	"Axe": ["Chipped Axe", "Woodsman's Axe", "Broad Axe", "Bloodmoon Axe", "Headsman's Due", "Emberheart", "Worldsplitter"],
-	"Spear": ["Crude Spear", "Militia Spear", "Elven Spear", "Tidecaller Spear", "Gravewhisper", "Wyrmpiercer", "Spine of the Deep"],
-	"Dagger": ["Dull Dagger", "Hunter's Dagger", "Elven Dagger", "Assassin's Dagger", "Nightfang", "Voidfang", "The Vampire's Tooth"],
-	"Hammer": ["Wooden Hammer", "Iron Hammer", "War Hammer", "Thorned Hammer", "Skullcrusher", "Anvil of Storms", "Heart of the Mountain"],
-	"Bow": ["Short Bow", "Hunting Bow", "Long Bow", "Silverstring Bow", "Starcaller", "Skyrender", "Horizon's End"],
-	"Crossbow": ["Old Crossbow", "Guard's Crossbow", "Heavy Crossbow", "Siege Crossbow", "Oathbreaker", "Hellbolt", "Silence of Kings"],
-	"Staff": ["Gnarled Staff", "Apprentice Staff", "Sage's Staff", "Serpent Staff", "Last Lantern", "Tempest Rod", "Voice of the Abyss"],
-	"Greatsword": ["Bastard Sword", "Zweihander", "Knight's Greatsword", "Claymore of Ruin", "Three Fates", "Sword of Power", "Doom Knight's Oath"],
-	"Katana": ["Curved Blade", "Silver Sabre", "Katana", "Moonlit Katana", "Demonsteel", "Muramasa", "Bloodbane"],
-	"Wand": ["Twig Wand", "Copper Wand", "Silver Wand", "Golden Wand", "Ivory Wand", "Prism Wand", "Wand of Wishes"],
-	"Flail": ["Chain Flail", "Spiked Flail", "Morning Flail", "Great Flail", "Dire Flail", "Holy Scourge", "Dawnbringer"],
-	"Longbow": ["Yew Longbow", "Elm Longbow", "Warden's Longbow", "Ironwood Longbow", "Sunfire Longbow", "Heartseeker", "Piercer of Stars"],
-	"Club": ["Knotted Club", "Giant Club", "Ogre Club", "Spiked Club", "Bone Goad", "Shillelagh", "Rod of the Underworld"],
-	"Scythe": ["Farm Scythe", "Reaper's Scythe", "Grim Scythe", "Bardiche", "Scythe of Curses", "Finisher", "Gravewarden"],
-	"Scepter": ["Oak Scepter", "Bronze Scepter", "Silver Scepter", "Bishop's Scepter", "Infernal Sceptre", "Sceptre of Torment", "Brilliance"],
-	"armor": ["Chain Shirt", "Ring Mail", "Scale Mail", "Gilded Plate", "Shroud of Dusk", "Wyrmscale Aegis", "Deepforged Shell"],
-	"Leather": ["Hide Jerkin", "Studded Leather", "Elven Leather", "Troll Hide Coat", "Bogscale Harness", "Viperskin Mail", "Sunscale Raiment"],
-	"Robe": ["Novice Robe", "Scholar's Robe", "Moonweave Robe", "Archmage Robe", "Nightveil", "Robe of Storms", "Mantle of the Cosmos"],
-	"Helm": ["Iron Cap", "Barbute", "Visored Helm", "Horned Helm", "Crimson Crest", "Valkyrie Helm", "Crown of Ash"],
-	"Hood": ["Cloth Hood", "Scout's Cap", "Ranger Cowl", "Plumed Helm", "Viper Mask", "Thornwreath", "Mask of the Old Hunt"],
-	"Hat": ["Straw Hat", "Pointed Hat", "Starry Cap", "Conjurer's Hat", "Witch's Brim", "Cornuthaum", "Jester of Fates"],
-	"Boots": ["Sandals", "Leather Boots", "Riding Boots", "Iron Greaves", "Fernstep Boots", "Tigerstripe Treads", "Gilded Sabatons"],
-	"Cloak": ["Rag Cloak", "Traveler's Cloak", "Blue Mantle", "Crimson Cape", "Shadow Cloak", "Bloodwing Cape", "Dragonskin Cloak"],
-	"ring": ["Copper Ring", "Silver Ring", "Jade Ring", "Ruby Ring", "Band of Echoes", "Eye of the Deep", "Seal of the Endless"],
-	"Amulet": ["Tin Pendant", "Bone Pendant", "Watcher's Eye", "Hunter's Eye", "Eye of the Hunt", "Brooch of the Seer", "Face of the Allseer"],
-	"Talisman": ["Glass Charm", "Jade Charm", "Ember Charm", "Celtic Knot", "Sunstone Talisman", "Heart of Vitality", "Four Winds"],
-	"Shield": ["Heater Shield", "Oak Shield", "Herald's Shield", "Elven Shield", "Tower Shield", "Jeweled Aegis", "Shield of Reflection"],
-	"Buckler": ["Wooden Buckler", "Dwarven Buckler", "Studded Buckler", "Round Shield", "Duelist's Buckler", "Serpent Kite", "Mirror of Louise"],
-	"Quiver": ["Orcish Quiver", "Elven Quiver", "Silver Quiver", "Arcane Quiver", "Ember Quiver", "Bloodfeather Quiver", "Quiver of Dawn"],
-	"Tome": ["Dusty Tome", "Leather Grimoire", "Tome of Tides", "Tome of Stars", "Book of the Dead", "Prismatic Codex", "Golden Codex"],
-	"Fetish": ["River Stone", "Etched Rune", "Swamp Rune", "Elven Rune", "Tomb Rune", "Rune of Fire", "Rune of the Wilds"],
-	"Phylactery": ["Finger Bone", "Cursed Rune", "Skull Lantern", "Void Rune", "Blood Rune", "Lich Orb", "Phantom Mirror"],
-	"Relic": ["Empty Phial", "Phial of Light", "Old Lamp", "Sacred Lamp", "Wishing Lamp", "Crystal of Grace", "Orb of Saints"]
+	"Sword": ["Worn Sword", "Soldier's Sword", "Blue Falchion", "Royal Claymore", "Ashen Oath", "Starfall Edge", "Dawn of the First King", "Edge of the Last Second"],
+	"Axe": ["Chipped Axe", "Woodsman's Axe", "Broad Axe", "Bloodmoon Axe", "Headsman's Due", "Emberheart", "Worldsplitter", "Axe That Cuts Echoes"],
+	"Spear": ["Crude Spear", "Militia Spear", "Elven Spear", "Tidecaller Spear", "Gravewhisper", "Wyrmpiercer", "Spine of the Deep", "Spear Through Tomorrow"],
+	"Dagger": ["Dull Dagger", "Hunter's Dagger", "Elven Dagger", "Assassin's Dagger", "Nightfang", "Voidfang", "The Vampire's Tooth", "Knife of No Shadow"],
+	"Hammer": ["Wooden Hammer", "Iron Hammer", "War Hammer", "Thorned Hammer", "Skullcrusher", "Anvil of Storms", "Heart of the Mountain", "Hammer of the Silent Bell"],
+	"Bow": ["Short Bow", "Hunting Bow", "Long Bow", "Silverstring Bow", "Starcaller", "Skyrender", "Horizon's End", "Bow Strung with Starlight"],
+	"Crossbow": ["Old Crossbow", "Guard's Crossbow", "Heavy Crossbow", "Siege Crossbow", "Oathbreaker", "Hellbolt", "Silence of Kings", "The Unblinking Bolt"],
+	"Staff": ["Gnarled Staff", "Apprentice Staff", "Sage's Staff", "Serpent Staff", "Last Lantern", "Tempest Rod", "Voice of the Abyss", "Staff of the Swallowed Sky"],
+	"Greatsword": ["Bastard Sword", "Zweihander", "Knight's Greatsword", "Claymore of Ruin", "Three Fates", "Sword of Power", "Doom Knight's Oath", "Blade That Was Never Forged"],
+	"Katana": ["Curved Blade", "Silver Sabre", "Katana", "Moonlit Katana", "Demonsteel", "Muramasa", "Bloodbane", "Moonless Iaito"],
+	"Wand": ["Twig Wand", "Copper Wand", "Silver Wand", "Golden Wand", "Ivory Wand", "Prism Wand", "Wand of Wishes", "Wand of Inverted Wishes"],
+	"Flail": ["Chain Flail", "Spiked Flail", "Morning Flail", "Great Flail", "Dire Flail", "Holy Scourge", "Dawnbringer", "Chain of Falling Stars"],
+	"Longbow": ["Yew Longbow", "Elm Longbow", "Warden's Longbow", "Ironwood Longbow", "Sunfire Longbow", "Heartseeker", "Piercer of Stars", "Horizon Eater"],
+	"Club": ["Knotted Club", "Giant Club", "Ogre Club", "Spiked Club", "Bone Goad", "Shillelagh", "Rod of the Underworld", "Club of the Unborn God"],
+	"Scythe": ["Farm Scythe", "Reaper's Scythe", "Grim Scythe", "Bardiche", "Scythe of Curses", "Finisher", "Gravewarden", "Reaper of Reapers"],
+	"Scepter": ["Oak Scepter", "Bronze Scepter", "Silver Scepter", "Bishop's Scepter", "Infernal Sceptre", "Sceptre of Torment", "Brilliance", "Sceptre of the Upside-down Saint"],
+	"armor": ["Chain Shirt", "Ring Mail", "Scale Mail", "Gilded Plate", "Shroud of Dusk", "Wyrmscale Aegis", "Deepforged Shell", "Plate of Empty Space"],
+	"Leather": ["Hide Jerkin", "Studded Leather", "Elven Leather", "Troll Hide Coat", "Bogscale Harness", "Viperskin Mail", "Sunscale Raiment", "Skin of the Lurker"],
+	"Robe": ["Novice Robe", "Scholar's Robe", "Moonweave Robe", "Archmage Robe", "Nightveil", "Robe of Storms", "Mantle of the Cosmos", "Robe Woven from Night"],
+	"Helm": ["Iron Cap", "Barbute", "Visored Helm", "Horned Helm", "Crimson Crest", "Valkyrie Helm", "Crown of Ash", "Helm with No Face"],
+	"Hood": ["Cloth Hood", "Scout's Cap", "Ranger Cowl", "Plumed Helm", "Viper Mask", "Thornwreath", "Mask of the Old Hunt", "Hood of the Static Child"],
+	"Hat": ["Straw Hat", "Pointed Hat", "Starry Cap", "Conjurer's Hat", "Witch's Brim", "Cornuthaum", "Jester of Fates", "Hat of the Singing Mouth"],
+	"Boots": ["Sandals", "Leather Boots", "Riding Boots", "Iron Greaves", "Fernstep Boots", "Tigerstripe Treads", "Gilded Sabatons", "Boots That Walk on Ceilings"],
+	"Cloak": ["Rag Cloak", "Traveler's Cloak", "Blue Mantle", "Crimson Cape", "Shadow Cloak", "Bloodwing Cape", "Dragonskin Cloak", "Cloak of Dead Stars"],
+	"ring": ["Copper Ring", "Silver Ring", "Jade Ring", "Ruby Ring", "Band of Echoes", "Eye of the Deep", "Seal of the Endless", "Ring Around Nothing"],
+	"Amulet": ["Tin Pendant", "Bone Pendant", "Watcher's Eye", "Hunter's Eye", "Eye of the Hunt", "Brooch of the Seer", "Face of the Allseer", "Eye That Watches Back"],
+	"Talisman": ["Glass Charm", "Jade Charm", "Ember Charm", "Celtic Knot", "Sunstone Talisman", "Heart of Vitality", "Four Winds", "Heart of a Fallen Star"],
+	"Shield": ["Heater Shield", "Oak Shield", "Herald's Shield", "Elven Shield", "Tower Shield", "Jeweled Aegis", "Shield of Reflection", "Shield of the Event Horizon"],
+	"Buckler": ["Wooden Buckler", "Dwarven Buckler", "Studded Buckler", "Round Shield", "Duelist's Buckler", "Serpent Kite", "Mirror of Louise", "Mirror That Shows No One"],
+	"Quiver": ["Orcish Quiver", "Elven Quiver", "Silver Quiver", "Arcane Quiver", "Ember Quiver", "Bloodfeather Quiver", "Quiver of Dawn", "Quiver of Comet Tails"],
+	"Tome": ["Dusty Tome", "Leather Grimoire", "Tome of Tides", "Tome of Stars", "Book of the Dead", "Prismatic Codex", "Golden Codex", "Book of Unwritten Names"],
+	"Fetish": ["River Stone", "Etched Rune", "Swamp Rune", "Elven Rune", "Tomb Rune", "Rune of Fire", "Rune of the Wilds", "Rune of the Hollow Choir"],
+	"Phylactery": ["Finger Bone", "Cursed Rune", "Skull Lantern", "Void Rune", "Blood Rune", "Lich Orb", "Phantom Mirror", "Phylactery of the Unmade"],
+	"Relic": ["Empty Phial", "Phial of Light", "Old Lamp", "Sacred Lamp", "Wishing Lamp", "Crystal of Grace", "Orb of Saints", "Lantern of the Last Star"]
 }
 # Powers: the numbers are for the last rarities, most kinds from Legendary on (3 numbers)
 const FIRST_POWER := 4
@@ -113,8 +115,8 @@ const POWERS := {
 	"Relic": ["Sanctuary", "Mass Heal heals %d%% more", [25, 40, 60]]
 }
 # No luck at all finds these before the floor below
-const FIRST_FLOOR := [1, 1, 1, 3, 10, 25, 45]
-const WEIGHT := [1000.0, 320.0, 60.0, 9.0, 1.8, 0.3, 0.05]
+const FIRST_FLOOR := [1, 1, 1, 3, 10, 25, 45, 51]
+const WEIGHT := [1000.0, 320.0, 60.0, 9.0, 1.8, 0.3, 0.05, 0.0]
 # Where gear comes from: chance that it drops at all, luck, and the worst it can be
 const SOURCES := {
 	"enemy": {"name": "Enemy", "chance": 0.025, "luck": 1.0, "min": 0},
@@ -167,7 +169,8 @@ static func is_find(it: Dictionary) -> bool:
 # Strength of the power of a kind, 0 when that rarity has none
 static func power(kind: String, tier: int) -> int:
 	if not POWERS.has(kind) or tier < first_power(kind): return 0
-	return int(POWERS[kind][2][mini(tier, 6) - first_power(kind)])
+	var v := int(POWERS[kind][2][mini(tier, 6) - first_power(kind)])
+	return int(round(v * 1.5)) if tier >= VOID_T else v # Void: half again the Ancient power
 
 static func first_power(kind: String) -> int:
 	return 7 - POWERS[kind][2].size() if POWERS.has(kind) else 99
@@ -180,9 +183,9 @@ static func power_text(kind: String, tier: int) -> String:
 	return "" if v == 0 else str(POWERS[kind][1]) % v
 
 # Chance of each rarity once something drops there. They add up to 1.
-static func odds(source: String, fl: int, cursed := false, hell := false, extra := 1.0) -> Array[float]:
+static func odds(source: String, fl: int, cursed := false, hell := false, extra := 1.0, void_ := false) -> Array[float]:
 	var s: Dictionary = SOURCES[source]
-	var luck := float(s["luck"]) * (1.0 + 0.5 * minf(fl, 100.0) / 100.0) * (1.25 if cursed else 1.0) * (HELL_LUCK if hell else 1.0) * extra
+	var luck := float(s["luck"]) * (1.0 + 0.5 * minf(fl, 100.0) / 100.0) * (1.25 if cursed else 1.0) * (VOID_LUCK if void_ else (HELL_LUCK if hell else 1.0)) * extra
 	var out: Array[float] = []
 	var total := 0.0
 	for i in RARITIES.size():
@@ -194,8 +197,10 @@ static func odds(source: String, fl: int, cursed := false, hell := false, extra 
 
 const HELL_LUCK := 2.6 ## Hell is rare and brutal, so its gear is the best there is
 const HELL_DROPS := 3.0
-static func drop_chance(source: String, cursed := false, hell := false) -> float:
-	return minf(1.0, float(SOURCES[source]["chance"]) * (2.0 if cursed else 1.0) * (HELL_DROPS if hell else 1.0))
+const VOID_LUCK := 3.4 ## the Void is rarer and crueler than Hell, so it beats Hell's gear too
+const VOID_DROPS := 4.0
+static func drop_chance(source: String, cursed := false, hell := false, void_ := false) -> float:
+	return minf(1.0, float(SOURCES[source]["chance"]) * (2.0 if cursed else 1.0) * (VOID_DROPS if void_ else (HELL_DROPS if hell else 1.0)))
 
 # What fights or openings it takes to see this rarity there, 0 when it cannot happen
 static func one_in(source: String, fl: int, tier: int) -> float:

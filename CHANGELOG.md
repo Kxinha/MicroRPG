@@ -2,6 +2,14 @@
 
 Full releases include platform downloads. Subsequent code updates can ship through the in-game menu.
 
+## 5.3.0 (2026-12-12)
+- The Void: a new biome even crueler than Hell. 1% of the stretches from floor 81 on (81 to 89, 91 to 99, and so on), in every mode but the Trial and the Daily. Pitch black, three times as crowded, the dark pulses and hurts away from the light, potions are weak and nothing heals at rest
+- Six lords of the Void. Two lords on x5 and x9 (three with 3 heroes, four with 5 or more), x9 the cruelest with Nhal'Zeth the Unmaker. Huge starlit arenas, area attacks with many hits, each lord summons its own servants
+- Fourteen bizarre things of the Void, each with its own trick
+- New rarity Void: never drops by luck, only from the lords. Servants drop their lord's Essence: 5 Essences turn an Ancient piece into a Void piece at the forge (V)
+- Catalog: Void column, rarity guide row and a new page 3 The Void
+- Debug mode for testing (MICRORPG_DEBUG=1 or --debug, F6 F7 F8), off by default
+
 ## 5.2.0 (2026-12-12)
 - Gems and sockets. Ten gems in five qualities, each one more common in its own biome. Pieces come with sockets: open more, fuse three gems into a better one, take them out again (G in the inventory)
 - Loot falls on the ground and every hero sees only their own drops. A pet fetches your loot over walls, and gems and Legendary pieces left behind reach you when the floor ends

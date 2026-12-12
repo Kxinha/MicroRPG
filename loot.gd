@@ -48,6 +48,12 @@ static func give(w, p: Dictionary, it: Dictionary) -> void:
 		w.stat_add(p, "gems", 1)
 	elif it["k"] == "G":
 		w._give_gear(p, it["it"], int(it.get("ti", 0)))
+	elif it["k"] == "VE": # an Essence of a Void lord, for the Void forge
+		var li := int(it.get("e", 0))
+		if not p.get("ve") is Dictionary: p["ve"] = {}
+		p["ve"][str(li)] = int(p["ve"].get(str(li), 0)) + 1
+		w._spawn_float(p["x"], p["y"] - 0.5, "+1 %s" % w.VoidR.LORDS[li]["ess"].to_upper(), "crit")
+		w.stat_add(p, "essence", 1)
 
 ## The guest can draw a gear drop from its icon and name.
 static func net_copy(it: Dictionary) -> Dictionary:
@@ -101,10 +107,10 @@ static func tick_pets(w, dt: float) -> void:
 ## The stairs: the pet saves the best pieces left on the floor, and what it carried
 static func floor_ends(w) -> void:
 	for it in w.items:
-		if not it["k"] in ["G", "M"]: continue
+		if not it["k"] in ["G", "M", "VE"]: continue
 		var pid := str(it.get("o", ""))
 		if not w.players.has(pid): continue
-		if it["k"] == "M" or int(it.get("ti", 0)) >= PET_RESCUE:
+		if it["k"] in ["M", "VE"] or int(it.get("ti", 0)) >= PET_RESCUE:
 			give(w, w.players[pid], it)
 	for pid in w.pets.keys():
 		var pet: Dictionary = w.pets[pid]

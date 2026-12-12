@@ -89,6 +89,7 @@ const Spells := preload("res://spells.gd") # mana spells on keys 1, 2, 3
 const Gems := preload("res://gems.gd") # gems and sockets
 const Loot := preload("res://loot.gd") # loot on the floor and the pet
 const Events := preload("res://events.gd") # rare events of a floor
+const VoidR := preload("res://voidrealm.gd") # the things, lords and Essences of the Void
 const RARITIES := Items.RARITIES
 const TRIAL_CHARGE := 1.2 # seconds standing on the altar to start it
 const AFFIXES := ["Vampiric", "Swift", "Armored", "Berserk", "Arcane"]
@@ -135,7 +136,7 @@ func spd_full(p: Dictionary) -> bool:
 	return float(p["spd"]) >= spd_cap(p) - 0.001
 
 const MOD_KEYS := ["crit", "ls", "gold", "xp", "spd", "thorns"]
-const MOD_COUNT := {"Common": 0, "Uncommon": 0, "Rare": 1, "Epic": 1, "Legendary": 2, "Mythic": 2, "Ancient": 3}
+const MOD_COUNT := {"Common": 0, "Uncommon": 0, "Rare": 1, "Epic": 1, "Legendary": 2, "Mythic": 2, "Ancient": 3, "Void": 4}
 const BAG_SIZE := 20
 # One biome every ten floors, each with its tiles (main.gd), its music (game_audio.gd), its
 # natives (half of the enemies, once the floor is deep enough for them), its boss, the liquid
@@ -152,13 +153,33 @@ const BIOMES := [
 	{"name": "Flesh Pits", "natives": ["V", "J", "D"], "liquid": "ACID", "dark": 0.50},
 	{"name": "Abyssal Depths", "natives": ["Z", "L", "R"], "liquid": "VOID", "dark": 0.60},
 	# not in the rotation: past floor 50 a whole stretch of nine floors may turn into Hell (see is_hell)
-	{"name": "Infernal Rift", "natives": ["F", "U", "Y", "D", "E"], "liquid": "LAVA", "dark": 0.0}
+	{"name": "Infernal Rift", "natives": ["F", "U", "Y", "D", "E"], "liquid": "LAVA", "dark": 0.0},
+	# not in the rotation either, rarer and crueler than Hell: the Void (see is_void)
+	{"name": "The Void", "natives": ["Z", "R", "L", "K"], "liquid": "VOID", "dark": 1.0}
 ]
 const ROTATION := 10 ## biomes that take turns; the last one of BIOMES is Hell
 const HELL := 10
 const HELL_FROM := 51 ## the first floor Hell may start on
 const HELL_CHANCE := 0.03 ## chance that a stretch of nine floors past floor 50 is Hell
 const HELL_POOL: Array[String] = ["F", "U", "Y", "D", "E", "Z"]
+## The Void: 1% of the stretches from floor 81 on (81-89, 91-99, 101-109...), in every mode but the Daily
+## (Hard only raises Hell, never the Void). Lords on x5 and x9 like any floor, x9 the cruelest.
+## Pitch black, the dark pulses and hurts whoever stands away from a lit brazier, potions heal half,
+## no rest healing, the Reaper comes sooner, and the enemies hit harder than in Hell. It pays the most.
+const VOID := 11
+const VOID_CHANCE := 0.01
+const VOID_FROM := 81 ## the first floor the Void may start on
+const VOID_POOL: Array[String] = VoidR.POOL
+const VOID_HP := 2.2   ## against a normal floor (Hell is 1.6)
+const VOID_ATK := 2.4  ## (Hell is 1.9)
+const VOID_PAY := 3.0  ## gold and experience (Hell is 2.0)
+const VOID_POT := 0.5  ## potions heal half
+const VOID_PULSE := 18.0 ## seconds between two pulses of the dark
+const VOID_PULSE_DMG := 0.12 ## of the max life, true damage, away from the light
+const VOID_WARDEN := 16 ## BOSS_KINDS: the first lord of the Void (voidrealm.gd LORDS)
+const VOID_LORD := 17   ## Nhal'Zeth, always on the last floor of the Void, stronger than the Archdemon
+const VOID_CROWD := 2.6 ## how many more things crawl on a floor of the Void
+const STAR_RAD := 6 ## fallen stars "*" light the arenas of the Void
 
 # One unique boss per biome (floors x5 and x9), with its own minions and special attack
 const BOSS_KINDS := [
@@ -178,7 +199,14 @@ const BOSS_KINDS := [
 	{"name": "Ysgarth the World Serpent", "minion": "i", "special": "coils", "zone": "wave"},
 	{"name": "Mother of Eyes",    "minion": "a", "special": "gaze", "zone": "cross"},
 	{"name": "Kharvath, Storm King", "minion": "e", "special": "storm", "zone": "rain"},
-	{"name": "The Last Star",     "minion": "n", "special": "gravity", "zone": "wave"}
+	{"name": "The Last Star",     "minion": "n", "special": "gravity", "zone": "wave"},
+	# the Void (VOID_WARDEN, VOID_LORD), after the elders so deep.gd never picks them
+	{"name": "Warden of Nothing", "minion": "y", "special": "hollow", "zone": "cross"},
+	{"name": "Nhal'Zeth the Unmaker", "minion": "z", "special": "unmake", "zone": "wave"},
+	{"name": "The Choir Without Throats", "minion": "C", "special": "choir", "zone": "ring"},
+	{"name": "Gnaw, Eater of Stars", "minion": "I", "special": "devour", "zone": "meteor"},
+	{"name": "The Inverted Saint", "minion": "M", "special": "invert", "zone": "slam"},
+	{"name": "Mother of Static", "minion": "P", "special": "static", "zone": "rain"}
 ]
 const HELL_HP := 1.6  ## life, attack, gold and experience of Hell against a normal floor (its gear is in items.gd)
 const HELL_ATK := 1.9
@@ -212,6 +240,9 @@ var spawn_pt := Vector2i(3, 8)
 var pets := {}  # pid -> {x, y, c (the loot it carries), t}, loot.gd
 var event := {} # the rare event of this floor, events.gd: {k, t, ...}
 var pings: Array = [] # map marks of the party: [{x, y, k, pid, t, n}]
+# Debug mode (main.gd, only with MICRORPG_DEBUG=1 or --debug, solo): never saved
+var dbg_god := {}  # pid -> true: life never drops
+var dbg_hide := {} # pid -> true: enemies do not see or hunt the hero
 var _drop_at := Vector2.INF # where the loot of the kill being paid falls
 # Floor mutators: random twists on normal floors (F4+, not boss/sanctuary)
 const MUTATORS := {
@@ -308,6 +339,7 @@ func biome_name() -> String:
 
 # Ten floors each: the place changes right after every sanctuary
 func biome_idx() -> int:
+	if is_void(floor_num): return VOID
 	if is_hell(floor_num): return HELL
 	return int((floor_num - 1) / 10) % ROTATION
 
@@ -319,7 +351,29 @@ func is_hell(fl: int) -> bool:
 	if mode == "TRIAL" and fl > 59: return false
 	var lr := RandomNumberGenerator.new()
 	lr.seed = map_seed * 131 + int((fl - 1) / 10) * 7919
-	return lr.randf() < float(MODES[mode]["hell"])
+	return lr.randf() < float(MODES[mode]["hell"]) and not is_void(fl)
+
+## The Void takes a stretch with its own roll, 1% in every mode from floor 81 (none in the Daily,
+## a Trial never gets that deep). When both roll, the Void wins.
+func is_void(fl: int) -> bool:
+	if fl < VOID_FROM or is_safe_floor(fl) or mode == "DAILY" or mode == "TRIAL": return false
+	var lr := RandomNumberGenerator.new()
+	lr.seed = map_seed * 263 + int((fl - 1) / 10) * 104723
+	return lr.randf() < VOID_CHANCE
+
+## Hell or the Void: the cursed stretches that keep their own monsters and pay the best loot
+func cursed_stretch() -> bool:
+	return biome_idx() >= HELL
+
+func is_void_end(fl: int) -> bool:
+	return is_void(fl) and fl % 10 == 9
+
+## Life, attack and pay of the place against a normal floor
+func biome_hp() -> float:
+	return VOID_HP if biome_idx() == VOID else (HELL_HP if biome_idx() == HELL else 1.0)
+
+func biome_atk() -> float:
+	return VOID_ATK if biome_idx() == VOID else (HELL_ATK if biome_idx() == HELL else 1.0)
 
 ## The floor that completes the run, 0 for Endless. A Trial that drew Hell ends on 60, past it.
 func goal_floor() -> int:
@@ -356,6 +410,7 @@ func liquid() -> String:
 # Dark floors: short sight, braziers "b" to light on the way (a lit one is "B"). Lit floors:
 # the rooms are seen whole. Comes from the seed, so saves and clients agree without sending it.
 func _pick_dark() -> bool:
+	if is_void(floor_num) and not is_safe: return true # always pitch black, only the stars of the arena shine
 	if is_safe or floor_num < 3 or is_boss_floor(floor_num) or is_hell(floor_num): return false
 	if mutator == "Darkness" or floor_num == 3: return true
 	var lr := RandomNumberGenerator.new()
@@ -574,6 +629,7 @@ func room_enemies(fl: int) -> float:
 
 # Share of the floor that must die before the stairs open. Huge floors ask for less than everything.
 func kill_quota(fl: int) -> float:
+	if is_void(fl): return 0.45 # the Void is three times as crowded
 	return clampf(1.0 - float(fl - 20) * 0.005, 0.55, 1.0)
 
 func enemies_left() -> int:
@@ -620,6 +676,7 @@ func gen_floor() -> void:
 	runes.clear()
 	portals.clear()
 	reaper = {}
+	void_t = VOID_PULSE
 	clear_awarded = is_safe
 	mutator = ""
 	layout = ""
@@ -678,7 +735,7 @@ func gen_floor() -> void:
 			var fr := rooms[far]; rooms.remove_at(far); rooms.append(fr)
 		# Boss arena: the last room is grown into a bigger hall
 		if lord_floor and rooms.size() > 1:
-			var big := rooms[-1].grow(2).intersection(Rect2i(1, 1, w - 2, h - 2))
+			var big := rooms[-1].grow(5 if biome_idx() == VOID else 2).intersection(Rect2i(1, 1, w - 2, h - 2))
 			_carve_room(big)
 			rooms[-1] = big
 		# Extra loop corridors so the map is not a single line
@@ -708,7 +765,7 @@ func gen_floor() -> void:
 					for px in range(r.position.x + 1, r.end.x - 1, 2):
 						if Vector2i(px, py).distance_to(c) >= 1.5 and _tile(px, py) == ".":
 							_set_tile(px, py, "#")
-			elif pools and roll_s < (0.85 if biome_idx() == HELL else 0.6) and r.size.x >= 4 and r.size.y >= 4:
+			elif pools and roll_s < (0.85 if cursed_stretch() else 0.6) and r.size.x >= 4 and r.size.y >= 4:
 				var lx := rng.randi_range(r.position.x, r.end.x - 3)
 				var ly := rng.randi_range(r.position.y, r.end.y - 2)
 				for oy in 2:
@@ -717,15 +774,27 @@ func gen_floor() -> void:
 						if q.distance_to(c) >= 1.5 and _tile(q.x, q.y) == ".":
 							_set_tile(q.x, q.y, "=")
 
+		var vd := biome_idx() == VOID
+		_void_lords = VoidR.pick_lords(VoidR.boss_count(players.size()), is_void_end(floor_num), rng) if vd else []
+		if vd: # the Void crawls even in the first room, just not on top of the heroes
+			for c in int(room_enemies(floor_num) * VOID_CROWD + rooms[0].get_area() / 40):
+				var ep := _rand_floor_in(rooms[0])
+				if Vector2(ep).distance_to(Vector2(spawn_c)) >= 5.0: _spawn_enemy(ep, false)
 		for i in range(1, rooms.size()):
 			var r := rooms[i]
 			var count := int(room_enemies(floor_num) + rng.randf()) + (1 if mutator == "Swarm" else 0) + int(r.get_area() / 60)
-			# Boss floors: one boss, two after floor 100, three after floor 200
-			var lords := mini(3, 1 + int(floor_num / 100)) if lord_floor and i == rooms.size() - 1 else 0
+			if vd: count = int(count * VOID_CROWD) + 1
+			# Boss floors: one boss, two after floor 100, three after floor 200. The Void: two to four lords
+			var lords := (_void_lords.size() if vd else mini(3, 1 + int(floor_num / 100))) if lord_floor and i == rooms.size() - 1 else 0
+			if vd and lords > 0: count += 10 + 3 * players.size() + int(r.get_area() / 25) # and the arena is full of their servants
 			for c in maxi(count, lords):
 				var ep := _rand_floor_in(r)
 				if ep != st or c < lords:
 					_spawn_enemy(ep, c < lords)
+			if vd and lords > 0:
+				for l in _void_lords: # each lord brings two of its own servants
+					for _m in 2: _spawn_enemy(_rand_floor_in(r), false, str(BOSS_KINDS[int(l)]["minion"]))
+				_place_stars(r)
 			if floor_num >= 3 and rng.randf() < 0.035:
 				_spawn_treasure_goblin(_rand_floor_in(r))
 			if rng.randf() < 0.55:
@@ -763,7 +832,9 @@ func gen_floor() -> void:
 		_place_portals(rooms)
 		_place_mimics()
 		if floor_num >= REAPER_FLOOR: reaper = {"left": reaper_time(), "on": false, "x": 0.0, "y": 0.0, "cd": 0.0}
-		if is_hell(floor_num) and (mutator == "" or is_hell_end(floor_num) or floor_num % 10 == 1):
+		if is_void(floor_num) and (mutator == "" or is_void_end(floor_num) or floor_num % 10 == 1):
+			log_line = "Nhal'Zeth the Unmaker waits in the dark. Nobody is coming" if is_void_end(floor_num) else "You fell into THE VOID. Stay in the light. It ends at floor %d" % (int(floor_num / 10) * 10 + 9)
+		elif is_hell(floor_num) and (mutator == "" or is_hell_end(floor_num) or floor_num % 10 == 1):
 			log_line = "The Archdemon Malgoroth rules here. Good luck!" if is_hell_end(floor_num) else "You fell into HELL. It ends at floor %d, if you live" % (int(floor_num / 10) * 10 + 9)
 		elif mutator != "":
 			log_line = "MUTATOR %s: %s" % [mutator.to_upper(), MUTATORS[mutator]]
@@ -812,23 +883,109 @@ func _widen() -> void:
 	for q in add: _set_tile(q.x, q.y, ".")
 
 func _place_braziers(rooms: Array[Rect2i]) -> void:
-	_lit.clear()
+	_find_lit() # the stars of a Void arena already shine
 	if not dark: return
 	var lr := RandomNumberGenerator.new()
 	lr.seed = map_seed * 53 + floor_num * 49979687
-	for i in range(1, rooms.size()):
-		if lr.randf() < 0.3: continue
+	var vd := biome_idx() == VOID # the Void lives on its braziers: one in every room, the first one too
+	for i in range(0 if vd else 1, rooms.size()):
+		if lr.randf() < 0.3 and not vd: continue
 		for _t in 8:
 			var q := Vector2i(lr.randi_range(rooms[i].position.x, rooms[i].end.x - 1), lr.randi_range(rooms[i].position.y, rooms[i].end.y - 1))
 			if _tile(q.x, q.y) == "." and q != rooms[i].get_center():
 				_set_tile(q.x, q.y, "b"); break
 
+## The Void breathes: every VOID_PULSE seconds the dark hurts whoever stands away from a lit brazier.
+## Boss floors have no braziers, there it only warns and hits a bit less often.
+var void_t := VOID_PULSE
+var _void_lords: Array = [] # the lords of this floor of the Void (BOSS_KINDS indexes)
+
+## Essences from the servants of the lords, Essences and Void pieces from the lords themselves
+func _void_drops(p: Dictionary, e: Dictionary, is_b: bool) -> void:
+	var li := VoidR.lord_of_bk(int(e.get("bk", -1))) if is_b else VoidR.lord_of_minion(str(e["k"]))
+	if li < 0: return
+	if not is_b:
+		if rng.randf() < VoidR.ESS_DROP * (1.0 + ev(p, "drop") / 100.0): Loot.drop(self, _pid_of(p), _drop_at, {"k": "VE", "e": li})
+		return
+	for qid in players.keys():
+		var q: Dictionary = players[qid]
+		if not q["alive"]: continue
+		for _n in 2: Loot.drop(self, qid, _drop_at, {"k": "VE", "e": li})
+		if rng.randf() < (0.4 if int(e["bk"]) == VOID_LORD else VoidR.VOID_ITEM) * (1.0 + (ev(q, "luck") + gear_mod(q, "luck")) / 100.0):
+			var it := make_item(_pick_slot(), Items.VOID_T, str(q.get("cls", "Warrior")))
+			log_line = "*** %s dropped a VOID piece, %s! ***" % [q["name"], it["name"]]
+			_spawn_float(_drop_at.x, _drop_at.y - 1.3, "* VOID DROP! *", "crit")
+			Loot.gear(self, qid, _drop_at, it, Items.VOID_T)
+
+## The Void forge: five Essences of one kind turn an Ancient piece into a Void piece of the same kind.
+## The Essence decides a big extra bonus stat (voidrealm.gd LORDS mod). Costs gold too.
+func void_cost(it: Dictionary) -> int:
+	return reforge_cost(it) * 3
+
+func can_void(p: Dictionary, it: Dictionary, li: int) -> bool:
+	if it.is_empty() or str(it.get("r", "")) != "Ancient" or li < 0 or li >= VoidR.LORDS.size(): return false
+	return int((p.get("ve", {}) as Dictionary).get(str(li), 0)) >= VoidR.INFUSE if p.get("ve") is Dictionary else false
+
+func void_infuse(pid: String, idx: int, li: int) -> bool:
+	if not players.has(pid): return false
+	var p: Dictionary = players[pid]
+	var it := item_at(p, idx)
+	if not can_void(p, it, li) or not _pay(p, void_cost(it)): return false
+	p["ve"][str(li)] = int(p["ve"][str(li)]) - VoidR.INFUSE
+	var kind := Items.kind_of(it)
+	var up := int(it.get("up", 0))
+	var v0 := maxi(int(round(int(it.get("v0", it["v"])) * 1.45)), int(round(Items.base_value(floor_num, Items.VOID_T) * float(Items.SLOT_SCALE.get(str(it["slot"]), 1.0)))))
+	it["r"] = "Void"; it["v0"] = v0; it["v"] = upgraded_value(it, up)
+	it["name"] = str(Items.NAMES[kind][Items.VOID_T])
+	it["mods"] = {}
+	for _k in _mod_count(it): _roll_mod(it)
+	var mk := str(VoidR.LORDS[li]["mod"])
+	it["mods"][mk] = int(it["mods"].get(mk, 0)) + (4 + int(floor_num / 12) if mk == "thorns" else 18 + int(floor_num / 6))
+	while (it.get("so", []) as Array).size() < 3: # a Void piece has every socket open
+		if not it.has("so"): it["so"] = []
+		it["so"].append("")
+	it["ess"] = li
+	_spawn_float(p["x"], p["y"] - 0.6, "VOID FORGED!", "crit")
+	log_line = "%s forged %s with %s" % [p["name"], it["name"], VoidR.LORDS[li]["ess"]]
+	stat_add(p, "void_forge", 1)
+	return true
+
+## Fallen stars light the arena of the Void: walkable tiles "*" that shine like lit braziers
+func _place_stars(r: Rect2i) -> void:
+	var n := maxi(6, int(r.get_area() / 16))
+	var lr := RandomNumberGenerator.new()
+	lr.seed = map_seed * 61 + floor_num * 7727
+	for _i in n:
+		for _t in 10:
+			var q := Vector2i(lr.randi_range(r.position.x, r.end.x - 1), lr.randi_range(r.position.y, r.end.y - 1))
+			if _tile(q.x, q.y) == "." and q != Vector2i(int(stairs.x), int(stairs.y)):
+				_set_tile(q.x, q.y, "*"); break
+	_find_lit()
+func _tick_void(dt: float) -> void:
+	if biome_idx() != VOID or is_safe or won: return
+	var before := void_t
+	void_t -= dt
+	if before > 3.0 and void_t <= 3.0:
+		log_line = "THE VOID STIRS. Get into the light!"
+		for p in players.values():
+			if p["alive"] and not in_light(p): _spawn_float(p["x"], p["y"] - 0.9, "THE DARK STIRS", "err")
+	if void_t > 0.0: return
+	void_t = VOID_PULSE * (1.4 if is_boss_floor(floor_num) else 1.0)
+	for p in players.values():
+		if p["alive"] and not in_light(p): _true_damage(p, VOID_PULSE_DMG, "the Void")
+
+func in_light(p: Dictionary) -> bool:
+	for q in _lit:
+		if Vector2(q.x + 0.5, q.y + 0.5).distance_squared_to(Vector2(p["x"], p["y"])) <= (BRAZIER_RAD + 0.5) * (BRAZIER_RAD + 0.5): return true
+	return false
+
 func _find_lit() -> void:
 	_lit.clear()
 	for y in grid.size():
-		var x := grid[y].find("B")
-		while x >= 0:
-			_lit.append(Vector2i(x, y)); x = grid[y].find("B", x + 1)
+		for ch in ["B", "*"]:
+			var x := grid[y].find(ch)
+			while x >= 0:
+				_lit.append(Vector2i(x, y)); x = grid[y].find(ch, x + 1)
 
 # Own generator, so choosing a layout never shifts the other random rolls of the floor
 func _pick_layout() -> String:
@@ -1089,8 +1246,8 @@ func _wake_mimic(it: Dictionary) -> void:
 	log_line = "The chest has teeth!"
 
 func reaper_time() -> float:
-	var lord := (120.0 if is_hell(floor_num) else 60.0) if is_boss_floor(floor_num) else 0.0 # bosses take long
-	return 240.0 + w * h / 30.0 + runes.size() * 40.0 + lord
+	var lord := (120.0 if cursed_stretch() else 60.0) if is_boss_floor(floor_num) else 0.0 # bosses take long
+	return (240.0 + w * h / 30.0 + runes.size() * 40.0) * (0.65 if biome_idx() == VOID else 1.0) + lord
 
 func _tick_reaper(dt: float) -> void:
 	if reaper.is_empty() or players.is_empty(): return
@@ -1167,12 +1324,12 @@ func deep_atk(base: float, per_floor: float, growth: float) -> float:
 
 # Life of a boss, in plain enemies of its floor: 4 at the start, 10 from floor 40 on, 14 in Hell
 func boss_life() -> float:
-	return lerpf(4.0, 10.0, clampf((floor_num - 5) / 35.0, 0.0, 1.0)) * (1.4 if biome_idx() == HELL else 1.0)
+	return lerpf(4.0, 10.0, clampf((floor_num - 5) / 35.0, 0.0, 1.0)) * (1.6 if biome_idx() == VOID else (1.4 if biome_idx() == HELL else 1.0))
 
 # Attack of a boss against a plain enemy: up to double. Very deep in Hell less, or one hit would be death
 func boss_might() -> float:
 	var v := lerpf(1.3, 2.0, clampf((floor_num - 5) / 35.0, 0.0, 1.0))
-	return minf(v, lerpf(2.0, 1.5, clampf((floor_num - 100) / 200.0, 0.0, 1.0))) if biome_idx() == HELL else v
+	return minf(v, lerpf(2.0, 1.5, clampf((floor_num - 100) / 200.0, 0.0, 1.0))) if cursed_stretch() else v
 
 # Bigger teams meet tougher enemies (solo is not affected)
 func party_hp() -> float:
@@ -1209,6 +1366,7 @@ func _heal_hero(q: Dictionary, amount: int) -> void:
 	_spawn_float(q["x"], q["y"], "+%d HP" % amount, "ok")
 
 static func enemy_def(k: String) -> Dictionary:
+	if VoidR.DEFS.has(k): return VoidR.DEFS[k]
 	return Deep.DEFS[k] if Deep.DEFS.has(k) else ENEMY_DEFS[k]
 
 func _enemy_pool() -> Array[String]:
@@ -1231,6 +1389,7 @@ func _enemy_pool() -> Array[String]:
 	if fl >= 14: pool.append("N")
 	if fl > 150: pool = pool.filter(func(x): return not x in ["S", "G", "A", "O"]) # nothing that weak lives so deep
 	if biome_idx() == HELL: return HELL_POOL.duplicate() # only demons in Hell
+	if biome_idx() == VOID: return VOID_POOL.duplicate() # only things of the dark in the Void
 	# Half of the enemies are natives of the biome
 	var home: Array = BIOMES[biome_idx()]["natives"].filter(func(k): return k in pool)
 	var n := pool.size()
@@ -1238,14 +1397,14 @@ func _enemy_pool() -> Array[String]:
 		if not home.is_empty(): pool.append(str(home[i % home.size()]))
 	return pool
 
-func _spawn_enemy(ep: Vector2i, boss: bool) -> void:
+func _spawn_enemy(ep: Vector2i, boss: bool, force := "") -> void:
 	var fl := floor_num
-	var k := "B" if boss else "S"
-	if not boss:
+	var k := "B" if boss else (force if force != "" else "S")
+	if not boss and force == "":
 		var pool := _enemy_pool()
 		k = pool[rng.randi() % pool.size()]
 		# Deeper than 60 the strange ones come. Hell keeps its demons.
-		if fl > 60 and biome_idx() != HELL and rng.randf() < Deep.share(fl): k = Deep.pick(fl, rng)
+		if fl > 60 and not cursed_stretch() and rng.randf() < Deep.share(fl): k = Deep.pick(fl, rng)
 	var d: Dictionary = enemy_def(k)
 	var scale := hp_scale() # exponential but gentle: gear and levels keep up
 	var grow := 1.0 + 0.65 * clampf(float(fl - 1) / 24.0, 0.0, 1.0) # heroes outgrow the first floors
@@ -1256,8 +1415,8 @@ func _spawn_enemy(ep: Vector2i, boss: bool) -> void:
 	var spd := float(d["spd"]) * (1.25 if affix == "Swift" else 1.0) * (1.25 if mutator == "Frenzy" else 1.0)
 	if mutator == "Swarm" and not boss: hp = maxi(1, int(hp * 0.65))
 	if mutator == "Ironhide": hp = int(hp * 1.5)
-	if biome_idx() == HELL: # Hell is much harder, and pays for it (see the drops)
-		hp = int(hp * HELL_HP); atk = int(round(atk * HELL_ATK))
+	if cursed_stretch(): # Hell and the Void are much harder, and pay for it (see the drops)
+		hp = int(hp * biome_hp()); atk = int(round(atk * biome_atk()))
 	var ename: String = (affix + " " + str(d["name"])) if is_elite else str(d["name"])
 	hp = maxi(1, int(hp * float(d.get("hm", 1.0)))); atk = int(round(atk * float(d.get("am", 1.0))))
 	var rk := 0 if boss else Deep.roll_rank(fl, rng)
@@ -1265,22 +1424,28 @@ func _spawn_enemy(ep: Vector2i, boss: bool) -> void:
 		var rd: Array = Deep.RANKS[rk - 1]
 		hp = int(hp * float(rd[2])); atk = int(round(atk * float(rd[3]))); ename = str(rd[1]) + " " + ename
 	# Bosses are measured against a plain enemy of their floor, and nothing else has more than half their life
-	var boss_hp := (9.0 + fl * 2.5) * scale * grow * party_hp() * (1.5 if mutator == "Ironhide" else 1.0) * (HELL_HP if biome_idx() == HELL else 1.0) * boss_life()
+	var boss_hp := (9.0 + fl * 2.5) * scale * grow * party_hp() * (1.5 if mutator == "Ironhide" else 1.0) * biome_hp() * boss_life()
 	if not boss: hp = mini(hp, int(boss_hp * 0.5))
 	var bk := -1
 	if boss:
 		hp = int(boss_hp)
 		atk = int(round(atk * boss_might()))
 		bk = biome_idx()
-		if is_hell_end(fl):
+		if biome_idx() == VOID:
+			var n_l := enemies.filter(func(o): return o["k"] == "B").size()
+			bk = int(_void_lords[n_l % _void_lords.size()]) if not _void_lords.is_empty() else VOID_WARDEN
+			hp = int(hp * 1.3) # the lords of the Void have a lot of life
+			if bk == VOID_LORD: hp = int(hp * 1.9); atk = int(round(atk * 1.2))
+			if fl % 10 == 9: hp = int(hp * 1.4); atk = int(round(atk * 1.15)) # the end of the Void is the cruelest
+		elif is_hell_end(fl):
 			bk = ARCHDEMON
 			hp = int(hp * 1.7); atk = int(round(atk * 1.15))
-		elif Deep.is_elder_floor(fl) and biome_idx() != HELL:
+		elif Deep.is_elder_floor(fl) and not cursed_stretch():
 			bk = Deep.elder(fl)
 			hp = int(hp * 1.5); atk = int(round(atk * 1.1))
 		ename = str(BOSS_KINDS[bk]["name"])
 		if floor_num % 25 == 0:
-			ename = "Ancient " + ename
+			ename = "Ancient " + ename.trim_prefix("The ")
 			hp = int(hp * 1.25); atk = int(round(atk * 1.1))
 	if mode == "DAILY": hp = int(hp * DAILY_HP); atk = int(round(atk * DAILY_ATK))
 	enemies.append({
@@ -1311,7 +1476,7 @@ func _spawn_minion(k: String, x: float, y: float) -> void:
 	var d: Dictionary = enemy_def(k)
 	var fl := floor_num
 	var hp := int(round((float(d["hp"]) + fl * 1.5) * hp_scale() * party_hp() * minf(1.2, float(d.get("hm", 1.0)))))
-	var atk := int(round(deep_atk(float(d["atk"]), 0.8, 0.02) * party_atk() * (HELL_ATK if biome_idx() == HELL else 1.0)))
+	var atk := int(round(deep_atk(float(d["atk"]), 0.8, 0.02) * party_atk() * biome_atk()))
 	if mode == "DAILY": hp = int(hp * DAILY_HP); atk = int(round(atk * DAILY_ATK))
 	for t in 8:
 		var a := rng.randf() * TAU
@@ -1391,7 +1556,7 @@ func set_input(pid: String, dx: float, dy: float, atk: bool, use_pot: bool, dash
 		p["pot"] -= 1
 		stat_add(p, "pots", 1)
 		if is_hell(floor_num): p["hpot"] = true
-		var heal: int = maxi(1, int(maxf(8 + int(p["lv"]) * 2, int(p["max_hp"]) * 0.3) * deep_heal() * (0.5 if mutator == "Brittle" else 1.0) * (DAILY_POT if mode == "DAILY" else 1.0) * (1.0 + (gpow(p, "Talisman") + ev(p, "heal")) / 100.0)))
+		var heal: int = maxi(1, int(maxf(8 + int(p["lv"]) * 2, int(p["max_hp"]) * 0.3) * deep_heal() * (0.5 if mutator == "Brittle" else 1.0) * (VOID_POT if biome_idx() == VOID else 1.0) * (DAILY_POT if mode == "DAILY" else 1.0) * (1.0 + (gpow(p, "Talisman") + ev(p, "heal")) / 100.0)))
 		p["hp"] = min(p["max_hp"], p["hp"] + heal)
 		_soothe(p, heal)
 		p["poison_t"] = 0.0; p["slow_t"] = 0.0
@@ -1486,6 +1651,7 @@ func tick(dt: float) -> void:
 	_tick_trial(dt)
 	_tick_runes(dt)
 	_tick_reaper(dt)
+	_tick_void(dt)
 	_tick_zones(dt)
 
 	# Players
@@ -1515,10 +1681,10 @@ func tick(dt: float) -> void:
 				p["hp"] = max(1, int(p["hp"]) - 1)
 				_spawn_float(p["x"], p["y"], "-1 PSN", "err")
 		if not uses_fury(p): p["mp"] = minf(float(p["max_mp"]), float(p["mp"]) + (1.2 + float(p["max_mp"]) * 0.012) * dt * (1.0 + minf(300.0, gear_stat(p, "mana") * 2.0) / 100.0) * (1.0 + (ev(p, "mana") + gear_mod(p, "mana")) / 100.0))
-		if ev(p, "regen") > 0.0 and mutator != "Cursed" and p["hp"] < p["max_hp"]: # Regrowth, Lifebloom
+		if ev(p, "regen") > 0.0 and mutator != "Cursed" and biome_idx() != VOID and p["hp"] < p["max_hp"]: # Regrowth, Lifebloom
 			p["rg"] = float(p.get("rg", 0.0)) + float(p["max_hp"]) * ev(p, "regen") / 1000.0 * dt * deep_heal()
 			if p["rg"] >= 1.0: p["hp"] = mini(int(p["max_hp"]), int(p["hp"]) + int(p["rg"])); p["rg"] = float(p["rg"]) - int(p["rg"])
-		if enemies.is_empty() and mutator != "Cursed" and float(p.get("poison_t", 0.0)) <= 0.0 and p["hp"] < p["max_hp"] and int(time_s * 2.0) != int((time_s - dt) * 2.0):
+		if enemies.is_empty() and mutator != "Cursed" and biome_idx() != VOID and float(p.get("poison_t", 0.0)) <= 0.0 and p["hp"] < p["max_hp"] and int(time_s * 2.0) != int((time_s - dt) * 2.0):
 			p["hp"] = min(p["max_hp"], int(p["hp"]) + 1)
 
 		if p["dash_req"] and p["dash_cd"] <= 0.0:
@@ -1606,7 +1772,7 @@ func tick(dt: float) -> void:
 			var lava_dmg: int = 1 + int(floor_num / 6)
 			p["hp"] -= lava_dmg; p["flash"] = 0.12
 			_spawn_float(p["x"], p["y"], "-%d %s" % [lava_dmg, liquid()], "err")
-			if p["hp"] <= 0:
+			if p["hp"] <= 0 and not _dbg_save(p):
 				p["hp"] = 0; p["alive"] = false; log_line = "%s was lost to the %s!" % [p["name"], liquid().to_lower()]
 				continue
 		elif _tile(pt_x, pt_y) == "b":
@@ -2067,7 +2233,7 @@ func _hit_enemy(p: Dictionary, ei: int, dmg: int, is_crit: bool, kb: Vector2) ->
 	_healer = {}
 	var em := 1.0 + ev(p, "dmg") / 100.0 # Eternal Talents
 	if e["k"] == "B": em += ev(p, "boss") / 100.0
-	elif e.get("affix", "") != "" or int(e.get("rk", 0)) > 0 or Deep.DEFS.has(e["k"]): em += ev(p, "elite") / 100.0
+	elif e.get("affix", "") != "" or int(e.get("rk", 0)) > 0 or Deep.DEFS.has(e["k"]) or VoidR.DEFS.has(e["k"]): em += ev(p, "elite") / 100.0
 	if ev(p, "exec") > 0.0 and float(e["hp"]) < float(e["max_hp"]) * 0.25: em += ev(p, "exec") / 100.0
 	if em != 1.0: eff_dmg = maxi(1, int(eff_dmg * em))
 	if e["k"] == "N":
@@ -2252,7 +2418,7 @@ func _trial_hunt(e: Dictionary) -> void:
 	for pid in players:
 		var p: Dictionary = players[pid]
 		var d := Vector2(p["x"] - e["x"], p["y"] - e["y"]).length_squared()
-		if p["alive"] and d < best:
+		if p["alive"] and d < best and not dbg_hide.has(pid):
 			best = d; e["hunt"] = pid; e["hunt_t"] = HUNT_T
 
 func _trial_wave(n: int) -> void:
@@ -2266,7 +2432,7 @@ func _trial_wave(n: int) -> void:
 	var grow := float(n - 1) * 0.02 if waves > 3 else 0.0 # each wave is a bit stronger than the last
 	for i in count:
 		var k: String = pool[rng.randi() % pool.size()]
-		if floor_num > 60 and biome_idx() != HELL and rng.randf() < Deep.share(floor_num): k = Deep.pick(floor_num, rng)
+		if floor_num > 60 and not cursed_stretch() and rng.randf() < Deep.share(floor_num): k = Deep.pick(floor_num, rng)
 		_spawn_minion(k, trial["x"], trial["y"])
 		var e: Dictionary = enemies[-1]
 		e["trial"] = true
@@ -2310,6 +2476,7 @@ func _award_enemy_kill(p: Dictionary, e: Dictionary) -> void:
 	Deep.on_death(self, e)
 	var gx: float = e["x"]; var gy: float = e["y"]
 	_drop_at = Vector2(gx, gy)
+	_void_drops(p, e, is_b)
 	p["kills"] += 1
 	_charge_ult(p, 30 if is_b else (2 if is_min else (12 if is_el else 7)))
 	if is_b: zones.clear() # no unfair hits after the fight
@@ -2326,9 +2493,11 @@ func _award_enemy_kill(p: Dictionary, e: Dictionary) -> void:
 	var xp_gain := int(round(((25 + floor_num * 6) if is_b else (6 + floor_num * 2.5)) * (1.6 if is_el else 1.0) * asc_mult * min_mult * mut_xp * (1.0 + (gear_mod(p, "xp") + minf(100.0, gear_stat(p, "xp"))) / 100.0)))
 	var g_gain := int(round(((30 + floor_num * 7) if is_b else (3 + floor_num * 2)) * (1.6 if is_el else 1.0) * asc_mult * min_mult * mut_g * (1.0 + (gear_mod(p, "gold") + minf(100.0, gear_stat(p, "gold"))) / 100.0)))
 	if is_gob: g_gain *= 8
-	if biome_idx() == HELL: xp_gain = int(xp_gain * HELL_PAY); g_gain = int(g_gain * HELL_PAY)
-	if not is_min and (rk > 0 or Deep.DEFS.has(e["k"])): # the strange ones pay better
-		var pay := (1.3 if Deep.DEFS.has(e["k"]) else 1.0) * (1.0 + 0.4 * rk)
+	if cursed_stretch():
+		var bp := VOID_PAY if biome_idx() == VOID else HELL_PAY
+		xp_gain = int(xp_gain * bp); g_gain = int(g_gain * bp)
+	if not is_min and (rk > 0 or Deep.DEFS.has(e["k"]) or VoidR.DEFS.has(e["k"])): # the strange ones pay better
+		var pay := (1.3 if Deep.DEFS.has(e["k"]) or VoidR.DEFS.has(e["k"]) else 1.0) * (1.0 + 0.4 * rk)
 		xp_gain = int(xp_gain * pay); g_gain = int(g_gain * pay)
 	_grant_xp(p, xp_gain)
 	Loot.drop(self, _pid_of(p), _drop_at, {"k": "$", "v": g_gain})
@@ -2343,12 +2512,18 @@ func _award_enemy_kill(p: Dictionary, e: Dictionary) -> void:
 		for qid in players.keys():
 			var q: Dictionary = players[qid]
 			if not q["alive"]: continue
-			var lord := int(e.get("bk", -1)) == ARCHDEMON # the lord of Hell pays three times, with the best odds
-			var elder := int(e.get("bk", -1)) >= Deep.FIRST_ELDER
+			var bk := int(e.get("bk", -1))
+			var lord := bk == ARCHDEMON # the lord of Hell pays five times, with the best odds
+			var unmaker := bk == VOID_LORD # the lord of the Void pays even more, and always a Soul Ember
+			var elder := bk >= Deep.FIRST_ELDER and bk < VOID_WARDEN
 			if lord: stat_add(q, "arch", 1); stat_add(q, "arch_solo", int(players.size() == 1))
+			if unmaker: stat_add(q, "unmaker", 1); stat_add(q, "unmaker_solo", int(players.size() == 1))
 			if elder: stat_add(q, "elder", 1)
-			for _n in (5 if lord else (2 if elder or biome_idx() == HELL else 1)) + int(ev(q, "bossdrop")): _roll_gear_drop(q, "ancient" if floor_num % 25 == 0 or lord or elder or biome_idx() == HELL else "boss")
-			_try_gem_drop(q, "ancient" if floor_num % 25 == 0 or biome_idx() == HELL else "boss")
+			for _n in (7 if unmaker else (5 if lord else (3 if biome_idx() == VOID else (2 if elder or biome_idx() == HELL else 1)))) + int(ev(q, "bossdrop")): _roll_gear_drop(q, "ancient" if floor_num % 25 == 0 or lord or elder or cursed_stretch() else "boss")
+			_try_gem_drop(q, "ancient" if floor_num % 25 == 0 or cursed_stretch() else "boss")
+			if unmaker:
+				ember_out.append([qid, 1, "Nhal'Zeth the Unmaker fell on floor %d" % floor_num, "boss"])
+				_spawn_float(q["x"], q["y"] - 1.6, "SOUL EMBER!", "crit")
 			_award_boss_relic(q)
 			# The bosses of floors ending in 9 may leave a Soul Ember for each hero: 1 in 100, twice that with Ember Seeker
 			if floor_num % 10 == 9 and randf() < EMBER_CHANCE * (1.0 + ev(q, "ember") / 100.0):
@@ -2411,7 +2586,7 @@ func make_item(slot: String, r_idx: int, cls: String = "Warrior", kind := "") ->
 
 func _try_gear_drop(p: Dictionary, source: String) -> bool:
 	_try_gem_drop(p, source)
-	if rng.randf() >= Items.drop_chance(source, mutator == "Cursed", biome_idx() == HELL) * (1.0 + ev(p, "drop") / 100.0) * (2.0 if event.get("k", "") == "moon" else 1.0): return false
+	if rng.randf() >= Items.drop_chance(source, mutator == "Cursed", biome_idx() == HELL, biome_idx() == VOID) * (1.0 + ev(p, "drop") / 100.0) * (2.0 if event.get("k", "") == "moon" else 1.0): return false
 	_roll_gear_drop(p, source)
 	return true
 
@@ -2427,7 +2602,7 @@ func _pick_slot() -> String:
 # Gives one piece of gear that the class of the hero can use. How good it may be depends
 # on where it came from and how deep.
 func _roll_gear_drop(p: Dictionary, source: String) -> void:
-	var r_idx := Items.pick(Items.odds(source, floor_num, mutator == "Cursed", biome_idx() == HELL, 1.0 + (ev(p, "luck") + gear_mod(p, "luck")) / 100.0), rng.randf())
+	var r_idx := Items.pick(Items.odds(source, floor_num, mutator == "Cursed", biome_idx() == HELL, 1.0 + (ev(p, "luck") + gear_mod(p, "luck")) / 100.0, biome_idx() == VOID), rng.randf())
 	var slot := _pick_slot()
 	var item := make_item(slot, r_idx, str(p.get("cls", "Warrior")))
 	var item_name: String = item["name"]
@@ -2444,10 +2619,10 @@ func _pid_of(p: Dictionary) -> String:
 
 ## A gem for this hero, sometimes: the kind of the biome, deeper floors give better ones
 func _try_gem_drop(p: Dictionary, source: String) -> void:
-	var ch := float(Gems.DROP.get(source, 0.0)) * (2.0 if biome_idx() == HELL else 1.0) * (1.0 + (ev(p, "drop") + gear_mod(p, "luck")) / 100.0)
+	var ch := float(Gems.DROP.get(source, 0.0)) * (3.0 if biome_idx() == VOID else (2.0 if biome_idx() == HELL else 1.0)) * (1.0 + (ev(p, "drop") + gear_mod(p, "luck")) / 100.0)
 	if event.get("k", "") == "moon": ch *= 2.0
 	if rng.randf() >= ch: return
-	var c := Gems.code(Gems.kind_for(biome_idx(), biome_idx() == HELL, rng), Gems.tier_for(floor_num, source, rng))
+	var c := Gems.code(Gems.kind_for(biome_idx(), cursed_stretch(), rng), Gems.tier_for(floor_num, source, rng))
 	var at := _drop_at if _drop_at.is_finite() else Vector2(p["x"], p["y"])
 	Loot.gem(self, _pid_of(p), at, c)
 
@@ -2841,6 +3016,7 @@ func _tick_enemies(dt: float) -> void:
 				_move_enemy(e, -dir, dt)
 				continue
 			if Deep.DEFS.has(e["k"]): Deep.act(self, e, p, dir, dist, dt)
+			elif VoidR.DEFS.has(e["k"]): VoidR.act(self, e, p, dir, dist, dt)
 			if ai == "boss" and int(e.get("bk", -1)) >= 0:
 				_boss_phase(e, p, dir, dt)
 
@@ -2936,7 +3112,7 @@ func _true_damage(p: Dictionary, frac: float, src: String) -> void:
 	var dmg := maxi(1, int(p["max_hp"] * frac))
 	p["hp"] = int(p["hp"]) - dmg; p["flash"] = 0.16
 	_spawn_float(p["x"], p["y"], "-%d" % dmg, "err")
-	if p["hp"] <= 0 and _eternal_save(p): return
+	if p["hp"] <= 0 and (_dbg_save(p) or _eternal_save(p)): return
 	if p["hp"] <= 0:
 		p["hp"] = 0; p["alive"] = false
 		log_line = "%s fell to %s!" % [p["name"], src]
@@ -3044,6 +3220,12 @@ func _boss_phase(e: Dictionary, p: Dictionary, dir: Vector2, dt: float) -> void:
 	if e["sp_t"] > 0.0: return
 	e["sp_t"] = 3.2 if e["enr"] else 5.0
 	var dmg := int(e["atk"])
+	if int(e["bk"]) >= VOID_WARDEN: # the lords of the Void keep calling their servants
+		var mine := 0
+		for o in enemies:
+			if o.get("minion", false) and str(o["k"]) == str(kind["minion"]): mine += 1
+		if mine < 6:
+			for _m in (2 if e["enr"] else 1): _spawn_minion(str(kind["minion"]), e["x"], e["y"])
 	match str(kind["special"]):
 		"summon":
 			var alive := 0
@@ -3066,6 +3248,7 @@ func _boss_phase(e: Dictionary, p: Dictionary, dir: Vector2, dt: float) -> void:
 				var a := base + k * TAU / 8.0
 				projectiles.append({"x": e["x"], "y": e["y"], "vx": cos(a) * 4.6, "vy": sin(a) * 4.6, "dmg": dmg, "t": 2.0, "from_player": false, "col": "enemy"})
 		"coils", "gaze", "storm", "gravity": Deep.boss_special(self, e, kind, dir)
+		"hollow", "choir", "devour", "invert", "static", "unmake": VoidR.boss_special(self, e, kind, dir)
 		"inferno": # the Archdemon: a double spiral of fire and its knights
 			var base2: float = time_s * 2.1
 			for k in 14:
@@ -3144,7 +3327,7 @@ var _flows := {}       # pid -> [tile, time, PackedInt32Array]
 func _hunting(e: Dictionary) -> bool:
 	if float(e.get("hunt_t", 0.0)) <= 0.0: return false
 	var pid := str(e.get("hunt", ""))
-	if not players.has(pid) or not players[pid]["alive"] or float(players[pid].get("hide_t", 0.0)) > 0.0:
+	if not players.has(pid) or not players[pid]["alive"] or float(players[pid].get("hide_t", 0.0)) > 0.0 or dbg_hide.has(pid):
 		e["hunt_t"] = 0.0; e["hunt"] = ""; return false
 	return true
 
@@ -3375,10 +3558,24 @@ func _damage_player(p: Dictionary, raw: int, src: String) -> void:
 		p["phx"] = floor_num; p["invuln"] = 1.5
 		p["hp"] = maxi(1, int(p["max_hp"]) * px / 100)
 		_spawn_float(p["x"], p["y"] - 0.8, "PHOENIX!", "crit")
-	if p["hp"] <= 0 and _eternal_save(p): return
+	if p["hp"] <= 0 and (_dbg_save(p) or _eternal_save(p)): return
 	if p["hp"] <= 0:
 		p["hp"] = 0; p["alive"] = false
 		log_line = "%s was defeated!" % p["name"]
+
+## Debug god mode: the blow lands but the hero is back to full life
+func _dbg_save(p: Dictionary) -> bool:
+	for pid in dbg_god:
+		if players.get(pid) == p:
+			p["hp"] = int(p["max_hp"]); p["alive"] = true
+			return true
+	return false
+
+## Debug: straight to the next floor, as if the stairs were taken
+func dbg_next_floor() -> void:
+	floor_num += 1
+	gen_floor()
+	if goal_floor() > 0 and floor_num >= goal_floor() and not won: _win_run()
 
 ## Second Wind and Undying (Eternal Talents): each once per floor, a deadly blow does not kill
 func _eternal_save(p: Dictionary) -> bool:
@@ -3765,7 +3962,7 @@ func _nearest_visible_player(x: float, y: float, max_d: float) -> String:
 	var best := ""; var best_d := max_d
 	for pid in players.keys():
 		var p: Dictionary = players[pid]
-		if not p["alive"] or float(p.get("hide_t", 0.0)) > 0.0: continue
+		if not p["alive"] or float(p.get("hide_t", 0.0)) > 0.0 or dbg_hide.has(pid): continue
 		var real := Vector2(p["x"] - x, p["y"] - y).length()
 		if real >= max_d: continue
 		# Threat: enemies prefer tanks, and a fresh taunt is almost irresistible
