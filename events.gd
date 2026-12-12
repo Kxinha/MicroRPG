@@ -20,7 +20,7 @@ const HORDE_GAP := 25.0
 
 static func roll(w) -> void:
 	w.event = {}
-	if w.floor_num < FROM or w.is_boss_floor(w.floor_num) or w.is_hell(w.floor_num): return
+	if w.floor_num < FROM or w.is_boss_floor(w.floor_num) or w.cursed_stretch(): return
 	var lr := RandomNumberGenerator.new()
 	lr.seed = w.map_seed * 7177 + w.floor_num * 131
 	if lr.randf() >= CHANCE: return

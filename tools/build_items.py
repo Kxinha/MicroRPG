@@ -50,14 +50,39 @@ ROWS = [
     ["item/food/bone", U+"rune_tartarus", "item/misc/misc_lantern", U+"rune_gloorx_vloq", U+"rune_abyss", "item/misc/misc_quad", "item/misc/misc_phantom_mirror"],
     ["item/misc/misc_phial_inert", "item/misc/misc_phial", "item/misc/misc_lamp_inert", "item/misc/misc_lamp", "item/misc/magic_lamp", "item/misc/misc_crystal", "item/misc/misc_orb"],
     ["item/potion/ruby_new", "item/gold/gold_pile_5", "dungeon/chest_2_closed"],
+    # Essences of the six Void lords (voidrealm.gd LORDS), coloured like main.gd ESS_COL
+    [U+"rune_demonic_1~c0c0d8", U+"rune_demonic_2~c060ff", U+"rune_demonic_3~ff8cc0", U+"rune_demonic_4~ffe670", U+"rune_demonic_5~f2f2ff", U+"rune_demonic_6~70ffe6"],
 ]
+VOID_COL = 7 # column 8: the Ancient picture, swallowed by the Void (starlight teal and violet, glowing)
+def void_of(im):
+    out = Image.new("RGBA", im.size)
+    px, o = im.load(), out.load()
+    for y in range(32):
+        for x in range(32):
+            r, g, b, a = px[x, y]
+            if a == 0: continue
+            l = (r + g + b) / 765.0
+            t = x / 31.0 # violet on the left, starlight teal on the right
+            c = (int((150 * (1 - t) + 90 * t) * (0.25 + l)), int((70 * (1 - t) + 255 * t) * (0.25 + l)), int(255 * (0.35 + l)))
+            o[x, y] = tuple(min(255, v) for v in c) + (a,)
+    glow = Image.new("RGBA", im.size)
+    gp = glow.load()
+    for y in range(32):
+        for x in range(32):
+            if px[x, y][3] > 0: continue
+            n = sum(1 for dx in (-2, -1, 0, 1, 2) for dy in (-2, -1, 0, 1, 2) if 0 <= x + dx < 32 and 0 <= y + dy < 32 and px[x + dx, y + dy][3] > 0)
+            if n: gp[x, y] = (140, 255, 235, min(150, n * 14))
+    glow.alpha_composite(out)
+    for x, y in ((3, 4), (27, 6), (5, 26), (28, 27), (15, 2)): # little stars around it
+        if glow.getpixel((x, y))[3] < 40: glow.putpixel((x, y), (255, 255, 255, 230))
+    return glow
 def find(p):
     d, stem = os.path.split(os.path.join(SRC, p))
     stem = stem.removesuffix("_new")
     for q in (stem + "_new", stem, stem + "_1_new", stem + "_1"):
         if os.path.exists(os.path.join(d, q + ".png")): return os.path.join(d, q + ".png")
     print("missing", p); return os.path.join(SRC, "item/potion/ruby_new.png") 
-sheet = Image.new("RGBA", (34 * 7, 34 * len(ROWS)))
+sheet = Image.new("RGBA", (34 * 8, 34 * len(ROWS)))
 for y, row in enumerate(ROWS):
     for x, p in enumerate(row):
         p, _, tint = p.partition("~")
@@ -66,5 +91,6 @@ for y, row in enumerate(ROWS):
             c = [int(tint[i:i + 2], 16) for i in (0, 2, 4)]
             im.putdata([tuple(min(255, (r + g + b) // 3 * k * 5 // 1020 if k < 255 else (r + g + b) // 3 * 5 // 4) for k in c) + (a,) for r, g, b, a in im.getdata()])
         sheet.paste(im, (x * 34 + 1, y * 34 + 1))
+        if x == 6 and len(row) == 7: sheet.paste(void_of(im), (VOID_COL * 34 + 1, y * 34 + 1))
 sheet.save(OUT, optimize=True)
 print(OUT, sheet.size, os.path.getsize(OUT))

@@ -31,7 +31,7 @@ func _process(_dt: float) -> bool:
 			main.net.start_solo(777, "Paladin", 3, "TRIAL")
 			main.screen = "PLAY"
 			var w: World = main.world
-			while w.is_hell(51): w.map_seed += 1
+			while w.is_hell(51) or w.is_void(51): w.map_seed += 1
 			w.floor_num = 49; w.gen_floor()
 			var p: Dictionary = w.players["1"]
 			w.enemies.clear(); w.trial = {}; w.runes.clear()

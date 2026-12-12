@@ -13,6 +13,8 @@ const LIST := [
 	["boss50", "Boss Hunter", "Defeat 50 bosses in one run", 1, "Slayer"],
 	["arch", "Demon Slayer", "Defeat the Archdemon Malgoroth", 1, "Slayer"],
 	["arch_solo", "Alone Against Hell", "Defeat the Archdemon with no party", 3, "Slayer"],
+	["unmaker", "Unmade the Unmaker", "Defeat Nhal'Zeth, the lord of the Void", 3, "Slayer"],
+	["unmaker_solo", "Alone in the Void", "Defeat Nhal'Zeth with no party", 5, "Slayer"],
 	["elder", "Elder Bane", "Defeat an elder of the deep (floor 195 and deeper)", 2, "Slayer"],
 	["f10", "Into the Dark", "Reach floor 10", 0, "Depth"],
 	["f25", "Deeper Still", "Reach floor 25", 0, "Depth"],
@@ -74,6 +76,8 @@ static func done(id: String, w, p: Dictionary) -> bool:
 		"arch": return w.stat(p, "arch") >= 1
 		"arch_solo": return w.stat(p, "arch_solo") >= 1
 		"elder": return w.stat(p, "elder") >= 1
+		"unmaker": return w.stat(p, "unmaker") >= 1
+		"unmaker_solo": return w.stat(p, "unmaker_solo") >= 1
 		"f10": return w.floor_num >= 10
 		"f25": return w.floor_num >= 25
 		"f50": return w.floor_num >= 50

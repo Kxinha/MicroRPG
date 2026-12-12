@@ -26,19 +26,20 @@ const HEAR := 9.0        ## tiles
 const BIOMES := [
 	["d_tombs", "d_drone"], ["d_wind", "d_echoes"], ["d_apparitions", "mire"], ["d_temple", "d_tombs"], ["d_wind", "frozen"],
 	["d_echoes", "crystal"], ["d_drone", "obsidian"], ["d_waste", "volcanic"], ["d_apparitions", "flesh"], ["d_temple", "abyss"],
-	["d_waste", "d_drone"]
+	["d_waste", "d_drone"], ["d_drone", "d_apparitions", "d_echoes"]
 ]
 const LOOPS := ["boss", "boss2", "boss3", "reaper", "hellboss"] # these loop
 
 ## Ambience: the bed that never stops in each biome (order of World.BIOMES), and what is heard far away
-const BEDS := ["crypt", "cave", "swamp", "tomb", "frozen", "drips", "obsidian", "lava", "belly", "abyss", "hell"]
+const BEDS := ["crypt", "cave", "swamp", "tomb", "frozen", "drips", "obsidian", "lava", "belly", "abyss", "hell", "abyss"]
 const NOISES := [
 	["x_drip", "x_bone", "x_moan", "x_ghost", "x_gate", "x_spirit", "x_crow"], ["x_goblin", "x_goblin", "x_drip", "x_growl", "x_bone", "x_scream"],
 	["x_bubble", "x_bubble", "x_moan", "x_drip", "x_crow", "x_spirit"], ["x_bone", "x_ghost", "x_gate", "x_moan", "x_laugh", "x_spirit"],
 	["x_ghost", "x_bone", "x_growl", "x_drip", "x_spirit", "x_horror"], ["x_drip", "x_drip", "x_ghost", "x_gate", "x_spirit"],
 	["x_ghost", "x_growl", "x_gate", "x_laugh", "x_bone", "x_horror", "x_scream"], ["x_growl", "x_bone", "x_fire", "x_dragon", "x_scream"],
 	["x_drip", "x_moan", "x_growl", "x_bone", "x_laugh", "x_scream", "x_spirit"], ["x_ghost", "x_growl", "x_laugh", "x_moan", "x_dragon", "x_spirit", "x_horror"],
-	["x_scream", "x_scream", "x_dragon", "x_laugh", "x_growl", "x_spirit", "x_horror", "x_fire"]
+	["x_scream", "x_scream", "x_dragon", "x_laugh", "x_growl", "x_spirit", "x_horror", "x_fire"],
+	["x_horror", "x_horror", "x_breath", "x_ghost", "x_spirit", "x_moan", "x_laugh"]
 ]
 const MUSIC_REST := Vector2(80.0, 170.0) ## seconds of only ambience between two biome tracks
 
@@ -316,7 +317,7 @@ func at(n: String, x: float, y: float, db := 0.0, pitch := 1.0) -> void:
 func _wanted() -> String:
 	if not _in_play: return "menu"
 	if bool(world.reaper.get("on", false)): return "reaper"
-	if _boss and world.is_hell_end(world.floor_num): return "hellboss"
+	if _boss and (world.is_hell_end(world.floor_num) or world.biome_idx() == World.VOID): return "hellboss"
 	if _boss: return "boss" if world.floor_num < 25 else ("boss2" if world.floor_num < 50 else ["boss3", "boss", "boss2"][int(world.floor_num / 5) % 3])
 	return "safe" if world.is_safe else "b%d" % world.biome_idx()
 
@@ -418,12 +419,14 @@ func _tick_noises(dt: float) -> void:
 	var dark: bool = world.dark or world.mutator == "Darkness"
 	_noise_t -= dt
 	if _noise_t <= 0.0:
-		_noise_t = randf_range(6.0, 14.0) * (0.6 if dark else 1.0)
+		var vd: bool = world.biome_idx() == World.VOID
+		_noise_t = randf_range(6.0, 14.0) * (0.35 if vd else (0.6 if dark else 1.0))
 		var pool: Array = NOISES[clampi(world.biome_idx(), 0, NOISES.size() - 1)]
 		var n: String = pool[randi() % pool.size()]
 		if n == "x_laugh" and world.floor_num < 20: n = "x_ghost"
 		var a := Vector2.from_angle(randf() * TAU) * randf_range(5.0, 10.0)
-		at(n, mx + a.x, my + a.y, randf_range(-5.0, 0.0), randf_range(0.85, 1.05))
+		# the Void slows every far sound down: recorded voices turned low and wrong
+		at(n, mx + a.x, my + a.y, randf_range(-5.0, 0.0), randf_range(0.6, 0.75) if vd else randf_range(0.85, 1.05))
 	# Something you cannot see moves close by
 	_lurk_t -= dt
 	if _lurk_t <= 0.0:
@@ -643,6 +646,7 @@ func _on_text(t: String, col: String, x: float, y: float) -> void:
 	elif t.begins_with("CLEAR"): at("bell", x, y, 0.0, 1.4)
 
 func _cry(k: String) -> String:
+	if World.VoidR.DEFS.has(k): return str(World.VoidR.DEFS[k]["cry"])
 	return str(World.Deep.DEFS[k]["cry"]) if World.Deep.DEFS.has(k) else str(CRY.get(k, "beast"))
 
 func _watch_foes(dt: float) -> void:

@@ -53,6 +53,7 @@ func _init() -> void:
 	test_two_doors()
 	test_speed_limit()
 	test_hell()
+	test_void()
 	test_minions()
 	test_deep()
 	test_boss_floors()
@@ -435,7 +436,7 @@ func test_biomes_and_light() -> void:
 	var bosses := {}
 	for fl in range(1, 101):
 		w.floor_num = fl
-		while w.is_hell(fl): w.map_seed += 1 # Hell has its own test
+		while w.is_hell(fl) or w.is_void(fl): w.map_seed += 1 # Hell and the Void have their own tests
 		names[w.biome_idx()] = true
 		_assert_quiet(w.biome_idx() == int((fl - 1) / 10), "floor %d is in its biome" % fl)
 		if fl % 10 == 5:
@@ -1140,7 +1141,7 @@ func test_growth_and_rarity() -> void:
 		if Items.pick(Items.odds("enemy", 30), w.rng.randf()) >= 4: fancy += 1
 	_assert(drops > 60 and drops < 145 and fancy < 60, "Enemies rarely drop gear (%d of 4000)" % drops)
 	for k in Items.KINDS:
-		if Items.NAMES[k].size() != 7 or not Items.POWERS.has(k) or not Items.ROW.has(k): good = false
+		if Items.NAMES[k].size() != Items.RARITIES.size() or not Items.POWERS.has(k) or not Items.ROW.has(k): good = false
 		if Items.slot_of(k) == "weapon" and not World.WEAPONS.has(k): good = false
 	for wk in World.WEAPONS:
 		if not wk in Items.KINDS: good = false
@@ -1367,6 +1368,113 @@ func test_hell() -> void:
 	var v := World.new(); v.from_dict(JSON.parse_string(JSON.stringify(w.to_dict())))
 	_assert(v.biome_idx() == World.HELL, "Hell survives saves and reaches clients")
 
+func test_void() -> void:
+	var w := World.new(); w.init_game(1); w.add_player("1", "A", "Warrior")
+	var counts := {}
+	for m in ["TRIAL", "HARD", "ENDLESS", "DAILY"]:
+		w.mode = m; var n := 0; var both := 0
+		for sd in 2000:
+			w.map_seed = sd
+			_assert_quiet(not w.is_void(51) and not w.is_void(71) and not w.is_void(79) and not w.is_void(80) and not w.is_void(90), "no Void before 81 or in sanctuaries")
+			for fl in range(82, 90): _assert_quiet(w.is_void(fl) == w.is_void(81), "the Void takes the nine floors")
+			if w.is_void(81): n += 1
+			if w.is_void(81) and w.is_hell(81): both += 1
+		counts[m] = n
+		_assert_quiet(both == 0, "Hell and the Void never share a stretch")
+	_assert(counts["DAILY"] == 0 and counts["TRIAL"] == 0, "The Daily and the Trial never open the Void")
+	for m in ["HARD", "ENDLESS"]:
+		_assert(counts[m] > 8 and counts[m] < 40, "%s: the Void is 1%% of the stretches (%d of 2000)" % [m, counts[m]])
+	# Hard keeps its half of Hell, the Void stays 3% and takes its stretch first
+	w.mode = "ENDLESS"; w.map_seed = 1
+	while not w.is_void(81): w.map_seed += 1
+	w.floor_num = 82; w.gen_floor()
+	_assert(w.biome_idx() == World.VOID and w.dark and w.biome_name().contains("Void"), "Floor 82 is %s, pitch black" % w.biome_name())
+	var odd := w.enemies.filter(func(e): return not str(e["k"]) in World.VOID_POOL and not str(e["k"]) in ["Q", "B"])
+	_assert(odd.size() < w.enemies.size() / 4.0, "Only things of the dark live there (%d others of %d)" % [odd.size(), w.enemies.size()])
+	var braz := 0
+	for row in w.grid: braz += row.count("b") + row.count("B")
+	_assert(braz >= 3, "The Void has braziers in its rooms (%d)" % braz)
+	# Same floor of a normal and a Hell stretch, to compare
+	var e_void: Array = w.enemies.filter(func(e): return e["k"] == "Z" and str(e["affix"]) == "" and int(e.get("rk", 0)) == 0)
+	var h := World.new(); h.init_game(1); h.add_player("1", "A", "Warrior")
+	while not h.is_hell(81): h.map_seed += 1
+	h.floor_num = 82; h.gen_floor()
+	var e_hell: Array = h.enemies.filter(func(e): return e["k"] == "Z" and str(e["affix"]) == "" and int(e.get("rk", 0)) == 0)
+	if not e_void.is_empty() and not e_hell.is_empty():
+		_assert(int(e_void[0]["atk"]) > int(e_hell[0]["atk"]), "A Void Stalker of the Void hits harder than one of Hell (%d vs %d)" % [e_void[0]["atk"], e_hell[0]["atk"]])
+	# The dark pulse: away from light it hurts, in the light it does not
+	var p: Dictionary = w.players["1"]
+	w.enemies.clear(); w._lit.clear()
+	p["hp"] = p["max_hp"]; w.void_t = 0.01
+	w.tick(0.05)
+	_assert(int(p["hp"]) < int(p["max_hp"]), "The Void pulse hurts in the dark (%d of %d)" % [p["hp"], p["max_hp"]])
+	p["hp"] = p["max_hp"]; w._lit.append(Vector2i(int(p["x"]), int(p["y"]))); w.void_t = 0.01
+	w.tick(0.05)
+	_assert(int(p["hp"]) == int(p["max_hp"]), "A lit brazier keeps the pulse away")
+	# No rest healing, potions half
+	w._lit.clear(); w.void_t = 99.0
+	p["hp"] = int(p["max_hp"]) / 2; var hp0 := int(p["hp"])
+	for _k in 40: w.tick(0.05)
+	_assert(int(p["hp"]) == hp0, "Nothing heals you at rest in the Void")
+	# Every floor of the Void has two lords (up to four with six heroes), in a big starlit arena
+	var VR := load("res://voidrealm.gd")
+	_assert(VR.boss_count(1) == 2 and VR.boss_count(3) == 3 and VR.boss_count(6) == 4, "2 lords, 3 from 3 heroes, 4 from 5")
+	w.floor_num = 85; w.gen_floor()
+	_assert(w.is_boss_floor(85) and w.is_boss_floor(89) and not w.is_boss_floor(82), "The Void keeps the lords on x5 and x9 like any floor")
+	var b: Array = w.enemies.filter(func(e): return e["k"] == "B")
+	_assert(b.size() == 2 and b.all(func(e): return int(e["bk"]) >= World.VOID_WARDEN) and int(b[0]["bk"]) != int(b[1]["bk"]), "Two different Void lords on floor 85 (%s)" % [b.map(func(e): return e["name"])])
+	var stars := 0
+	for row in w.grid: stars += row.count("*")
+	_assert(stars >= 6, "Stars light the boss arena (%d)" % stars)
+	_assert(w.enemies.size() >= 40, "The Void is crowded (%d things)" % w.enemies.size())
+	var warden_hp := int(b[0]["max_hp"])
+	# a lord calls its own servants
+	var lord: Dictionary = b[0]; var Lr: Dictionary = VR.LORDS[VR.lord_of_bk(int(lord["bk"]))]
+	w.enemies = w.enemies.filter(func(e): return e["k"] == "B")
+	var pp: Dictionary = w.players["1"]; pp["x"] = lord["x"] + 2.0; pp["y"] = lord["y"]
+	for _k in 200: pp["hp"] = pp["max_hp"]; pp["invuln"] = 9.0; w.tick(0.05)
+	_assert(w.enemies.any(func(e): return str(e["k"]) == str(Lr["minion"])), "%s calls its %s" % [lord["name"], VR.DEFS[Lr["minion"]]["name"]])
+	# servants drop their lord's Essence, lords drop Essences for everyone
+	p["ve"] = {}
+	var serv: Array = w.enemies.filter(func(e): return str(e["k"]) == str(Lr["minion"]))
+	for _k in 30:
+		var sv: Dictionary = serv[0].duplicate(); sv["id"] = 90000 + _k
+		w._award_enemy_kill(p, sv)
+	for l in w.items.filter(func(x): return x.get("k", "") == "VE"): w.items.erase(l); load("res://loot.gd").give(w, p, l)
+	var li: int = VR.lord_of_bk(int(lord["bk"]))
+	_assert(int(p["ve"].get(str(li), 0)) >= 5, "Servants drop the Essence of their lord (%d of 30)" % int(p["ve"].get(str(li), 0)))
+	# the Void forge: Ancient piece + 5 Essences
+	var anc: Dictionary = w.make_item("weapon", 6, "Warrior", "Sword")
+	p["inv"] = [anc]; p["gold"] = 999999999
+	_assert(w.can_void(p, anc, li), "An Ancient piece and 5 Essences can go to the Void forge")
+	var v0 := int(anc.get("v0", anc["v"]))
+	w.void_infuse("1", 0, li)
+	var vi: Dictionary = p["inv"][0]
+	_assert(str(vi["r"]) == "Void" and int(vi.get("v0", vi["v"])) > v0 and int(vi.get("ess", -1)) == li, "The piece comes out Void and stronger (%s)" % vi["name"])
+	w.floor_num = 89; w.gen_floor()
+	b = w.enemies.filter(func(e): return e["k"] == "B")
+	b.sort_custom(func(x, y): return int(x["bk"]) == World.VOID_LORD)
+	_assert(b.size() == 2 and str(b[0]["name"]).contains("Nhal'Zeth") and not w.stairs_unlocked(), "Nhal'Zeth and another lord guard the end of the Void")
+	var w6 := World.new(); w6.init_game(6); w6.mode = "ENDLESS"; w6.map_seed = w.map_seed
+	for i in 6: w6.add_player(str(i + 1), "H%d" % i, "Warrior")
+	w6.floor_num = 85; w6.gen_floor()
+	_assert(w6.enemies.filter(func(e): return e["k"] == "B").size() == 4, "Six heroes face four lords")
+	while not h.is_hell_end(89): h.map_seed += 1
+	h.floor_num = 89; h.gen_floor()
+	var arch: Array = h.enemies.filter(func(e): return e["k"] == "B")
+	_assert(int(b[0]["max_hp"]) > int(arch[0]["max_hp"]) and int(b[0]["atk"]) > int(arch[0]["atk"]), "Nhal'Zeth is stronger than the Archdemon (%d/%d vs %d/%d)" % [b[0]["max_hp"], b[0]["atk"], arch[0]["max_hp"], arch[0]["atk"]])
+	_assert(int(b[0]["max_hp"]) > warden_hp, "The lord of the Void is stronger than the others")
+	p["hp"] = p["max_hp"]
+	for _k in 40: p["hp"] = p["max_hp"]; w.tick(0.05)
+	var v := World.new(); v.from_dict(JSON.parse_string(JSON.stringify(w.to_dict())))
+	_assert(v.biome_idx() == World.VOID, "The Void survives saves and reaches clients")
+	# Killing the lord pays a Soul Ember for sure
+	w.ember_out.clear(); w.items.clear()
+	w._award_enemy_kill(p, b[0])
+	_assert(w.items.filter(func(x): return x.get("k", "") == "VE").size() >= 2, "A lord drops Essences")
+	_assert(w.ember_out.any(func(x): return str(x[2]).contains("Unmaker")), "Nhal'Zeth always pays a Soul Ember")
+	_assert(w.stat(p, "unmaker") == 1 and w.stat(p, "unmaker_solo") == 1, "The Void lord counts for its achievements")
+
 func test_minions() -> void:
 	var Sp := load("res://spells.gd")
 	var w := World.new(); w.init_game(6); w.add_player("1", "S", "Summoner"); _walled(w)
@@ -1452,7 +1560,7 @@ func test_deep() -> void:
 	var w := World.new(); w.init_game(6); w.add_player("1", "S", "Warrior")
 	var kinds := {}; var ranks := {}; var n60 := 0
 	for fl in [55, 61, 151, 301, 601, 1001, 1501, 1999]:
-		while w.is_hell(fl): w.map_seed += 1
+		while w.is_hell(fl) or w.is_void(fl): w.map_seed += 1
 		w.floor_num = fl; w.gen_floor()
 		for e in w.enemies:
 			if De.DEFS.has(e["k"]):
@@ -1482,16 +1590,16 @@ func test_deep() -> void:
 			seen = e.get("risen", false) and int(e["hp"]) > 1
 		_assert_quiet(seen, "%s does its trick" % De.DEFS[k]["name"])
 		_assert_quiet(w.zones.size() <= De.ZONES_MAX + 8, "the floor stays readable")
-	while w.is_hell(195) or w.is_hell(295): w.map_seed += 1
+	while w.is_hell(195) or w.is_hell(295) or w.is_void(195) or w.is_void(295): w.map_seed += 1
 	var els := {}
 	for fl in [195, 295, 395, 495]:
-		while w.is_hell(fl): w.map_seed += 1
+		while w.is_hell(fl) or w.is_void(fl): w.map_seed += 1
 		w.floor_num = fl; w.gen_floor()
 		for e in w.enemies:
 			if e["k"] == "B": els[e["name"]] = true
 		for _k in 100: p["hp"] = p["max_hp"]; w.tick(0.05)
 	_assert(els.size() == 4, "Four elder bosses (%s)" % [els.keys()])
-	for bk in range(De.FIRST_ELDER, World.BOSS_KINDS.size()):
+	for bk in range(De.FIRST_ELDER, World.VOID_WARDEN): # the Void bosses come after the elders
 		w.zones.clear(); w.projectiles.clear()
 		De.boss_special(w, {"x": p["x"], "y": p["y"], "atk": 50}, World.BOSS_KINDS[bk], Vector2(1, 0))
 		_assert_quiet(w.zones.size() + w.projectiles.size() > 0, "elder %d has a special" % bk)
@@ -1515,7 +1623,7 @@ func test_boss_strength() -> void:
 	for hell in [false, true]:
 		for fl in [5, 9, 25, 55, 59, 95, 109, 195, 305, 1505, 2009]:
 			if hell and fl < 51: continue
-			while w.is_hell(fl) != hell: w.map_seed += 1
+			while w.is_hell(fl) != hell or w.is_void(fl): w.map_seed += 1
 			w.floor_num = fl; w.gen_floor()
 			var boss: Dictionary = w.enemies.filter(func(e): return e["k"] == "B")[0]
 			var foes: Array = w.enemies.filter(func(e): return e["k"] != "B" and e["k"] != "Q")
@@ -1534,7 +1642,7 @@ func test_modes() -> void:
 		w.map_seed = sd; w.mode = "TRIAL"
 		if w.is_hell(51): trial_hell += 1
 		_assert_quiet(not w.is_hell(61) and not w.is_hell(75), "a Trial has no Hell past 59")
-		_assert_quiet(w.goal_floor() == (60 if w.is_hell(51) else 50), "Trial ends at 50, at 60 after its Hell")
+		_assert_quiet(w.goal_floor() == (60 if w.is_hell(51) or w.is_void(51) else 50), "Trial ends at 50, at 60 after its Hell or Void")
 		w.mode = "HARD"
 		for fl in [51, 61, 71, 81, 91]: if w.is_hell(fl): hard_hell += 1
 		_assert_quiet(w.goal_floor() == 100, "Hard ends at 100")
@@ -1544,7 +1652,7 @@ func test_modes() -> void:
 	_assert(w.goal_floor() == 0 and w.shown_goal() == 0, "Endless never ends")
 	# Reaching the goal floor wins the run and pays every hero
 	w = World.new(); w.init_game(3, "TRIAL"); w.add_player("1", "A", "Warrior"); w.add_player("2", "B", "Cleric")
-	while w.is_hell(51): w.map_seed += 1
+	while w.is_hell(51) or w.is_void(51): w.map_seed += 1
 	_assert(w.shown_goal() == 50, "The HUD shows floor 50 as the goal")
 	w.floor_num = 49; w.gen_floor(); w.ember_out.clear()
 	var p: Dictionary = w.players["1"]

@@ -133,8 +133,17 @@ def deep():
     for k, l in DEEP.items(): seq(k, M, l)
     for i, f in enumerate(["unique/jormungandr", "eyes/shining_eye", "titan", "demons/sun_demon"]): put("B%d" % (12 + i), M + f)
 put("B10", M + "unique/cerebov"); put("B11", M + "demons/fiend")
+# The Void (5.3.0): Warden of Nothing and Nhal'Zeth the Unmaker
+put("B16", M + "demons/shadow_fiend_new"); put("B17", M + "unique/gloorx_vloq")
 put("m_wolf", M + "animals/wolf"); put("m_golem", M + "nonliving/guardian_golem"); put("m_demon", M + "demons/hellion")
 deep()
+# The Void, round 2: things of the Void, the lords' servants and the other four lords
+VOIDK = {"b": ["abyss/wretched_star"], "k": ["abyss/starcursed_mass"], "s": ["abyss/lurking_horror"], "t": ["abyss/apocalypse_crab"],
+    "u": ["abyss/ancient_zyme"], "v": ["undead/curse_toe"], "w": ["undead/macabre_mass"], "x": ["undead/unborn", "abyss/tentacled_starspawn"],
+    "y": ["undead/shadow_wraith"], "z": ["undead/eidolon"], "C": ["undead/profane_servitor"], "I": ["abyss/silver_star"],
+    "M": ["nonliving/spellforged_servitor"], "P": ["nonliving/spatial_vortex_1"]}
+for k, l in VOIDK.items(): seq(k, M, l)
+for i, f in enumerate(["abyss/worldbinder", "demons/tentacled_monstrosity", "undead/ancient_lich", "nonliving/fulminant_prism_1"]): put("B%d" % (18 + i), M + f)
 # Icons of the class skills (E), ultimates (F), buffs and the bar (5.0.0)
 for n, f in {"e_Warrior": "invocations/ru_draw_out_power", "e_Rogue": "invocations/ru_power_leap", "e_Mage": "spells/conjuration/iskenderuns_mystic_blast", "e_Paladin": "invocations/zin_donate",
         "e_Ranger": "spells/conjuration/dazzling_spray", "e_Shaman": "spells/summoning/summon_elemental", "e_Summoner": "spells/necromancy/control_undead", "e_Cleric": "invocations/elyvilon_heal_other",

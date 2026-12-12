@@ -23,8 +23,8 @@ const TIER_COL := [Color(0.70, 0.70, 0.70), Color(0.45, 0.85, 0.45), Color(0.40,
 const TIERS := 5
 const FOUND_MAX := 3 ## the best tier a gem may drop with, deep floors only
 ## Sockets a piece may have at most, by rarity, and the chance it comes with each one
-const SOCKET_MAX := {"Common": 1, "Uncommon": 1, "Rare": 2, "Epic": 2, "Legendary": 3, "Mythic": 3, "Ancient": 3}
-const SOCKET_ODDS := {"Common": 0.0, "Uncommon": 0.10, "Rare": 0.35, "Epic": 0.50, "Legendary": 0.65, "Mythic": 0.80, "Ancient": 1.0}
+const SOCKET_MAX := {"Common": 1, "Uncommon": 1, "Rare": 2, "Epic": 2, "Legendary": 3, "Mythic": 3, "Ancient": 3, "Void": 3}
+const SOCKET_ODDS := {"Common": 0.0, "Uncommon": 0.10, "Rare": 0.35, "Epic": 0.50, "Legendary": 0.65, "Mythic": 0.80, "Ancient": 1.0, "Void": 1.0}
 ## Chance a kill or chest leaves a gem
 const DROP := {"enemy": 0.006, "elite": 0.03, "chest": 0.10, "vault": 0.30, "boss": 0.45, "ancient": 0.80, "prize": 0.25}
 

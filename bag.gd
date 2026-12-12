@@ -13,6 +13,13 @@ var sel := 0
 var _last_click := 0
 var _last_sel := -1
 var gem_tab := false ## the lower box shows the gems instead of the forge (G)
+var ess_sel := -1 ## the Essence the Void forge uses (TAB), -1 = the one there is most of
+const VoidR := preload("res://voidrealm.gd")
+
+func _ess() -> int:
+	var ve: Dictionary = _me().get("ve", {}) if _me().get("ve") is Dictionary else {}
+	if ess_sel >= 0 and int(ve.get(str(ess_sel), 0)) > 0: return ess_sel
+	return VoidR.best_essence(_me())
 var gem_sel := ""    ## gem picked in the pouch
 
 func _init(main: Node2D) -> void:
@@ -45,6 +52,8 @@ func act(a: String) -> void:
 			if real(it): m.net.send_inv(a, sel)
 		"junk", "sort": m.net.send_inv(a); sel = 0
 		"tab": gem_tab = not gem_tab
+		"void":
+			if real(it) and m.world.can_void(_me(), it, _ess()): m.net.send_inv("void:%d" % _ess(), sel)
 		"drill":
 			if real(it): m.net.send_inv("drill", sel)
 		"socket":
@@ -85,6 +94,8 @@ func key(k: int, shift: bool) -> bool: # false closes it
 		KEY_O: act("sort")
 		KEY_C: act("catalog")
 		KEY_G: act("tab")
+		KEY_V: act("void")
+		KEY_TAB: ess_sel = (ess_sel + 1) % VoidR.LORDS.size()
 		KEY_F:
 			if gem_tab: act("fuse")
 		KEY_K:
@@ -243,7 +254,18 @@ func _forge(r: Rect2, me: Dictionary) -> void:
 	var c := w.upgrade_cost(it)
 	_big(Rect2(r.position + Vector2(10, 84), Vector2(r.size.x - 20, 40)), "U", "Upgrade to +%d" % (up + 1) if up < World.UP_MAX else "Upgraded", "upgrade", c if up < World.UP_MAX else -1, gold >= c and up < World.UP_MAX, m.UI_GOLD)
 	var rc := w.reforge_cost(it); var can := w.can_reforge(it)
-	_big(Rect2(r.position + Vector2(10, 130), Vector2(r.size.x - 20, 40)), "R", "Reforge bonus stats" if can else "No stats to reforge", "reforge", rc if can else -1, can and gold >= rc, m.UI_VIOLET)
+	if str(it.get("r", "")) == "Ancient": # the Void forge sits next to the reforge
+		var hw := (r.size.x - 26) * 0.5
+		_big(Rect2(r.position + Vector2(10, 130), Vector2(hw, 40)), "R", "Reforge", "reforge", rc if can else -1, can and gold >= rc, m.UI_VIOLET)
+		var li := _ess(); var vc := w.void_cost(it); var vok := w.can_void(me, it, li) and gold >= vc
+		var have := int((me.get("ve", {}) as Dictionary).get(str(li), 0)) if me.get("ve") is Dictionary and li >= 0 else 0
+		_big(Rect2(r.position + Vector2(16 + hw, 130), Vector2(hw, 40)), "V", "Void %d/%d" % [have, VoidR.INFUSE], "void", vc if li >= 0 else -1, vok, Color(0.55, 1.0, 0.92))
+		if li >= 0:
+			m.essence_icon(r.position + Vector2(r.size.x - 34, 10), 22.0, li)
+			m._t(r.position + Vector2(0, 181), "%s (TAB): +%s" % [VoidR.LORDS[li]["ess"], VoidR.LORDS[li]["mod"]], 10, m.ESS_COL[li], r.size.x - 12, 2)
+		else: m._t(r.position + Vector2(0, 181), "Void Essences come from the servants of the Void lords", 10, m.UI_DIM, r.size.x - 12, 2)
+	else:
+		_big(Rect2(r.position + Vector2(10, 130), Vector2(r.size.x - 20, 40)), "R", "Reforge bonus stats" if can else "No stats to reforge", "reforge", rc if can else -1, can and gold >= rc, m.UI_VIOLET)
 
 ## A wide gold button with its price
 func _big(b: Rect2, k: String, label: String, a: String, cost: int, ok: bool, accent: Color) -> void:

@@ -37,6 +37,7 @@ var daily := Daily.new() # today's Daily Challenge on this PC: tries, ranked run
 const Online := preload("res://online.gd")
 var online: Online # online ranking, scores only
 var rank_tab := 0 # 0 this PC, 1 online deepest, 2 today's Daily
+var debug_on := OS.get_environment("MICRORPG_DEBUG") == "1" or "--debug" in OS.get_cmdline_user_args() # cheats for testing, solo only, no ranking or achievements
 var _deep_sent := 0 # best deep score sent in this run
 var _deep_run := -1
 const ACTORS_PNG := preload("res://actors.png") # tools/build_actors.py: heroes, monsters, props, effects (64 px HD)
@@ -115,7 +116,9 @@ func _ready() -> void:
 	net.state_updated.connect(queue_redraw)
 	net.session_ended.connect(_on_session_ended)
 	net.heroes_offered.connect(_on_heroes_offered)
-	net.embers_won.connect(func(n: int, why: String, kind: String): et.add(n, why, kind); queue_redraw())
+	net.embers_won.connect(func(n: int, why: String, kind: String):
+		if not debug_on: et.add(n, why, kind)
+		queue_redraw())
 	ai_bridge.start(world, net)
 	add_child(upd)
 	upd.changed.connect(queue_redraw)
@@ -180,10 +183,11 @@ func _physics_process(dt: float) -> void:
 		return
 	_gfx_watch(dt)
 	cat.watch(dt, world, net.my_pid)
-	ach.check(dt)
+	if not debug_on: ach.check(dt)
 	_char_t += dt
 	if _char_t > 10.0: _char_t = 0.0; store_char()
-	_rank_watch()
+	if debug_on: _debug_watch()
+	else: _rank_watch()
 	_check_enemy_deaths()
 	if inv_open or map_open or talent_open:
 		net.send_input(0.0, 0.0, false, false, false, false)
@@ -291,6 +295,8 @@ func _unhandled_input(ev: InputEvent) -> void:
 func _unhandled_key_input(ev: InputEvent) -> void:
 	if ev is InputEventKey and ev.keycode == KEY_NONE: ev.keycode = ev.physical_keycode
 	if not ev.pressed or ev.echo: return
+	if debug_on and screen == "PLAY" and ev.keycode in [KEY_F6, KEY_F7, KEY_F8]:
+		_debug_key(ev.keycode); queue_redraw(); return
 	if screen == "HELP":
 		if ev.keycode in [KEY_ESCAPE, KEY_H, KEY_ENTER, KEY_SPACE]:
 			screen = help_return
@@ -903,6 +909,10 @@ func _draw_frame() -> void:
 		elif pcol == "ice": pname = "ice%d" % dir8
 		elif pcol in ["heal", "spirit"]: pname = "spirit%d" % (anim % 3)
 		elif pcol == "arc": pname = "arc%d" % (anim % 6)
+		if pcol == "void": # a sliver of the Void: dark violet core, starlight rim
+			_glow(pc, 18.0, Color(0.55, 1.0, 0.92, 0.45))
+			draw_circle(pc, 7.0, Color(0.12, 0.02, 0.2)); draw_arc(pc, 7.0, 0, TAU, 14, Color(0.6, 1.0, 0.95, 0.95), 2.0)
+			continue
 		if gfx_high() and not pname.begins_with("arrow") and not pname.begins_with("bolt"):
 			_glow(pc, 16.0, Color(0.5, 1.0, 0.6, 0.35) if pcol in ["heal", "spirit"] else (Color(0.8, 0.4, 1.0, 0.35) if pcol == "arc" else Color(1.0, 0.5, 0.2, 0.35)))
 		_sprite(pname, pc, 30.0 if pr.get("crit", false) else 26.0)
@@ -945,8 +955,8 @@ func _draw_frame() -> void:
 		if not world.is_tile_visible(int(e["x"]), int(e["y"])): continue
 		var c := off + Vector2(e["x"] * TILE, e["y"] * TILE)
 		var is_b: bool = (e["k"] == "B")
-		var sz := (72.0 if int(e.get("bk", 0)) == World.ARCHDEMON else 46.0) if is_b else (30.0 if e["k"] in ["O", "T", "X", "D", "N", "Y"] else (22.0 if e.get("minion", false) and e["k"] == "S" else 26.0))
-		if Deep.DEFS.has(e["k"]): sz = float(Deep.DEFS[e["k"]]["px"]) * (0.75 if e.get("minion", false) else 1.0)
+		var sz := (72.0 if int(e.get("bk", 0)) in [World.ARCHDEMON, World.VOID_LORD] else 46.0) if is_b else (30.0 if e["k"] in ["O", "T", "X", "D", "N", "Y"] else (22.0 if e.get("minion", false) and e["k"] == "S" else 26.0))
+		if Deep.DEFS.has(e["k"]) or World.VoidR.DEFS.has(e["k"]): sz = float(World.enemy_def(e["k"])["px"]) * (0.75 if e.get("minion", false) else 1.0)
 		elif int(e.get("bk", 0)) >= Deep.FIRST_ELDER: sz = 64.0
 		var rk := int(e.get("rk", 0))
 		if rk > 0: sz *= 1.0 + 0.08 * rk
@@ -980,6 +990,7 @@ func _draw_frame() -> void:
 			mod = Color(3, 2, 2)
 			draw_arc(c, 1.8 * TILE, 0.0, TAU, 28, Color(1.0, 0.3, 0.1, 0.7), 2.0)
 		if int(e.get("bk", -1)) == World.ARCHDEMON: _glow(c, sz * (1.15 + sin(world.time_s * 4.0) * 0.08), Color(1.0, 0.4, 0.05, 0.6))
+		elif int(e.get("bk", -1)) == World.VOID_LORD: _glow(c, sz * (1.2 + sin(world.time_s * 2.5) * 0.12), Color(0.55, 0.2, 1.0, 0.65))
 		if rk > 0: _glow(c, sz * 1.05, Deep.RANK_COL[rk - 1])
 		if str(e.get("affix", "")) != "": _glow(c, sz * 0.95, Color(1.0, 0.8, 0.2, 0.55))
 		var eyes := false
@@ -1182,6 +1193,10 @@ func _draw_frame() -> void:
 	_draw_enemy_radar(vs, font)
 
 	_draw_hud(vs)
+	if debug_on and status_msg.begins_with("DEBUG"):
+		var dw := ThemeDB.fallback_font.get_string_size(status_msg, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 24.0
+		_box(Rect2(vs.x * 0.5 - dw * 0.5, vs.y - 168, dw, 24), Color(0.12, 0.02, 0.03, 0.85), UI_RED, 6)
+		_t(Vector2(vs.x * 0.5 - dw * 0.5, vs.y - 151), status_msg, 13, Color(1.0, 0.55, 0.5), dw, 1)
 
 	cat.draw_card(vs)
 	if talent_open and world.players.has(net.my_pid): skills.draw(vs, world.players[net.my_pid])
@@ -1211,6 +1226,7 @@ func _map_px(x: int, y: int) -> void:
 			"=": col = Color(LIQUIDS[world.liquid()][1]).darkened(0.35)
 			"b": col = Color(0.75, 0.5, 0.2)
 			"B": col = Color(1.0, 0.75, 0.25)
+			"*": col = Color(0.75, 0.95, 1.0)
 			_: col = Color(0.30, 0.37, 0.48) if world.is_tile_visible(x, y) else Color(0.16, 0.19, 0.26)
 	_map_img.set_pixel(x, y, col)
 
@@ -1302,6 +1318,7 @@ func _rarity_col(r: String) -> Color:
 		"Legendary": return Color(1.0, 0.65, 0.15)
 		"Mythic": return Color(1.0, 0.25, 0.45)
 		"Ancient": return Color(1.0, 0.92, 0.35)
+		"Void": return Color(0.55, 1.0, 0.92) # starlight
 	return Color(0.82, 0.84, 0.88)
 
 func _mods_text(it: Dictionary) -> String:
@@ -1501,7 +1518,7 @@ func _rect(rc: Rect2, col: Color) -> void:
 
 ## What lies on the floor of each biome (order of World.BIOMES)
 const DECALS := [["d_bone", "blood0", "d_moss1"], ["d_moss1", "d_moss2", "d_bone"], ["d_moss3", "d_moss4", "d_mold1"], ["d_bone", "d_bone", "blood2"],
-	["d_bone", "d_moss2"], ["d_mold2", "d_mold3", "d_moss1"], ["d_bone", "blood3"], ["d_bone", "blood1", "d_mold4"], ["blood4", "blood5", "d_mold1", "goo1"], ["d_bone", "blood0", "blood6"], ["d_bone", "blood2", "blood5", "d_bone"]]
+	["d_bone", "d_moss2"], ["d_mold2", "d_mold3", "d_moss1"], ["d_bone", "blood3"], ["d_bone", "blood1", "d_mold4"], ["blood4", "blood5", "d_mold1", "goo1"], ["d_bone", "blood0", "blood6"], ["d_bone", "blood2", "blood5", "d_bone"], ["d_bone", "d_mold4", "d_bone", "blood6"]]
 
 func _cell(col: int, row: int) -> Rect2:
 	return Rect2(col * 34 + 1, row * 34 + 1, 32, 32)
@@ -1516,6 +1533,7 @@ func _draw_ground() -> void:
 	var tint: Color = [Color.WHITE, Color(1.12, 0.86, 0.94), Color(0.84, 1.1, 0.92), Color(1.14, 1.04, 0.78), Color(0.86, 0.94, 1.2)][(world.realm_tier() - 1) % 5]
 	var liq: Array = LIQUIDS[world.liquid()]
 	var dark := world.dark or world.mutator == "Darkness"
+	var vd_stars := world.biome_idx() == World.VOID and gfx_high()
 	var px_me := w_center().x; var py_me := w_center().y; var rad := 8.0
 	if world.players.has(net.my_pid): rad = float(world.sight(world.players[net.my_pid]))
 	# Only the tiles on screen are visited, so the map size costs nothing
@@ -1587,9 +1605,15 @@ func _draw_ground() -> void:
 					over.append([">", pos])
 				"^":
 					if vis: over.append([ch, pos])
-				"M", "&", "~", "b", "B": over.append([ch, pos])
+				"M", "&", "~", "b", "B", "*": over.append([ch, pos])
 				_: pass
 			if ch == "B": _ground_anim.append([mid, 120.0, 7.0, Color(1.0, 0.55, 0.18, 0.30), true])
+			elif ch == "*": # a fallen star of the Void: cold light that breathes
+				_ground_anim.append([mid, 150.0, 2.2 + float(hs % 5) * 0.3, Color(0.55, 0.85, 1.0, 0.30), true])
+				_ground_anim.append([mid, 46.0, 6.0, Color(0.95, 0.98, 1.0, 0.55), true])
+			elif vd_stars and vis and ch == "." and hs % 4 == 0 and _near_star(at, fires):
+				# stardust twinkles on the floor around the stars
+				_ground_anim.append([pos + Vector2(float(hs % 28) + 2.0, float((hs >> 5) % 28) + 2.0), 1.2 + float(hs % 3) * 0.5, 4.0 + float(hs % 7), Color(0.8, 0.95, 1.0, 0.85)])
 			elif ch == "&": _ground_anim.append([mid, 30.0, 4.5, Color(0.25, 0.9, 0.95, 0.35), true])
 			elif ch == "~": _ground_anim.append([mid, 30.0, 3.8, Color(0.3, 0.55, 1.0, 0.4), true])
 	for o in over:
@@ -1613,11 +1637,21 @@ func _draw_ground() -> void:
 			"&": _sprite("shrine", mid - Vector2(0, 4), 38.0, false, Color.WHITE, c)
 			"~": _sprite("spring", mid - Vector2(0, 2), 38.0, false, Color.WHITE, c)
 			"b": _sprite("brazier", mid, 34.0, false, Color(0.75, 0.75, 0.8), c)
+			"*":
+				var pts := PackedVector2Array()
+				for k in 8: pts.append(mid + Vector2.from_angle(k * TAU / 8.0 - PI * 0.5) * (14.0 if k % 2 == 0 else 4.0))
+				c.draw_colored_polygon(pts, Color(0.75, 0.92, 1.0, 0.95))
+				c.draw_circle(mid, 4.0, Color.WHITE)
 			_: _sprite("fire%d" % (int(pos.x / TILE + pos.y / TILE) % 3), mid - Vector2(0, 4), 36.0, false, Color.WHITE, c)
 	if not hi: # no moving lights on the low graphics: the same ones, still
 		for an in _ground_anim:
 			if an.size() > 4: c.draw_texture_rect_region(_dot, Rect2(an[0] - Vector2(an[1], an[1]), Vector2(an[1], an[1]) * 2.0), Rect2(128, 0, 64, 64), an[3])
 
+
+func _near_star(at: Vector2, fires: Array) -> bool:
+	for q in fires:
+		if at.distance_squared_to(q) < 30.0 and world.grid[int(q.y)][int(q.x)] == "*": return true
+	return false
 
 # How much light reaches a spot of a dark floor, 0 to 1: the hero's torch and the lit braziers
 func _dark_near(at: Vector2, me: Vector2, rad: float, fires: Array) -> float:
@@ -2167,8 +2201,8 @@ func _join_go() -> void:
 
 const MODE_INFO := {
 	"TRIAL": ["Floors 1 to 50", "Reach floor 50 and the run is won. Rarely (3%) Hell opens past 50 and you must cross floors 51 to 59 to finish.", "Clear it: 1 Soul Ember", ""],
-	"HARD": ["Floors 1 to 100", "Half of the deep stretches turn into Hell, from floor 51 on. Bosses of the abyss, brutal demons, the richest loot.", "Clear it: 3 Soul Embers", "Recommended: do not go alone"],
-	"ENDLESS": ["No last floor", "The dungeon never ends. Hell can open deep down (3%). From floor 100 you may ascend and start over stronger.", "Climb the ranking forever", "Recommended: do not go alone"],
+	"HARD": ["Floors 1 to 100", "Half of the deep stretches turn into Hell, from floor 51 on. From floor 81 the even worse Void may open (1%). Brutal demons, the richest loot.", "Clear it: 3 Soul Embers", "Recommended: do not go alone"],
+	"ENDLESS": ["No last floor", "The dungeon never ends. Hell (3%) can open past floor 50, the Void (1%) past floor 80. From floor 100 you may ascend and start over stronger.", "Climb the ranking forever", "Recommended: do not go alone"],
 }
 func _draw_mode(vs: Vector2) -> void:
 	_menu_back(vs)
@@ -2246,6 +2280,7 @@ func _draw_victory(vs: Vector2) -> void:
 	_t(Vector2(x, y + 82), "You did it. Be happy!", 18, UI_GREEN, 500, 1)
 	var line := "Floors 1 to %d, all of them" % world.floor_num
 	if world.is_hell(51): line = "Floors 1 to %d, through the fire of Hell" % world.floor_num
+	if world.is_void(51): line = "Floors 1 to %d, and you came back from the Void" % world.floor_num
 	_t(Vector2(x, y + 110), line, 14, UI_TEXT, 500, 1)
 	if world.players.has(net.my_pid):
 		var me: Dictionary = world.players[net.my_pid]
@@ -2653,11 +2688,16 @@ func _draw_floor_banner(vs: Vector2, font: Font) -> void:
 		var last := world.is_hell_end(world.floor_num)
 		sub = "The Archdemon Malgoroth waits for you" if last else ("You fell into Hell. Brutal demons, the best loot there is" if world.floor_num % 10 == 1 else "Brutal demons, the best loot there is")
 		tcol = Color(1.0, 0.28, 0.12, a)
-	if world.mutator != "" and not world.is_hell_end(world.floor_num):
+	if world.is_void(world.floor_num): # even worse luck
+		var vend := world.is_void_end(world.floor_num)
+		sub = "Nhal'Zeth the Unmaker waits in the dark" if vend else ("You fell into THE VOID. Stay near a lit brazier or the dark eats you" if world.floor_num % 10 == 1 else "Stay in the light. Potions are weak, nothing heals you here")
+		tcol = Color(0.7, 0.4, 1.0, a)
+	if world.mutator != "" and not world.is_hell_end(world.floor_num) and not world.is_void_end(world.floor_num):
 		sub = "%s: %s" % [world.mutator.to_upper(), World.MUTATORS[world.mutator]]
 		tcol = Color(1.0, 0.75, 0.3, a)
 	if world.mode == "TRIAL" and world.floor_num == 50 and world.goal_floor() > 50:
 		sub = "This is not the end. The gate of Hell opened below you"; tcol = Color(1.0, 0.28, 0.12, a)
+		if world.is_void(51): sub = "This is not the end. The Void opened below you"; tcol = Color(0.7, 0.4, 1.0, a)
 	if world.won: sub = "%s complete. Be happy!" % World.MODES[world.mode]["name"]; tcol = Color(1.0, 0.85, 0.35, a)
 	var y := vs.y * 0.32
 	draw_rect(Rect2(Vector2(0, y - 34), Vector2(vs.x, 62 if sub != "" else 44)), Color(0, 0, 0, 0.55 * a))
@@ -2719,6 +2759,17 @@ const Gems := preload("res://gems.gd")
 const Events := preload("res://events.gd")
 func _draw_loot(it: Dictionary, c: Vector2, font: Font) -> void:
 	var bob := sin(world.time_s * 3.0 + float(it["x"]) * 2.0) * 2.0
+	if it["k"] == "VE": # an Essence of a Void lord: a starlit orb
+		var li := int(it.get("e", 0))
+		_glow(c, 22.0 + sin(world.time_s * 5.0) * 3.0, Color(ESS_COL[li % ESS_COL.size()], 0.55))
+		draw_rect(Rect2(c.x - 1.5, c.y - 54.0, 3.0, 54.0), Color(ESS_COL[li % ESS_COL.size()], 0.35))
+		essence_icon(c - Vector2(13, 15 - bob), 26.0, li)
+		var me0: Dictionary = world.players.get(net.my_pid, {})
+		if not me0.is_empty() and Vector2(me0["x"], me0["y"]).distance_to(Vector2(it["x"], it["y"])) < 4.5:
+			var en := str(World.VoidR.LORDS[li]["ess"])
+			draw_string_outline(font, c + Vector2(-90, -22), en, HORIZONTAL_ALIGNMENT_CENTER, 180, 12, 4, Color.BLACK)
+			draw_string(font, c + Vector2(-90, -22), en, HORIZONTAL_ALIGNMENT_CENTER, 180, 12, ESS_COL[li % ESS_COL.size()])
+		return
 	if it["k"] == "M":
 		var gc := str(it.get("g", ""))
 		_glow(c, 18.0, Color(Gems.col(gc), 0.45))
@@ -2737,6 +2788,11 @@ func _draw_loot(it: Dictionary, c: Vector2, font: Font) -> void:
 		var nm := str(it.get("nm", ""))
 		draw_string_outline(font, c + Vector2(-90, -22), nm, HORIZONTAL_ALIGNMENT_CENTER, 180, 12, 4, Color.BLACK)
 		draw_string(font, c + Vector2(-90, -22), nm, HORIZONTAL_ALIGNMENT_CENTER, 180, 12, col)
+
+## The six Essences of the Void lords (voidrealm.gd LORDS order), their colour and icon
+const ESS_COL := [Color(0.75, 0.75, 0.85), Color(0.75, 0.35, 1.0), Color(1.0, 0.55, 0.75), Color(1.0, 0.9, 0.45), Color(0.95, 0.95, 1.0), Color(0.45, 1.0, 0.9)]
+func essence_icon(p: Vector2, px: float, li: int, on: CanvasItem = null) -> void:
+	(on if on else self).draw_texture_rect_region(Catalog.ICONS, Rect2(p, Vector2(px, px)), Rect2(clampi(li, 0, 5) * 34 + 1, Items.ESSENCE_ROW * 34 + 1, 32, 32))
 
 func _draw_ghost_merchant(c: Vector2, font: Font) -> void:
 	var a := 0.55 + sin(world.time_s * 2.0) * 0.15
@@ -2767,6 +2823,7 @@ func _draw_pets(off: Vector2) -> void:
 		_sprite("pet_bat", c, 26.0 * flap, flip)
 		if not carry.is_empty():
 			if carry.get("k", "") == "M": _sprite(Gems.sprite(str(carry.get("g", ""))), c + Vector2(0, 12), 14.0)
+			elif carry.get("k", "") == "VE": essence_icon(c + Vector2(-7, 6), 14.0, int(carry.get("e", 0)))
 			elif carry.get("k", "") == "$":
 				draw_texture_rect_region(Catalog.ICONS, Rect2(c + Vector2(-7, 6), Vector2(14, 14)), Rect2(35, Items.MISC_ROW * 34 + 1, 32, 32))
 			else: cat.icon(c + Vector2(-7, 6), 14.0, str(carry.get("ik", "Sword")), int(carry.get("ti", 0)))
@@ -2844,6 +2901,7 @@ func _begin_daily(cls: String) -> void:
 
 ## Sends the hero's best to the online ranking when it gets better. Cheap: two int checks a frame.
 func _rank_watch() -> void:
+	if debug_on: return
 	if not net.active or not world.players.has(net.my_pid): return
 	var me: Dictionary = world.players[net.my_pid]
 	if world.mode == "DAILY":
@@ -2857,6 +2915,36 @@ func _rank_watch() -> void:
 	if sc > _deep_sent and sc >= 5:
 		_deep_sent = sc
 		online.submit("deep", player_id, chars.user, str(me["name"]), str(me["cls"]), world.floor_num, sc, world.time_s, int(me["lv"]))
+
+## Debug mode: F6 infinite life, F7 enemies ignore you, F8 next floor. F6 and F7 start on.
+## Only in solo, so a friend's game is never touched.
+func _debug_key(k: int) -> void:
+	if not net.is_offline() or not world.players.has(net.my_pid): return
+	var pid := net.my_pid
+	match k:
+		KEY_F6:
+			if world.dbg_god.has(pid): world.dbg_god.erase(pid)
+			else: world.dbg_god[pid] = true
+		KEY_F7:
+			if world.dbg_hide.has(pid): world.dbg_hide.erase(pid)
+			else: world.dbg_hide[pid] = true
+			for e in world.enemies: e["hunt"] = ""; e["hunt_t"] = 0.0; e["state"] = "PATROL"
+		KEY_F8:
+			world.dbg_next_floor()
+	_debug_note()
+
+func _debug_note() -> void:
+	status_msg = "DEBUG   F6 life %s   F7 no aggro %s   F8 next floor (now %d)" % ["ON" if world.dbg_god.has(net.my_pid) else "off", "ON" if world.dbg_hide.has(net.my_pid) else "off", world.floor_num]
+
+func _debug_watch() -> void:
+	if not net.is_offline() or not world.players.has(net.my_pid): return
+	if not bool(world.get_meta("dbg_set", false)): # a new run or a loaded save starts with both on
+		world.set_meta("dbg_set", true)
+		world.dbg_god[net.my_pid] = true; world.dbg_hide[net.my_pid] = true
+	if world.dbg_god.has(net.my_pid):
+		var me: Dictionary = world.players[net.my_pid]
+		me["hp"] = int(me["max_hp"]); me["alive"] = true
+	_debug_note()
 
 ## The multiplayer character keeps the hero as it is now: level, gear, bag, gold
 func store_char() -> void:
