@@ -17,8 +17,8 @@ const DEFS := {
 		"lore": "Walks sideways out of the end of the world. Its claws close on time itself."},
 	"u": {"name": "Ancient Zyme", "hp": 10, "atk": 5, "spd": 1.5, "ai": "kiter", "hm": 1.0, "am": 1.0, "px": 30.0, "cry": "slime", "every": 4.0,
 		"lore": "A mould older than light. It rots the air you breathe."},
-	"v": {"name": "Curse Toe", "hp": 24, "atk": 5, "spd": 1.1, "ai": "tank", "hm": 1.6, "am": 1.05, "px": 34.0, "cry": "giant", "every": 5.0,
-		"lore": "A giant's toe that walks on fingers. Nobody knows whose."},
+	"v": {"name": "The Watching Mass", "hp": 24, "atk": 5, "spd": 1.1, "ai": "tank", "hm": 1.6, "am": 1.05, "px": 36.0, "cry": "slime", "every": 4.0,
+		"lore": "A lump of flesh that grew eyes instead of skin. Every one of them is looking at you, and some blink out of time."},
 	"w": {"name": "Macabre Mass", "hp": 14, "atk": 5, "spd": 2.6, "ai": "chase", "hm": 1.1, "am": 1.05, "px": 32.0, "cry": "beast", "every": 3.0,
 		"lore": "A wheel of arms and legs that rolls toward warm things."},
 	"x": {"name": "The Unborn", "hp": 12, "atk": 6, "spd": 1.8, "ai": "phase", "hm": 1.0, "am": 1.1, "px": 30.0, "cry": "shade", "every": 4.5,
@@ -64,7 +64,9 @@ static func lord_of_minion(k: String) -> int:
 	return -1
 
 ## Lords on every floor of the Void: 2, 3 with three or four heroes, 4 with five or six
-static func boss_count(heroes: int) -> int:
+## x5 and x9 (big): 2 lords, 3 from 3 heroes, 4 from 5. The other floors: 1, 2 from 4 heroes
+static func boss_count(heroes: int, big := true) -> int:
+	if not big: return 1 + int(heroes >= 4)
 	return 2 + int(heroes >= 3) + int(heroes >= 5)
 
 ## The lords of a floor, all different. The last floor of the Void always has Nhal'Zeth.
@@ -160,9 +162,10 @@ static func act(w, e: Dictionary, p: Dictionary, dir: Vector2, dist: float, dt: 
 			Deep._zone(w, it + go * 2.0, 1.0, 1.0, atk * 1.2)
 		"u": # rot in the air you breathe, it slows
 			Deep._zone(w, it, 1.6, 1.1, atk * 0.8, true)
-		"v": # stomps, the floor answers in a ring
-			if dist > 3.5: e["trick"] = 0.6; return
-			Deep._zone(w, me, 2.8, 1.0, atk * 1.1)
+		"v": # every eye stares at once: a slow gaze in all directions, and the floor under you goes numb
+			w._spawn_float(e["x"], e["y"] - 0.4, "IT SEES YOU", "err")
+			for i in 6: Deep._shot(w, e, dir.angle() + i * TAU / 6.0 + w.rng.randf_range(-0.2, 0.2), 3.2, "void")
+			Deep._zone(w, it, 1.3, 1.0, atk * 0.8, true)
 		"w": # rolls, leaving arms behind it
 			Deep._zone(w, me, 0.9, 1.2, atk * 0.7)
 		"y": Deep._shot(w, e, dir.angle(), 6.5, "void")

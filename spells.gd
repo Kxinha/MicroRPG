@@ -57,11 +57,11 @@ const LIST := {
 		["Storm Totem", 30, 45.0, "sp_storm_totem", "A totem that throws lightning and hastens friends for 12 s", 1.0],
 	],
 	"Summoner": [
-		["Raise Archer", 6, 8.0, "sp_raise_archer", "A skeleton archer shoots for you for 30 s (3 at most)"],
+		["Raise Archer", 12, 8.0, "sp_raise_archer", "A skeleton archer shoots for you until it is slain (3 at most)"],
 		["Bone Shield", 6, 14.0, "sp_bone_shield", "Bones absorb damage for 10 s, half as many for friends nearby"],
 		["Soul Harvest", 9, 11.0, "sp_soul_harvest", "Drains life from every enemy near you, friends heal half of it"],
-		["Bone Golem", 22, 30.0, "sp_bone_golem", "A slow golem that crushes and stuns for 30 s", 1.0],
-		["Summon Demon", 40, 60.0, "sp_summon_demon", "A demon of fire fights for you for 20 s", 1.8],
+		["Bone Golem", 30, 30.0, "sp_bone_golem", "A slow golem that crushes and stuns until it is slain", 1.0],
+		["Summon Demon", 44, 60.0, "sp_summon_demon", "A demon of fire fights for you until it is slain", 1.8],
 	],
 	"Cleric": [
 		["Smite", 4, 3.5, "sp_smite", "A holy bolt that also heals the most hurt friend"],
@@ -144,17 +144,19 @@ static func _effect(w, pid: String, i: int) -> void:
 	var sp: Array = of(str(p["cls"]))[i]
 	var up: int = w.ab_up(p, i + 1) # the rank of this ability
 	var m: float = w.ab_pow_of(up); var area: float = w.ab_area_of(up); var long: float = w.ab_time_of(up); var more: int = w.ab_more_of(up)
+	var ha: float = w.heal_area(p, up); var hm: float = w.heal_pow(p, up) # healers reach farther and heal more with rank and rare off hands
 	var atk := int(p["atk"] * m * (FURY_POWER if w.uses_fury(p) else 1.0) * (1.0 + w.ev(p, "spell") / 100.0))
 	var at := Vector2(p["x"], p["y"]); var face := Vector2(p["fx"], p["fy"]).normalized()
 	if face.length_squared() < 0.5: face = Vector2.RIGHT
 	match str(sp[0]):
 		"Shield Bash":
-			var hc := at + face * 1.0
+			var hc := _reach(w, at, face, 1.0)
 			w.slashes.append({"x": hc.x, "y": hc.y, "t": 0.2, "crit": true, "rad": 1.2})
 			for e in _around(w, hc, 1.4 * area): _stun(e, 1.6); _hit(w, p, e, int(atk * 1.5), face)
 		"War Cry":
 			for q in _friends(w, at, 9.0 * area): q["rage_t"] = maxf(float(q.get("rage_t", 0.0)), 6.0 * long); q["haste_t"] = 6.0 * long; w._spawn_float(q["x"], q["y"] - 0.5, "RAGE!", "crit")
 			w.slashes.append({"x": at.x, "y": at.y, "t": 0.3, "crit": true, "rad": 5.0 * area})
+			w.taunt_area(pid, up, 5.0 * long) # and every enemy around turns on the warrior
 		"Leap Slam":
 			var land := _reach(w, at, face, _aimed(p, 3.5))
 			p["x"] = land.x; p["y"] = land.y; p["invuln"] = maxf(float(p["invuln"]), 0.4)
@@ -199,7 +201,7 @@ static func _effect(w, pid: String, i: int) -> void:
 			for q in _friends(w, at, 6.0 * area): w._heal_hero(q, maxi(2, int(q["max_hp"] * 0.06 * m)))
 		"Consecrate", "Sanctuary":
 			w.totems = w.totems.filter(func(t): return t["pid"] != pid or t.get("kind", "") != "holy") # one circle per hero
-			w.totems.append({"kind": "holy", "x": at.x, "y": at.y, "t": 8.0 * long, "cd": 0.0, "pid": pid, "dmg": maxi(1, int(atk * 0.7)), "r": 3.5 * area, "m": m})
+			w.totems.append({"kind": "holy", "x": at.x, "y": at.y, "t": 8.0 * long, "cd": 0.0, "pid": pid, "dmg": maxi(1, int(atk * 0.7)), "r": 3.5 * ha, "m": hm})
 		"Divine Shield":
 			for q in _friends(w, at, 8.0 * area):
 				q["invuln"] = maxf(float(q["invuln"]), 2.5 * long); w._spawn_float(q["x"], q["y"] - 0.5, "SHIELDED", "gold")
@@ -217,9 +219,9 @@ static func _effect(w, pid: String, i: int) -> void:
 			var pr := _shot(w, pid, at, face, 11.0, int(atk * 1.8), 0.9, "")
 			pr["col"] = "arc"; pr["stun"] = 0.8
 		"Healing Wave":
-			for q in _friends(w, at, 7.0 * area):
-				w._heal_hero(q, maxi(4, int(q["max_hp"] * 0.22 * m))); q["haste_t"] = 5.0 * long
-			w.slashes.append({"x": at.x, "y": at.y, "t": 0.45, "crit": false, "rad": 7.0 * area, "heal": true})
+			for q in _friends(w, at, 7.0 * ha):
+				w._heal_hero(q, maxi(4, int(q["max_hp"] * 0.22 * hm))); q["haste_t"] = 5.0 * long
+			w.slashes.append({"x": at.x, "y": at.y, "t": 0.45, "crit": false, "rad": 7.0 * ha, "heal": true})
 		"Earthquake":
 			for e in _around(w, at, 3.6 * area): _stun(e, 1.2); _hit(w, p, e, int(atk * 2.0), (Vector2(e["x"], e["y"]) - at).normalized())
 			w.slashes.append({"x": at.x, "y": at.y, "t": 0.4, "crit": true, "rad": 3.8})
@@ -241,10 +243,10 @@ static func _effect(w, pid: String, i: int) -> void:
 			var pr := _shot(w, pid, at, face, 10.0, int(atk * 2.0), 1.0, "")
 			pr["col"] = "holy"
 			var hurt: Dictionary = {}; var hr := 1.0
-			for q in _friends(w, at, 7.0 * area):
+			for q in _friends(w, at, 7.0 * ha):
 				var ratio := float(q["hp"]) / maxf(1.0, float(q["max_hp"]))
 				if ratio < hr: hr = ratio; hurt = q
-			if not hurt.is_empty(): w._heal_hero(hurt, maxi(2, int(hurt["max_hp"] * 0.07 * m)))
+			if not hurt.is_empty(): w._heal_hero(hurt, maxi(2, int(hurt["max_hp"] * 0.07 * hm)))
 		"Guardian Angel":
 			for q in _friends(w, at, 9.0 * area): q["angel_t"] = 10.0 * long; q["ward_t"] = 10.0 * long; w._spawn_float(q["x"], q["y"] - 0.5, "ANGEL", "gold")
 		"Bladestorm":
@@ -316,14 +318,14 @@ static func _effect(w, pid: String, i: int) -> void:
 		"Chain Heal":
 			var from := at; var done := {}
 			for jump in 4 + more:
-				var best: Dictionary = {}; var bd := 7.0; var br := 2.0
-				for q in _friends(w, from, 7.0):
+				var best: Dictionary = {}; var bd := 7.0 * ha; var br := 2.0
+				for q in _friends(w, from, 7.0 * ha):
 					if done.has(q["name"]): continue
 					var r := float(q["hp"]) / maxf(1.0, float(q["max_hp"]))
 					if r < br or (r == br and from.distance_to(Vector2(q["x"], q["y"])) < bd): br = r; bd = from.distance_to(Vector2(q["x"], q["y"])); best = q
 				if best.is_empty(): break
 				done[best["name"]] = true
-				w._heal_hero(best, maxi(4, int(best["max_hp"] * 0.3 * m))); best["ward_t"] = maxf(float(best.get("ward_t", 0.0)), 4.0 * long)
+				w._heal_hero(best, maxi(4, int(best["max_hp"] * 0.3 * hm))); best["ward_t"] = maxf(float(best.get("ward_t", 0.0)), 4.0 * long)
 				var to := Vector2(best["x"], best["y"])
 				w.slashes.append({"x": to.x, "y": to.y, "t": 0.35, "crit": false, "rad": 0.8, "bx": from.x, "by": from.y, "heal": true})
 				from = to
@@ -331,35 +333,35 @@ static func _effect(w, pid: String, i: int) -> void:
 			var tp := _reach(w, at, face, 0.8)
 			w.totems.append({"kind": "stormt", "x": tp.x, "y": tp.y, "t": 12.0 * long, "cd": 0.3, "pid": pid, "dmg": int(atk * 1.6), "r": 5.0 * area})
 		"Raise Archer":
-			_minion(w, pid, _reach(w, at, face, 0.8), "archer", 30.0 * long, maxi(2, int(atk * 0.8)), 3 + more)
+			_minion(w, pid, _reach(w, at, face, 0.8), "archer", 30.0 * long, maxi(2, int(atk * 0.8)), 3 + more, m)
 		"Bone Golem":
-			_minion(w, pid, _reach(w, at, face, 1.0), "golem", 30.0 * long, maxi(4, int(atk * 1.8)), 1 + int(more > 1))
+			_minion(w, pid, _reach(w, at, face, 1.0), "golem", 30.0 * long, maxi(4, int(atk * 1.8)), 1 + int(more > 1), m)
 			w._spawn_float(p["x"], p["y"] - 0.6, "BONE GOLEM", "ok")
 		"Summon Demon":
-			_minion(w, pid, _reach(w, at, face, 1.0), "demon", 20.0 * long, maxi(6, int(atk * 2.6)), 1 + int(more > 1))
+			_minion(w, pid, _reach(w, at, face, 1.0), "demon", 20.0 * long, maxi(6, int(atk * 2.6)), 1 + int(more > 1), m)
 			w.slashes.append({"x": at.x + face.x, "y": at.y + face.y, "t": 0.5, "crit": true, "rad": 1.8, "fire": true})
 			w._spawn_float(p["x"], p["y"] - 0.6, "DEMON SUMMONED", "crit")
 		"Holy Nova":
 			for e in _around(w, at, 3.2 * area): _hit(w, p, e, int(atk * 2.2), (Vector2(e["x"], e["y"]) - at).normalized())
-			for q in _friends(w, at, 5.0 * area): w._heal_hero(q, maxi(3, int(q["max_hp"] * 0.15 * m)))
-			w.slashes.append({"x": at.x, "y": at.y, "t": 0.4, "crit": false, "rad": 3.2, "heal": true})
+			for q in _friends(w, at, 5.0 * ha): w._heal_hero(q, maxi(3, int(q["max_hp"] * 0.15 * hm)))
+			w.slashes.append({"x": at.x, "y": at.y, "t": 0.4, "crit": false, "rad": 5.0 * ha, "heal": true})
 		"Divine Hymn":
-			for q in _friends(w, at, 10.0 * area):
-				w._heal_hero(q, maxi(6, int(q["max_hp"] * 0.5 * m))); q["invuln"] = maxf(float(q["invuln"]), 2.5 * long); q["rage_t"] = maxf(float(q.get("rage_t", 0.0)), 8.0 * long)
+			for q in _friends(w, at, 10.0 * ha):
+				w._heal_hero(q, maxi(6, int(q["max_hp"] * 0.5 * hm))); q["invuln"] = maxf(float(q["invuln"]), 2.5 * long); q["rage_t"] = maxf(float(q.get("rage_t", 0.0)), 8.0 * long)
 				q["poison_t"] = 0.0; q["slow_t"] = 0.0; q["doom_t"] = 0.0
 				w._spawn_float(q["x"], q["y"] - 0.5, "HYMN", "gold")
-			w.slashes.append({"x": at.x, "y": at.y, "t": 0.6, "crit": false, "rad": 4.5, "heal": true})
+			w.slashes.append({"x": at.x, "y": at.y, "t": 0.6, "crit": false, "rad": 10.0 * ha, "heal": true})
 	w.log_line = "%s cast %s!" % [p["name"], sp[0]]
 	p["spell_n"] = int(p.get("spell_n", 0)) + 1; p["spell_last"] = i
 
 # ---------------------------------------------------------------- helpers
 
 ## A minion of the hero: kinds skel, archer, golem, wolf, demon (world.gd _tick_skeleton runs them)
-static func _minion(w, pid: String, at: Vector2, mk: String, life: float, dmg: int, most: int) -> void:
+static func _minion(w, pid: String, at: Vector2, mk: String, life: float, dmg: int, most: int, pw := 1.0) -> void:
 	var mine: Array = w.totems.filter(func(t): return t["pid"] == pid and t.get("kind", "") == "skel" and str(t.get("mk", "skel")) == mk)
 	while mine.size() >= most: w.totems.erase(mine.pop_front())
 	if not w._can_stand(at.x, at.y): at = Vector2(w.players[pid]["x"], w.players[pid]["y"])
-	w.totems.append({"kind": "skel", "mk": mk, "x": at.x, "y": at.y, "t": life, "life": life, "cd": 0.4, "hit_t": 0.0, "pid": pid, "dmg": dmg})
+	w.totems.append(w.minion_body(w.players[pid], mk, pw, {"kind": "skel", "mk": mk, "x": at.x, "y": at.y, "t": life, "life": life, "cd": 0.4, "hit_t": 0.0, "pid": pid, "dmg": dmg}))
 	w.slashes.append({"x": at.x, "y": at.y, "t": 0.3, "crit": false, "rad": 0.9})
 
 static func _ground(w, pid: String, at: Vector2, kind: String, life: float, dmg: int, rad: float) -> void:

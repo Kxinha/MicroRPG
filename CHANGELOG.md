@@ -2,6 +2,18 @@
 
 Full releases include platform downloads. Subsequent code updates can ship through the in-game menu.
 
+## 5.4.0 (2026-12-13)
+- The first 50 floors are small and packed with monsters, so a new hero reaches the stairs fast. From floor 51 to 99 they grow a little every floor until the big maps of floor 100
+- Floors 1 to 20 are calm: many monsters, but soft ones (less attack and life), no elites before floor 8
+- Less loot at the start: gear, gold and XP of the first floors come slower and reach normal by floor 40
+- The bag starts with 10 slots. The sanctuary shop sells 5 more at a time (key 6) up to 50, and it is expensive. Ascend moved to key 7. Bags of 20 or more get pages ([ ] or Page Up / Down)
+- Auto equip switch in the inventory (Q): Auto wears better drops at once, Manual keeps every drop in the bag. Locked pieces are never replaced
+- Gear of another class can never be worn, only sold
+- Summoner minions no longer fade with time. They only have life, monsters and shots hurt them, they mend in the sanctuaries, and raising them costs much more mana
+- New elite affix Relentless, and Orc Brutes: they take the hit but never get knocked back
+- Fix: melee blows, Whirlwind, Shadowstep and Shield Bash no longer hit enemies behind a wall
+- Tank taunts, healer scaling, lords that never let go, big performance gains on crowded floors, The Watching Mass
+
 ## 5.3.0 (2026-12-12)
 - The Void: a new biome even crueler than Hell. 1% of the stretches from floor 81 on (81 to 89, 91 to 99, and so on), in every mode but the Trial and the Daily. Pitch black, three times as crowded, the dark pulses and hurts away from the light, potions are weak and nothing heals at rest
 - Six lords of the Void. Two lords on x5 and x9 (three with 3 heroes, four with 5 or more), x9 the cruelest with Nhal'Zeth the Unmaker. Huge starlit arenas, area attacks with many hits, each lord summons its own servants
