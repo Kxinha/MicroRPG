@@ -188,6 +188,7 @@ func lagging() -> Array:
 func is_offline() -> bool:
 	return multiplayer.multiplayer_peer == null
 
+var tick_us := 0; var tick_n := 0 # host world.tick cost, read by the bench
 func _physics_process(dt: float) -> void:
 	if not active or world == null: return
 	if not is_host:
@@ -200,7 +201,9 @@ func _physics_process(dt: float) -> void:
 		var now := Time.get_ticks_msec()
 		for pid in _last_in.keys(): # its input stopped coming: the hero stands still instead of running into a wall
 			if now - int(_last_in[pid]) > STALE_MS: world.set_input(pid, 0.0, 0.0, false, false)
+	var t_tick := Time.get_ticks_usec()
 	world.tick(dt)
+	tick_us += Time.get_ticks_usec() - t_tick; tick_n += 1
 	_hand_out_embers()
 	if world.floor_num != _last_floor:
 		_last_floor = world.floor_num
@@ -395,6 +398,7 @@ func _apply_inv(pid: String, action: String, idx: int) -> void:
 		"upgrade": world.upgrade_item(pid, idx)
 		"reforge": world.reforge_item(pid, idx)
 		"lock": world.lock_item(pid, idx)
+		"aeq": world.toggle_auto_equip(pid)
 		"unequip": world.unequip_item(pid, idx)
 		"ult": world.cast_ult(pid)
 		"spell": world.cast_spell(pid, idx)

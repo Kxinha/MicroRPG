@@ -256,7 +256,7 @@ const VOID_COL := Color(0.55, 1.0, 0.92)
 ## Unknown ones stay dark until seen.
 func _void_page(r: Rect2) -> void:
 	var x := r.position.x + 20; var y := r.position.y + 58; var wd := r.size.x - 40
-	m._t(Vector2(x, y + 12), "1% of the stretches from floor 81 on. Pitch black, crowded, two or more lords on x5 and x9, the dark pulses away from the light.", 11, m.UI_DIM, wd)
+	m._t(Vector2(x, y + 12), "1% of the stretches from floor 81 on. Pitch black, crowded, a lord on every floor in its own arena, the most on x5 and x9, the dark pulses away from the light.", 11, m.UI_DIM, wd)
 	y += 24
 	m._t(Vector2(x, y + 12), "LORD", 10, m.UI_DIM); m._t(Vector2(x + 300, y + 12), "SERVANT", 10, m.UI_DIM); m._t(Vector2(x + 520, y + 12), "ESSENCE (VOID FORGE)", 10, m.UI_DIM)
 	for i in VoidR.LORDS.size():

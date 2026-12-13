@@ -7,6 +7,8 @@ const W := 784.0
 const H := 546.0
 const CELL := 52.0
 const COLS := 5
+const PAGE := 20 ## 5 x 4 cells a page, a bag of 50 has 3 pages
+var page := 0
 const WORN := [["head", "neck"], ["armor", "back"], ["weapon", "off"], ["ring", "feet"]]
 var m: Node2D
 var sel := 0
@@ -61,6 +63,7 @@ func act(a: String) -> void:
 		"fuse":
 			if gem_sel != "": m.net.send_inv("fuse:" + gem_sel)
 		"all": m.net.send_sell_all(); sel = 0
+		"aeq": m.net.send_inv("aeq")
 		"catalog":
 			if not real(it): it = _me()["gear"]["weapon"]
 			m.cat.page = 0; m.cat.sel = Vector2i(Items.tier_of(it), maxi(0, Items.KINDS.find(Items.kind_of(it))))
@@ -96,26 +99,30 @@ func key(k: int, shift: bool) -> bool: # false closes it
 		KEY_G: act("tab")
 		KEY_V: act("void")
 		KEY_TAB: ess_sel = (ess_sel + 1) % VoidR.LORDS.size()
+		KEY_Q: act("aeq")
+		KEY_PAGEDOWN, KEY_BRACKETRIGHT: _page(page + 1)
+		KEY_PAGEUP, KEY_BRACKETLEFT: _page(page - 1)
 		KEY_F:
 			if gem_tab: act("fuse")
 		KEY_K:
 			if gem_tab: act("socket")
 		_:
-			if k >= KEY_1 and k <= KEY_9 and real(item(k - KEY_1)): sel = k - KEY_1; act("equip")
+			if k >= KEY_1 and k <= KEY_9 and real(item(page * PAGE + k - KEY_1)): sel = page * PAGE + k - KEY_1; act("equip")
 	return true
 
 func _move(dx: int, dy: int) -> void:
 	if sel < 100:
-		var cx := sel % COLS; var cy := int(sel / COLS)
+		var li := sel - page * PAGE
+		var cx := li % COLS; var cy := int(li / COLS)
 		if dx < 0 and cx == 0: sel = 100 + Items.SLOTS.find(WORN[mini(cy, 3)][1]); return
 		cx = posmod(cx + dx, COLS); cy = posmod(cy + dy, 4)
-		sel = cy * COLS + cx
+		sel = mini(page * PAGE + cy * COLS + cx, _slots() - 1)
 		return
 	var s: String = Items.SLOTS[sel - 100]
 	for y in 4:
 		for x in 2:
 			if WORN[y][x] != s: continue
-			if dx > 0 and x == 1: sel = y * COLS; return
+			if dx > 0 and x == 1: sel = page * PAGE + y * COLS; return
 			sel = 100 + Items.SLOTS.find(WORN[posmod(y + dy, 4)][clampi(x + dx, 0, 1)])
 			return
 
@@ -144,7 +151,10 @@ func _num(v: float) -> String:
 func draw(vs: Vector2) -> void:
 	var me := _me()
 	var r := Rect2((vs - Vector2(W, H)) * 0.5, Vector2(W, H))
-	if sel < 100: sel = clampi(sel, 0, World.BAG_SIZE - 1)
+	if sel < 100:
+		sel = clampi(sel, 0, _slots() - 1)
+		page = int(sel / PAGE)
+	page = clampi(page, 0, _pages() - 1)
 	_cells.clear()
 	m._panel(r, "INVENTORY", m.UI_GOLD, 0.55)
 	m._sprite("sp_i_gold", Vector2(r.end.x - 118, r.position.y + 26), 26.0)
@@ -218,11 +228,40 @@ func _grid(r: Rect2, me: Dictionary) -> void:
 	m._inset(r)
 	var inv: Array = me["inv"]
 	m._t(r.position + Vector2(12, 20), "BAG", 13, m.UI_GOLD)
-	m._t(r.position + Vector2(0, 20), "%d / %d" % [inv.size(), World.BAG_SIZE], 13, m.UI_RED if inv.size() >= World.BAG_SIZE else m.UI_DIM, r.size.x - 12, 2)
-	for i in maxi(inv.size(), World.BAG_SIZE):
-		_cell(Rect2(r.position + Vector2(9 + (i % COLS) * 54.0, 28 + int(i / COLS) * 54.0), Vector2(CELL, CELL)), i, inv[i] if i < inv.size() else {}, me)
-	var bt := [["O", "Sort", "sort"], ["J", "Junk", "junk"], ["", "Sell all", "all"]]
-	for i in 3: m._btn_text(Rect2(r.position + Vector2(9 + i * 90.0, 250), Vector2(86, 32)), bt[i][0], bt[i][1], act.bind(bt[i][2]), false, m.UI_RED if i == 2 else m.UI_GOLD)
+	var cap := World.bag_cap(me)
+	m._t(r.position + Vector2(0, 20), "%d / %d" % [inv.size(), cap], 13, m.UI_RED if inv.size() >= cap else m.UI_DIM, r.size.x - 12, 2)
+	if _pages() > 1: # page tabs: [ and ] or Page Up / Down
+		for k in _pages():
+			var tb := Rect2(r.position + Vector2(52 + k * 28.0, 5), Vector2(24, 20))
+			m._btn(tb, _page.bind(k), k == page, m.UI_GOLD)
+			m._t(tb.position + Vector2(0, 15), str(k + 1), 12, Color.WHITE if k == page else m.UI_DIM, tb.size.x, 1)
+	for li in PAGE:
+		var i := page * PAGE + li
+		var cb := Rect2(r.position + Vector2(9 + (li % COLS) * 54.0, 28 + int(li / COLS) * 54.0), Vector2(CELL, CELL))
+		if i < maxi(inv.size(), cap): _cell(cb, i, inv[i] if i < inv.size() else {}, me)
+		elif i < World.BAG_MAX: # not bought yet
+			m._grad(cb, Color(0.03, 0.03, 0.035), Color(0.02, 0.02, 0.025))
+			m._box(cb, Color(0, 0, 0, 0), Color(0.14, 0.12, 0.1), 4, 1)
+			if i == cap: m._t(cb.position + Vector2(0, 30), "Shop", 10, Color(0.45, 0.4, 0.32), cb.size.x, 1)
+	var on := World.auto_equip(me)
+	var bt := [["Sort", "sort", 58.0], ["Junk", "junk", 58.0], ["Sell all", "all", 70.0], ["Auto" if on else "Manual", "aeq", 76.0]]
+	var bx := 9.0
+	for i in 4:
+		var br := Rect2(r.position + Vector2(bx, 250), Vector2(float(bt[i][2]), 32))
+		m._btn(br, act.bind(bt[i][1]), i == 3 and on, m.UI_RED if i == 2 else (m.UI_GREEN if i == 3 and on else m.UI_GOLD))
+		m._t(br.position + Vector2(0, 21), str(bt[i][0]), 14, m.UI_TEXT, br.size.x, 1)
+		bx += float(bt[i][2]) + 3.0
+
+## Cells that can hold something: the bought ones, or more if an old save carries more
+func _slots() -> int:
+	return maxi(1, maxi(_me()["inv"].size(), World.bag_cap(_me())))
+
+func _pages() -> int:
+	return int(ceil(_slots() / float(PAGE)))
+
+func _page(k: int) -> void:
+	page = clampi(k, 0, _pages() - 1)
+	if sel < 100: sel = mini(page * PAGE, _slots() - 1)
 
 ## Strength of a piece in words
 func _power_line(it: Dictionary) -> String:
@@ -241,7 +280,6 @@ func _forge(r: Rect2, me: Dictionary) -> void:
 		return
 	var w: World = m.world
 	var up := int(it.get("up", 0)); var gold := int(me["gold"])
-	m._t(r.position + Vector2(0, 25), full_name(it), 12, m._rarity_col(str(it["r"])), r.size.x - 12, 2)
 	for k in World.UP_MAX: # ten steps, the fifth and the last give a bonus stat
 		var pr := Rect2(r.position + Vector2(12 + k * 26.4, 40), Vector2(23, 13))
 		m._box(pr, m.UI_GOLD if k < up else Color(0.03, 0.03, 0.04), Color(1.0, 0.85, 0.4) if k in [4, 9] else Color(0.42, 0.34, 0.2), 3, 2 if k in [4, 9] else 1)
@@ -285,7 +323,7 @@ func _detail(r: Rect2, me: Dictionary) -> void:
 	var it := item(sel)
 	var x := r.position.x + 12; var w := r.size.x - 24
 	if not real(it):
-		m.draw_multiline_string(ThemeDB.fallback_font, Vector2(x, r.position.y + 90), "Click a piece to see it.\n\nDouble click or right click wears it.\n\nGear is rare. Bosses always drop some.", HORIZONTAL_ALIGNMENT_CENTER, w, 13, -1, m.UI_DIM)
+		m.draw_multiline_string(ThemeDB.fallback_font, Vector2(x, r.position.y + 90), "Click a piece to see it.\n\nDouble click or right click wears it.\n\nAuto (Q) wears better drops at once, Manual keeps every drop in the bag. Locked pieces (L) are never replaced.\n\nGear is rare. Bosses always drop some.", HORIZONTAL_ALIGNMENT_CENTER, w, 13, -1, m.UI_DIM)
 		return
 	var wl: World = m.world
 	var kind := Items.kind_of(it); var t := Items.tier_of(it); var col: Color = m._rarity_col(str(it["r"]))
@@ -322,7 +360,7 @@ func _detail(r: Rect2, me: Dictionary) -> void:
 		y += ph + 34.0
 	var usable := Items.can_use(kind, str(me["cls"]))
 	if not usable:
-		m.draw_multiline_string(ThemeDB.fallback_font, Vector2(x, y + 6), "Only %s" % Items.users_text(kind), HORIZONTAL_ALIGNMENT_LEFT, w, 12, 3, m.UI_RED)
+		m.draw_multiline_string(ThemeDB.fallback_font, Vector2(x, y + 6), "Not for your class, sell only.\nOnly %s" % Items.users_text(kind), HORIZONTAL_ALIGNMENT_LEFT, w, 12, 3, m.UI_RED)
 	elif not worn: # what changes if you wear it
 		y += 4.0
 		m._rule(Vector2(x, y - 8), w)
@@ -338,7 +376,7 @@ func _detail(r: Rect2, me: Dictionary) -> void:
 	elif Items.STAT.has(kind) and not it.has("wt"):
 		m.draw_multiline_string(ThemeDB.fallback_font, Vector2(x, y + 6), str(Items.STAT_TEXT[Items.STAT[kind]]), HORIZONTAL_ALIGNMENT_LEFT, w, 11, 4, m.UI_DIM)
 	var by := r.end.y - 146.0
-	var can_off: bool = worn and str(it.get("slot", "")) != "weapon" and me["inv"].size() < World.BAG_SIZE
+	var can_off: bool = worn and str(it.get("slot", "")) != "weapon" and me["inv"].size() < World.bag_cap(me)
 	if not worn: _big(Rect2(x - 4, by, w + 8, 38), "E", "Equip", "equip", -1, usable, m.UI_GREEN)
 	else: _big(Rect2(x - 4, by, w + 8, 38), "E", "Take off" if it.get("slot", "") != "weapon" else "In your hands", "equip", -1, can_off, m.UI_BLUE)
 	_big(Rect2(x - 4, by + 44, w + 8, 38), "L", "Unlock" if it.get("lk", false) else "Lock", "lock", -1, true, m.UI_GOLD)

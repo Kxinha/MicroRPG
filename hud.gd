@@ -121,12 +121,12 @@ const SKILL_TEXT := {
 	"Warrior": "Spin and cut everyone around, then taunt them to you", "Rogue": "Dash through the shadows with a deadly stab",
 	"Mage": "Arcane bolts fly in every direction, one more per rank", "Paladin": "Heal yourself and your friends, take no damage for a moment",
 	"Ranger": "Three arrows at once, five from rank 5", "Shaman": "A totem that shoots, heals friends and makes them hit 15% harder",
-	"Summoner": "Raise a skeleton that fights for you, 6 at most", "Cleric": "Heal every friend nearby, now and for 4 more seconds"}
+	"Summoner": "Raise a skeleton that fights until it is slain, 6 at most", "Cleric": "Heal every friend nearby, now and for 4 more seconds"}
 const ULT_TEXT := {
 	"Warrior": "Split the earth and crush everyone near", "Rogue": "Strike the 6 closest enemies, even behind walls",
 	"Mage": "Meteors fall on the 8 closest enemies", "Paladin": "Raise the fallen, heal 60% and shield the whole party",
 	"Ranger": "Arrows fly in every direction", "Shaman": "Four spirit totems rise around you",
-	"Summoner": "Six more skeletons rise, nothing else is lost", "Cleric": "Raise the fallen, heal everyone fully, Rage and Renew for all"}
+	"Summoner": "Six more skeletons rise and fight until slain, nothing else is lost", "Cleric": "Raise the fallen, heal everyone fully, Rage and Renew for all"}
 
 func tip(at: Vector2, title: String, lines: Array, col: Color) -> void:
 	_tip = {"at": at, "title": title, "lines": lines, "col": col}

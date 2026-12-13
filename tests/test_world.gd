@@ -358,7 +358,7 @@ func test_bugfixes_connectivity_and_no_softlock() -> void:
 	var p1: Dictionary = wl.players["1"]
 	for sk in World.Items.SLOTS: p1["gear"][sk]["v"] = 999
 	p1["inv"] = []
-	for _k in World.BAG_SIZE: p1["inv"].append({"slot": "ring", "r": "Common", "v": 1, "mods": {}, "name": "x"})
+	for _k in World.bag_cap(p1): p1["inv"].append({"slot": "ring", "r": "Common", "v": 1, "mods": {}, "name": "x"})
 	var g0: int = p1["gold"]
 	wl._roll_gear_drop(p1, "boss")
 	wl.pick_up_all("1")
@@ -473,7 +473,7 @@ func test_biomes_and_light() -> void:
 		seen[1 if w.dark else 0] += 1
 	_assert(seen[0] > 20 and seen[1] > 8, "Lit and dark floors both show up %s" % str(seen))
 	# The new sight agrees with the straight line test nearly everywhere
-	w.map_seed = 5; w.floor_num = 1; w.gen_floor()
+	w.map_seed = 5; w.floor_num = 61; w.gen_floor()
 	var miss := 0; var total := 0
 	for y in w.h:
 		for x in w.w:
@@ -632,7 +632,7 @@ func test_trial_altar() -> void:
 	for sd in 40:
 		var g := World.new()
 		g.init_game(sd * 31 + 7)
-		g.floor_num = 4; g.gen_floor()
+		g.floor_num = [4, 13, 22, 33, 37, 43][sd % 6]; g.gen_floor() # the tiny first floors have few rooms
 		if not g.trial.is_empty():
 			found += 1
 			if not g._can_stand(g.trial["x"], g.trial["y"]): blocked += 1
@@ -713,7 +713,21 @@ func test_summoner_skeletons() -> void:
 	_assert(v.totems.size() == 6, "Skeletons survive save and load")
 	w.enemies.clear()
 	for i in 620: w.tick(0.05)
-	_assert(w.totems.is_empty(), "Skeletons crumble after 30 s")
+	_assert(w.totems.size() == 6, "Summoner skeletons never crumble with time")
+	_assert(w.totems.all(func(t): return int(t["mhp"]) > 0 and int(t["hp"]) <= int(t["mhp"])), "Summoner skeletons have life")
+	w._spawn_minion("O", w.totems[0]["x"] + 0.3, w.totems[0]["y"])
+	var brute: Dictionary = w.enemies[-1]
+	brute["hp"] = 99999; brute["atk"] = 9999
+	for i in 200:
+		p["invuln"] = 9.0
+		w.tick(0.05)
+	_assert(w.totems.size() < 6, "Monsters kill Summoner minions that stand next to them")
+	w.enemies.clear()
+	var hurt: Dictionary = w.totems[0] if not w.totems.is_empty() else {}
+	if not hurt.is_empty():
+		hurt["hp"] = 1
+		w.floor_num = 9; w.gen_floor(); w.floor_num = 10; w.gen_floor()
+		_assert(w.totems.has(hurt) and int(hurt["hp"]) == int(hurt["mhp"]), "Summoner minions mend in the sanctuary")
 
 func test_boss_zones() -> void:
 	var w := World.new()
@@ -1418,9 +1432,24 @@ func test_void() -> void:
 	_assert(int(p["hp"]) == hp0, "Nothing heals you at rest in the Void")
 	# Every floor of the Void has two lords (up to four with six heroes), in a big starlit arena
 	var VR := load("res://voidrealm.gd")
-	_assert(VR.boss_count(1) == 2 and VR.boss_count(3) == 3 and VR.boss_count(6) == 4, "2 lords, 3 from 3 heroes, 4 from 5")
+	_assert(VR.boss_count(1) == 2 and VR.boss_count(3) == 3 and VR.boss_count(6) == 4, "x5/x9: 2 lords, 3 from 3 heroes, 4 from 5")
+	_assert(VR.boss_count(1, false) == 1 and VR.boss_count(4, false) == 2, "Other Void floors: 1 lord, 2 from 4 heroes")
 	w.floor_num = 85; w.gen_floor()
-	_assert(w.is_boss_floor(85) and w.is_boss_floor(89) and not w.is_boss_floor(82), "The Void keeps the lords on x5 and x9 like any floor")
+	_assert(w.is_boss_floor(82) and w.is_boss_floor(85) and w.is_boss_floor(89), "Every Void floor has its lords")
+	w.floor_num = 82; w.gen_floor()
+	var b82: Array = w.enemies.filter(func(e): return e["k"] == "B")
+	var ar82: Vector2i = w.void_arena(82); var ar85: Vector2i = w.void_arena(85)
+	_assert(b82.size() == 1 and ar85.x * ar85.y > ar82.x * ar82.y and ar82.x >= 30, "Floor 82 has one lord in its own arena, x5 a bigger one (%dx%d vs %dx%d)" % [ar82.x, ar82.y, ar85.x, ar85.y])
+	var arena_floor := 0
+	for y in w.grid.size(): arena_floor += w.grid[y].substr(w.w - ar82.x - 2, ar82.x).count(".") + w.grid[y].substr(w.w - ar82.x - 2, ar82.x).count("*")
+	_assert(arena_floor > ar82.x * ar82.y * 0.6, "The arena is carved east of the rooms (%d tiles)" % arena_floor)
+	var solo_hp := int(b82[0]["max_hp"])
+	var w4 := World.new(); w4.init_game(1); w4.mode = "ENDLESS"; w4.map_seed = w.map_seed
+	for i in 6: w4.add_player(str(i + 1), "H%d" % i, "Warrior")
+	w4.floor_num = 82; w4.gen_floor()
+	var b6: Array = w4.enemies.filter(func(e): return e["k"] == "B")
+	_assert(b6.size() == 2 and int(b6[0]["max_hp"]) > solo_hp * 10, "Six heroes: 2 lords, each with over 10x the solo life (%d vs %d)" % [b6[0]["max_hp"], solo_hp])
+	w.floor_num = 85; w.gen_floor()
 	var b: Array = w.enemies.filter(func(e): return e["k"] == "B")
 	_assert(b.size() == 2 and b.all(func(e): return int(e["bk"]) >= World.VOID_WARDEN) and int(b[0]["bk"]) != int(b[1]["bk"]), "Two different Void lords on floor 85 (%s)" % [b.map(func(e): return e["name"])])
 	var stars := 0
@@ -1613,6 +1642,7 @@ func test_boss_floors() -> void:
 		w.map_seed = 77 + sd
 		for fl in range(1, 240):
 			w.floor_num = fl; w.gen_floor()
+			if w.is_void(fl): continue # every Void floor has its lords (test_void)
 			if w.boss_alive() != (fl % 10 in [5, 9]): bad.append(fl)
 			elif w.boss_alive() and w.stairs_unlocked(): bad.append(fl)
 	_assert(bad.is_empty(), "Every floor x5 and x9 has a boss that locks the stairs, the others none %s" % [bad])

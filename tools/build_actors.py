@@ -139,7 +139,7 @@ put("m_wolf", M + "animals/wolf"); put("m_golem", M + "nonliving/guardian_golem"
 deep()
 # The Void, round 2: things of the Void, the lords' servants and the other four lords
 VOIDK = {"b": ["abyss/wretched_star"], "k": ["abyss/starcursed_mass"], "s": ["abyss/lurking_horror"], "t": ["abyss/apocalypse_crab"],
-    "u": ["abyss/ancient_zyme"], "v": ["undead/curse_toe"], "w": ["undead/macabre_mass"], "x": ["undead/unborn", "abyss/tentacled_starspawn"],
+    "u": ["abyss/ancient_zyme"], "v": ["gen:eyemass"], "w": ["undead/macabre_mass"], "x": ["undead/unborn", "abyss/tentacled_starspawn"],
     "y": ["undead/shadow_wraith"], "z": ["undead/eidolon"], "C": ["undead/profane_servitor"], "I": ["abyss/silver_star"],
     "M": ["nonliving/spellforged_servitor"], "P": ["nonliving/spatial_vortex_1"]}
 for k, l in VOIDK.items(): seq(k, M, l)
@@ -214,10 +214,43 @@ def hd(cell, name):
     out[..., 3] = np.maximum(out[..., 3], a[..., 3])
     return Image.fromarray(out.clip(0, 255).astype(np.uint8), "RGBA")
 
+import random
+def eyemass():
+    """The Watching Mass: a lump of grey-pink flesh grown all over with eyes of every size."""
+    base = Image.open(find("monster/amorphous/death_ooze")).convert("RGBA").crop((0, 0, 32, 32))
+    px = base.load()
+    for y in range(32):
+        for x in range(32):
+            r, g, b, a = px[x, y]
+            if a: l = (r + g + b) / 765.0; px[x, y] = (int(90 + 150 * l), int(60 + 95 * l), int(70 + 100 * l), a)
+    big = Image.open(find("monster/eyes/giant_eyeball")).convert("RGBA").crop((0, 0, 32, 32)).resize((15, 15), Image.LANCZOS)
+    base.alpha_composite(big, (9, 10))
+    rnd = random.Random(7)
+    spots = []
+    for _ in range(200):
+        if len(spots) >= 11: break
+        x, y, r = rnd.randint(3, 28), rnd.randint(4, 29), rnd.choice((1, 1, 2, 2, 3))
+        if px[x, y][3] < 200 or (8 <= x <= 24 and 9 <= y <= 25) or any(abs(x - a) + abs(y - b) < r + c + 2 for a, b, c in spots): continue
+        spots.append((x, y, r))
+    for x, y, r in spots:
+        for dy in range(-r, r + 1):
+            for dx in range(-r - 1, r + 2):
+                if (dx / (r + 1.2)) ** 2 + (dy / (r + 0.3)) ** 2 <= 1.0 and 0 <= x + dx < 32 and 0 <= y + dy < 32:
+                    px[x + dx, y + dy] = (240, 232, 215, 255)
+        ix, iy = x + rnd.choice((-1, 0, 0, 1)) * (r > 1), y + rnd.choice((0, 0, 1)) * (r > 1)
+        for dy in range(-(r > 2), (r > 2) + 1):
+            for dx in range(-(r > 1), (r > 1) + 1):
+                px[ix + dx, iy + dy] = (rnd.choice((150, 60, 200)), 20, rnd.choice((30, 160, 40)), 255)
+        px[ix, iy] = (5, 0, 5, 255)
+        for dx in range(-r - 1, r + 2): # a red rim under each eye
+            if 0 <= y + r + 1 < 32 and 0 <= x + dx < 32 and px[x + dx, y + r + 1][3] > 0: px[x + dx, y + r + 1] = (150, 40, 55, 255)
+    return base
+
 bad, cells = [], []
 for name, paths in S.items():
     cell = Image.new("RGBA", (32, 32))
     for p in paths:
+        if p.endswith("gen:eyemass"): cell.alpha_composite(eyemass()); continue
         f = find(p)
         if f is None: continue
         im = Image.open(f).convert("RGBA")

@@ -113,7 +113,7 @@ func _ready() -> void:
 	add_child(net)
 	add_child(ai_bridge)
 	net.setup(world)
-	net.state_updated.connect(queue_redraw)
+	net.state_updated.connect(func(): _want_draw = true)
 	net.session_ended.connect(_on_session_ended)
 	net.heroes_offered.connect(_on_heroes_offered)
 	net.embers_won.connect(func(n: int, why: String, kind: String):
@@ -169,6 +169,14 @@ func _apply_vsync() -> void:
 	if DisplayServer.get_name() == "headless": return
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if vsync_on else DisplayServer.VSYNC_DISABLED)
 
+## The screen is drawn once per rendered frame. A redraw asked from a physics tick used to run
+## right after that tick, so a slow frame (up to 8 ticks) drew everything up to 8 times.
+var _want_draw := false
+func _process(_dt: float) -> void:
+	if _want_draw and not has_meta("nodraw"):
+		_want_draw = false
+		queue_redraw()
+
 func _physics_process(dt: float) -> void:
 	shake_t = maxf(0.0, shake_t - dt)
 	for i in range(particles.size() - 1, -1, -1):
@@ -179,6 +187,12 @@ func _physics_process(dt: float) -> void:
 	if _recheck_t > Updater.RECHECK_SECONDS:
 		_recheck_t = 0.0
 		upd.check(true)
+	if debug_on and screen == "MENU" and OS.get_environment("MICRORPG_DEBUG_VOID") == "1" and not has_meta("dbg_void_done"):
+		# MICRORPG_DEBUG_VOID=1: skip the menu, a new solo run straight on floor 81 of the Void
+		set_meta("dbg_void_done", true)
+		var dc := OS.get_environment("MICRORPG_DEBUG_CLASS")
+		net.start_solo(randi() % 100000, dc if dc != "" else "Paladin", 3)
+		world.dbg_void(81); screen = "PLAY"
 	if screen != "PLAY" or (pause_open and net.is_offline()):
 		return
 	_gfx_watch(dt)
@@ -191,7 +205,7 @@ func _physics_process(dt: float) -> void:
 	_check_enemy_deaths()
 	if inv_open or map_open or talent_open:
 		net.send_input(0.0, 0.0, false, false, false, false)
-		queue_redraw(); return
+		_want_draw = true; return
 	if world.players.has(net.my_pid):
 		var me: Dictionary = world.players[net.my_pid]
 		var hp_now: int = int(me["hp"])
@@ -225,7 +239,7 @@ func _physics_process(dt: float) -> void:
 		world.players[net.my_pid]["fx"] = aim.normalized().x
 		world.players[net.my_pid]["fy"] = aim.normalized().y
 	net.send_input(dx, dy, atk, use_pot, use_dash, use_skill, aim)
-	queue_redraw()
+	_want_draw = true
 
 # Where the mouse points, in tiles from the hero. The hero always fights that way, wherever it walks.
 # Zero when the player has only used the keyboard for a while.
@@ -295,7 +309,7 @@ func _unhandled_input(ev: InputEvent) -> void:
 func _unhandled_key_input(ev: InputEvent) -> void:
 	if ev is InputEventKey and ev.keycode == KEY_NONE: ev.keycode = ev.physical_keycode
 	if not ev.pressed or ev.echo: return
-	if debug_on and screen == "PLAY" and ev.keycode in [KEY_F6, KEY_F7, KEY_F8]:
+	if debug_on and screen == "PLAY" and ev.keycode in [KEY_F6, KEY_F7, KEY_F8, KEY_F9, KEY_F10, KEY_F11]:
 		_debug_key(ev.keycode); queue_redraw(); return
 	if screen == "HELP":
 		if ev.keycode in [KEY_ESCAPE, KEY_H, KEY_ENTER, KEY_SPACE]:
@@ -551,7 +565,8 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 		net.send_inv("spell", si); return
 	if world.is_safe:
 		if si >= 0: net.send_buy(si + 1)
-		elif ev.keycode == KEY_6: net.send_buy(6)
+		elif ev.keycode == KEY_6: net.send_buy(6) # bigger bag
+		elif ev.keycode == KEY_7: net.send_buy(7) # ascend
 	queue_redraw()
 
 const MENU_N := 9
@@ -751,6 +766,12 @@ func _cam_offset() -> Vector2:
 		return vs * 0.5 - Vector2(p["x"] * TILE, p["y"] * TILE) + jitter
 	return Vector2(40, 44) + jitter
 
+var _prof_on := OS.get_environment("MICRORPG_PROF") == "1"
+var _prof := {}; var _prof_t := 0
+func _pt(n: String) -> void:
+	if not _prof_on: return
+	var now := Time.get_ticks_usec(); _prof[n] = int(_prof.get(n, 0)) + now - _prof_t; _prof_t = now
+
 func _draw() -> void:
 	_draw_frame()
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
@@ -764,7 +785,8 @@ func _draw_frame() -> void:
 	var vs := get_viewport_rect().size
 	var font := ThemeDB.fallback_font
 	_btns.clear()
-	_ground.visible = false
+	# Hiding and showing the ground again every frame made Godot redraw the whole map each frame
+	if screen != "PLAY" and _ground.visible: _ground.visible = false
 
 	if screen == "MENU":
 		if upd.blocks_play(): _draw_update(vs)
@@ -791,6 +813,7 @@ func _draw_frame() -> void:
 	if screen == "JOIN": _draw_join(vs, font); return
 	if screen == "MPSLOTS": _draw_mp_slots(vs); return
 	if screen == "HEROES": _draw_heroes(vs); return
+	_prof_t = Time.get_ticks_usec(); if _prof_on: _prof["main_n"] = int(_prof.get("main_n", 0)) + 1
 
 	var off := _cam_offset()
 	var px_me := 0.0; var py_me := 0.0; var vis_rad := 5.0
@@ -812,6 +835,7 @@ func _draw_frame() -> void:
 			if an.size() > 4: _glow(off + an[0], an[1] + sin(world.time_s * an[2] + an[0].x) * 4.0, an[3])
 			else: _circ(off + an[0], an[1] + sin(world.time_s * an[2] + an[0].x) * 1.6, an[3])
 
+	_pt("ground_anim")
 	# Boss ground attacks: the circle fills up and hits when it is full
 	for z in world.zones:
 		if not world.is_tile_explored(int(z["x"]), int(z["y"])): continue
@@ -863,6 +887,7 @@ func _draw_frame() -> void:
 			draw_string_outline(font, ac + Vector2(-140, -26), "TRIAL OF %d WAVES, stand here" % world.trial_waves(), HORIZONTAL_ALIGNMENT_CENTER, 280, 16, 4, Color.BLACK)
 			draw_string(font, ac + Vector2(-140, -26), "TRIAL OF %d WAVES, stand here" % world.trial_waves(), HORIZONTAL_ALIGNMENT_CENTER, 280, 16, Color(0.9, 0.75, 1.0))
 
+	_pt("zones_portals")
 	# Blood and slime left by the dead
 	for d in decals:
 		if world.is_tile_visible(int(d[0]), int(d[1])): _sprite(d[2], off + Vector2(d[0], d[1]) * TILE, 34.0, false, Color(1, 1, 1, 0.8))
@@ -895,6 +920,7 @@ func _draw_frame() -> void:
 	_draw_pets(off)
 	_draw_pings(off, font)
 
+	_pt("decals_items_pets")
 	# Projectiles & Slashes
 	for pr in world.projectiles:
 		if not world.is_tile_visible(int(pr["x"]), int(pr["y"])): continue
@@ -945,15 +971,22 @@ func _draw_frame() -> void:
 				var fa := float(k) * TAU / 6.0 + float(sl["x"]) * 3.0
 				_sprite("flame%d" % ((k + int(world.time_s * 10.0)) % 3), sc + Vector2(cos(fa), sin(fa)) * srad * 0.7, 26.0, false, Color(1, 1, 1, clampf(sl["t"] * 3.0, 0.0, 1.0)))
 
+	_pt("proj_slash")
 	# Enemies (visible only + charge telegraph!)
 	var dark_now := (world.dark or world.mutator == "Darkness") and not world.is_safe
 	var me_at := Vector2(w_center()); var me_rad := 8.0; var dark_fires: Array = []
 	if dark_now:
 		dark_fires = _dark_fires()
 		if world.players.has(net.my_pid): me_rad = float(world.sight(world.players[net.my_pid]))
+	# only what is on screen, and in a big crowd no per-monster sway (each transform breaks a batch)
+	var scr := Rect2(-off - Vector2(80, 80), get_viewport_rect().size / zoom + Vector2(160, 160))
+	var crowd := 0
 	for e in world.enemies:
 		if not world.is_tile_visible(int(e["x"]), int(e["y"])): continue
 		var c := off + Vector2(e["x"] * TILE, e["y"] * TILE)
+		if not scr.has_point(c - off): continue
+		crowd += 1
+		var calm := crowd > 60
 		var is_b: bool = (e["k"] == "B")
 		var sz := (72.0 if int(e.get("bk", 0)) in [World.ARCHDEMON, World.VOID_LORD] else 46.0) if is_b else (30.0 if e["k"] in ["O", "T", "X", "D", "N", "Y"] else (22.0 if e.get("minion", false) and e["k"] == "S" else 26.0))
 		if Deep.DEFS.has(e["k"]) or World.VoidR.DEFS.has(e["k"]): sz = float(World.enemy_def(e["k"])["px"]) * (0.75 if e.get("minion", false) else 1.0)
@@ -1005,7 +1038,9 @@ func _draw_frame() -> void:
 		elif float(e.get("psn_t", 0.0)) > 0.0: mod = mod * Color(0.7, 1.25, 0.6)
 		var spx := sz * 1.6
 		var eflip := world.players.has(net.my_pid) and float(world.players[net.my_pid]["x"]) > float(e["x"])
-		if e["k"] in ["S", "J"]:
+		if calm and float(e.get("chg_t", 0.0)) <= 0.0 and float(e.get("tele_t", 0.0)) <= 0.0:
+			_sprite(_monster_sprite(e), c, spx, eflip, mod)
+		elif e["k"] in ["S", "J"]:
 			var sq := 1.0 + sin(world.time_s * 6.0 + ph) * 0.08
 			draw_set_transform(c * zoom, 0.0, Vector2(1.0 / sq, sq) * zoom)
 			_sprite(_monster_sprite(e), Vector2.ZERO, spx, eflip, mod)
@@ -1042,6 +1077,7 @@ func _draw_frame() -> void:
 
 
 
+	_pt("enemies")
 	# Crush: a beam to the victim, red for the soft ones and blue when a tank holds it
 	for e in world.enemies:
 		if e["k"] != "B" or float(e.get("cr_t", 0.0)) <= 0.0 or not world.players.has(str(e.get("cr_id", ""))): continue
@@ -1066,7 +1102,10 @@ func _draw_frame() -> void:
 			if mk == "demon": _glow(tc, 34.0 + sin(world.time_s * 5.0) * 4.0, Color(1.0, 0.4, 0.1, 0.35 * fade))
 			_shadow(tc + Vector2(0, msz * 0.3), msz * 0.25)
 			_sprite(mspr, tc - Vector2(0, 3.0 + hop), msz, false, Color(0.85, 1.0, 0.88, fade) if mk in ["skel", "archer", "golem"] else Color(1, 1, 1, fade))
-			_rect(Rect2(tc + Vector2(-9, msz * 0.42), Vector2(18.0 * clampf(float(t["t"]) / float(t.get("life", World.SKEL_LIFE)), 0.0, 1.0), 2)), Color(0.35, 1.0, 0.55))
+			if t.has("mhp"): # Summoner minions: life, not time
+				_rect(Rect2(tc + Vector2(-13, msz * 0.42 - 1), Vector2(26, 4)), Color(0, 0, 0, 0.7))
+				_rect(Rect2(tc + Vector2(-12, msz * 0.42), Vector2(24.0 * clampf(float(t["hp"]) / maxf(1.0, float(t["mhp"])), 0.0, 1.0), 2)), Color(0.35, 1.0, 0.55) if float(t["hp"]) > float(t["mhp"]) * 0.35 else Color(1.0, 0.35, 0.3))
+			else: _rect(Rect2(tc + Vector2(-9, msz * 0.42), Vector2(18.0 * clampf(float(t["t"]) / float(t.get("life", World.SKEL_LIFE)), 0.0, 1.0), 2)), Color(0.35, 1.0, 0.55))
 			continue
 		match str(t.get("kind", "")):
 			"holy":
@@ -1113,6 +1152,7 @@ func _draw_frame() -> void:
 		_glow(tc - Vector2(0, 6), 22.0 + sin(world.time_s * 6.0) * 3.0, Color(0.4, 1.0, 0.75, 0.4 * fade))
 		_sprite("totem", tc - Vector2(0, 4), 38.0, false, Color(1, 1, 1, fade))
 
+	_pt("crush_totems")
 	# Players
 	for pid in world.players.keys():
 		var p: Dictionary = world.players[pid]
@@ -1172,6 +1212,7 @@ func _draw_frame() -> void:
 		_glow(gp, 60.0, Color(0.6, 0.0, 0.1, 0.55))
 		_sprite("reaper", gp, 64.0, world.players.has(net.my_pid) and float(world.players[net.my_pid]["x"]) > float(world.reaper["x"]))
 
+	_pt("players_reaper")
 	# Floating damage numbers & particles
 	for pt in particles:
 		var pc := off + Vector2(pt["x"] * TILE, pt["y"] * TILE)
@@ -1184,15 +1225,20 @@ func _draw_frame() -> void:
 		draw_string_outline(font, c, str(fl["txt"]), HORIZONTAL_ALIGNMENT_LEFT, -1, fsz, 4, Color(0, 0, 0, 0.8))
 		draw_string(font, c, str(fl["txt"]), HORIZONTAL_ALIGNMENT_LEFT, -1, fsz, col)
 
+	_pt("floats")
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	vs = screen_size
 	if gfx_high(): draw_texture_rect(_vignette, Rect2(Vector2(-vs.x * 0.1, -vs.y * 0.1), vs * 1.2), false)
+	_pt("vignette")
 	_draw_minimap(vs)
+	_pt("minimap")
 	_draw_boss_bar(vs, font)
 	_draw_floor_banner(vs, font)
 	_draw_enemy_radar(vs, font)
 
+	_pt("bars_radar")
 	_draw_hud(vs)
+	_pt("hud")
 	if debug_on and status_msg.begins_with("DEBUG"):
 		var dw := ThemeDB.fallback_font.get_string_size(status_msg, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 24.0
 		_box(Rect2(vs.x * 0.5 - dw * 0.5, vs.y - 168, dw, 24), Color(0.12, 0.02, 0.03, 0.85), UI_RED, 6)
@@ -1263,8 +1309,9 @@ func _draw_map_marks(o: Vector2, view: Rect2, s: float, m: float) -> void:
 		if world.is_tile_explored(int(ru["x"]), int(ru["y"])): marks.append([Vector2(ru["x"], ru["y"]), 2.2, Color(0.35, 1.0, 0.85) if int(ru["st"]) == 2 else Color(0.5, 0.7, 1.0)])
 	if not world.trial.is_empty() and world.is_tile_explored(int(world.trial["x"]), int(world.trial["y"])):
 		marks.append([Vector2(world.trial["x"], world.trial["y"]), 2.0, Color(0.78, 0.5, 1.0)])
+	var radar := _radar_on() # once, not once per monster (it counts the floor)
 	for e in world.enemies:
-		if world.is_tile_visible(int(e["x"]), int(e["y"])) or _radar_on(): marks.append([Vector2(e["x"], e["y"]), 1.6, Color(0.95, 0.25, 0.3)])
+		if radar or world.is_tile_visible(int(e["x"]), int(e["y"])): marks.append([Vector2(e["x"], e["y"]), 1.6, Color(0.95, 0.25, 0.3)])
 	for it in world.items:
 		if it["k"] in ["G", "M"] and str(it.get("o", "")) == net.my_pid and world.is_tile_explored(int(it["x"]), int(it["y"])): marks.append([Vector2(it["x"], it["y"]), 1.5, Color(0.8, 0.55, 1.0)])
 	if world.event.get("k", "") == "merchant" and world.is_tile_explored(int(world.event["x"]), int(world.event["y"])): marks.append([Vector2(world.event["x"], world.event["y"]), 2.4, Color(0.6, 0.95, 1.0)])
@@ -1524,6 +1571,11 @@ func _cell(col: int, row: int) -> Rect2:
 	return Rect2(col * 34 + 1, row * 34 + 1, 32, 32)
 
 func _draw_ground() -> void:
+	var gt0 := Time.get_ticks_usec()
+	_draw_ground_real()
+	if _prof_on: _prof["ground_redraw"] = int(_prof.get("ground_redraw", 0)) + Time.get_ticks_usec() - gt0; _prof["ground_n"] = int(_prof.get("ground_n", 0)) + 1
+
+func _draw_ground_real() -> void:
 	_ground_anim.clear()
 	if world.grid.is_empty(): return
 	var c := _ground; var font := ThemeDB.fallback_font
@@ -1544,6 +1596,8 @@ func _draw_ground() -> void:
 	if dark:
 		for q in world._lit:
 			if q.x > tx0 - 7 and q.x < tx1 + 7 and q.y > ty0 - 7 and q.y < ty1 + 7: fires.append(Vector2(q.x + 0.5, q.y + 0.5))
+	var shades: Array = [] # [rect, src, col, transpose] on the _dot texture, drawn after all tiles: one batch, not one per tile
+	var torches: Array = []
 	var over: Array = [] # text and shapes, drawn after the tiles so those share one batch
 	for y in range(ty0, ty1):
 		var row := world.grid[y]
@@ -1570,11 +1624,11 @@ func _draw_ground() -> void:
 				c.draw_texture_rect_region(TILES, rc, _cell(6 + (hs % 3 if hs % 19 < 17 else 3), row_n), Color(lc.r * 0.8, lc.g * 0.8, lc.b * 0.8))
 				var front := y + 1 < world.grid.size() and not world.grid[y + 1][x] in ["#", "%"]
 				if front: # the face of the wall: darker, with a lit edge on top, so walls stand up from the floor
-					c.draw_texture_rect_region(_dot, Rect2(pos + Vector2(0, TILE - 12.0), Vector2(TILE, 12)), Rect2(8, 8, 40, 40), Color(0, 0, 0, 0.5))
-					c.draw_texture_rect_region(_dot, Rect2(pos + Vector2(0, TILE - 13.0), Vector2(TILE, 1.5)), Rect2(8, 8, 40, 40), Color(lc.r, lc.g, lc.b, 0.22))
+					shades.append([Rect2(pos + Vector2(0, TILE - 12.0), Vector2(TILE, 12)), Rect2(8, 8, 40, 40), Color(0, 0, 0, 0.5), false])
+					shades.append([Rect2(pos + Vector2(0, TILE - 13.0), Vector2(TILE, 1.5)), Rect2(8, 8, 40, 40), Color(lc.r, lc.g, lc.b, 0.22), false])
 					# Torches hang on the walls of the lit floors
 					if not dark and not world.is_safe and hs % 9 == 0 and ch == "#" and world.is_tile_explored(x, y + 1):
-						c.draw_texture_rect_region(TILES, rc, _cell(9, special), Color.WHITE if vis else Color(0.6, 0.6, 0.6))
+						torches.append([rc, Color.WHITE if vis else Color(0.6, 0.6, 0.6)])
 						_ground_anim.append([mid + Vector2(0, 6), 62.0, 9.0, Color(1.0, 0.6, 0.2, 0.26 if vis else 0.1), true])
 				if ch == "%" and vis: over.append(["crack", pos])
 				continue
@@ -1591,11 +1645,11 @@ func _draw_ground() -> void:
 			# The walls around throw a soft shade on the floor
 			var ao := Color(0, 0, 0, 0.55)
 			if y > 0 and world.grid[y - 1][x] in ["#", "%"]:
-				c.draw_texture_rect_region(_dot, Rect2(pos, Vector2(TILE, 16)), Rect2(192, 0, 64, 64), ao)
+				shades.append([Rect2(pos, Vector2(TILE, 16)), Rect2(192, 0, 64, 64), ao, false])
 			if x > 0 and row[x - 1] in ["#", "%"]:
-				c.draw_texture_rect_region(_dot, Rect2(pos, Vector2(12, TILE)), Rect2(192, 0, 64, 64), Color(0, 0, 0, 0.4), true)
+				shades.append([Rect2(pos, Vector2(12, TILE)), Rect2(192, 0, 64, 64), Color(0, 0, 0, 0.4), true])
 			if x + 1 < row.length() and row[x + 1] in ["#", "%"]:
-				c.draw_texture_rect_region(_dot, Rect2(pos + Vector2(TILE, 0), Vector2(-12, TILE)), Rect2(192, 0, 64, 64), Color(0, 0, 0, 0.4), true)
+				shades.append([Rect2(pos + Vector2(TILE, 0), Vector2(-12, TILE)), Rect2(192, 0, 64, 64), Color(0, 0, 0, 0.4), true])
 			# Bones, mould and moss lie around, the kind follows the biome
 			if ch == "." and hi and hs % 100 < 7 and not world.is_safe:
 				over.append(["decal", pos, hs, lc])
@@ -1611,11 +1665,13 @@ func _draw_ground() -> void:
 			elif ch == "*": # a fallen star of the Void: cold light that breathes
 				_ground_anim.append([mid, 150.0, 2.2 + float(hs % 5) * 0.3, Color(0.55, 0.85, 1.0, 0.30), true])
 				_ground_anim.append([mid, 46.0, 6.0, Color(0.95, 0.98, 1.0, 0.55), true])
-			elif vd_stars and vis and ch == "." and hs % 4 == 0 and _near_star(at, fires):
+			elif vd_stars and vis and ch == "." and hs % 4 == 0 and _fire_at(at) > 0.4:
 				# stardust twinkles on the floor around the stars
 				_ground_anim.append([pos + Vector2(float(hs % 28) + 2.0, float((hs >> 5) % 28) + 2.0), 1.2 + float(hs % 3) * 0.5, 4.0 + float(hs % 7), Color(0.8, 0.95, 1.0, 0.85)])
 			elif ch == "&": _ground_anim.append([mid, 30.0, 4.5, Color(0.25, 0.9, 0.95, 0.35), true])
 			elif ch == "~": _ground_anim.append([mid, 30.0, 3.8, Color(0.3, 0.55, 1.0, 0.4), true])
+	for sd in shades: c.draw_texture_rect_region(_dot, sd[0], sd[1], sd[2], sd[3])
+	for tc in torches: c.draw_texture_rect_region(TILES, tc[0], _cell(9, special), tc[1])
 	for o in over:
 		var pos: Vector2 = o[1]; var mid := pos + Vector2(TILE, TILE) * 0.5
 		match o[0]:
@@ -1648,16 +1704,32 @@ func _draw_ground() -> void:
 			if an.size() > 4: c.draw_texture_rect_region(_dot, Rect2(an[0] - Vector2(an[1], an[1]), Vector2(an[1], an[1]) * 2.0), Rect2(128, 0, 64, 64), an[3])
 
 
-func _near_star(at: Vector2, fires: Array) -> bool:
-	for q in fires:
-		if at.distance_squared_to(q) < 30.0 and world.grid[int(q.y)][int(q.x)] == "*": return true
-	return false
-
 # How much light reaches a spot of a dark floor, 0 to 1: the hero's torch and the lit braziers
-func _dark_near(at: Vector2, me: Vector2, rad: float, fires: Array) -> float:
+func _dark_near(at: Vector2, me: Vector2, rad: float, _fires: Array = []) -> float:
 	var near := pow(clampf(1.0 - at.distance_to(me) / (rad + 0.6), 0.0, 1.0), 1.3)
-	for q in fires: near = maxf(near, clampf(1.1 - at.distance_to(q) / (World.BRAZIER_RAD + 1.5), 0.0, 1.0))
-	return near
+	return maxf(near, _fire_at(at))
+
+## Light of the lit braziers and the stars, one value per tile. Rebuilt only when a light or the map
+## changes: before, every tile on screen and every enemy measured the distance to every light
+## each frame, and a starlit arena of the Void has dozens of them.
+var _fl_key := []
+var _fl := PackedFloat32Array()
+func _fire_at(at: Vector2) -> float:
+	var key := [world.map_rev, world.floor_num, world._lit.size(), world.w]
+	if key != _fl_key:
+		_fl_key = key
+		_fl = PackedFloat32Array(); _fl.resize(world.w * world.grid.size())
+		var rr := World.BRAZIER_RAD + 1.5; var reach := int(ceil(rr * 1.1))
+		for q in world._lit:
+			var f := Vector2(q.x + 0.5, q.y + 0.5)
+			for y in range(maxi(0, q.y - reach), mini(world.grid.size(), q.y + reach + 1)):
+				for x in range(maxi(0, q.x - reach), mini(world.w, q.x + reach + 1)):
+					var v := clampf(1.1 - Vector2(x + 0.5, y + 0.5).distance_to(f) / rr, 0.0, 1.0)
+					var i := y * world.w + x
+					if v > _fl[i]: _fl[i] = v
+	var ix := int(at.x); var iy := int(at.y)
+	if ix < 0 or iy < 0 or ix >= world.w or iy >= world.grid.size(): return 0.0
+	return _fl[iy * world.w + ix]
 
 func _dark_fires() -> Array:
 	var out: Array = []
@@ -1971,20 +2043,20 @@ func _draw_objective(vs: Vector2, me: Dictionary) -> void:
 	_t(Vector2(x0 + 8, 44), obj, 13, col, wd - 16, 1)
 
 func _draw_shop(vs: Vector2, me: Dictionary) -> void:
-	var goods := [["Weapon", "+2 attack"], ["Vitality", "+6 life"], ["Armor", "+1 defense"], ["Boots", "sight" if world.spd_full(me) else "speed, sight"], ["Potion", "+1 potion"]]
-	var cnt := 6 if world.floor_num >= 100 and world.mode == "ENDLESS" else 5
-	if cnt == 6: goods.append(["ASCEND", "start over"])
-	var cw := 116.0
+	var goods := [["Weapon", "+2 attack"], ["Vitality", "+6 life"], ["Armor", "+1 defense"], ["Boots", "sight" if world.spd_full(me) else "speed, sight"], ["Potion", "+1 potion"], ["Bag", "%d slots" % World.bag_cap(me) if World.bag_cap(me) >= World.BAG_MAX else "%d to %d slots" % [World.bag_cap(me), World.bag_cap(me) + World.BAG_STEP]]]
+	var cnt := 7 if world.floor_num >= 100 and world.mode == "ENDLESS" else 6
+	if cnt == 7: goods.append(["ASCEND", "start over"])
+	var cw := minf(116.0, (vs.x - 100.0) / cnt) # clear of the I T M ESC buttons on the right
 	var x := vs.x * 0.5 - cnt * cw * 0.5 + 3.0; var y := vs.y - 214.0
 	for i in cnt:
 		var r := Rect2(x + i * cw, y, cw - 6.0, 82)
-		var cost := world.shop_cost(net.my_pid, i + 1) if i < 5 else 0
+		var cost := world.shop_cost(net.my_pid, i + 1) if i < 6 else 0
 		var can := int(me["gold"]) >= cost
 		_btn(r, net.send_buy.bind(i + 1), false, UI_GOLD)
 		_key(r.position + Vector2(8, 8), str(i + 1), 20)
 		_t(r.position + Vector2(34, 22), goods[i][0], 13, UI_TEXT)
 		_t(r.position + Vector2(10, 48), goods[i][1], 12, UI_GREEN)
-		_t(r.position + Vector2(10, 70), "MAX" if cost >= 999999 else ("%s G" % _short(cost) if i < 5 else "forever +15%"), 13, UI_DIM if cost >= 999999 else (UI_GOLD if can else UI_RED))
+		_t(r.position + Vector2(10, 70), "MAX" if cost >= 999999 else ("%s G" % _short(cost) if i < 6 else "forever +15%"), 13, UI_DIM if cost >= 999999 else (UI_GOLD if can else UI_RED))
 
 # ---------- Screens ----------
 func _menu_back(vs: Vector2) -> void:
@@ -2931,10 +3003,17 @@ func _debug_key(k: int) -> void:
 			for e in world.enemies: e["hunt"] = ""; e["hunt_t"] = 0.0; e["state"] = "PATROL"
 		KEY_F8:
 			world.dbg_next_floor()
+		KEY_F9:
+			world.dbg_to_boss(pid)
+		KEY_F10:
+			world.dbg_void(81 if world.floor_num < 81 or not world.is_void(world.floor_num) else int(world.floor_num / 10) * 10 + 11)
+		KEY_F11:
+			if world.dbg_power.has(pid): world.dbg_power.erase(pid)
+			else: world.dbg_power[pid] = true
 	_debug_note()
 
 func _debug_note() -> void:
-	status_msg = "DEBUG   F6 life %s   F7 no aggro %s   F8 next floor (now %d)" % ["ON" if world.dbg_god.has(net.my_pid) else "off", "ON" if world.dbg_hide.has(net.my_pid) else "off", world.floor_num]
+	status_msg = "DEBUG   F6 life %s   F7 no aggro %s   F8 next floor (now %d)   F9 to boss   F10 Void 81   F11 dmg x1000 %s" % ["ON" if world.dbg_god.has(net.my_pid) else "off", "ON" if world.dbg_hide.has(net.my_pid) else "off", world.floor_num, "ON" if world.dbg_power.has(net.my_pid) else "off"]
 
 func _debug_watch() -> void:
 	if not net.is_offline() or not world.players.has(net.my_pid): return
