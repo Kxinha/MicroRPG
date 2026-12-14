@@ -2,6 +2,9 @@
 
 Full releases include platform downloads. Subsequent code updates can ship through the in-game menu.
 
+## 5.4.1 (2026-12-13)
+- New download for 32 bit Windows 10 (old PCs), with in-game updates like every other copy
+
 ## 5.4.0 (2026-12-13)
 - The first 50 floors are small and packed with monsters, so a new hero reaches the stairs fast. From floor 51 to 99 they grow a little every floor until the big maps of floor 100
 - Floors 1 to 20 are calm: many monsters, but soft ones (less attack and life), no elites before floor 8

@@ -10,6 +10,7 @@
 #         microrpg_V-1_amd64.deb               Debian, Ubuntu, Mint, Pop!_OS
 #         microrpg-V-1.x86_64.rpm              Fedora, openSUSE, Nobara
 #         MicroRPG-V-windows-x86_64.zip        Windows 10 and 11
+#         MicroRPG-V-windows-x86_32.zip        Windows 10 32 bit (old PCs)
 #         MicroRPG-V-linux-x86_64.zip          portable Linux copy
 #         SHA256SUMS
 #       and writes the code pack + update/manifest.json for the same version.
@@ -104,12 +105,13 @@ cmd_build() {
 
     [ "$tests" = 1 ] && run_tests
 
-    msg "exporting Linux and Windows"
-    rm -rf build/linux build/windows "$DIST" "$WORK"
-    mkdir -p build/linux build/windows "$DIST" "$WORK"
+    msg "exporting Linux and Windows (64 and 32 bit)"
+    rm -rf build/linux build/windows build/windows32 "$DIST" "$WORK"
+    mkdir -p build/linux build/windows build/windows32 "$DIST" "$WORK"
     "$GODOT" --headless --path . --export-release Linux build/linux/MicroRPG.x86_64 >/dev/null 2>&1 || true
     "$GODOT" --headless --path . --export-release Windows build/windows/MicroRPG.exe >/dev/null 2>&1 || true
-    [ -s build/linux/MicroRPG.x86_64 ] && [ -s build/windows/MicroRPG.exe ] || die "export failed (are the $ENGINE_WANTED export templates installed?)"
+    "$GODOT" --headless --path . --export-release "Windows 32" build/windows32/MicroRPG.exe >/dev/null 2>&1 || true
+    [ -s build/linux/MicroRPG.x86_64 ] && [ -s build/windows/MicroRPG.exe ] && [ -s build/windows32/MicroRPG.exe ] || die "export failed (are the $ENGINE_WANTED export templates installed?)"
     local got
     got="$(XDG_DATA_HOME="$WORK/data" build/linux/MicroRPG.x86_64 --headless -- --version 2>/dev/null | tail -n1)"
     [ "$got" = "MicroRPG $version (build $build)" ] || die "exported executable says: $got"
@@ -124,6 +126,8 @@ cmd_build() {
     cp packaging/README-linux.txt "$WORK/linzip/README.txt"
     cp LICENSE "$WORK/linzip/LICENSE"
     (cd "$WORK/winzip" && make_zip "$DIST/MicroRPG-$version-windows-x86_64.zip" MicroRPG.exe README.txt LICENSE.txt)
+    cp build/windows32/MicroRPG.exe "$WORK/winzip/"
+    (cd "$WORK/winzip" && make_zip "$DIST/MicroRPG-$version-windows-x86_32.zip" MicroRPG.exe README.txt LICENSE.txt)
     (cd "$WORK/linzip" && make_zip "$DIST/MicroRPG-$version-linux-x86_64.zip" MicroRPG.x86_64 README.txt LICENSE)
 
     msg "deb"
@@ -195,6 +199,7 @@ cmd_publish() {
         echo "| --- | --- |"
         echo "| Any Linux, one line | \`curl -fsSL https://raw.githubusercontent.com/Kxinha/MicroRPG/main/install.sh \\| bash\` |"
         echo "| Windows 10 / 11 | \`MicroRPG-$version-windows-x86_64.zip\` (unzip, run MicroRPG.exe) |"
+        echo "| Windows 10 32 bit (old PCs) | \`MicroRPG-$version-windows-x86_32.zip\` (unzip, run MicroRPG.exe) |"
         echo "| Arch, Manjaro, CachyOS | \`microrpg-$version-1-x86_64.pkg.tar.zst\` |"
         echo "| Debian, Ubuntu, Mint | \`microrpg_${version}-1_amd64.deb\` |"
         echo "| Fedora, openSUSE | \`microrpg-$version-1.x86_64.rpm\` |"
