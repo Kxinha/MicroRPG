@@ -6,11 +6,12 @@ MicroRPG is a procedural dungeon action RPG written in GDScript for Godot 4.7.2.
 
 ## Install
 
-Choose a file from [GitHub Releases](https://github.com/Kxinha/MicroRPG/releases/latest) or [GitLab Releases](https://gitlab.com/kxinha/MicroRPG/-/releases/permalink/latest). The downloads target x86-64.
+Choose a file from [GitHub Releases](https://github.com/Kxinha/MicroRPG/releases/latest) or [GitLab Releases](https://gitlab.com/kxinha/MicroRPG/-/releases/permalink/latest). The downloads target x86-64, plus one Windows ZIP for 32 bit Windows 10 on old PCs.
 
 | System | Download | Start the game |
 | --- | --- | --- |
-| Windows 10 or 11 | Windows ZIP | Extract the folder somewhere writable and open MicroRPG.exe. |
+| Windows 10 or 11 | Windows ZIP (x86_64) | Extract the folder somewhere writable and open MicroRPG.exe. |
+| Windows 10 32 bit | Windows ZIP (x86_32) | Same as above. Updates arrive in the 32 bit build too. |
 | Debian, Ubuntu and derivatives | .deb | Install with apt, then launch MicroRPG from the applications menu. |
 | Fedora, openSUSE and derivatives | .rpm | Install with dnf or zypper, then open MicroRPG. |
 | Arch Linux and derivatives | .pkg.tar.zst | Install the local file with pacman -U, then open MicroRPG. |

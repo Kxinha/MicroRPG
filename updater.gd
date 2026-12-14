@@ -108,7 +108,8 @@ func download_size() -> int:
 ## How this copy of MicroRPG was installed, which decides how a build update installs.
 static func install_kind() -> String:
 	if OS.get_name() == "Windows":
-		return "windows"
+		# 32 bit Windows (old PCs) gets its own executable from the release.
+		return "windows32" if OS.has_feature("x86_32") else "windows"
 	if OS.get_environment("APPIMAGE") != "":
 		return "appimage"
 	# Linux packages put a one word marker next to the executable (packaging/).
@@ -127,6 +128,7 @@ static func asset_name(k: String, v: String) -> String:
 		"deb": return "microrpg_%s-1_amd64.deb" % v
 		"rpm": return "microrpg-%s-1.x86_64.rpm" % v
 		"windows": return "MicroRPG-%s-windows-x86_64.zip" % v
+		"windows32": return "MicroRPG-%s-windows-x86_32.zip" % v
 	return "MicroRPG-%s-linux-x86_64.zip" % v
 
 ## A manifest is only trusted when every field has the expected shape.
@@ -336,9 +338,9 @@ func _build_ready(path: String, k: String) -> void:
 	match k:
 		"appimage":
 			_swap_executable(file, OS.get_environment("APPIMAGE"))
-		"windows", "portable":
+		"windows", "windows32", "portable":
 			var exe := _exe_path
-			var inner := "MicroRPG.exe" if k == "windows" else "MicroRPG.x86_64"
+			var inner := "MicroRPG.x86_64" if k == "portable" else "MicroRPG.exe"
 			var data := _unzip_one(file, inner)
 			if data.is_empty():
 				_fail("%s is not inside %s." % [inner, path.get_file()])

@@ -53,7 +53,7 @@ func test_manifest_validation() -> void:
 
 func test_asset_names_match_release_script() -> void:
 	var script := FileAccess.get_file_as_string("res://tools/release.sh")
-	for k in ["appimage", "arch", "deb", "rpm", "windows", "portable"]:
+	for k in ["appimage", "arch", "deb", "rpm", "windows", "windows32", "portable"]:
 		var n := Updater.asset_name(k, "9.9.9")
 		var pattern := n.replace("9.9.9", "$version").replace("${version}", "$version")
 		var found := script.find(pattern) >= 0 or script.find(n.replace("9.9.9", "${version}")) >= 0
@@ -91,7 +91,9 @@ func test_committed_manifest() -> void:
 	var pack := "res://update/" + str(m["pack"]["file"])
 	_assert(FileAccess.file_exists(pack), "the pack it names exists")
 	_assert(BootScript.sha256_file(pack) == str(m["pack"]["sha256"]), "the pack sha256 matches")
-	for k in ["appimage", "arch", "deb", "rpm", "windows", "portable"]:
+	for k in ["appimage", "arch", "deb", "rpm", "windows", "windows32", "portable"]:
+		# The 32 bit Windows zip exists from build 2 (5.4.1) on.
+		if k == "windows32" and int(m["release"].get("build", 1)) < 2: continue
 		var n := Updater.asset_name(k, str(m["release"]["version"]))
 		_assert(m["release"]["assets"].has(n), "release lists " + n)
 
@@ -114,5 +116,5 @@ func test_same_script_mode() -> void:
 	for sec in cfg.get_sections():
 		if cfg.has_section_key(sec, "script_export_mode"):
 			modes[cfg.get_value(sec, "name", sec)] = cfg.get_value(sec, "script_export_mode")
-	_assert(modes.size() == 3, "3 presets declare script_export_mode (%s)" % [modes])
+	_assert(modes.size() == 4, "4 presets declare script_export_mode (%s)" % [modes])
 	_assert(modes.values().all(func(v): return v == modes.values()[0]), "all presets use the same script_export_mode")

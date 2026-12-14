@@ -14,9 +14,9 @@ extends Node
 
 ## Build number of the executable. tools/release.sh bumps it for releases that
 ## need a new executable; code updates never touch it.
-const BUILD := 1
+const BUILD := 2
 ## Version of the game code built into the executable (tools/release.sh sets it).
-const BASE_VERSION := "5.1.0"
+const BASE_VERSION := "5.4.1"
 
 const UPDATES_DIR := "user://updates/"
 const STATE_FILE := "user://updates/state.json"
