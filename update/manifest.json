@@ -1,17 +1,15 @@
 {
-  "version": "5.17.0",
+  "version": "5.18.0",
   "min_build": 2,
   "date": "2026-12-15",
   "notes": [
-    "Deadly mutators. From floor 10 a floor may roll one of 16 cruel twists, same chance as before, never on boss floors, sanctuaries or the Daily",
-    "Bloodmoon, Vengeful, Splitter, Thorns, Silence, Drought, Bleeding and Glass Cannon change how you fight, and each pays more XP, gold or drops",
-    "Hunted sends an unseen hunter that drops a Legendary piece. Collapse crumbles the floor toward the stairs. Doom Clock brings the Reaper after 40 seconds",
-    "Leech Floor drains whoever stands still. Mirror gives every monster a shadow twin. No Retreat opens the stairs only when all are dead. Elite Pack fills every room with elites. Pandemonium rolls two at once"
+    "Deeper floors bite. Past floor 50 every monster and boss gains 4% life and 2.5% attack per floor, so floor 75 has twice the life and floor 100 three times the life and 2.25 times the attack",
+    "Past floor 100 they keep growing, slower and without end. Floors 1 to 50 are unchanged"
   ],
   "pack": {
-    "file": "MicroRPG-5.17.0.zip",
-    "sha256": "08ed4906863f7ca16f5a7b26c755b9d5a9fbaa85127913fde853a5804ccf4851",
-    "size": 3106466
+    "file": "MicroRPG-5.18.0.zip",
+    "sha256": "bbbcaf40010130ef337ce04b06ea89da38ecea1bce08784bb76baf76172c4587",
+    "size": 3106740
   },
   "release": {
     "version": "5.4.1",

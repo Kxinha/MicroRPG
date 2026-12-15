@@ -1631,6 +1631,22 @@ func hp_scale() -> float:
 	if fl <= 60.0: return pow(1.035, fl - 1.0)
 	return pow(1.035, 59.0) * pow(fl / 60.0, 0.75)
 
+## Past floor 50 the monsters get a real push on top of the old curves (5.18.0, the user found 50+ too easy):
+## life +4% and attack +2.5% per floor until floor 100 (x3 life, x2.25 attack there), then slower and endless
+const DEPTH_FROM := 50
+const DEPTH_HP := 0.04
+const DEPTH_ATK := 0.025
+const DEPTH_HP_DEEP := 0.004 ## per floor past 100
+const DEPTH_ATK_DEEP := 0.002
+
+func depth_hp() -> float:
+	if floor_num <= DEPTH_FROM: return 1.0
+	return 1.0 + DEPTH_HP * float(mini(floor_num, 100) - DEPTH_FROM) + DEPTH_HP_DEEP * float(maxi(0, floor_num - 100))
+
+func depth_atk() -> float:
+	if floor_num <= DEPTH_FROM: return 1.0
+	return 1.0 + DEPTH_ATK * float(mini(floor_num, 100) - DEPTH_FROM) + DEPTH_ATK_DEEP * float(maxi(0, floor_num - 100))
+
 # Enemy attack: quadratic until floor 100, then a softer endless curve
 func deep_atk(base: float, per_floor: float, growth: float) -> float:
 	var fl := float(mini(floor_num, 100))
@@ -1730,6 +1746,7 @@ func _spawn_enemy(ep: Vector2i, boss: bool, force := "") -> void:
 	var affix: String = str(AFFIXES[rng.randi() % AFFIXES.size()]) if is_elite else ""
 	var hp := int(round((float(d["hp"]) + fl * 2.5) * scale * grow * (1.8 if is_elite else 1.0) * party_hp()))
 	var atk := int(round(deep_atk(float(d["atk"]), 1.1, 0.025) * (1.35 if is_elite else 1.0) * party_atk()))
+	hp = int(round(hp * depth_hp())); atk = int(round(atk * depth_atk()))
 	if fl < EASY_FLOORS and mode != "DAILY": # many monsters on the first floors, but soft ones
 		var soft := early01(fl)
 		atk = maxi(1, int(round(atk * (0.6 + 0.4 * soft))))
@@ -1746,7 +1763,7 @@ func _spawn_enemy(ep: Vector2i, boss: bool, force := "") -> void:
 		var rd: Array = Deep.RANKS[rk - 1]
 		hp = int(hp * float(rd[2])); atk = int(round(atk * float(rd[3]))); ename = str(rd[1]) + " " + ename
 	# Bosses are measured against a plain enemy of their floor, and nothing else has more than half their life
-	var boss_hp := (9.0 + fl * 2.5) * scale * grow * party_hp() * (1.5 if mutator == "Ironhide" else 1.0) * biome_hp() * boss_life()
+	var boss_hp := (9.0 + fl * 2.5) * scale * grow * party_hp() * (1.5 if mutator == "Ironhide" else 1.0) * biome_hp() * boss_life() * depth_hp()
 	if not boss: hp = mini(hp, int(boss_hp * 0.5))
 	var bk := -1
 	if boss:
@@ -1788,7 +1805,7 @@ func _spawn_enemy(ep: Vector2i, boss: bool, force := "") -> void:
 	elif Pacts.active(self) == "flesh": enemies[-1]["max_hp"] = int(int(enemies[-1]["max_hp"]) * 1.8); enemies[-1]["hp"] = enemies[-1]["max_hp"]
 
 func _spawn_treasure_goblin(ep: Vector2i) -> void:
-	var hp := int(round((8.0 + floor_num * 3.0) * hp_scale()))
+	var hp := int(round((8.0 + floor_num * 3.0) * hp_scale() * depth_hp()))
 	enemies.append({
 		"id": _next_eid, "k": "Q", "name": "Treasure Goblin", "ai": "flee", "affix": "",
 		"x": ep.x + 0.5, "y": ep.y + 0.5, "hx": ep.x + 0.5, "hy": ep.y + 0.5,
@@ -1803,8 +1820,8 @@ func _spawn_treasure_goblin(ep: Vector2i) -> void:
 func _spawn_minion(k: String, x: float, y: float) -> void:
 	var d: Dictionary = enemy_def(k)
 	var fl := floor_num
-	var hp := int(round((float(d["hp"]) + fl * 1.5) * hp_scale() * party_hp() * minf(1.2, float(d.get("hm", 1.0)))))
-	var atk := int(round(deep_atk(float(d["atk"]), 0.8, 0.02) * party_atk() * biome_atk()))
+	var hp := int(round((float(d["hp"]) + fl * 1.5) * hp_scale() * party_hp() * minf(1.2, float(d.get("hm", 1.0))) * depth_hp()))
+	var atk := int(round(deep_atk(float(d["atk"]), 0.8, 0.02) * party_atk() * biome_atk() * depth_atk()))
 	if mode == "DAILY": hp = int(hp * DAILY_HP); atk = int(round(atk * DAILY_ATK))
 	for t in 8:
 		var a := rng.randf() * TAU

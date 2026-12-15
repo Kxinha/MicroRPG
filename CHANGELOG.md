@@ -2,6 +2,10 @@
 
 Full releases include platform downloads. Subsequent code updates can ship through the in-game menu.
 
+## 5.18.0 (2026-12-15)
+- Deeper floors bite. Past floor 50 every monster and boss gains 4% life and 2.5% attack per floor, so floor 75 has twice the life and floor 100 three times the life and 2.25 times the attack
+- Past floor 100 they keep growing, slower and without end. Floors 1 to 50 are unchanged
+
 ## 5.17.0 (2026-12-15)
 - Deadly mutators. From floor 10 a floor may roll one of 16 cruel twists, same chance as before, never on boss floors, sanctuaries or the Daily
 - Bloodmoon, Vengeful, Splitter, Thorns, Silence, Drought, Bleeding and Glass Cannon change how you fight, and each pays more XP, gold or drops
