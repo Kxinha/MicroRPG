@@ -359,7 +359,7 @@ static func _effect(w, pid: String, i: int) -> void:
 
 ## A minion of the hero: kinds skel, archer, golem, wolf, demon (world.gd _tick_skeleton runs them)
 static func _minion(w, pid: String, at: Vector2, mk: String, life: float, dmg: int, most: int, pw := 1.0) -> void:
-	var mine: Array = w.totems.filter(func(t): return t["pid"] == pid and t.get("kind", "") == "skel" and str(t.get("mk", "skel")) == mk)
+	var mine: Array = w.totems.filter(func(t): return t["pid"] == pid and t.get("kind", "") == "skel" and str(t.get("mk", "skel")) == mk and not t.get("merc", false))
 	while mine.size() >= most: w.totems.erase(mine.pop_front())
 	if not w._can_stand(at.x, at.y): at = Vector2(w.players[pid]["x"], w.players[pid]["y"])
 	w.totems.append(w.minion_body(w.players[pid], mk, pw, {"kind": "skel", "mk": mk, "x": at.x, "y": at.y, "t": life, "life": life, "cd": 0.4, "hit_t": 0.0, "pid": pid, "dmg": dmg}))

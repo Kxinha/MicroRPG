@@ -1,0 +1,77 @@
+extends RefCounted
+# Mercenaries (5.12.0): every sanctuary from floor 10 has three hiring posts (item "H"). The door key
+# next to one hires that fighter for gold. A mercenary walks with its hero like a Summoner minion (a
+# totem of kind "skel" with "merc": true, life instead of time), follows it from floor to floor, and
+# in every sanctuary heals and grows to the hero's new strength. One per hero; a new hire replaces it.
+# Any class can hire one, so a lone hero is never quite alone in the deep.
+
+const FROM := 10
+const REACH := 1.4
+const COL := Color(1.0, 0.85, 0.55)
+## key: [name, minion kind, life x hero life, damage x hero attack, what it does]
+const KINDS := {
+	"guard": ["Sellsword Guard", "golem", 1.6, 0.6, "a wall of life that draws the blows"],
+	"archer": ["Hired Archer", "archer", 0.7, 0.85, "shoots from afar"],
+	"imp": ["Bound Imp", "demon", 1.0, 1.0, "fireballs and burning claws"],
+}
+const ORDER := ["guard", "archer", "imp"]
+
+static func place(w) -> void:
+	if not w.is_safe or w.floor_num < FROM: return
+	var cx := int(w.w / 2); var y := int(w.h) - 4
+	for i in ORDER.size():
+		var c := Vector2i(cx + (i - 1) * 4, y)
+		for d in 3: # the room is open floor, but never on the stairs
+			if w._tile(c.x, c.y - d) == "." and Vector2(c.x + 0.5, c.y - d + 0.5).distance_to(w.stairs) > 1.5:
+				w.items.append({"k": "H", "mk": ORDER[i], "x": c.x + 0.5, "y": c.y - d + 0.5})
+				break
+
+static func near(w, p: Dictionary) -> Dictionary:
+	for it in w.items:
+		if it["k"] == "H" and Vector2(it["x"] - p["x"], it["y"] - p["y"]).length() < REACH: return it
+	return {}
+
+static func cost(w) -> int:
+	return 250 + w.floor_num * 35
+
+## The mercenary of this hero, or {}
+static func of(w, pid: String) -> Dictionary:
+	for t in w.totems:
+		if t.get("merc", false) and str(t["pid"]) == pid: return t
+	return {}
+
+static func _stats(p: Dictionary, k: String) -> Array:
+	var d: Array = KINDS[k]
+	return [maxi(10, int(float(p["max_hp"]) * float(d[2]))), maxi(2, int(float(p["atk"]) * float(d[3])))]
+
+## Door key next to a post
+static func use(w, pid: String) -> bool:
+	var p: Dictionary = w.players[pid]
+	var post := near(w, p)
+	if post.is_empty(): return false
+	var k := str(post.get("mk", ""))
+	if not KINDS.has(k): return false
+	var c := cost(w)
+	if int(p["gold"]) < c:
+		w._spawn_float(p["x"], p["y"] - 0.6, "NEED %dG" % c, "err")
+		w.log_line = "%s needs %dG to hire" % [p["name"], c]
+		return true
+	p["gold"] = int(p["gold"]) - c
+	var old := of(w, pid)
+	if not old.is_empty(): w.totems.erase(old)
+	var s := _stats(p, k)
+	w.totems.append({"kind": "skel", "mk": str(KINDS[k][1]), "merc": true, "mn": k, "x": post["x"], "y": post["y"] - 1.0,
+		"t": 99.0, "life": 99.0, "cd": 0.3, "hit_t": 0.0, "pid": pid, "dmg": s[1], "hp": s[0], "mhp": s[0]})
+	w.stat_add(p, "mercs", 1)
+	w._spawn_float(post["x"], post["y"] - 0.9, "HIRED!", "ok")
+	w.log_line = "%s hired a %s for %dG" % [p["name"], KINDS[k][0], c]
+	return true
+
+## In every sanctuary the mercenaries heal and match their hero's strength again
+static func refresh(w) -> void:
+	for t in w.totems:
+		if not t.get("merc", false) or not w.players.has(t["pid"]): continue
+		var k := str(t.get("mn", "guard"))
+		if not KINDS.has(k): continue
+		var s := _stats(w.players[t["pid"]], k)
+		t["mhp"] = s[0]; t["hp"] = s[0]; t["dmg"] = s[1]

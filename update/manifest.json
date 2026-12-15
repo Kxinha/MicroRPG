@@ -1,15 +1,14 @@
 {
-  "version": "5.11.0",
+  "version": "5.12.0",
   "min_build": 2,
   "date": "2026-12-15",
   "notes": [
-    "The Gambler: a golden idol in every sanctuary from floor 10 trades gold for a random piece, never Common, and often one of the sets you know",
-    "11 new achievements for Heat, pacts, bounties, sets, aspects, the Gambler and two affix bosses"
+    "Mercenaries: hire a Sellsword Guard, a Hired Archer or a Bound Imp in any sanctuary from floor 10. It follows you down, heals and grows stronger in every sanctuary"
   ],
   "pack": {
-    "file": "MicroRPG-5.11.0.zip",
-    "sha256": "ef48ad6d48bc17399ab92b7fd86403819d81c8ed4f48fb24d926d39961f2168d",
-    "size": 2814289
+    "file": "MicroRPG-5.12.0.zip",
+    "sha256": "ebf56f31f2d38b79a885f82bc26d6f6fb438635d2a52cbf18064eee0cefd669f",
+    "size": 2816507
   },
   "release": {
     "version": "5.4.1",

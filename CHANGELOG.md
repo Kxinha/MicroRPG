@@ -2,6 +2,9 @@
 
 Full releases include platform downloads. Subsequent code updates can ship through the in-game menu.
 
+## 5.12.0 (2026-12-15)
+- Mercenaries: hire a Sellsword Guard, a Hired Archer or a Bound Imp in any sanctuary from floor 10. It follows you down, heals and grows stronger in every sanctuary
+
 ## 5.11.0 (2026-12-15)
 - The Gambler: a golden idol in every sanctuary from floor 10 trades gold for a random piece, never Common, and often one of the sets you know
 - 11 new achievements for Heat, pacts, bounties, sets, aspects, the Gambler and two affix bosses
