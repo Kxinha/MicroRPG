@@ -14,6 +14,7 @@ const GameAudio := preload("res://game_audio.gd")
 var audio := GameAudio.new() # music and sounds
 const Items := preload("res://items.gd")
 const Pylons := preload("res://pylons.gd")
+const Pacts := preload("res://pacts.gd")
 const Aspects := preload("res://aspects.gd")
 const Catalog := preload("res://catalog.gd")
 const Eternal := preload("res://eternal.gd")
@@ -912,6 +913,9 @@ func _draw_frame() -> void:
 			_sprite("shrine", c - Vector2(0, 6), 40.0, false, pc.lerp(Color.WHITE, 0.35))
 			_to(c + Vector2(-70, -30), str(Pylons.NAME.get(str(it.get("pk", "")), "Pylon")), 12, pc.lerp(Color.WHITE, 0.3), 140, 1)
 			continue
+		if it["k"] == "A":
+			_draw_pact_altar(it, c, font)
+			continue
 		if it["k"] == "C":
 			var glow := 12.0 + sin(world.time_s * 5.0) * 2.0
 			var mim: bool = it.get("mim", false)
@@ -1035,6 +1039,7 @@ func _draw_frame() -> void:
 		elif int(e.get("bk", -1)) == World.VOID_LORD: _glow(c, sz * (1.2 + sin(world.time_s * 2.5) * 0.12), Color(0.55, 0.2, 1.0, 0.65))
 		if rk > 0: _glow(c, sz * 1.05, Deep.RANK_COL[rk - 1])
 		if str(e.get("affix", "")) != "": _glow(c, sz * 0.95, Color(1.0, 0.8, 0.2, 0.55))
+		if int(e.get("shd", 0)) > 0: draw_arc(c, sz * 0.7, 0.0, TAU, 32, Color(0.6, 0.9, 1.0, 0.95), 3.5)
 		var eyes := false
 		if dark_now:
 			var lv := _dark_near(Vector2(e["x"], e["y"]), me_at, me_rad, dark_fires)
@@ -1312,6 +1317,7 @@ func _draw_map_marks(o: Vector2, view: Rect2, s: float, m: float) -> void:
 		if it["k"] == "C" and world.is_tile_explored(int(it["x"]), int(it["y"])): marks.append([Vector2(it["x"], it["y"]), 1.6, Color(1.0, 0.85, 0.2)])
 		if it["k"] == "Y" and world.is_tile_explored(int(it["x"]), int(it["y"])): marks.append([Vector2(it["x"], it["y"]), 2.0, Pylons.COL.get(str(it.get("pk", "")), Color.WHITE)])
 		elif it["k"] == "B" and world.is_tile_explored(int(it["x"]), int(it["y"])): marks.append([Vector2(it["x"], it["y"]), 2.2, UI_VIOLET])
+		elif it["k"] == "A" and world.is_tile_explored(int(it["x"]), int(it["y"])): marks.append([Vector2(it["x"], it["y"]), 2.2, Pacts.COL])
 	for po in world.portals:
 		if world.is_tile_explored(int(po[0]), int(po[1])): marks.append([Vector2(po[0], po[1]), 2.0, [Color(0.3, 0.8, 1.0), Color(1.0, 0.6, 0.2), Color(0.85, 0.4, 1.0)][int(po[2]) % 3]])
 	if world.reaper.get("on", false): marks.append([Vector2(world.reaper["x"], world.reaper["y"]), 3.0, Color.BLACK]); marks.append([Vector2(world.reaper["x"], world.reaper["y"]), 1.8, Color(1, 0, 0)])
@@ -2000,6 +2006,14 @@ func _draw_objective(vs: Vector2, me: Dictionary) -> void:
 		mw = ThemeDB.fallback_font.get_string_size(mt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 16.0
 		_box(Rect2(x0, 56, mw, 17), Color(0.04, 0.05, 0.08, 0.85), Color(1.0, 0.65, 0.3), 8)
 		_t(Vector2(x0, 69), mt, 10, Color(1.0, 0.65, 0.3), mw, 1)
+	var pk := Pacts.active(world)
+	if pk != "": # the pact the party took, next to the mutator
+		var ptx: String = str(Pacts.NAME[pk]).to_upper() + "  " + str(Pacts.COST[pk])
+		var pw := ThemeDB.fallback_font.get_string_size(ptx, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 16.0
+		var px0 := x0 + (mw + 6.0 if mw > 0.0 else 0.0)
+		_box(Rect2(px0, 56, pw, 17), Color(0.12, 0.02, 0.04, 0.88), Pacts.COL, 8)
+		_t(Vector2(px0, 69), ptx, 10, Color(1.0, 0.5, 0.55), pw, 1)
+		mw = px0 + pw - x0
 	# Hint that this floor hides a party shrine behind a cracked wall
 	for it in world.items:
 		if it["k"] == "B":
@@ -2523,7 +2537,7 @@ func _draw_help(vs: Vector2, _font: Font) -> void:
 		_key(p, keys[i][0], 56)
 		_t(p + Vector2(68, 14), keys[i][1], 13)
 	var y := r.position.y + 270
-	for l in [["Trial ends at floor 50, Hard at 100, Endless never. Cleared runs pay Soul Embers.", Color(1.0, 0.72, 0.3)], ["Kill enough enemies to open the stairs. The deeper the floor, the bigger the map.", UI_TEXT], ["Cracked walls hide vaults. Glowing pylons buff the whole party for 30 s.", UI_TEXT], ["A boss waits on floors that end in 5 or 9. Every 10 there is a sanctuary with a shop.", UI_GREEN], ["Below floor 25, wake the runes and slay their wardens to open the stairs.", UI_BLUE], ["Violet altars start a trial: the deeper, the more waves and prizes.", UI_VIOLET], ["A fallen ally rises if you stand next to them for 2.5 seconds.", UI_GREEN], ["Below floor 30 the Reaper comes for the slow. Below 40, portals link far rooms.", UI_VIOLET], ["In the deep, potions and life steal fade. Bring a tank and a healer.", UI_RED], ["Deep bosses: tanks block the CRUSH beam, healers cure DOOM, all share the gold circle.", UI_RED], ["Gear is rare. Forge it to +10. Legendary+ pieces may hold an Aspect (G in the forge).", UI_GOLD], ["Games save on every new floor. Credits: AUDIO_CREDITS.md, font Cinzel (OFL)", UI_DIM]]:
+	for l in [["Trial ends at floor 50, Hard at 100, Endless never. Cleared runs pay Soul Embers.", Color(1.0, 0.72, 0.3)], ["Kill enough enemies to open the stairs. The deeper the floor, the bigger the map.", UI_TEXT], ["Cracked walls hide vaults. Glowing pylons buff the whole party for 30 s.", UI_TEXT], ["A boss waits on floors that end in 5 or 9. Every 10 there is a sanctuary with a shop.", UI_GREEN], ["Below floor 25, wake the runes and slay their wardens to open the stairs.", UI_BLUE], ["Violet altars start trials. Red altars offer a pact: harder floor, bigger loot.", UI_VIOLET], ["A fallen ally rises if you stand next to them for 2.5 seconds.", UI_GREEN], ["Below floor 30 the Reaper comes for the slow. Below 40, portals link far rooms.", UI_VIOLET], ["In the deep, potions and life steal fade. Bring a tank and a healer.", UI_RED], ["Deep bosses: tanks block the CRUSH beam, healers cure DOOM, all share the gold circle.", UI_RED], ["Gear is rare. Forge it to +10. Legendary+ pieces may hold an Aspect (G in the forge).", UI_GOLD], ["Games save on every new floor. Credits: AUDIO_CREDITS.md, font Cinzel (OFL)", UI_DIM]]:
 		_t(Vector2(r.position.x + 28, y), l[0], 13, l[1]); y += 21
 	_t(Vector2(r.position.x, r.end.y - 16), "ESC, H or Enter to go back", 12, UI_DIM, 660, 1)
 
@@ -2875,6 +2889,24 @@ func _draw_loot(it: Dictionary, c: Vector2, font: Font) -> void:
 const ESS_COL := [Color(0.75, 0.75, 0.85), Color(0.75, 0.35, 1.0), Color(1.0, 0.55, 0.75), Color(1.0, 0.9, 0.45), Color(0.95, 0.95, 1.0), Color(0.45, 1.0, 0.9)]
 func essence_icon(p: Vector2, px: float, li: int, on: CanvasItem = null) -> void:
 	(on if on else self).draw_texture_rect_region(Catalog.ICONS, Rect2(p, Vector2(px, px)), Rect2(clampi(li, 0, 5) * 34 + 1, Items.ESSENCE_ROW * 34 + 1, 32, 32))
+
+## A dark altar; next to it, the cost and the gain of its pact and the key that takes it
+func _draw_pact_altar(it: Dictionary, c: Vector2, font: Font) -> void:
+	var k := str(it.get("pk", "blood"))
+	var pulse := 16.0 + sin(world.time_s * 2.5 + float(it["x"])) * 5.0
+	_glow(c, pulse * 1.9, Color(Pacts.COL, 0.6))
+	_sprite("shrine", c - Vector2(0, 6), 40.0, false, Color(0.75, 0.2, 0.3))
+	_to(c + Vector2(-80, 26), str(Pacts.NAME.get(k, "Altar")), 12, Color(1.0, 0.45, 0.5), 160, 1)
+	var me: Dictionary = world.players.get(net.my_pid, {})
+	if me.is_empty() or Pacts.near(world, me).is_empty(): return
+	var l1 := "COST  " + str(Pacts.COST.get(k, ""))
+	var l2 := "GAIN  " + str(Pacts.GAIN.get(k, ""))
+	var l3 := ("[%s] take the pact for the whole party" % ctl.name("door")) if Pacts.active(world) == "" else "One pact per floor"
+	for i in 3:
+		var t: String = [l1, l2, l3][i]
+		var col: Color = [UI_RED, UI_GOLD, UI_TEXT][i]
+		draw_string_outline(font, c + Vector2(-190, -104 + i * 15), t, HORIZONTAL_ALIGNMENT_CENTER, 380, 12, 4, Color.BLACK)
+		draw_string(font, c + Vector2(-190, -104 + i * 15), t, HORIZONTAL_ALIGNMENT_CENTER, 380, 12, col)
 
 func _draw_ghost_merchant(c: Vector2, font: Font) -> void:
 	var a := 0.55 + sin(world.time_s * 2.0) * 0.15

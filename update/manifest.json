@@ -1,17 +1,15 @@
 {
-  "version": "5.5.0",
+  "version": "5.6.0",
   "min_build": 2,
   "date": "2026-12-15",
   "notes": [
-    "Aspects: 24 legendary powers that may come on Legendary or better pieces, like lightning on hits, foes that burst when they die, damage that stacks with kills or a barrier after a quiet moment. The piece shows it in its name",
-    "Forge, third tab (G): extract the aspect of a piece into your book (the piece is lost) and imprint any aspect of the book on another Legendary or better piece",
-    "Pylons: about one floor in three hides a glowing pylon. Touching it gives the whole party Power, Fortune, Aegis, Conduit lightning or free spells for 30 s",
-    "Inventory card fits long items: stats in two columns, sockets in one line, Lock and Sell side by side"
+    "Altars of Pact: red altars from floor 8 offer a pact for the whole floor (Blood, Flesh, Swarm, Glass, Greed), harder monsters for bigger loot",
+    "Elite affixes really work now: Shielded, Berserk, Frozen, Arcane orbs, Teleporter, Molten, Splitter, and deep elites with two affixes from floor 60"
   ],
   "pack": {
-    "file": "MicroRPG-5.5.0.zip",
-    "sha256": "7f66cb2270f5c96c68e2252eb0bf1808e1c48d97bfbcdf6242d6350959225efe",
-    "size": 2797094
+    "file": "MicroRPG-5.6.0.zip",
+    "sha256": "302f9acb96d616ffcc1342bc4f5ab05c8beb37b9c5ed842bf20c5dfce553bfe1",
+    "size": 2802015
   },
   "release": {
     "version": "5.4.1",

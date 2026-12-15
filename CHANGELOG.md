@@ -2,6 +2,10 @@
 
 Full releases include platform downloads. Subsequent code updates can ship through the in-game menu.
 
+## 5.6.0 (2026-12-15)
+- Altars of Pact: red altars from floor 8 offer a pact for the whole floor (Blood, Flesh, Swarm, Glass, Greed), harder monsters for bigger loot
+- Elite affixes really work now: Shielded, Berserk, Frozen, Arcane orbs, Teleporter, Molten, Splitter, and deep elites with two affixes from floor 60
+
 ## 5.5.0 (2026-12-15)
 - Aspects: 24 legendary powers that may come on Legendary or better pieces, like lightning on hits, foes that burst when they die, damage that stacks with kills or a barrier after a quiet moment. The piece shows it in its name
 - Forge, third tab (G): extract the aspect of a piece into your book (the piece is lost) and imprint any aspect of the book on another Legendary or better piece
