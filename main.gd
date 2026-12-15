@@ -184,7 +184,8 @@ func _apply_vsync() -> void:
 ## The screen is drawn once per rendered frame. A redraw asked from a physics tick used to run
 ## right after that tick, so a slow frame (up to 8 ticks) drew everything up to 8 times.
 var _want_draw := false
-func _process(_dt: float) -> void:
+func _process(dt: float) -> void:
+	if not net.is_host and screen == "PLAY" and world != null and world.glide(dt): _want_draw = true
 	if _want_draw and not has_meta("nodraw"):
 		_want_draw = false
 		queue_redraw()

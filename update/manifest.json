@@ -1,15 +1,14 @@
 {
-  "version": "5.18.0",
+  "version": "5.18.1",
   "min_build": 2,
   "date": "2026-12-15",
   "notes": [
-    "Deeper floors bite. Past floor 50 every monster and boss gains 4% life and 2.5% attack per floor, so floor 75 has twice the life and floor 100 three times the life and 2.25 times the attack",
-    "Past floor 100 they keep growing, slower and without end. Floors 1 to 50 are unchanged"
+    "Smooth multiplayer for the friend who joins. The host sends the game 20 times a second and the joiner drew each one as it came, so heroes, monsters, pets and the camera jumped at 20 frames a second even with a good ping and a fast PC. Now they glide to each new spot at your real frame rate"
   ],
   "pack": {
-    "file": "MicroRPG-5.18.0.zip",
-    "sha256": "bbbcaf40010130ef337ce04b06ea89da38ecea1bce08784bb76baf76172c4587",
-    "size": 3106740
+    "file": "MicroRPG-5.18.1.zip",
+    "sha256": "b36afa4d08955271326734120778fe80b8fe453270b18645cda7225be9e89126",
+    "size": 3107398
   },
   "release": {
     "version": "5.4.1",
