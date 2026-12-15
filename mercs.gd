@@ -2,8 +2,9 @@ extends RefCounted
 # Mercenaries (5.12.0): every sanctuary from floor 10 has three hiring posts (item "H"). The door key
 # next to one hires that fighter for gold. A mercenary walks with its hero like a Summoner minion (a
 # totem of kind "skel" with "merc": true, life instead of time), follows it from floor to floor, and
-# in every sanctuary heals and grows to the hero's new strength. One per hero; a new hire replaces it.
-# Any class can hire one, so a lone hero is never quite alone in the deep.
+# One per hero; a new hire replaces it. Posts only stand when one hero plays alone (5.14.1), cost a lot
+# and the contract ends after floor yy9: a mercenary hired on floor 30 fights through floor 39 and
+# leaves when the next sanctuary comes, where a new one can be hired.
 
 const FROM := 10
 const REACH := 1.4
@@ -17,7 +18,7 @@ const KINDS := {
 const ORDER := ["guard", "archer", "imp"]
 
 static func place(w) -> void:
-	if not w.is_safe or w.floor_num < FROM: return
+	if not w.is_safe or w.floor_num < FROM or w.players.size() != 1: return
 	var cx := int(w.w / 2); var y := int(w.h) - 4
 	for i in ORDER.size():
 		var c := Vector2i(cx + (i - 1) * 4, y)
@@ -32,7 +33,19 @@ static func near(w, p: Dictionary) -> Dictionary:
 	return {}
 
 static func cost(w) -> int:
-	return 250 + w.floor_num * 35
+	return 1000 + w.floor_num * 140
+
+## The last floor a mercenary hired on floor fl fights on: the yy9 floor of its ten
+static func until_of(fl: int) -> int:
+	return int(fl / 10) * 10 + 9
+
+## Contracts that ran out (past their yy9 floor) end when a floor is made
+static func expire(w) -> void:
+	for i in range(w.totems.size() - 1, -1, -1):
+		var t: Dictionary = w.totems[i]
+		if not t.get("merc", false): continue
+		if not t.has("until"): t["until"] = until_of(w.floor_num - 1) # hired before 5.14.1
+		if w.floor_num > int(t["until"]): w.totems.remove_at(i)
 
 ## The mercenary of this hero, or {}
 static func of(w, pid: String) -> Dictionary:
@@ -61,10 +74,10 @@ static func use(w, pid: String) -> bool:
 	if not old.is_empty(): w.totems.erase(old)
 	var s := _stats(p, k)
 	w.totems.append({"kind": "skel", "mk": str(KINDS[k][1]), "merc": true, "mn": k, "x": post["x"], "y": post["y"] - 1.0,
-		"t": 99.0, "life": 99.0, "cd": 0.3, "hit_t": 0.0, "pid": pid, "dmg": s[1], "hp": s[0], "mhp": s[0]})
+		"t": 99.0, "life": 99.0, "cd": 0.3, "hit_t": 0.0, "pid": pid, "dmg": s[1], "hp": s[0], "mhp": s[0], "until": until_of(w.floor_num)})
 	w.stat_add(p, "mercs", 1)
 	w._spawn_float(post["x"], post["y"] - 0.9, "HIRED!", "ok")
-	w.log_line = "%s hired a %s for %dG" % [p["name"], KINDS[k][0], c]
+	w.log_line = "%s hired a %s for %dG, it fights until floor %d" % [p["name"], KINDS[k][0], c, until_of(w.floor_num)]
 	return true
 
 ## In every sanctuary the mercenaries heal and match their hero's strength again

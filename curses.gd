@@ -1,6 +1,6 @@
 extends RefCounted
 # Curse Sigils: every sanctuary from floor 10 shows three sigils. Standing next to one and pressing the
-# door key binds its curse to the rest of the run, for the whole party. Each curse taken (they stack up
+# door key binds its curse to the rest of the run, for the whole party. Take one, two or all three. Each curse taken (they stack up
 # to MAX_STACK) adds one Heat, and Heat makes every drop, gold and XP richer for good. Taking none is fine.
 # It is how a run gets as hard and as rich as the players want, with no end.
 # Items are {"k": "K", "ck": key, "x", "y"}; the run keeps World.curses = {key: stacks}.
@@ -94,7 +94,7 @@ static func near(w, p: Dictionary) -> Dictionary:
 		if it["k"] == "K" and Vector2(it["x"] - p["x"], it["y"] - p["y"]).length() < REACH: return it
 	return {}
 
-## Door key next to a sigil: its curse binds the run, the other sigils of the sanctuary fade
+## Door key next to a sigil: its curse binds the run and that sigil fades; the others stay to be taken too
 static func use(w, pid: String) -> bool:
 	var p: Dictionary = w.players[pid]
 	var it := near(w, p)
@@ -103,8 +103,7 @@ static func use(w, pid: String) -> bool:
 	if not LIST.has(k): return false
 	if not w.curses is Dictionary: w.curses = {}
 	w.curses[k] = mini(MAX_STACK, stacks(w, k) + 1)
-	for i in range(w.items.size() - 1, -1, -1):
-		if w.items[i]["k"] == "K": w.items.remove_at(i)
+	w.items.erase(it)
 	w.stat_add(p, "curses", 1)
 	for q in w.players.values():
 		w._spawn_float(q["x"], q["y"] - 1.0, "HEAT %d" % heat(w), "crit")

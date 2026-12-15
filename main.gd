@@ -238,7 +238,7 @@ func _physics_process(dt: float) -> void:
 	_dash_was_down = dash_down
 	var skill_down := ctl.held("skill") or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
 	# A key that both opens doors and casts (a hand edited file) only opens the door next to one
-	if ctl.code("door") == ctl.code("skill") and ctl.held("skill") and world.players.has(net.my_pid) and world.door_near(world.players[net.my_pid]).x >= 0: skill_down = false
+	if ctl.code("door") == ctl.code("skill") and ctl.held("skill") and world.players.has(net.my_pid) and world.can_interact(world.players[net.my_pid]): skill_down = false
 	var use_skill := (skill_down and not _skill_was_down) or click_skill
 	click_pot = false; click_dash = false; click_skill = false
 	_skill_was_down = skill_down
@@ -550,7 +550,7 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 		elif ev.keycode == KEY_Q: _pause_act("quit")
 		queue_redraw(); return
 
-	if act == "door" and world.players.has(net.my_pid) and (world.door_near(world.players[net.my_pid]).x >= 0 or _near_merchant()):
+	if act == "door" and world.players.has(net.my_pid) and world.can_interact(world.players[net.my_pid]):
 		net.send_inv("door"); return
 	if ev.ctrl_pressed:
 		var ai: int = Controls.SLOTS.find(act)
@@ -781,6 +781,7 @@ func _pt(n: String) -> void:
 	var now := Time.get_ticks_usec(); _prof[n] = int(_prof.get(n, 0)) + now - _prof_t; _prof_t = now
 
 func _draw() -> void:
+	_icard = {}
 	_draw_frame()
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	if screen == "PLAY" and net.active and not net.is_offline(): _draw_net_note(get_viewport_rect().size)
@@ -1959,6 +1960,32 @@ func _hp_col(r: float) -> Color:
 
 # ---------- HUD ----------
 var force_tab := false
+## What the door key does at the spot the hero stands on (an altar, a sigil, the Gambler, a post), set
+## while the world draws and shown once by the HUD as one tidy card over the shop: {title, col, lines, key}
+var _icard := {}
+
+func _draw_icard(vs: Vector2) -> void:
+	if _icard.is_empty(): return
+	var lines: Array = _icard.get("lines", [])
+	var font := ThemeDB.fallback_font
+	var bw := font.get_string_size(str(_icard["title"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+	for l in lines: bw = maxf(bw, font.get_string_size(str(l[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x)
+	var kt := str(_icard.get("key", ""))
+	bw = maxf(bw, font.get_string_size(kt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 40.0)
+	bw = minf(vs.x - 40.0, bw + 28.0)
+	var bh := 30.0 + lines.size() * 17.0 + (24.0 if kt != "" else 0.0)
+	var r := Rect2(vs.x * 0.5 - bw * 0.5, vs.y - (SHOP_Y + 8.0 if world.is_safe else 150.0) - bh, bw, bh)
+	var col: Color = _icard.get("col", UI_GOLD)
+	_box(r, Color(0.03, 0.03, 0.05, 0.93), col, 8, 2)
+	_t(r.position + Vector2(0, 21), str(_icard["title"]), 14, col, bw, 1)
+	for i in lines.size():
+		_t(r.position + Vector2(0, 40 + i * 17), str(lines[i][0]), 12, lines[i][1], bw, 1)
+	if kt != "":
+		var ky := r.position.y + 30.0 + lines.size() * 17.0
+		var kw := font.get_string_size(kt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+		var kx := vs.x * 0.5 - (kw + 38.0) * 0.5
+		_key(Vector2(kx, ky), ctl.name("door"), 30.0)
+		_t(Vector2(kx + 38.0, ky + 14.0), kt, 12, UI_TEXT)
 func _overlay_open() -> bool:
 	return pause_open or inv_open or map_open or talent_open or ctl.held("info")
 
@@ -1970,6 +1997,7 @@ func _draw_hud(vs: Vector2) -> void:
 	_draw_objective(vs, me)
 	if _overlay_open() or not me["alive"]: return
 	if world.is_safe: _draw_shop(vs, me)
+	_draw_icard(vs)
 	# Door prompt over the hero
 	if me["alive"]:
 		var dq := world.door_near(me)
@@ -1980,7 +2008,7 @@ func _draw_hud(vs: Vector2) -> void:
 			_box(Rect2(bp, Vector2(bw, 20)), Color(0.04, 0.05, 0.08, 0.85), UI_GOLD, 8)
 			_t(bp + Vector2(0, 15), txt, 12, UI_GOLD, bw, 1)
 	if world.log_line != "":
-		_to(Vector2(10, vs.y - (222 if world.is_safe else 140)), world.log_line, 13, Color(0.92, 0.90, 0.84, 0.95), vs.x - 20, 1)
+		_to(Vector2(10, vs.y - (SHOP_Y + 8.0 if world.is_safe and _icard.is_empty() else 140.0)), world.log_line, 13, Color(0.92, 0.90, 0.84, 0.95), vs.x - 20, 1)
 	if upd.state == Updater.State.NEEDED:
 		_to(Vector2(10, 18), "MicroRPG %s is out. It installs from the main menu." % upd.new_version(), 12, UI_GOLD, vs.x - 20, 1)
 	hud.draw(vs, me)
@@ -2087,8 +2115,8 @@ func _draw_objective(vs: Vector2, me: Dictionary) -> void:
 		var nw := ThemeDB.fallback_font.get_string_size(ntx, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 20.0
 		_box(Rect2(x0, ny, nw, 19), Color(0.08, 0.02, 0.02, 0.88), World.Nemesis.COL, 8)
 		_t(Vector2(x0 + 10, ny + 14), ntx, 10, World.Nemesis.COL)
-	if world.is_safe and not world.won: # the run goals, read in every sanctuary under the boxes above
-		goals.draw_box(Vector2(x0, 76.0 + (22.0 if ek != "" else 0.0) + (22.0 if btx != "" else 0.0) + (22.0 if World.Nemesis.active(world) else 0.0)))
+	if world.is_safe and not world.won: # the run goals, read in every sanctuary under the minimap
+		goals.draw_box(Vector2(vs.x - 312.0, 30.0 + minf(world.h, 42) * 3.0))
 	if not world.reaper.is_empty() and float(world.reaper["left"]) < 90.0:
 		var rt := "THE REAPER HUNTS YOU" if world.reaper["on"] else "REAPER IN %d s" % int(world.reaper["left"])
 		_box(Rect2(x0 + wd - 170, 56, 170, 17), Color(0.15, 0.0, 0.02, 0.9), UI_RED, 8)
@@ -2121,21 +2149,22 @@ func _draw_objective(vs: Vector2, me: Dictionary) -> void:
 		obj += "   Exit " + (dir if dir != "" else "here")
 	_t(Vector2(x0 + 8, 44), obj, 13, col, wd - 16, 1)
 
+const SHOP_Y := 168.0 ## the sanctuary shop strip sits this far over the bottom edge
 func _draw_shop(vs: Vector2, me: Dictionary) -> void:
 	var goods := [["Weapon", "+2 attack"], ["Vitality", "+6 life"], ["Armor", "+1 defense"], ["Boots", "sight" if world.spd_full(me) else "speed, sight"], ["Potion", "+1 potion"], ["Bag", "%d slots" % World.bag_cap(me) if World.bag_cap(me) >= World.BAG_MAX else "%d to %d slots" % [World.bag_cap(me), World.bag_cap(me) + World.BAG_STEP]]]
 	var cnt := 7 if world.floor_num >= 100 and world.mode == "ENDLESS" else 6
 	if cnt == 7: goods.append(["ASCEND", "start over"])
-	var cw := minf(116.0, (vs.x - 100.0) / cnt) # clear of the I T M ESC buttons on the right
-	var x := vs.x * 0.5 - cnt * cw * 0.5 + 3.0; var y := vs.y - 214.0
-	for i in cnt:
-		var r := Rect2(x + i * cw, y, cw - 6.0, 82)
+	var cw := minf(132.0, (vs.x - 100.0) / cnt) # clear of the I T M ESC buttons on the right
+	var x := vs.x * 0.5 - cnt * cw * 0.5 + 3.0; var y := vs.y - SHOP_Y
+	for i in cnt: # one slim strip of six: key, name and price on top, the gain under it
+		var r := Rect2(x + i * cw, y, cw - 6.0, 40)
 		var cost := world.shop_cost(net.my_pid, i + 1) if i < 6 else 0
 		var can := int(me["gold"]) >= cost
 		_btn(r, net.send_buy.bind(i + 1), false, UI_GOLD)
-		_key(r.position + Vector2(8, 8), str(i + 1), 20)
-		_t(r.position + Vector2(34, 22), goods[i][0], 13, UI_TEXT)
-		_t(r.position + Vector2(10, 48), goods[i][1], 12, UI_GREEN)
-		_t(r.position + Vector2(10, 70), "MAX" if cost >= 999999 else ("%s G" % _short(cost) if i < 6 else "forever +15%"), 13, UI_DIM if cost >= 999999 else (UI_GOLD if can else UI_RED))
+		_key(r.position + Vector2(5, 4), str(i + 1), 18)
+		_t(r.position + Vector2(28, 17), goods[i][0], 12, UI_TEXT)
+		_t(r.position + Vector2(0, 17), "MAX" if cost >= 999999 else ("%sG" % _short(cost) if i < 6 else ""), 11, UI_DIM if cost >= 999999 else (UI_GOLD if can else UI_RED), r.size.x - 6, 2)
+		_t(r.position + Vector2(8, 34), goods[i][1] if i < 6 else "start over, forever +15%", 10, UI_GREEN, r.size.x - 12)
 
 # ---------- Screens ----------
 func _menu_back(vs: Vector2) -> void:
@@ -2592,7 +2621,7 @@ func _draw_help(vs: Vector2, _font: Font) -> void:
 		_key(p, keys[i][0], 56)
 		_t(p + Vector2(68, 14), keys[i][1], 13)
 	var y := r.position.y + 270
-	for l in [["Trial ends at floor 50, Hard at 100, Endless never. Cleared runs pay Soul Embers.", Color(1.0, 0.72, 0.3)], ["Kill enough enemies to open the stairs. The deeper the floor, the bigger the map.", UI_TEXT], ["Cracked walls hide vaults. Pylons buff the party. Bounties pay a cache. Run goals pay Soul Embers.", UI_TEXT], ["Bosses on x5 and x9, affixed from 30. Sanctuaries: shop, Gambler, sigils, mercenaries.", UI_GREEN], ["Below floor 25, wake the runes and slay their wardens to open the stairs.", UI_BLUE], ["Violet altars start trials. Red altars offer a pact: harder floor, bigger loot.", UI_VIOLET], ["Stand 2.5 s by a fallen ally to raise them. Elites that fell you return as a Nemesis.", UI_GREEN], ["Below floor 30 the Reaper comes for the slow. Below 40, portals link far rooms.", UI_VIOLET], ["In the deep, potions and life steal fade. Bring a tank and a healer.", UI_RED], ["Deep bosses: tanks block the CRUSH beam, healers cure DOOM, all share the gold circle.", UI_RED], ["Gear is rare. Forge to +10. Aspects on Legendary+. Sets: attune Epic+ at the forge (G).", UI_GOLD], ["Games save on every new floor. Credits: AUDIO_CREDITS.md, font Cinzel (OFL)", UI_DIM]]:
+	for l in [["Trial ends at floor 50, Hard at 100, Endless never. Cleared runs pay Soul Embers.", Color(1.0, 0.72, 0.3)], ["Kill enough enemies to open the stairs. The deeper the floor, the bigger the map.", UI_TEXT], ["Cracked walls hide vaults. Pylons buff the party. Bounties pay a cache. Run goals pay Soul Embers.", UI_TEXT], ["Bosses on x5 and x9, affixed from 30. Sanctuaries: shop, Gambler, every sigil, solo mercenaries.", UI_GREEN], ["Below floor 25, wake the runes and slay their wardens to open the stairs.", UI_BLUE], ["Violet altars start trials. Red altars offer a pact: harder floor, bigger loot.", UI_VIOLET], ["Stand 2.5 s by a fallen ally to raise them. Elites that fell you return as a Nemesis.", UI_GREEN], ["Below floor 30 the Reaper comes for the slow. Below 40, portals link far rooms.", UI_VIOLET], ["In the deep, potions and life steal fade. Bring a tank and a healer.", UI_RED], ["Deep bosses: tanks block the CRUSH beam, healers cure DOOM, all share the gold circle.", UI_RED], ["Gear is rare. Forge to +10. Aspects on Legendary+. Sets: attune Epic+ at the forge (G).", UI_GOLD], ["Games save on every new floor. Credits: AUDIO_CREDITS.md, font Cinzel (OFL)", UI_DIM]]:
 		_t(Vector2(r.position.x + 28, y), l[0], 13, l[1]); y += 21
 	_t(Vector2(r.position.x, r.end.y - 16), "ESC, H or Enter to go back", 12, UI_DIM, 660, 1)
 
@@ -2960,13 +2989,10 @@ func _draw_sigil(it: Dictionary, c: Vector2, font: Font) -> void:
 	var me: Dictionary = world.players.get(net.my_pid, {})
 	if me.is_empty() or Curses.near(world, me) != it: return
 	var h := Curses.heat(world) + 1
-	var lines := ["CURSE  " + str(Curses.LIST[k][1]) + " for the rest of the run",
-		"HEAT %d  loot +%d%%, gold and XP +%d%%" % [h, int(round(h * Curses.DROP_PER_HEAT * 100)), int(round(h * Curses.GOLD_PER_HEAT * 100))],
-		"[%s] take it (the other sigils fade)" % ctl.name("door")]
-	for i in 3:
-		var col: Color = [UI_RED, UI_GOLD, UI_TEXT][i]
-		draw_string_outline(font, c + Vector2(-200, -82 + i * 15), lines[i], HORIZONTAL_ALIGNMENT_CENTER, 400, 12, 4, Color.BLACK)
-		draw_string(font, c + Vector2(-200, -82 + i * 15), lines[i], HORIZONTAL_ALIGNMENT_CENTER, 400, 12, col)
+	_icard = {"title": str(Curses.LIST[k][0]).to_upper(), "col": Curses.COL.lerp(Color.WHITE, 0.3), "lines": [
+		["Curse: " + str(Curses.LIST[k][1]) + " for the rest of the run", UI_RED],
+		["Heat %d: loot +%d%%, gold and XP +%d%%" % [h, int(round(h * Curses.DROP_PER_HEAT * 100)), int(round(h * Curses.GOLD_PER_HEAT * 100))], UI_GOLD]],
+		"key": "take it (you may take every sigil here)"}
 
 ## A mercenary post: the fighter waiting to be hired; next to it, the price
 func _draw_merc_post(it: Dictionary, c: Vector2, font: Font) -> void:
@@ -2983,13 +3009,10 @@ func _draw_merc_post(it: Dictionary, c: Vector2, font: Font) -> void:
 	if me.is_empty() or M.near(world, me) != it: return
 	var cost: int = M.cost(world)
 	var has: bool = not M.of(world, net.my_pid).is_empty()
-	var lines := ["HIRE for %sG: %s" % [_short(cost), d[4]],
-		"Follows you down, heals and grows stronger in every sanctuary",
-		"[%s] hire%s" % [ctl.name("door"), " (replaces your mercenary)" if has else ""]]
-	for i in 3:
-		var col: Color = [UI_GOLD if int(me["gold"]) >= cost else UI_RED, UI_GREEN, UI_TEXT][i]
-		draw_string_outline(font, c + Vector2(-200, -116 + i * 15), lines[i], HORIZONTAL_ALIGNMENT_CENTER, 400, 12, 4, Color.BLACK)
-		draw_string(font, c + Vector2(-200, -116 + i * 15), lines[i], HORIZONTAL_ALIGNMENT_CENTER, 400, 12, col)
+	_icard = {"title": str(d[0]).to_upper(), "col": M.COL, "lines": [
+		["%s%s, %sG" % [str(d[4]).left(1).to_upper(), str(d[4]).substr(1), _short(cost)], UI_GOLD if int(me["gold"]) >= cost else UI_RED],
+		["Fights at your side until floor %d, then leaves" % M.until_of(world.floor_num), UI_GREEN]],
+		"key": "hire" + (" (replaces your mercenary)" if has else "")}
 
 ## The Gambler's golden idol; next to it, the price of the next wager
 func _draw_gambler(it: Dictionary, c: Vector2, font: Font) -> void:
@@ -3001,14 +3024,10 @@ func _draw_gambler(it: Dictionary, c: Vector2, font: Font) -> void:
 	var me: Dictionary = world.players.get(net.my_pid, {})
 	if me.is_empty() or G.near(world, me) != it: return
 	var cost: int = G.cost(world, net.my_pid)
-	var lines := ["WAGER %sG for a random piece, Uncommon or better" % _short(cost),
-		"Known sets may come back on Epic or better pieces",
-		"[%s] wager (every wager here costs more)" % ctl.name("door")]
-	for i in 3:
-		var col: Color = [UI_GOLD if int(me["gold"]) >= cost else UI_RED, UI_GREEN, UI_TEXT][i]
-		var at := c + Vector2(-436, -14 + i * 15) # to its left, clear of the sigils above
-		draw_string_outline(font, at, lines[i], HORIZONTAL_ALIGNMENT_RIGHT, 410, 12, 4, Color.BLACK)
-		draw_string(font, at, lines[i], HORIZONTAL_ALIGNMENT_RIGHT, 410, 12, col)
+	_icard = {"title": "THE GAMBLER", "col": G.COL, "lines": [
+		["A random piece, Uncommon or better, for %sG" % _short(cost), UI_GOLD if int(me["gold"]) >= cost else UI_RED],
+		["Known sets may come back on Epic or better pieces", UI_GREEN]],
+		"key": "wager (each wager here costs more)"}
 
 ## A dark altar; next to it, the cost and the gain of its pact and the key that takes it
 func _draw_pact_altar(it: Dictionary, c: Vector2, font: Font) -> void:
@@ -3019,14 +3038,10 @@ func _draw_pact_altar(it: Dictionary, c: Vector2, font: Font) -> void:
 	_to(c + Vector2(-80, 26), str(Pacts.NAME.get(k, "Altar")), 12, Color(1.0, 0.45, 0.5), 160, 1)
 	var me: Dictionary = world.players.get(net.my_pid, {})
 	if me.is_empty() or Pacts.near(world, me).is_empty(): return
-	var l1 := "COST  " + str(Pacts.COST.get(k, ""))
-	var l2 := "GAIN  " + str(Pacts.GAIN.get(k, ""))
-	var l3 := ("[%s] take the pact for the whole party" % ctl.name("door")) if Pacts.active(world) == "" else "One pact per floor"
-	for i in 3:
-		var t: String = [l1, l2, l3][i]
-		var col: Color = [UI_RED, UI_GOLD, UI_TEXT][i]
-		draw_string_outline(font, c + Vector2(-190, -104 + i * 15), t, HORIZONTAL_ALIGNMENT_CENTER, 380, 12, 4, Color.BLACK)
-		draw_string(font, c + Vector2(-190, -104 + i * 15), t, HORIZONTAL_ALIGNMENT_CENTER, 380, 12, col)
+	var free := Pacts.active(world) == ""
+	_icard = {"title": str(Pacts.NAME.get(k, "Altar")).to_upper(), "col": Color(1.0, 0.45, 0.5), "lines": [
+		["Cost: " + str(Pacts.COST.get(k, "")), UI_RED], ["Gain: " + str(Pacts.GAIN.get(k, "")), UI_GOLD]] + ([] if free else [["One pact per floor", UI_DIM]]),
+		"key": "take the pact for the whole party" if free else ""}
 
 func _draw_ghost_merchant(c: Vector2, font: Font) -> void:
 	var a := 0.55 + sin(world.time_s * 2.0) * 0.15

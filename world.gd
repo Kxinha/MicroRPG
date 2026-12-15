@@ -853,7 +853,7 @@ func void_arena(fl: int) -> Vector2i:
 	return Vector2i(40, 30) if fl % 10 in [5, 9] else Vector2i(30, 22)
 
 func floor_size(fl: int) -> Vector2i:
-	if is_safe_floor(fl): return Vector2i(18, 12)
+	if is_safe_floor(fl): return Vector2i(24, 14)
 	# The first 50 floors stay small and packed, so a new hero reaches the stairs fast
 	if fl <= SMALL_FLOORS: return _small_size(fl)
 	var g := pow(clampf(fl, 1.0, 100.0), 0.75)
@@ -937,6 +937,7 @@ func gen_floor() -> void:
 	slashes.clear()
 	# What walks with a hero comes along: minions, holy circles, bladestorms
 	totems = totems.filter(func(t): return t.get("kind", "") in ["skel", "holy", "storm"] and players.has(t["pid"]) and (players[t["pid"]]["alive"] or t.get("merc", false)))
+	Mercs.expire(self)
 	zones.clear()
 	floats.clear()
 	trial = {}
@@ -973,7 +974,6 @@ func gen_floor() -> void:
 		Curses.place(self)
 		Gamble.place(self)
 		Mercs.place(self)
-		Mercs.refresh(self)
 	else:
 		var rooms: Array[Rect2i] = []
 		var max_rooms := room_count(floor_num)
@@ -4352,6 +4352,15 @@ func door_near(p: Dictionary) -> Vector2i:
 			d -= 0.4 * Vector2(tx + dx + 0.5 - p["x"], ty + dy + 0.5 - p["y"]).normalized().dot(Vector2(p["fx"], p["fy"]))
 			if d < bd: bd = d; best = Vector2i(tx + dx, ty + dy)
 	return best
+
+## Is there anything the door key does right here (a door, the Ghost Merchant, an altar, a sigil, the
+## Gambler, a mercenary post)? The client only sends the key when there is.
+func can_interact(p: Dictionary) -> bool:
+	if not p.get("alive", false): return false
+	if event.get("k", "") == "merchant" and Vector2(p["x"], p["y"]).distance_to(Vector2(float(event["x"]), float(event["y"]))) <= 1.8: return true
+	if not Pacts.near(self, p).is_empty() or not Curses.near(self, p).is_empty(): return true
+	if not Gamble.near(self, p).is_empty() or not Mercs.near(self, p).is_empty(): return true
+	return door_near(p).x >= 0
 
 func use_door(pid: String) -> void:
 	if not players.has(pid): return
