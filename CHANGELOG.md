@@ -2,6 +2,10 @@
 
 Full releases include platform downloads. Subsequent code updates can ship through the in-game menu.
 
+## 5.14.0 (2026-12-15)
+- Run Goals: every run rolls three goals that pay Soul Embers, shown in every sanctuary
+- Goals get harder each time you meet them, so there is always one more set to chase
+
 ## 5.13.0 (2026-12-15)
 - Nemesis: the elite that fells a hero (or brings a lone hero under 15%) gets a name, slips away and hunts you from two floors later, growing each time it strikes. Slay it for boss loot per level
 
