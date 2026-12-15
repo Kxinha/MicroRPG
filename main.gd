@@ -15,6 +15,7 @@ var audio := GameAudio.new() # music and sounds
 const Items := preload("res://items.gd")
 const Pylons := preload("res://pylons.gd")
 const Pacts := preload("res://pacts.gd")
+const Curses := preload("res://curses.gd")
 const Aspects := preload("res://aspects.gd")
 const Catalog := preload("res://catalog.gd")
 const Eternal := preload("res://eternal.gd")
@@ -915,6 +916,9 @@ func _draw_frame() -> void:
 			continue
 		if it["k"] == "A":
 			_draw_pact_altar(it, c, font)
+			continue
+		if it["k"] == "K":
+			_draw_sigil(it, c, font)
 			continue
 		if it["k"] == "C":
 			var glow := 12.0 + sin(world.time_s * 5.0) * 2.0
@@ -1999,6 +2003,7 @@ func _draw_objective(vs: Vector2, me: Dictionary) -> void:
 	var goal := world.shown_goal()
 	var title := ("FLOOR %d OF %d   %s" % [world.floor_num, goal, world.biome_name()]) if goal > 0 else ("FLOOR %d   %s" % [world.floor_num, world.biome_name()])
 	if world.mode == "DAILY": title = ("DAILY RANKED   " if world.daily_ranked and not daily.dead else "DAILY PRACTICE   ") + title
+	if Curses.heat(world) > 0: title += "   HEAT %d" % Curses.heat(world)
 	_t(Vector2(x0 + 8, 25), title, 13, UI_TEXT, wd - 16, 1)
 	var mw := 0.0
 	if world.mutator != "":
@@ -2006,6 +2011,12 @@ func _draw_objective(vs: Vector2, me: Dictionary) -> void:
 		mw = ThemeDB.fallback_font.get_string_size(mt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 16.0
 		_box(Rect2(x0, 56, mw, 17), Color(0.04, 0.05, 0.08, 0.85), Color(1.0, 0.65, 0.3), 8)
 		_t(Vector2(x0, 69), mt, 10, Color(1.0, 0.65, 0.3), mw, 1)
+	if world.is_safe and Curses.heat(world) > 0: # the curses of the run, read in every sanctuary
+		var ctx := Curses.badge(world)
+		var cw := minf(wd, ThemeDB.fallback_font.get_string_size(ctx, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 16.0)
+		_box(Rect2(x0, 56, cw, 17), Color(0.07, 0.03, 0.12, 0.88), Curses.COL, 8)
+		_t(Vector2(x0, 69), ctx, 10, Curses.COL.lerp(Color.WHITE, 0.35), cw, 1)
+		mw = cw
 	var pk := Pacts.active(world)
 	if pk != "": # the pact the party took, next to the mutator
 		var ptx: String = str(Pacts.NAME[pk]).to_upper() + "  " + str(Pacts.COST[pk])
@@ -2537,7 +2548,7 @@ func _draw_help(vs: Vector2, _font: Font) -> void:
 		_key(p, keys[i][0], 56)
 		_t(p + Vector2(68, 14), keys[i][1], 13)
 	var y := r.position.y + 270
-	for l in [["Trial ends at floor 50, Hard at 100, Endless never. Cleared runs pay Soul Embers.", Color(1.0, 0.72, 0.3)], ["Kill enough enemies to open the stairs. The deeper the floor, the bigger the map.", UI_TEXT], ["Cracked walls hide vaults. Glowing pylons buff the whole party for 30 s.", UI_TEXT], ["A boss waits on floors that end in 5 or 9. Every 10 there is a sanctuary with a shop.", UI_GREEN], ["Below floor 25, wake the runes and slay their wardens to open the stairs.", UI_BLUE], ["Violet altars start trials. Red altars offer a pact: harder floor, bigger loot.", UI_VIOLET], ["A fallen ally rises if you stand next to them for 2.5 seconds.", UI_GREEN], ["Below floor 30 the Reaper comes for the slow. Below 40, portals link far rooms.", UI_VIOLET], ["In the deep, potions and life steal fade. Bring a tank and a healer.", UI_RED], ["Deep bosses: tanks block the CRUSH beam, healers cure DOOM, all share the gold circle.", UI_RED], ["Gear is rare. Forge to +10. Aspects on Legendary+. Green beams are set pieces.", UI_GOLD], ["Games save on every new floor. Credits: AUDIO_CREDITS.md, font Cinzel (OFL)", UI_DIM]]:
+	for l in [["Trial ends at floor 50, Hard at 100, Endless never. Cleared runs pay Soul Embers.", Color(1.0, 0.72, 0.3)], ["Kill enough enemies to open the stairs. The deeper the floor, the bigger the map.", UI_TEXT], ["Cracked walls hide vaults. Glowing pylons buff the whole party for 30 s.", UI_TEXT], ["Bosses on floors x5 and x9. Sanctuaries every 10: shop, and curse sigils for Heat.", UI_GREEN], ["Below floor 25, wake the runes and slay their wardens to open the stairs.", UI_BLUE], ["Violet altars start trials. Red altars offer a pact: harder floor, bigger loot.", UI_VIOLET], ["A fallen ally rises if you stand next to them for 2.5 seconds.", UI_GREEN], ["Below floor 30 the Reaper comes for the slow. Below 40, portals link far rooms.", UI_VIOLET], ["In the deep, potions and life steal fade. Bring a tank and a healer.", UI_RED], ["Deep bosses: tanks block the CRUSH beam, healers cure DOOM, all share the gold circle.", UI_RED], ["Gear is rare. Forge to +10. Aspects on Legendary+. Green beams are set pieces.", UI_GOLD], ["Games save on every new floor. Credits: AUDIO_CREDITS.md, font Cinzel (OFL)", UI_DIM]]:
 		_t(Vector2(r.position.x + 28, y), l[0], 13, l[1]); y += 21
 	_t(Vector2(r.position.x, r.end.y - 16), "ESC, H or Enter to go back", 12, UI_DIM, 660, 1)
 
@@ -2890,6 +2901,26 @@ func _draw_loot(it: Dictionary, c: Vector2, font: Font) -> void:
 const ESS_COL := [Color(0.75, 0.75, 0.85), Color(0.75, 0.35, 1.0), Color(1.0, 0.55, 0.75), Color(1.0, 0.9, 0.45), Color(0.95, 0.95, 1.0), Color(0.45, 1.0, 0.9)]
 func essence_icon(p: Vector2, px: float, li: int, on: CanvasItem = null) -> void:
 	(on if on else self).draw_texture_rect_region(Catalog.ICONS, Rect2(p, Vector2(px, px)), Rect2(clampi(li, 0, 5) * 34 + 1, Items.ESSENCE_ROW * 34 + 1, 32, 32))
+
+## A curse sigil in a sanctuary; next to it, the curse, what Heat pays and the key that binds it
+func _draw_sigil(it: Dictionary, c: Vector2, font: Font) -> void:
+	var k := str(it.get("ck", ""))
+	if not Curses.LIST.has(k): return
+	var pulse := 14.0 + sin(world.time_s * 3.0 + float(it["x"])) * 4.0
+	_glow(c, pulse * 1.8, Color(Curses.COL, 0.55))
+	_sprite("shrine", c - Vector2(0, 6), 36.0, false, Curses.COL.lerp(Color.WHITE, 0.2))
+	var st := Curses.stacks(world, k)
+	_to(c + Vector2(-80, 24), str(Curses.LIST[k][0]) + ("  %d/%d" % [st, Curses.MAX_STACK] if st > 0 else ""), 11, Curses.COL.lerp(Color.WHITE, 0.4), 160, 1)
+	var me: Dictionary = world.players.get(net.my_pid, {})
+	if me.is_empty() or Curses.near(world, me) != it: return
+	var h := Curses.heat(world) + 1
+	var lines := ["CURSE  " + str(Curses.LIST[k][1]) + " for the rest of the run",
+		"HEAT %d  loot +%d%%, gold and XP +%d%%" % [h, int(round(h * Curses.DROP_PER_HEAT * 100)), int(round(h * Curses.GOLD_PER_HEAT * 100))],
+		"[%s] take it (the other sigils fade)" % ctl.name("door")]
+	for i in 3:
+		var col: Color = [UI_RED, UI_GOLD, UI_TEXT][i]
+		draw_string_outline(font, c + Vector2(-200, -82 + i * 15), lines[i], HORIZONTAL_ALIGNMENT_CENTER, 400, 12, 4, Color.BLACK)
+		draw_string(font, c + Vector2(-200, -82 + i * 15), lines[i], HORIZONTAL_ALIGNMENT_CENTER, 400, 12, col)
 
 ## A dark altar; next to it, the cost and the gain of its pact and the key that takes it
 func _draw_pact_altar(it: Dictionary, c: Vector2, font: Font) -> void:
