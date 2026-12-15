@@ -2,6 +2,12 @@
 
 Full releases include platform downloads. Subsequent code updates can ship through the in-game menu.
 
+## 5.17.0 (2026-12-15)
+- Deadly mutators. From floor 10 a floor may roll one of 16 cruel twists, same chance as before, never on boss floors, sanctuaries or the Daily
+- Bloodmoon, Vengeful, Splitter, Thorns, Silence, Drought, Bleeding and Glass Cannon change how you fight, and each pays more XP, gold or drops
+- Hunted sends an unseen hunter that drops a Legendary piece. Collapse crumbles the floor toward the stairs. Doom Clock brings the Reaper after 40 seconds
+- Leech Floor drains whoever stands still. Mirror gives every monster a shadow twin. No Retreat opens the stairs only when all are dead. Elite Pack fills every room with elites. Pandemonium rolls two at once
+
 ## 5.16.0 (2026-12-15)
 - Five sigils in every sanctuary from floor 10. Three dark Void sigils with a skull that make the monsters monstrous, two Red sigils that weaken you. Bind any of them
 - Void curses. Tyrant puts two bosses on every floor with 500% more life and 1000% more damage. Horde brings ten times the monsters and the slain rise again until the stairs open. Iron gives 600% more life and no critical hits. Fury gives 400% more damage and every blow bleeds

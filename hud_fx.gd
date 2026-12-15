@@ -189,7 +189,13 @@ func entries(me: Dictionary) -> Array:
 		if k == "horde": cl.insert(1, ["Each monster pays a third", m.UI_DIM])
 		out.append([Curses.LIST[k][2], Curses.col(k), "", ("Void curse  " if Curses.is_void(k) else "Curse  ") + short_name(k), cl, 0.5 + 0.5 * sin(w.time_s * 2.4), k])
 	if w.mutator != "":
-		out.append([MUT_GLYPH.get(w.mutator, "star"), ORANGE, "", w.mutator, [[str(World.MUTATORS.get(w.mutator, "")), m.UI_TEXT]], 0.0, ""])
+		if World.Muts.is_deadly(w.mutator): # deadly mutators of floor 10+, Pandemonium shows its two
+			var ml: Array = [[str(World.MUTATORS.get(w.mutator, "")), m.UI_TEXT]] if w.mutator != "Pandemonium" else []
+			for k in World.Muts.active(w):
+				if w.mutator == "Pandemonium": ml.append([str(k), World.Muts.COL]); ml.append([str(World.MUTATORS.get(k, "")), m.UI_TEXT])
+			out.append([World.Muts.glyph(w.mutator), World.Muts.COL, "", w.mutator, ml, 0.4 + 0.4 * sin(w.time_s * 3.0), ""])
+		else:
+			out.append([MUT_GLYPH.get(w.mutator, "star"), ORANGE, "", w.mutator, [[str(World.MUTATORS.get(w.mutator, "")), m.UI_TEXT]], 0.0, ""])
 	var pk: String = Pacts.active(w)
 	if pk != "":
 		out.append(["drop", Color(1.0, 0.35, 0.42), "", str(Pacts.NAME[pk]), [[_cap(str(Pacts.COST[pk])), m.UI_RED], [_cap(str(Pacts.GAIN[pk])), m.UI_GOLD]], 0.0, ""])

@@ -1019,6 +1019,7 @@ func _draw_frame() -> void:
 	var crowd := 0
 	for e in world.enemies:
 		if not world.is_tile_visible(int(e["x"]), int(e["y"])): continue
+		if e.get("stk", false) and World.Muts.hidden(e, me_at.x, me_at.y): continue # Hunted: seen only up close
 		var c := off + Vector2(e["x"] * TILE, e["y"] * TILE)
 		if not scr.has_point(c - off): continue
 		crowd += 1
@@ -1123,6 +1124,13 @@ func _draw_frame() -> void:
 
 
 	_pt("enemies")
+	if World.Muts.has(world, "Collapse") and not world.is_safe: # Collapse: the edge of the floor that still holds
+		var cr := World.Muts.radius(world)
+		if cr < float(world.mut_x.get("r0", 0.0)):
+			var cc := off + world.stairs * TILE
+			var pulse := 0.55 + 0.3 * sin(world.time_s * 5.0)
+			draw_arc(cc, cr * TILE + 10.0, 0.0, TAU, 96, Color(1.0, 0.25, 0.1, pulse * 0.35), 20.0)
+			draw_arc(cc, cr * TILE, 0.0, TAU, 96, Color(1.0, 0.4, 0.15, pulse), 4.0)
 	# Crush: a beam to the victim, red for the soft ones and blue when a tank holds it
 	for e in world.enemies:
 		if e["k"] != "B" or float(e.get("cr_t", 0.0)) <= 0.0 or not world.players.has(str(e.get("cr_id", ""))): continue
@@ -1372,6 +1380,7 @@ func _draw_map_marks(o: Vector2, view: Rect2, s: float, m: float) -> void:
 		marks.append([Vector2(world.trial["x"], world.trial["y"]), 2.0, Color(0.78, 0.5, 1.0)])
 	var radar := _radar_on() # once, not once per monster (it counts the floor)
 	for e in world.enemies:
+		if e.get("stk", false) and World.Muts.hidden(e, w_center().x, w_center().y): continue # Hunted
 		if radar or world.is_tile_visible(int(e["x"]), int(e["y"])): marks.append([Vector2(e["x"], e["y"]), 1.6, Color(0.95, 0.25, 0.3)])
 	for it in world.items:
 		if it["k"] in ["G", "M"] and str(it.get("o", "")) == net.my_pid and world.is_tile_explored(int(it["x"]), int(it["y"])): marks.append([Vector2(it["x"], it["y"]), 1.5, Color(0.8, 0.55, 1.0)])
@@ -2846,7 +2855,7 @@ func _draw_floor_banner(vs: Vector2, font: Font) -> void:
 		sub = "Nhal'Zeth the Unmaker waits in the dark" if vend else ("The Void. Stay near a lit brazier or the dark eats you" if world.floor_num % 10 == 1 else "Stay in the light. Potions are weak, nothing heals you here")
 		tcol = Color(0.7, 0.4, 1.0, a)
 	if world.mutator != "" and not world.is_hell_end(world.floor_num) and not world.is_void_end(world.floor_num):
-		sub = "%s. %s" % [world.mutator, World.MUTATORS[world.mutator]]
+		sub = "%s. %s" % [world.mutator, world.mutator_text()]
 		tcol = Color(1.0, 0.75, 0.3, a)
 	if world.mode == "TRIAL" and world.floor_num == 50 and world.goal_floor() > 50:
 		sub = "This is not the end. The gate of Hell opened below you"; tcol = Color(1.0, 0.28, 0.12, a)
