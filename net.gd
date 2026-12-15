@@ -410,6 +410,7 @@ func _apply_inv(pid: String, action: String, idx: int) -> void:
 			elif action.begins_with("fuse:"): world.fuse_gems(pid, action.substr(5, 8))
 			elif action == "asp_x": world.extract_aspect(pid, idx)
 			elif action.begins_with("asp_i:"): world.imprint_aspect(pid, idx, action.substr(6, 16))
+			elif action.begins_with("set_a:"): world.attune_set(pid, idx, action.substr(6, 16))
 			elif action.begins_with("void:"): world.void_infuse(pid, idx, int(action.substr(5, 2)))
 
 @rpc("any_peer", "reliable")
@@ -734,7 +735,7 @@ func hero_from(snap: Dictionary, cls: String, pname: String) -> Dictionary:
 	var p: Dictionary = world.players["__c"]
 	world.players.erase("__c")
 	for k in snap.keys():
-		if str(k) in SNAP_SKIP or not p.has(k) and not str(k) in ["st", "gems", "tp", "ab", "boss_kills", "rg", "hpot", "hin"]: continue
+		if str(k) in SNAP_SKIP or not p.has(k) and not str(k) in ["st", "gems", "tp", "ab", "boss_kills", "rg", "hpot", "hin", "aspb", "setb"]: continue
 		if typeof(snap[k]) != typeof(p.get(k, snap[k])) and not (typeof(snap[k]) in [TYPE_INT, TYPE_FLOAT] and typeof(p.get(k)) in [TYPE_INT, TYPE_FLOAT]): continue
 		p[k] = snap[k]
 	p["alive"] = true; p["hp"] = int(p["max_hp"]); p["invuln"] = 2.0

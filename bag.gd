@@ -17,6 +17,8 @@ var _last_sel := -1
 var gem_tab := false ## the lower box shows the gems instead of the forge (G)
 var asp_tab := false ## the lower box shows the aspects (G again)
 var asp_sel := 0 ## the aspect of the book picked to imprint
+var set_tab := false ## the lower box shows set attunement (G a third time)
+var set_sel := 0 ## the known set picked to attune
 const Aspects := preload("res://aspects.gd")
 const Sets := preload("res://sets.gd")
 var ess_sel := -1 ## the Essence the Void forge uses (TAB), -1 = the one there is most of
@@ -58,7 +60,8 @@ func act(a: String) -> void:
 			if real(it): m.net.send_inv(a, sel)
 		"junk", "sort": m.net.send_inv(a); sel = 0
 		"tab":
-			if asp_tab: asp_tab = false
+			if set_tab: set_tab = false
+			elif asp_tab: asp_tab = false; set_tab = true
 			elif gem_tab: gem_tab = false; asp_tab = true
 			else: gem_tab = true
 		"extract":
@@ -67,6 +70,11 @@ func act(a: String) -> void:
 			var bk := Aspects.book(_me())
 			if real(it) and not bk.is_empty(): m.net.send_inv("asp_i:" + str(bk[posmod(asp_sel, bk.size())]), sel)
 		"asp_prev": asp_sel -= 1
+		"attune":
+			var kn := Sets.known(_me())
+			if real(it) and not kn.is_empty(): m.net.send_inv("set_a:" + str(kn[posmod(set_sel, kn.size())]), sel)
+		"set_prev": set_sel -= 1
+		"set_next": set_sel += 1
 		"asp_next": asp_sel += 1
 		"void":
 			if real(it) and m.world.can_void(_me(), it, _ess()): m.net.send_inv("void:%d" % _ess(), sel)
@@ -121,12 +129,15 @@ func key(k: int, shift: bool) -> bool: # false closes it
 		KEY_K:
 			if gem_tab: act("socket")
 			elif asp_tab: act("imprint")
+			elif set_tab: act("attune")
 		KEY_Z:
 			if asp_tab: act("extract")
 		KEY_COMMA:
 			if asp_tab: act("asp_prev")
+			elif set_tab: act("set_prev")
 		KEY_PERIOD:
 			if asp_tab: act("asp_next")
+			elif set_tab: act("set_next")
 		_:
 			if k >= KEY_1 and k <= KEY_9 and real(item(page * PAGE + k - KEY_1)): sel = page * PAGE + k - KEY_1; act("equip")
 	return true
@@ -182,7 +193,8 @@ func draw(vs: Vector2) -> void:
 	m._title(r.position + Vector2(0, 33), m._short(int(me["gold"])), 18, m.UI_GOLD, W - 24.0, 2)
 	_hero(Rect2(r.position + Vector2(14, 50), Vector2(230, 482)), me)
 	_grid(Rect2(r.position + Vector2(256, 50), Vector2(286, 290)), me)
-	if asp_tab: _aspects(Rect2(r.position + Vector2(256, 350), Vector2(286, 182)), me)
+	if set_tab: _sets(Rect2(r.position + Vector2(256, 350), Vector2(286, 182)), me)
+	elif asp_tab: _aspects(Rect2(r.position + Vector2(256, 350), Vector2(286, 182)), me)
 	elif gem_tab: _gems(Rect2(r.position + Vector2(256, 350), Vector2(286, 182)), me)
 	else: _forge(Rect2(r.position + Vector2(256, 350), Vector2(286, 182)), me)
 	_detail(Rect2(r.position + Vector2(554, 50), Vector2(216, 482)), me)
@@ -447,7 +459,7 @@ func _small_sell(b: Rect2, cost: int) -> void:
 ## FORGE / GEMS / ASPECTS switch at the top right of the lower box
 func _tab_btn(r: Rect2, _me: Dictionary) -> void:
 	var b := Rect2(r.end.x - 116, r.position.y + 8, 106, 24)
-	m._btn_text(b, "G", "Aspects" if gem_tab else ("Forge" if asp_tab else "Gems"), act.bind("tab"), false, m.UI_VIOLET)
+	m._btn_text(b, "G", "Aspects" if gem_tab else ("Sets" if asp_tab else ("Forge" if set_tab else "Gems")), act.bind("tab"), false, m.UI_VIOLET)
 
 ## The gems: sockets of the picked piece, the pouch, socket and fuse
 func _gems(r: Rect2, me: Dictionary) -> void:
@@ -546,3 +558,38 @@ func _aspects(r: Rect2, me: Dictionary) -> void:
 	var ic := Aspects.imprint_cost(Items.tier_of(it), w.floor_num) if real(it) else -1
 	var can_i: bool = real(it) and Aspects.can_hold(it, Items) and ak != k and gold >= ic
 	_mini(Rect2(x - 2, r.end.y - 34, r.size.x - 20, 26), "K  Imprint %sG" % m._short(ic) if real(it) and Aspects.can_hold(it, Items) else "K  Imprint: needs a Legendary or better", "imprint", can_i)
+
+## The sets: attune an Epic or better piece to a set the hero has learned (K), pick the set with < >
+func _sets(r: Rect2, me: Dictionary) -> void:
+	m._inset(r)
+	m._title(r.position + Vector2(14, 26), "SETS", 15, Sets.COL)
+	_tab_btn(r, me)
+	var w: World = m.world
+	var gold := int(me["gold"])
+	var it := item(sel)
+	var x := r.position.x + 12; var y := r.position.y + 52.0
+	var sk := str(it.get("set", "")) if real(it) else ""
+	if not real(it): m._t(Vector2(x, y), "Pick a piece", 12, m.UI_DIM)
+	elif Sets.valid(sk): m._t(Vector2(x, y), "Belongs to: " + Sets.name_of(sk), 12, Sets.colour(sk), r.size.x - 24)
+	elif Sets.can_attune(it, Items): m._t(Vector2(x, y), "No set yet, it can be attuned", 12, m.UI_DIM, r.size.x - 24)
+	else: m._t(Vector2(x, y), "Only Epic or better can be attuned", 12, m.UI_DIM, r.size.x - 24)
+	var kn := Sets.known(me)
+	y += 30.0
+	if kn.is_empty():
+		m.draw_multiline_string(ThemeDB.fallback_font, Vector2(x, y), "You know no set yet. Sets drop from floor %d; the first piece of a set teaches it, then any Epic or better piece can be attuned to it here." % Sets.FROM, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 24, 11, 4, m.UI_DIM)
+		return
+	var k := str(kn[posmod(set_sel, kn.size())])
+	m._btn_text(Rect2(x - 2, y - 12, 24, 22), "", "<", act.bind("set_prev"), false, Sets.COL)
+	m._btn_text(Rect2(r.end.x - 34, y - 12, 24, 22), "", ">", act.bind("set_next"), false, Sets.COL)
+	m._t(Vector2(x + 26, y + 4), "%s  (%d/%d known)" % [Sets.name_of(k), kn.size(), Sets.KEYS.size()], 12, Sets.colour(k), r.size.x - 84, 1)
+	var sl: Array = Sets.card_lines(k, Sets.worn(me, k, Items.SLOTS), Aspects)
+	var ly := y + 22.0
+	for i in range(1, sl.size()):
+		m._t(Vector2(x, ly), str(sl[i][0]), 10, Sets.COL if sl[i][1] else m.UI_TEXT, r.size.x - 24)
+		ly += 15.0
+	var ok_piece: bool = real(it) and Sets.can_attune(it, Items)
+	var ac := Sets.attune_cost(Items.tier_of(it), w.floor_num) if ok_piece else -1
+	var can_a: bool = ok_piece and sk != k and gold >= ac
+	var label := "K  Attune %sG" % m._short(ac) if ok_piece else "K  Attune: needs an Epic or better"
+	if ok_piece and sk == k: label = "K  Already of this set"
+	_mini(Rect2(x - 2, r.end.y - 34, r.size.x - 20, 26), label, "attune", can_a)

@@ -1738,6 +1738,7 @@ func _spawn_enemy(ep: Vector2i, boss: bool, force := "") -> void:
 	})
 	_next_eid += 1
 	if affix != "": Elites.on_spawn(self, enemies[-1], rng)
+	elif boss: Elites.on_boss(self, enemies[-1], rng)
 	Curses.on_spawn(self, enemies[-1], boss)
 	if Pacts.active(self) == "blood": enemies[-1]["atk"] = int(round(int(enemies[-1]["atk"]) * 1.6))
 	elif Pacts.active(self) == "flesh": enemies[-1]["max_hp"] = int(int(enemies[-1]["max_hp"]) * 1.8); enemies[-1]["hp"] = enemies[-1]["max_hp"]
@@ -2984,6 +2985,7 @@ func _try_gem_drop(p: Dictionary, source: String) -> void:
 
 ## A piece picked from the floor: worn at once when it is better, or into the bag
 func _give_gear(p: Dictionary, item: Dictionary, r_idx: int) -> void:
+	Sets.learn(p, item)
 	var slot := str(item["slot"])
 	var item_name := str(item["name"])
 	stat_max(p, "best_r", r_idx)
@@ -3114,6 +3116,7 @@ func add_ping(pid: String, x: float, y: float, k: String) -> void:
 	pings.append({"x": snappedf(clampf(x, 0.0, w), 0.1), "y": snappedf(clampf(y, 0.0, h), 0.1), "k": k, "pid": pid, "t": 6.0, "n": _fx_n, "nm": str(players[pid]["name"])})
 
 func _bag_or_sell(p: Dictionary, item: Dictionary) -> void:
+	Sets.learn(p, item)
 	if p["inv"].size() < bag_cap(p):
 		p["inv"].append(item)
 		_spawn_float(p["x"], p["y"] - 0.5, "LOOT %s" % item["name"], "ok")
@@ -3237,6 +3240,20 @@ func imprint_aspect(pid: String, idx: int, a: String) -> bool:
 	title_item(it)
 	_spawn_float(p["x"], p["y"] - 0.6, "IMPRINTED!", "crit")
 	log_line = "%s imprinted %s on %s" % [p["name"], Aspects.name_of(a), it["name"]]
+	return true
+
+## Attunes a piece (Epic or better) to a set the hero learned, for gold
+func attune_set(pid: String, idx: int, k: String) -> bool:
+	if not players.has(pid) or not Sets.valid(k): return false
+	var p: Dictionary = players[pid]
+	if not k in Sets.known(p): return false
+	var it := item_at(p, idx)
+	if not Sets.can_attune(it, Items) or str(it.get("set", "")) == k: return false
+	if not _pay(p, Sets.attune_cost(Items.tier_of(it), floor_num)): return false
+	it["set"] = k
+	title_item(it)
+	_spawn_float(p["x"], p["y"] - 0.6, "ATTUNED!", "crit")
+	log_line = "%s attuned %s to the %s set" % [p["name"], it["name"], Sets.name_of(k)]
 	return true
 
 ## Auto equip on or off: off, drops always go to the bag (a piece that lights rooms or shows treasure stays on)
