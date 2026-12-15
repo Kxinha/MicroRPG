@@ -119,18 +119,18 @@ func test_fight() -> void:
 	w.tick(0.05)
 	_assert(Mercs.of(w, "1").is_empty(), "a slain mercenary is gone")
 
-func test_refresh() -> void:
+func test_refresh() -> void: # 5.14.1: the contract ends after floor yy9 instead of healing in sanctuaries
 	var w := _world(30)
 	var p: Dictionary = w.players["1"]
 	p["gold"] = 100000
+	p["invuln"] = 9999.0
 	_hire(w, "guard")
-	var m := Mercs.of(w, "1")
-	m["hp"] = 5
-	p["max_hp"] = int(p["max_hp"]) + 100; p["atk"] = int(p["atk"]) + 20
+	_assert(int(Mercs.of(w, "1").get("until", 0)) == 39, "hired on floor 30, it fights until floor 39")
+	w.floor_num = 39; w.gen_floor()
+	_assert(not Mercs.of(w, "1").is_empty(), "it is still there on floor 39")
 	w.floor_num = 40; w.gen_floor()
-	m = Mercs.of(w, "1")
-	_assert(int(m["hp"]) == int(m["mhp"]), "a sanctuary heals it")
-	_assert(int(m["mhp"]) == int(float(p["max_hp"]) * 1.6) and int(m["dmg"]) == int(float(p["atk"]) * 0.6), "and it grows to the hero's new strength")
+	_assert(Mercs.of(w, "1").is_empty(), "it leaves when the next sanctuary comes")
+	_assert(not _post(w, "guard").is_empty(), "and a new one can be hired there")
 
 func test_summoner() -> void:
 	var w := _world(30, 777, "Summoner")

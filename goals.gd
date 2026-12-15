@@ -114,7 +114,8 @@ func draw_box(pos: Vector2) -> void:
 	var p: Dictionary = w.players[m.net.my_pid]
 	var r := Rect2(pos, Vector2(300, 82))
 	m._box(r, Color(0.03, 0.05, 0.08, 0.88), COL, 8)
-	m._t(r.position + Vector2(10, 16), "RUN GOALS  (rank %d, +1 Soul Ember each, +%d for all)" % [rank_of(total), BONUS], 10, COL)
+	m._t(r.position + Vector2(10, 16), "RUN GOALS  rank %d" % rank_of(total), 11, COL)
+	m._t(r.position + Vector2(0, 16), "+1 Soul Ember each, +%d all  " % BONUS, 10, m.UI_DIM, r.size.x - 8, 2)
 	for i in 3:
 		var id := str(cur["ids"][i]); var need := int(cur["need"][i])
 		var done: bool = cur["done"][i]

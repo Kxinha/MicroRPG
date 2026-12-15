@@ -2,6 +2,10 @@
 
 Full releases include platform downloads. Subsequent code updates can ship through the in-game menu.
 
+## 5.14.1 (2026-12-15)
+- Sanctuary: the R key now works on sigils, the Gambler, mercenaries and altars; every sigil can be taken
+- Cleaner sanctuary: bigger room, slim shop strip, one info card; mercenaries only solo, dearer, until floor yy9
+
 ## 5.14.0 (2026-12-15)
 - Run Goals: every run rolls three goals that pay Soul Embers, shown in every sanctuary
 - Goals get harder each time you meet them, so there is always one more set to chase

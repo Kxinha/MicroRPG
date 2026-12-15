@@ -52,7 +52,7 @@ func test_take() -> void:
 	_stand(w, it)
 	w.use_door("1")
 	_assert(Curses.stacks(w, k) == 1 and Curses.heat(w) == 1, "the door key took the curse (Heat 1)")
-	_assert(_sigils(w).is_empty(), "the other sigils faded")
+	_assert(_sigils(w).size() == 2, "only the taken sigil fades, the other two stay (5.14.1)")
 	w.use_door("1")
 	_assert(Curses.heat(w) == 1, "nothing more to take on this sanctuary")
 	w.floor_num = 23; w.gen_floor()
