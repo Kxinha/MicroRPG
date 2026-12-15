@@ -924,6 +924,9 @@ func _draw_frame() -> void:
 		if it["k"] == "J":
 			_draw_gambler(it, c, font)
 			continue
+		if it["k"] == "H":
+			_draw_merc_post(it, c, font)
+			continue
 		if it["k"] == "C":
 			var glow := 12.0 + sin(world.time_s * 5.0) * 2.0
 			var mim: bool = it.get("mim", false)
@@ -1126,7 +1129,11 @@ func _draw_frame() -> void:
 			var mspr: String = {"archer": "A0", "golem": "m_golem", "demon": "m_demon", "wolf": "m_wolf"}.get(mk, "skel")
 			if mk == "demon": _glow(tc, 34.0 + sin(world.time_s * 5.0) * 4.0, Color(1.0, 0.4, 0.1, 0.35 * fade))
 			_shadow(tc + Vector2(0, msz * 0.3), msz * 0.25)
-			_sprite(mspr, tc - Vector2(0, 3.0 + hop), msz, false, Color(0.85, 1.0, 0.88, fade) if mk in ["skel", "archer", "golem"] else Color(1, 1, 1, fade))
+			var mtint := Color(0.85, 1.0, 0.88, fade) if mk in ["skel", "archer", "golem"] else Color(1, 1, 1, fade)
+			if t.get("merc", false): # a mercenary: warm gold, with its name
+				mtint = Color(World.Mercs.COL, fade)
+				_to(tc + Vector2(-60, -msz * 0.62), str(World.Mercs.KINDS.get(str(t.get("mn", "")), ["Mercenary"])[0]), 10, World.Mercs.COL, 120, 1)
+			_sprite(mspr, tc - Vector2(0, 3.0 + hop), msz, false, mtint)
 			if t.has("mhp"): # Summoner minions: life, not time
 				_rect(Rect2(tc + Vector2(-13, msz * 0.42 - 1), Vector2(26, 4)), Color(0, 0, 0, 0.7))
 				_rect(Rect2(tc + Vector2(-12, msz * 0.42), Vector2(24.0 * clampf(float(t["hp"]) / maxf(1.0, float(t["mhp"])), 0.0, 1.0), 2)), Color(0.35, 1.0, 0.55) if float(t["hp"]) > float(t["mhp"]) * 0.35 else Color(1.0, 0.35, 0.3))
@@ -2565,7 +2572,7 @@ func _draw_help(vs: Vector2, _font: Font) -> void:
 		_key(p, keys[i][0], 56)
 		_t(p + Vector2(68, 14), keys[i][1], 13)
 	var y := r.position.y + 270
-	for l in [["Trial ends at floor 50, Hard at 100, Endless never. Cleared runs pay Soul Embers.", Color(1.0, 0.72, 0.3)], ["Kill enough enemies to open the stairs. The deeper the floor, the bigger the map.", UI_TEXT], ["Cracked walls hide vaults. Pylons buff the party. Bounties pay a cache.", UI_TEXT], ["Bosses on x5 and x9, affixed from 30. Sanctuaries: shop, Gambler, curse sigils.", UI_GREEN], ["Below floor 25, wake the runes and slay their wardens to open the stairs.", UI_BLUE], ["Violet altars start trials. Red altars offer a pact: harder floor, bigger loot.", UI_VIOLET], ["A fallen ally rises if you stand next to them for 2.5 seconds.", UI_GREEN], ["Below floor 30 the Reaper comes for the slow. Below 40, portals link far rooms.", UI_VIOLET], ["In the deep, potions and life steal fade. Bring a tank and a healer.", UI_RED], ["Deep bosses: tanks block the CRUSH beam, healers cure DOOM, all share the gold circle.", UI_RED], ["Gear is rare. Forge to +10. Aspects on Legendary+. Sets: attune Epic+ at the forge (G).", UI_GOLD], ["Games save on every new floor. Credits: AUDIO_CREDITS.md, font Cinzel (OFL)", UI_DIM]]:
+	for l in [["Trial ends at floor 50, Hard at 100, Endless never. Cleared runs pay Soul Embers.", Color(1.0, 0.72, 0.3)], ["Kill enough enemies to open the stairs. The deeper the floor, the bigger the map.", UI_TEXT], ["Cracked walls hide vaults. Pylons buff the party. Bounties pay a cache.", UI_TEXT], ["Bosses on x5 and x9, affixed from 30. Sanctuaries: shop, Gambler, sigils, mercenaries.", UI_GREEN], ["Below floor 25, wake the runes and slay their wardens to open the stairs.", UI_BLUE], ["Violet altars start trials. Red altars offer a pact: harder floor, bigger loot.", UI_VIOLET], ["A fallen ally rises if you stand next to them for 2.5 seconds.", UI_GREEN], ["Below floor 30 the Reaper comes for the slow. Below 40, portals link far rooms.", UI_VIOLET], ["In the deep, potions and life steal fade. Bring a tank and a healer.", UI_RED], ["Deep bosses: tanks block the CRUSH beam, healers cure DOOM, all share the gold circle.", UI_RED], ["Gear is rare. Forge to +10. Aspects on Legendary+. Sets: attune Epic+ at the forge (G).", UI_GOLD], ["Games save on every new floor. Credits: AUDIO_CREDITS.md, font Cinzel (OFL)", UI_DIM]]:
 		_t(Vector2(r.position.x + 28, y), l[0], 13, l[1]); y += 21
 	_t(Vector2(r.position.x, r.end.y - 16), "ESC, H or Enter to go back", 12, UI_DIM, 660, 1)
 
@@ -2940,6 +2947,29 @@ func _draw_sigil(it: Dictionary, c: Vector2, font: Font) -> void:
 		var col: Color = [UI_RED, UI_GOLD, UI_TEXT][i]
 		draw_string_outline(font, c + Vector2(-200, -82 + i * 15), lines[i], HORIZONTAL_ALIGNMENT_CENTER, 400, 12, 4, Color.BLACK)
 		draw_string(font, c + Vector2(-200, -82 + i * 15), lines[i], HORIZONTAL_ALIGNMENT_CENTER, 400, 12, col)
+
+## A mercenary post: the fighter waiting to be hired; next to it, the price
+func _draw_merc_post(it: Dictionary, c: Vector2, font: Font) -> void:
+	var M = World.Mercs
+	var k := str(it.get("mk", "guard"))
+	if not M.KINDS.has(k): return
+	var d: Array = M.KINDS[k]
+	var spr: String = {"archer": "A0", "golem": "m_golem", "demon": "m_demon"}.get(str(d[1]), "skel")
+	_glow(c, 26.0 + sin(world.time_s * 3.0 + float(it["x"])) * 3.0, Color(M.COL, 0.3))
+	_shadow(c + Vector2(0, 14), 12.0)
+	_sprite(spr, c - Vector2(0, 4), 44.0 if k != "archer" else 36.0, false, Color(M.COL, 0.85))
+	_to(c + Vector2(-80, 24), str(d[0]), 11, M.COL, 160, 1)
+	var me: Dictionary = world.players.get(net.my_pid, {})
+	if me.is_empty() or M.near(world, me) != it: return
+	var cost: int = M.cost(world)
+	var has: bool = not M.of(world, net.my_pid).is_empty()
+	var lines := ["HIRE for %sG: %s" % [_short(cost), d[4]],
+		"Follows you down, heals and grows stronger in every sanctuary",
+		"[%s] hire%s" % [ctl.name("door"), " (replaces your mercenary)" if has else ""]]
+	for i in 3:
+		var col: Color = [UI_GOLD if int(me["gold"]) >= cost else UI_RED, UI_GREEN, UI_TEXT][i]
+		draw_string_outline(font, c + Vector2(-200, -116 + i * 15), lines[i], HORIZONTAL_ALIGNMENT_CENTER, 400, 12, 4, Color.BLACK)
+		draw_string(font, c + Vector2(-200, -116 + i * 15), lines[i], HORIZONTAL_ALIGNMENT_CENTER, 400, 12, col)
 
 ## The Gambler's golden idol; next to it, the price of the next wager
 func _draw_gambler(it: Dictionary, c: Vector2, font: Font) -> void:

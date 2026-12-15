@@ -89,6 +89,7 @@ const Spells := preload("res://spells.gd") # mana spells on keys 1, 2, 3
 const Gems := preload("res://gems.gd") # gems and sockets
 const Loot := preload("res://loot.gd") # loot on the floor and the pet
 const Gamble := preload("res://gamble.gd") # the Gambler idol of the sanctuaries
+const Mercs := preload("res://mercs.gd") # mercenaries hired in the sanctuaries
 const Events := preload("res://events.gd") # rare events of a floor
 const VoidR := preload("res://voidrealm.gd") # the things, lords and Essences of the Void
 const Aspects := preload("res://aspects.gd") # legendary powers on any Legendary+ piece
@@ -933,7 +934,7 @@ func gen_floor() -> void:
 	projectiles.clear()
 	slashes.clear()
 	# What walks with a hero comes along: minions, holy circles, bladestorms
-	totems = totems.filter(func(t): return t.get("kind", "") in ["skel", "holy", "storm"] and players.has(t["pid"]) and players[t["pid"]]["alive"])
+	totems = totems.filter(func(t): return t.get("kind", "") in ["skel", "holy", "storm"] and players.has(t["pid"]) and (players[t["pid"]]["alive"] or t.get("merc", false)))
 	zones.clear()
 	floats.clear()
 	trial = {}
@@ -969,6 +970,8 @@ func gen_floor() -> void:
 		log_line = "Sanctuary Floor %d - Full Restore! Press 1-6 to buy upgrades" % floor_num
 		Curses.place(self)
 		Gamble.place(self)
+		Mercs.place(self)
+		Mercs.refresh(self)
 	else:
 		var rooms: Array[Rect2i] = []
 		var max_rooms := room_count(floor_num)
@@ -2059,7 +2062,7 @@ func tick(dt: float) -> void:
 				if it.has("o"):
 					if Loot.take(self, p, pid, it): items.remove_at(ii)
 					continue
-				if it["k"] in ["P", "A", "K", "J"]:
+				if it["k"] in ["P", "A", "K", "J", "H"]:
 					continue # the Ghost Merchant, altars of pact and curse sigils wait for the door key
 				if it["k"] == "Y":
 					Pylons.activate(self, p, it); items.remove_at(ii); continue
@@ -2452,7 +2455,7 @@ func _class_skill(pid: String, p: Dictionary) -> void:
 			log_line = "%s planted a Spirit Totem!" % p["name"]
 		"Summoner":
 			# Over the limit the oldest skeleton of this skill crumbles. No other minion is ever touched
-			var bones := totems.filter(func(t): return t["pid"] == pid and t.get("kind", "") == "skel" and str(t.get("mk", "skel")) == "skel" and not t.get("army", false))
+			var bones := totems.filter(func(t): return t["pid"] == pid and t.get("kind", "") == "skel" and str(t.get("mk", "skel")) == "skel" and not t.get("army", false) and not t.get("merc", false))
 			if bones.size() >= SKEL_MAX + more: totems.erase(bones[0])
 			var sx: float = p["x"] + p["fx"] * 0.6; var sy: float = p["y"] + p["fy"] * 0.6
 			if not _can_stand(sx, sy): sx = p["x"]; sy = p["y"]
@@ -4346,6 +4349,7 @@ func use_door(pid: String) -> void:
 	if Pacts.use(self, pid): return # an altar of pact
 	if Curses.use(self, pid): return # a curse sigil in a sanctuary
 	if Gamble.use(self, pid): return # the Gambler idol
+	if Mercs.use(self, pid): return # a mercenary post
 	var q := door_near(p)
 	if q.x < 0: return
 	if _tile(q.x, q.y) == "+":
