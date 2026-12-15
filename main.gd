@@ -1053,6 +1053,11 @@ func _draw_frame() -> void:
 		if e.get("wanted", false): # the bounty target: a red ring and a mark over its head
 			draw_arc(c, sz * 0.85, 0.0, TAU, 32, Color(1.0, 0.25, 0.2, 0.9), 3.0)
 			_to(c + Vector2(-40, -sz * 0.5 - 30), "WANTED", 11, Color(1.0, 0.45, 0.35), 80, 1)
+		if int(e.get("nem", 0)) > 0: # the nemesis: a double red ring and its name over its head
+			var nc := World.Nemesis.COL
+			draw_arc(c, sz * (0.9 + sin(world.time_s * 4.0) * 0.05), 0.0, TAU, 32, Color(nc, 0.95), 3.0)
+			draw_arc(c, sz * 1.05, 0.0, TAU, 32, Color(nc, 0.5), 2.0)
+			_to(c + Vector2(-90, -sz * 0.5 - 30), "NEMESIS LV %d" % int(e["nem"]), 11, nc.lerp(Color.WHITE, 0.3), 180, 1)
 		if int(e.get("shd", 0)) > 0: draw_arc(c, sz * 0.7, 0.0, TAU, 32, Color(0.6, 0.9, 1.0, 0.95), 3.5)
 		var eyes := false
 		if dark_now:
@@ -1336,6 +1341,8 @@ func _draw_map_marks(o: Vector2, view: Rect2, s: float, m: float) -> void:
 		if it["k"] == "Y" and world.is_tile_explored(int(it["x"]), int(it["y"])): marks.append([Vector2(it["x"], it["y"]), 2.0, Pylons.COL.get(str(it.get("pk", "")), Color.WHITE)])
 		elif it["k"] == "B" and world.is_tile_explored(int(it["x"]), int(it["y"])): marks.append([Vector2(it["x"], it["y"]), 2.2, UI_VIOLET])
 		elif it["k"] == "A" and world.is_tile_explored(int(it["x"]), int(it["y"])): marks.append([Vector2(it["x"], it["y"]), 2.2, Pacts.COL])
+	for e in world.enemies: # the nemesis is always on the map
+		if int(e.get("nem", 0)) > 0: marks.append([Vector2(e["x"], e["y"]), 2.6, World.Nemesis.COL])
 	if Bounties.active(world) and Bounties.kind(world) == "wanted": # the bounty target is always on the map
 		for e in world.enemies:
 			if e.get("wanted", false): marks.append([Vector2(e["x"], e["y"]), 2.4, Color(1.0, 0.25, 0.2)])
@@ -2069,6 +2076,14 @@ func _draw_objective(vs: Vector2, me: Dictionary) -> void:
 		var bw := ThemeDB.fallback_font.get_string_size(btx, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 20.0
 		_box(Rect2(x0, by, bw, 19), Color(0.06, 0.04, 0.02, 0.88), bcol, 8)
 		_t(Vector2(x0 + 10, by + 14), btx, 10, bcol)
+	if World.Nemesis.active(world): # who hunts the party, under the event and the contract
+		var nm: Dictionary = world.nemesis
+		var here := world.enemies.any(func(o): return int(o.get("nem", 0)) > 0)
+		var ntx := "NEMESIS  %s, level %d, %s" % [nm.get("nm", "?"), int(nm.get("lv", 1)), "is on this floor" if here else ("hunts you from floor %d" % int(nm.get("due", 0)) if world.floor_num < int(nm.get("due", 0)) else "hunts you")]
+		var ny := 76.0 + (22.0 if ek != "" else 0.0) + (22.0 if btx != "" else 0.0)
+		var nw := ThemeDB.fallback_font.get_string_size(ntx, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 20.0
+		_box(Rect2(x0, ny, nw, 19), Color(0.08, 0.02, 0.02, 0.88), World.Nemesis.COL, 8)
+		_t(Vector2(x0 + 10, ny + 14), ntx, 10, World.Nemesis.COL)
 	if not world.reaper.is_empty() and float(world.reaper["left"]) < 90.0:
 		var rt := "THE REAPER HUNTS YOU" if world.reaper["on"] else "REAPER IN %d s" % int(world.reaper["left"])
 		_box(Rect2(x0 + wd - 170, 56, 170, 17), Color(0.15, 0.0, 0.02, 0.9), UI_RED, 8)
@@ -2572,7 +2587,7 @@ func _draw_help(vs: Vector2, _font: Font) -> void:
 		_key(p, keys[i][0], 56)
 		_t(p + Vector2(68, 14), keys[i][1], 13)
 	var y := r.position.y + 270
-	for l in [["Trial ends at floor 50, Hard at 100, Endless never. Cleared runs pay Soul Embers.", Color(1.0, 0.72, 0.3)], ["Kill enough enemies to open the stairs. The deeper the floor, the bigger the map.", UI_TEXT], ["Cracked walls hide vaults. Pylons buff the party. Bounties pay a cache.", UI_TEXT], ["Bosses on x5 and x9, affixed from 30. Sanctuaries: shop, Gambler, sigils, mercenaries.", UI_GREEN], ["Below floor 25, wake the runes and slay their wardens to open the stairs.", UI_BLUE], ["Violet altars start trials. Red altars offer a pact: harder floor, bigger loot.", UI_VIOLET], ["A fallen ally rises if you stand next to them for 2.5 seconds.", UI_GREEN], ["Below floor 30 the Reaper comes for the slow. Below 40, portals link far rooms.", UI_VIOLET], ["In the deep, potions and life steal fade. Bring a tank and a healer.", UI_RED], ["Deep bosses: tanks block the CRUSH beam, healers cure DOOM, all share the gold circle.", UI_RED], ["Gear is rare. Forge to +10. Aspects on Legendary+. Sets: attune Epic+ at the forge (G).", UI_GOLD], ["Games save on every new floor. Credits: AUDIO_CREDITS.md, font Cinzel (OFL)", UI_DIM]]:
+	for l in [["Trial ends at floor 50, Hard at 100, Endless never. Cleared runs pay Soul Embers.", Color(1.0, 0.72, 0.3)], ["Kill enough enemies to open the stairs. The deeper the floor, the bigger the map.", UI_TEXT], ["Cracked walls hide vaults. Pylons buff the party. Bounties pay a cache.", UI_TEXT], ["Bosses on x5 and x9, affixed from 30. Sanctuaries: shop, Gambler, sigils, mercenaries.", UI_GREEN], ["Below floor 25, wake the runes and slay their wardens to open the stairs.", UI_BLUE], ["Violet altars start trials. Red altars offer a pact: harder floor, bigger loot.", UI_VIOLET], ["Stand 2.5 s by a fallen ally to raise them. Elites that fell you return as a Nemesis.", UI_GREEN], ["Below floor 30 the Reaper comes for the slow. Below 40, portals link far rooms.", UI_VIOLET], ["In the deep, potions and life steal fade. Bring a tank and a healer.", UI_RED], ["Deep bosses: tanks block the CRUSH beam, healers cure DOOM, all share the gold circle.", UI_RED], ["Gear is rare. Forge to +10. Aspects on Legendary+. Sets: attune Epic+ at the forge (G).", UI_GOLD], ["Games save on every new floor. Credits: AUDIO_CREDITS.md, font Cinzel (OFL)", UI_DIM]]:
 		_t(Vector2(r.position.x + 28, y), l[0], 13, l[1]); y += 21
 	_t(Vector2(r.position.x, r.end.y - 16), "ESC, H or Enter to go back", 12, UI_DIM, 660, 1)
 
