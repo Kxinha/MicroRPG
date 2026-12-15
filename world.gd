@@ -4241,12 +4241,55 @@ func apply_net(d: Dictionary) -> void:
 		if not ps[pid].has("inv"): ps[pid]["inv"] = players[pid]["inv"] if players.has(pid) else []
 		if not ps[pid].has("et") and players.has(pid) and players[pid].has("et"): ps[pid]["et"] = players[pid]["et"]
 		if not ps[pid].has("gear"): ps[pid]["gear"] = players[pid]["gear"] if players.has(pid) and players[pid].has("gear") else _default_gear(str(ps[pid].get("cls", "Warrior")))
+	_glide_from(players, ps)
 	players = ps
+	var old_e := {}
+	for e in enemies: old_e[e.get("id", -1)] = e
+	var ne: Array = d["e"]
+	for e in ne:
+		if old_e.has(e.get("id", -2)): _glide_one(old_e[e["id"]], e)
+	var np: Dictionary = d.get("pet", {})
+	_glide_from(pets, np)
 	enemies = d["e"]; items = d["i"]; projectiles = d["pr"]; slashes = d["sl"]; totems = d["tot"]
 	trial = d["tri"]; runes = d["run"]; portals = d["por"]; reaper = d["rea"]; zones = d["zn"]; floats = d["flts"]; log_line = d["log"]
 	net_left = int(d["left"]); net_open = bool(d["open"])
-	map_seed = int(d.get("sd", map_seed)); pets = d.get("pet", {}); event = d.get("evt", {}); pings = d.get("png", []); pact = d.get("pact", {}); curses = Curses.clean(d.get("cur", {})); curse_won = int(d.get("cwn", curse_won)); bounty = d.get("bty", {}); gambles = d.get("gmb", {}); nemesis = d.get("nem", {})
+	map_seed = int(d.get("sd", map_seed)); pets = np; event = d.get("evt", {}); pings = d.get("png", []); pact = d.get("pact", {}); curses = Curses.clean(d.get("cur", {})); curse_won = int(d.get("cwn", curse_won)); bounty = d.get("bty", {}); gambles = d.get("gmb", {}); nemesis = d.get("nem", {})
 	refresh_visibility()
+
+# Guest: the host sends 20 snapshots a second. Heroes, monsters and pets glide from where they are
+# drawn to each new spot over one snapshot instead of jumping, so the screen moves at the real frame rate.
+const GLIDE_S := 0.05
+func _glide_from(old: Dictionary, nw: Dictionary) -> void:
+	for k in nw.keys():
+		if old.has(k) and old[k] is Dictionary and nw[k] is Dictionary: _glide_one(old[k], nw[k])
+
+func _glide_one(o: Dictionary, n: Dictionary) -> void:
+	if not (o.has("x") and n.has("x")): return
+	var ox := float(o["x"]); var oy := float(o["y"])
+	var tx := float(n["x"]); var ty := float(n["y"])
+	if absf(tx - ox) + absf(ty - oy) > 3.0: return # a portal or a dash across the room: jump there
+	n["tx"] = tx; n["ty"] = ty
+	n["gvx"] = (tx - ox) / GLIDE_S; n["gvy"] = (ty - oy) / GLIDE_S
+	n["x"] = ox; n["y"] = oy
+
+## Guest, every drawn frame: moves the glide a step. True while something still moves.
+func glide(dt: float) -> bool:
+	var moved := false
+	for p in players.values(): moved = _glide_step(p, dt) or moved
+	for e in enemies: moved = _glide_step(e, dt) or moved
+	for pt in pets.values():
+		if pt is Dictionary: moved = _glide_step(pt, dt) or moved
+	return moved
+
+func _glide_step(d: Dictionary, dt: float) -> bool:
+	if not d.has("tx"): return false
+	var x := float(d["x"]) + float(d["gvx"]) * dt; var y := float(d["y"]) + float(d["gvy"]) * dt
+	var tx := float(d["tx"]); var ty := float(d["ty"])
+	if (tx - x) * float(d["gvx"]) <= 0.0: x = tx
+	if (ty - y) * float(d["gvy"]) <= 0.0: y = ty
+	d["x"] = x; d["y"] = y
+	if x == tx and y == ty: d.erase("tx"); d.erase("ty"); d.erase("gvx"); d.erase("gvy")
+	return true
 
 # Recomputes the fog only when a hero enters another tile or a wall changed
 func refresh_visibility() -> void:
