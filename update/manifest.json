@@ -1,14 +1,15 @@
 {
-  "version": "5.13.0",
+  "version": "5.14.0",
   "min_build": 2,
   "date": "2026-12-15",
   "notes": [
-    "Nemesis: the elite that fells a hero (or brings a lone hero under 15%) gets a name, slips away and hunts you from two floors later, growing each time it strikes. Slay it for boss loot per level"
+    "Run Goals: every run rolls three goals that pay Soul Embers, shown in every sanctuary",
+    "Goals get harder each time you meet them, so there is always one more set to chase"
   ],
   "pack": {
-    "file": "MicroRPG-5.13.0.zip",
-    "sha256": "4b3397f0918704ddf66e3151b84aa70914a66e8ffc68b968801a16f0bf007cfa",
-    "size": 2819431
+    "file": "MicroRPG-5.14.0.zip",
+    "sha256": "96f2f7668c8adf24b5382ea129ce2a350126070d55b41b88a5f666fde17e2ce1",
+    "size": 2821808
   },
   "release": {
     "version": "5.4.1",

@@ -4157,7 +4157,7 @@ func to_net(with_bags: bool) -> Dictionary:
 	var its: Array = []
 	for it in items:
 		if it["k"] == "C" or _near_any_player(it["x"], it["y"]): its.append(Loot.net_copy(it))
-	return {"pact": pact, "cur": curses, "bty": bounty, "gmb": gambles, "nem": nemesis, "pet": pets, "evt": Events.net_copy(event), "png": pings, "rev": map_rev, "t": snappedf(time_s, 0.01), "p": ps, "e": es, "i": its, "pr": projectiles, "sl": slashes,
+	return {"sd": map_seed, "pact": pact, "cur": curses, "bty": bounty, "gmb": gambles, "nem": nemesis, "pet": pets, "evt": Events.net_copy(event), "png": pings, "rev": map_rev, "t": snappedf(time_s, 0.01), "p": ps, "e": es, "i": its, "pr": projectiles, "sl": slashes,
 		"tot": totems, "tri": trial, "run": runes, "por": portals, "rea": reaper, "zn": zones, "flts": floats, "log": log_line, "left": left, "open": stairs_unlocked()}
 
 func apply_net(d: Dictionary) -> void:
@@ -4172,7 +4172,7 @@ func apply_net(d: Dictionary) -> void:
 	enemies = d["e"]; items = d["i"]; projectiles = d["pr"]; slashes = d["sl"]; totems = d["tot"]
 	trial = d["tri"]; runes = d["run"]; portals = d["por"]; reaper = d["rea"]; zones = d["zn"]; floats = d["flts"]; log_line = d["log"]
 	net_left = int(d["left"]); net_open = bool(d["open"])
-	pets = d.get("pet", {}); event = d.get("evt", {}); pings = d.get("png", []); pact = d.get("pact", {}); curses = d.get("cur", {}); bounty = d.get("bty", {}); gambles = d.get("gmb", {}); nemesis = d.get("nem", {})
+	map_seed = int(d.get("sd", map_seed)); pets = d.get("pet", {}); event = d.get("evt", {}); pings = d.get("png", []); pact = d.get("pact", {}); curses = d.get("cur", {}); bounty = d.get("bty", {}); gambles = d.get("gmb", {}); nemesis = d.get("nem", {})
 	refresh_visibility()
 
 # Recomputes the fog only when a hero enters another tile or a wall changed
