@@ -1,15 +1,14 @@
 {
-  "version": "5.8.0",
+  "version": "5.9.0",
   "min_build": 2,
   "date": "2026-12-15",
   "notes": [
-    "Curse Sigils: every sanctuary from floor 10 offers three curses. Take one for the rest of the run and gain Heat: each Heat gives +10% loot and +12% gold and XP, with no limit",
-    "Fix: standing on an Altar of Pact no longer breaks the game"
+    "Bounties: from floor 5, about one floor in three posts a contract: slay the WANTED elite, hunt elites, reach the stairs in time, go without potions or open every chest. Done pays every hero a Bounty Cache"
   ],
   "pack": {
-    "file": "MicroRPG-5.8.0.zip",
-    "sha256": "dc9e376dc4c59b660c6a4c009f2d394f8e59618011919488558deaa8740c7bd2",
-    "size": 2807617
+    "file": "MicroRPG-5.9.0.zip",
+    "sha256": "cdf226ae58eae365806fc4309f276bc515584f88b0f5128f61094901c642e4b2",
+    "size": 2810365
   },
   "release": {
     "version": "5.4.1",
