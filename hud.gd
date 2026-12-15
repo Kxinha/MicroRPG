@@ -4,6 +4,8 @@ extends RefCounted
 
 const Spells := preload("res://spells.gd")
 const Items := preload("res://items.gd")
+const Pylons := preload("res://pylons.gd")
+const Aspects := preload("res://aspects.gd")
 const SLOT := 52.0
 const STEP := 56.0
 ## Buffs and ailments: [key of the hero, icon, name, what it does, good]
@@ -271,6 +273,11 @@ func _buffs(vs: Vector2, me: Dictionary) -> void:
 		list.append([b[1], b[2], b[3], "" if b[0] in ["grace_t", "wind_t", "prot_t"] else str(ceili(t)), b[4]])
 	if int(me.get("venom", 0)) > 0: list.append(["sp_poison_blade", "Venom", "Your next hits poison", str(int(me["venom"])), true])
 	if int(me.get("combo", 0)) >= 2: list.append(["sp_i_gold", "Combo", "Kills in a row", "x%d" % int(me["combo"]), true])
+	var pk := Pylons.active(me)
+	if pk != "": list.append(["shrine", Pylons.NAME[pk], Pylons.INFO[pk], str(ceili(float(me["pyl_t"]))), true])
+	if float(me.get("mom_t", 0.0)) > 0.0 and int(me.get("mom", 0)) > 0: list.append(["sp_b_rage", "Momentum", "+%d%% damage from your kills" % (int(me["mom"]) * m.world.asp(me, "momentum")), "x%d" % int(me["mom"]), true])
+	if float(me.get("elx_t", 0.0)) > 0.0: list.append(["sp_b_renew", "Elixir", "+%d%% damage" % m.world.asp(me, "elixir"), str(ceili(float(me["elx_t"]))), true])
+	if m.world.asp(me, "bulwark") > 0 and m.world.time_s - float(me.get("hit_at", -99.0)) >= Aspects.BULWARK_WAIT: list.append(["sp_divine_shield", "Barrier", "The next blow is soaked up to %d%% of your life" % m.world.asp(me, "bulwark"), "", true])
 	if list.is_empty(): return
 	var x := vs.x * 0.5 - list.size() * 17.0; var y := vs.y - 128.0
 	for b in list:

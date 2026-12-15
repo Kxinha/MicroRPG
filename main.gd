@@ -13,6 +13,8 @@ var upd := Updater.new()   # update check; while blocks_play() the menu only off
 const GameAudio := preload("res://game_audio.gd")
 var audio := GameAudio.new() # music and sounds
 const Items := preload("res://items.gd")
+const Pylons := preload("res://pylons.gd")
+const Aspects := preload("res://aspects.gd")
 const Catalog := preload("res://catalog.gd")
 const Eternal := preload("res://eternal.gd")
 const Hud := preload("res://hud.gd")
@@ -903,6 +905,13 @@ func _draw_frame() -> void:
 		if it["k"] == "P":
 			_draw_ghost_merchant(c, font)
 			continue
+		if it["k"] == "Y":
+			var pc: Color = Pylons.COL.get(str(it.get("pk", "")), Color.WHITE)
+			var pulse := 18.0 + sin(world.time_s * 3.5 + float(it["x"])) * 4.0
+			_glow(c, pulse * 1.8, Color(pc, 0.55))
+			_sprite("shrine", c - Vector2(0, 6), 40.0, false, pc.lerp(Color.WHITE, 0.35))
+			_to(c + Vector2(-70, -30), str(Pylons.NAME.get(str(it.get("pk", "")), "Pylon")), 12, pc.lerp(Color.WHITE, 0.3), 140, 1)
+			continue
 		if it["k"] == "C":
 			var glow := 12.0 + sin(world.time_s * 5.0) * 2.0
 			var mim: bool = it.get("mim", false)
@@ -1301,6 +1310,7 @@ func _draw_map_marks(o: Vector2, view: Rect2, s: float, m: float) -> void:
 		marks.append([world.stairs, 2.2, Color(0.95, 0.8, 0.25) if world.stairs_unlocked() else Color(0.6, 0.6, 0.65)])
 	for it in world.items:
 		if it["k"] == "C" and world.is_tile_explored(int(it["x"]), int(it["y"])): marks.append([Vector2(it["x"], it["y"]), 1.6, Color(1.0, 0.85, 0.2)])
+		if it["k"] == "Y" and world.is_tile_explored(int(it["x"]), int(it["y"])): marks.append([Vector2(it["x"], it["y"]), 2.0, Pylons.COL.get(str(it.get("pk", "")), Color.WHITE)])
 		elif it["k"] == "B" and world.is_tile_explored(int(it["x"]), int(it["y"])): marks.append([Vector2(it["x"], it["y"]), 2.2, UI_VIOLET])
 	for po in world.portals:
 		if world.is_tile_explored(int(po[0]), int(po[1])): marks.append([Vector2(po[0], po[1]), 2.0, [Color(0.3, 0.8, 1.0), Color(1.0, 0.6, 0.2), Color(0.85, 0.4, 1.0)][int(po[2]) % 3]])
@@ -2513,7 +2523,7 @@ func _draw_help(vs: Vector2, _font: Font) -> void:
 		_key(p, keys[i][0], 56)
 		_t(p + Vector2(68, 14), keys[i][1], 13)
 	var y := r.position.y + 270
-	for l in [["Trial ends at floor 50, Hard at 100, Endless never. Cleared runs pay Soul Embers.", Color(1.0, 0.72, 0.3)], ["Kill enough enemies to open the stairs. The deeper the floor, the bigger the map.", UI_TEXT], ["Floors get larger forever. Cracked walls hide vaults, hit them.", UI_TEXT], ["A boss waits on floors that end in 5 or 9. Every 10 there is a sanctuary with a shop.", UI_GREEN], ["Below floor 25, wake the runes and slay their wardens to open the stairs.", UI_BLUE], ["Violet altars start a trial: the deeper, the more waves and prizes.", UI_VIOLET], ["A fallen ally rises if you stand next to them for 2.5 seconds.", UI_GREEN], ["Below floor 30 the Reaper comes for the slow. Below 40, portals link far rooms.", UI_VIOLET], ["In the deep, potions and life steal fade. Bring a tank and a healer.", UI_RED], ["Deep bosses: tanks block the CRUSH beam, healers cure DOOM, all share the gold circle.", UI_RED], ["Gear is rare. Upgrade it to +10 and reforge its stats in the inventory forge.", UI_GOLD], ["Solo and hosted games (friends' heroes too) save on every new floor. Credits: AUDIO_CREDITS.md, font Cinzel (OFL)", UI_DIM]]:
+	for l in [["Trial ends at floor 50, Hard at 100, Endless never. Cleared runs pay Soul Embers.", Color(1.0, 0.72, 0.3)], ["Kill enough enemies to open the stairs. The deeper the floor, the bigger the map.", UI_TEXT], ["Cracked walls hide vaults. Glowing pylons buff the whole party for 30 s.", UI_TEXT], ["A boss waits on floors that end in 5 or 9. Every 10 there is a sanctuary with a shop.", UI_GREEN], ["Below floor 25, wake the runes and slay their wardens to open the stairs.", UI_BLUE], ["Violet altars start a trial: the deeper, the more waves and prizes.", UI_VIOLET], ["A fallen ally rises if you stand next to them for 2.5 seconds.", UI_GREEN], ["Below floor 30 the Reaper comes for the slow. Below 40, portals link far rooms.", UI_VIOLET], ["In the deep, potions and life steal fade. Bring a tank and a healer.", UI_RED], ["Deep bosses: tanks block the CRUSH beam, healers cure DOOM, all share the gold circle.", UI_RED], ["Gear is rare. Forge it to +10. Legendary+ pieces may hold an Aspect (G in the forge).", UI_GOLD], ["Games save on every new floor. Credits: AUDIO_CREDITS.md, font Cinzel (OFL)", UI_DIM]]:
 		_t(Vector2(r.position.x + 28, y), l[0], 13, l[1]); y += 21
 	_t(Vector2(r.position.x, r.end.y - 16), "ESC, H or Enter to go back", 12, UI_DIM, 660, 1)
 

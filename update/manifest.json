@@ -1,14 +1,17 @@
 {
-  "version": "5.4.1",
+  "version": "5.5.0",
   "min_build": 2,
-  "date": "2026-12-13",
+  "date": "2026-12-15",
   "notes": [
-    "New download for 32 bit Windows 10 (old PCs), with in-game updates like every other copy"
+    "Aspects: 24 legendary powers that may come on Legendary or better pieces, like lightning on hits, foes that burst when they die, damage that stacks with kills or a barrier after a quiet moment. The piece shows it in its name",
+    "Forge, third tab (G): extract the aspect of a piece into your book (the piece is lost) and imprint any aspect of the book on another Legendary or better piece",
+    "Pylons: about one floor in three hides a glowing pylon. Touching it gives the whole party Power, Fortune, Aegis, Conduit lightning or free spells for 30 s",
+    "Inventory card fits long items: stats in two columns, sockets in one line, Lock and Sell side by side"
   ],
   "pack": {
-    "file": "MicroRPG-5.4.1.zip",
-    "sha256": "b8fa48b5e80a2b9cbb1296ff1c5b5202b6b336ba17db6a51bbe6c18cf75b2215",
-    "size": 2788059
+    "file": "MicroRPG-5.5.0.zip",
+    "sha256": "7f66cb2270f5c96c68e2252eb0bf1808e1c48d97bfbcdf6242d6350959225efe",
+    "size": 2797094
   },
   "release": {
     "version": "5.4.1",

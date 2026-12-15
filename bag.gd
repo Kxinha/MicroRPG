@@ -15,6 +15,9 @@ var sel := 0
 var _last_click := 0
 var _last_sel := -1
 var gem_tab := false ## the lower box shows the gems instead of the forge (G)
+var asp_tab := false ## the lower box shows the aspects (G again)
+var asp_sel := 0 ## the aspect of the book picked to imprint
+const Aspects := preload("res://aspects.gd")
 var ess_sel := -1 ## the Essence the Void forge uses (TAB), -1 = the one there is most of
 const VoidR := preload("res://voidrealm.gd")
 
@@ -53,7 +56,17 @@ func act(a: String) -> void:
 		"upgrade", "reforge", "lock":
 			if real(it): m.net.send_inv(a, sel)
 		"junk", "sort": m.net.send_inv(a); sel = 0
-		"tab": gem_tab = not gem_tab
+		"tab":
+			if asp_tab: asp_tab = false
+			elif gem_tab: gem_tab = false; asp_tab = true
+			else: gem_tab = true
+		"extract":
+			if sel < 100 and real(it) and Aspects.valid(str(it.get("asp", ""))) and not it.get("lk", false): m.net.send_inv("asp_x", sel)
+		"imprint":
+			var bk := Aspects.book(_me())
+			if real(it) and not bk.is_empty(): m.net.send_inv("asp_i:" + str(bk[posmod(asp_sel, bk.size())]), sel)
+		"asp_prev": asp_sel -= 1
+		"asp_next": asp_sel += 1
 		"void":
 			if real(it) and m.world.can_void(_me(), it, _ess()): m.net.send_inv("void:%d" % _ess(), sel)
 		"drill":
@@ -106,6 +119,13 @@ func key(k: int, shift: bool) -> bool: # false closes it
 			if gem_tab: act("fuse")
 		KEY_K:
 			if gem_tab: act("socket")
+			elif asp_tab: act("imprint")
+		KEY_Z:
+			if asp_tab: act("extract")
+		KEY_COMMA:
+			if asp_tab: act("asp_prev")
+		KEY_PERIOD:
+			if asp_tab: act("asp_next")
 		_:
 			if k >= KEY_1 and k <= KEY_9 and real(item(page * PAGE + k - KEY_1)): sel = page * PAGE + k - KEY_1; act("equip")
 	return true
@@ -161,7 +181,8 @@ func draw(vs: Vector2) -> void:
 	m._title(r.position + Vector2(0, 33), m._short(int(me["gold"])), 18, m.UI_GOLD, W - 24.0, 2)
 	_hero(Rect2(r.position + Vector2(14, 50), Vector2(230, 482)), me)
 	_grid(Rect2(r.position + Vector2(256, 50), Vector2(286, 290)), me)
-	if gem_tab: _gems(Rect2(r.position + Vector2(256, 350), Vector2(286, 182)), me)
+	if asp_tab: _aspects(Rect2(r.position + Vector2(256, 350), Vector2(286, 182)), me)
+	elif gem_tab: _gems(Rect2(r.position + Vector2(256, 350), Vector2(286, 182)), me)
 	else: _forge(Rect2(r.position + Vector2(256, 350), Vector2(286, 182)), me)
 	_detail(Rect2(r.position + Vector2(554, 50), Vector2(216, 482)), me)
 
@@ -313,8 +334,11 @@ func _big(b: Rect2, k: String, label: String, a: String, cost: int, ok: bool, ac
 	m._box(b, Color(0, 0, 0, 0), accent if ok else m.UI_LINE, 5, 2 if hov else 1)
 	var my := b.get_center().y
 	m._key(Vector2(b.position.x + 8, my - 9), k, 22)
-	m._t(Vector2(b.position.x + 38, my + 5), label, 14, Color.WHITE if ok else m.UI_DIM)
-	if cost >= 0:
+	var narrow := b.size.x < 180.0 and cost >= 0 # half buttons: the price goes under the label
+	m._t(Vector2(b.position.x + 38, my + (-1 if narrow else 5)), label, 13 if narrow else 14, Color.WHITE if ok else m.UI_DIM)
+	if cost >= 0 and narrow:
+		m._t(Vector2(b.position.x, my + 14), m._short(cost) + " G", 11, m.UI_GOLD if ok else m.UI_RED, b.size.x - 8, 2)
+	elif cost >= 0:
 		m._sprite("sp_i_gold", Vector2(b.end.x - 66, my), 20.0)
 		m._t(Vector2(b.position.x, my + 5), m._short(cost), 14, m.UI_GOLD if ok else m.UI_RED, b.size.x - 10, 2)
 
@@ -332,7 +356,8 @@ func _detail(r: Rect2, me: Dictionary) -> void:
 	var ib := Rect2(r.position + Vector2(r.size.x * 0.5 - 32, 10), Vector2(64, 64))
 	m._glow(ib.get_center(), 46.0, Color(col, 0.35))
 	m.cat.icon(ib.position, 64.0, kind, t)
-	m._title(Vector2(x, r.position.y + 96), full_name(it), 15 if full_name(it).length() < 19 else 12, col, w, 1)
+	var fn := full_name(it)
+	m._title(Vector2(x, r.position.y + 96), fn, 15 if fn.length() < 19 else (12 if fn.length() < 25 else 10), col, w, 1)
 	m._t(Vector2(x, r.position.y + 114), "%s %s%s" % [it["r"], Items.kind_name(kind), ", worn" if worn else ""], 12, m.UI_DIM, w, 1)
 	var y := r.position.y + 144.0
 	m._title(Vector2(x, y), "+%d" % int(it.get("v", 0)), 22, m.UI_TEXT)
@@ -342,22 +367,37 @@ func _detail(r: Rect2, me: Dictionary) -> void:
 		var wd: Dictionary = World.WEAPONS[it["wt"]]
 		m._t(Vector2(x, y), "%s, x%.2f every %.2f s" % ["Ranged" if wd["ranged"] else "Melee", wd["mult"], wd["cd"]], 11, m.UI_DIM, w); y += 17.0
 	var mods: Dictionary = it.get("mods", {})
+	var two := mods.size() > 2 # many stats: two columns
+	var mi := 0
 	for k in mods:
-		m._t(Vector2(x, y), {"crit": "+%d%% crit", "ls": "+%d%% life steal", "gold": "+%d%% gold", "xp": "+%d%% XP", "spd": "+%d%% speed", "thorns": "%d thorns"}.get(k, "%d") % int(mods[k]), 13, Color(0.55, 0.75, 1.0)); y += 17.0
-	for g in it.get("so", []):
+		m._t(Vector2(x + (w * 0.5 if two and mi % 2 == 1 else 0.0), y), {"crit": "+%d%% crit", "ls": "+%d%% life steal", "gold": "+%d%% gold", "xp": "+%d%% XP", "spd": "+%d%% speed", "thorns": "%d thorns"}.get(k, "%d") % int(mods[k]), 12 if two else 13, Color(0.55, 0.75, 1.0))
+		mi += 1
+		if not two or mi % 2 == 0 or mi == mods.size(): y += 16.0
+	var so: Array = it.get("so", [])
+	var empty := so.filter(func(g): return str(g) == "").size()
+	for g in so:
 		var gc := str(g)
-		if gc == "": m._t(Vector2(x, y), "( ) empty socket", 12, m.UI_DIM)
-		else:
-			m._sprite(Gems.sprite(gc), Vector2(x + 7, y - 4), 16.0)
-			m._t(Vector2(x + 18, y), Gems.text(gc), 12, Gems.col(gc))
+		if gc == "": continue
+		m._sprite(Gems.sprite(gc), Vector2(x + 7, y - 4), 16.0)
+		m._t(Vector2(x + 18, y), Gems.text(gc), 12, Gems.col(gc))
 		y += 16.0
+	if empty > 0:
+		m._t(Vector2(x, y), "( ) ".repeat(empty) + ("empty socket" if empty == 1 else "empty sockets"), 12, m.UI_DIM); y += 16.0
 	var pw := Items.power_text(kind, t)
 	if pw != "":
-		var ph: float = ThemeDB.fallback_font.get_multiline_string_size(pw, HORIZONTAL_ALIGNMENT_LEFT, w - 12, 11).y
-		m._box(Rect2(x - 4, y - 8, w + 8, ph + 26), col.darkened(0.8), Color(col, 0.5), 5)
-		m._t(Vector2(x + 2, y + 7), str(Items.POWERS[kind][0]), 13, m.UI_GOLD)
-		m.draw_multiline_string(ThemeDB.fallback_font, Vector2(x + 2, y + 21), pw, HORIZONTAL_ALIGNMENT_LEFT, w - 12, 11, -1, m.UI_TEXT)
-		y += ph + 34.0
+		var ph: float = ThemeDB.fallback_font.get_multiline_string_size(pw, HORIZONTAL_ALIGNMENT_LEFT, w - 8, 10).y
+		m._box(Rect2(x - 4, y - 6, w + 8, ph + 22), col.darkened(0.8), Color(col, 0.5), 5)
+		m._t(Vector2(x + 2, y + 7), str(Items.POWERS[kind][0]), 12, m.UI_GOLD)
+		m.draw_multiline_string(ThemeDB.fallback_font, Vector2(x + 2, y + 20), pw, HORIZONTAL_ALIGNMENT_LEFT, w - 8, 10, -1, m.UI_TEXT)
+		y += ph + 24.0
+	var ak := str(it.get("asp", ""))
+	if Aspects.valid(ak):
+		var at := Aspects.text(ak, t)
+		var ah: float = ThemeDB.fallback_font.get_multiline_string_size(at, HORIZONTAL_ALIGNMENT_LEFT, w - 8, 10).y
+		m._box(Rect2(x - 4, y - 6, w + 8, ah + 22), Aspects.COL.darkened(0.82), Color(Aspects.COL, 0.6), 5)
+		m._t(Vector2(x + 2, y + 7), "Aspect: " + Aspects.name_of(ak), 12, Aspects.COL)
+		m.draw_multiline_string(ThemeDB.fallback_font, Vector2(x + 2, y + 20), at, HORIZONTAL_ALIGNMENT_LEFT, w - 8, 10, -1, m.UI_TEXT)
+		y += ah + 24.0
 	var usable := Items.can_use(kind, str(me["cls"]))
 	if not usable:
 		m.draw_multiline_string(ThemeDB.fallback_font, Vector2(x, y + 6), "Not for your class, sell only.\nOnly %s" % Items.users_text(kind), HORIZONTAL_ALIGNMENT_LEFT, w, 12, 3, m.UI_RED)
@@ -368,25 +408,37 @@ func _detail(r: Rect2, me: Dictionary) -> void:
 		var a := stats(me); var b := stats(_with(me, it)); var same := true
 		for i in a.size():
 			var d: float = b[i][1] - a[i][1]
-			if absf(d) < 0.5 or y > r.end.y - 164: continue
+			if absf(d) < 0.5 or y > r.end.y - 118: continue
 			same = false
 			m._t(Vector2(x, y), a[i][0], 12, m.UI_TEXT)
 			m._t(Vector2(x, y), "%s%d%s" % ["+" if d > 0 else "", roundi(d), a[i][2]], 13, m.UI_GREEN if d > 0 else m.UI_RED, w, 2); y += 17.0
 		if same: m._t(Vector2(x, y), "Nothing changes", 12, m.UI_DIM)
 	elif Items.STAT.has(kind) and not it.has("wt"):
 		m.draw_multiline_string(ThemeDB.fallback_font, Vector2(x, y + 6), str(Items.STAT_TEXT[Items.STAT[kind]]), HORIZONTAL_ALIGNMENT_LEFT, w, 11, 4, m.UI_DIM)
-	var by := r.end.y - 146.0
+	var by := r.end.y - 102.0
 	var can_off: bool = worn and str(it.get("slot", "")) != "weapon" and me["inv"].size() < World.bag_cap(me)
 	if not worn: _big(Rect2(x - 4, by, w + 8, 38), "E", "Equip", "equip", -1, usable, m.UI_GREEN)
 	else: _big(Rect2(x - 4, by, w + 8, 38), "E", "Take off" if it.get("slot", "") != "weapon" else "In your hands", "equip", -1, can_off, m.UI_BLUE)
-	_big(Rect2(x - 4, by + 44, w + 8, 38), "L", "Unlock" if it.get("lk", false) else "Lock", "lock", -1, true, m.UI_GOLD)
-	if not worn and not it.get("lk", false): _big(Rect2(x - 4, by + 88, w + 8, 38), "X", "Sell", "sell", wl.sell_value(it), true, m.UI_RED)
-	else: _big(Rect2(x - 4, by + 88, w + 8, 38), "C", "See in catalog", "catalog", -1, true, m.UI_BLUE)
+	var hw := (w + 2) * 0.5
+	_big(Rect2(x - 4, by + 44, hw, 38), "L", "Unlock" if it.get("lk", false) else "Lock", "lock", -1, true, m.UI_GOLD)
+	if not worn and not it.get("lk", false): _small_sell(Rect2(x + hw + 2, by + 44, hw, 38), wl.sell_value(it))
+	else: _big(Rect2(x + hw + 2, by + 44, hw, 38), "C", "Catalog", "catalog", -1, true, m.UI_BLUE)
 
-## FORGE / GEMS switch at the top right of the lower box
+## Sell button with its price, half width
+func _small_sell(b: Rect2, cost: int) -> void:
+	m._btns.append([b, act.bind("sell")])
+	var hov := b.has_point(m.get_local_mouse_position())
+	m._grad(b, m.UI_RED.darkened(0.45 if hov else 0.6), m.UI_RED.darkened(0.78))
+	m._box(b, Color(0, 0, 0, 0), m.UI_RED, 5, 2 if hov else 1)
+	var my := b.get_center().y
+	m._key(Vector2(b.position.x + 6, my - 15), "X", 20)
+	m._t(Vector2(b.position.x + 30, my - 2), "Sell", 13, Color.WHITE)
+	m._t(Vector2(b.position.x, my + 13), m._short(cost) + " G", 11, m.UI_GOLD, b.size.x - 6, 2)
+
+## FORGE / GEMS / ASPECTS switch at the top right of the lower box
 func _tab_btn(r: Rect2, _me: Dictionary) -> void:
-	var b := Rect2(r.end.x - 92, r.position.y + 8, 82, 24)
-	m._btn_text(b, "G", "Gems" if not gem_tab else "Forge", act.bind("tab"), false, m.UI_VIOLET)
+	var b := Rect2(r.end.x - 116, r.position.y + 8, 106, 24)
+	m._btn_text(b, "G", "Aspects" if gem_tab else ("Forge" if asp_tab else "Gems"), act.bind("tab"), false, m.UI_VIOLET)
 
 ## The gems: sockets of the picked piece, the pouch, socket and fuse
 func _gems(r: Rect2, me: Dictionary) -> void:
@@ -452,3 +504,36 @@ func _mini(b: Rect2, label: String, a: String, ok: bool) -> void:
 	m._grad(b, m.UI_VIOLET.darkened(0.45 if hov else 0.6) if ok else Color(0.13, 0.12, 0.13), m.UI_VIOLET.darkened(0.8) if ok else Color(0.07, 0.07, 0.08))
 	m._box(b, Color(0, 0, 0, 0), m.UI_VIOLET if ok else m.UI_LINE, 4, 1)
 	m._t(Vector2(b.position.x, b.get_center().y + 5), label, 12, Color.WHITE if ok else m.UI_DIM, b.size.x, 1)
+
+## The aspects: extract the one of the picked piece into the book, imprint one of the book on it
+func _aspects(r: Rect2, me: Dictionary) -> void:
+	m._inset(r)
+	m._sprite("sp_i_book", r.position + Vector2(24, 20), 24.0)
+	m._title(r.position + Vector2(42, 26), "ASPECTS", 15, Aspects.COL)
+	_tab_btn(r, me)
+	var w: World = m.world
+	var gold := int(me["gold"])
+	var it := item(sel)
+	var x := r.position.x + 12; var y := r.position.y + 52.0
+	var ak := str(it.get("asp", "")) if real(it) else ""
+	if not real(it): m._t(Vector2(x, y), "Pick a piece", 12, m.UI_DIM)
+	elif Aspects.valid(ak): m._t(Vector2(x, y), "%s: %s" % ["Has", Aspects.name_of(ak)], 12, Aspects.COL, r.size.x - 24)
+	elif Aspects.can_hold(it, Items): m._t(Vector2(x, y), "No aspect yet, it can take one", 12, m.UI_DIM)
+	else: m._t(Vector2(x, y), "Only Legendary or better holds an aspect", 12, m.UI_DIM, r.size.x - 24)
+	var ec := Aspects.extract_cost(Items.tier_of(it), w.floor_num) if Aspects.valid(ak) else -1
+	var can_x: bool = Aspects.valid(ak) and sel < 100 and not it.get("lk", false) and gold >= ec
+	_mini(Rect2(x - 2, y + 8, r.size.x - 20, 26), ("Z  Extract it (the piece is lost) %sG" % m._short(ec)) if Aspects.valid(ak) else "Z  Extract: nothing to extract", "extract", can_x)
+	var bk := Aspects.book(me)
+	y += 52.0
+	if bk.is_empty():
+		m.draw_multiline_string(ThemeDB.fallback_font, Vector2(x, y), "Your book of aspects is empty. Extract the aspect of a piece to learn it, then imprint it on any Legendary or better piece.", HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 24, 11, 4, m.UI_DIM)
+		return
+	var k := str(bk[posmod(asp_sel, bk.size())])
+	m._btn_text(Rect2(x - 2, y - 12, 24, 22), "", "<", act.bind("asp_prev"), false, Aspects.COL)
+	m._btn_text(Rect2(r.end.x - 34, y - 12, 24, 22), "", ">", act.bind("asp_next"), false, Aspects.COL)
+	m._t(Vector2(x, y + 4), "%s  (%d/%d known)" % [Aspects.name_of(k), bk.size(), Aspects.KEYS.size()], 12, Aspects.COL, r.size.x - 24, 1)
+	var tier := maxi(Aspects.FIRST_TIER, Items.tier_of(it)) if real(it) else Aspects.FIRST_TIER
+	m.draw_multiline_string(ThemeDB.fallback_font, Vector2(x, y + 22), Aspects.text(k, tier), HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 24, 11, 2, m.UI_TEXT)
+	var ic := Aspects.imprint_cost(Items.tier_of(it), w.floor_num) if real(it) else -1
+	var can_i: bool = real(it) and Aspects.can_hold(it, Items) and ak != k and gold >= ic
+	_mini(Rect2(x - 2, r.end.y - 34, r.size.x - 20, 26), "K  Imprint %sG" % m._short(ic) if real(it) and Aspects.can_hold(it, Items) else "K  Imprint: needs a Legendary or better", "imprint", can_i)
