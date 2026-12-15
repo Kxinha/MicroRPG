@@ -93,6 +93,7 @@ const VoidR := preload("res://voidrealm.gd") # the things, lords and Essences of
 const Aspects := preload("res://aspects.gd") # legendary powers on any Legendary+ piece
 const Pylons := preload("res://pylons.gd") # pylons: short party buffs found on the floors
 const Pacts := preload("res://pacts.gd") # altars of pact: a harder floor that pays more
+const Sets := preload("res://sets.gd") # set items: 2, 4 and 6 worn pieces wake bonuses
 const Elites := preload("res://elites.gd") # what the elite affixes do
 const RARITIES := Items.RARITIES
 const TRIAL_CHARGE := 1.2 # seconds standing on the altar to start it
@@ -453,7 +454,7 @@ func gear_mod(p: Dictionary, key: String) -> float:
 		if typeof(mods) == TYPE_DICTIONARY:
 			total += float(mods.get(key, 0))
 		if it.has("so"): total += Gems.item_bonus(it, key)
-	return total
+	return total + Sets.mod(p, key, Items.SLOTS)
 
 ## A bonus of the Eternal Talents (eternal.gd) this hero carries from run to run, 0 without it
 func ev(p: Dictionary, key: String) -> float:
@@ -496,6 +497,7 @@ func asp(p: Dictionary, key: String) -> int:
 	for sk in Items.SLOTS:
 		var it: Dictionary = g.get(sk, {})
 		if str(it.get("asp", "")) == key: total += Aspects.value(key, Items.tier_of(it))
+	if key in Sets.aspects(p, Items.SLOTS): total += Aspects.value(key, Sets.ASPECT_TIER) # 4 pieces of a set
 	return total
 
 var _minion_src := false ## the hit being dealt comes from a minion or totem (aspect Warlord)
@@ -644,7 +646,8 @@ func title_item(it: Dictionary) -> void:
 	if not Items.NAMES.has(kind): return
 	var base := str(Items.NAMES[kind][Items.tier_of(it)])
 	var a := str(it.get("asp", ""))
-	it["name"] = (Aspects.prefix(a) + " " if Aspects.valid(a) else "") + base
+	var st := str(it.get("set", ""))
+	it["name"] = (Aspects.prefix(a) + " " if Aspects.valid(a) else "") + (Sets.part(st) + " " if Sets.valid(st) else "") + base
 
 # ---------- Ability ranks: 0 is the skill (E), 1 to 5 the spells, 6 the ultimate (F) ----------
 # Every level gives a point, also the levels a hero already had, so nothing has to be saved but the ranks.
@@ -2912,6 +2915,8 @@ func make_item(slot: String, r_idx: int, cls: String = "Warrior", kind := "") ->
 	if not so.is_empty(): it["so"] = so
 	var a := Aspects.roll(r_idx, rng)
 	if a != "": it["asp"] = a
+	var st := Sets.roll(r_idx, floor_num, mode == "DAILY", rng)
+	if st != "": it["set"] = st
 	title_item(it)
 	return it
 
@@ -2942,6 +2947,9 @@ func _roll_gear_drop(p: Dictionary, source: String) -> void:
 	if r_idx >= 4:
 		log_line = "*** %s dropped %s %s! ***" % [p["name"], RARITIES[r_idx].to_upper(), item_name]
 		_spawn_float(at.x, at.y - 0.9, "* %s DROP! *" % RARITIES[r_idx].to_upper(), "crit")
+	if item.has("set"):
+		log_line = "*** %s found a piece of the %s set: %s ***" % [p["name"], Sets.name_of(str(item["set"])), item_name]
+		_spawn_float(at.x, at.y - 1.3, "SET ITEM!", "ok")
 	Loot.gear(self, _pid_of(p), at, item, r_idx)
 
 func _pid_of(p: Dictionary) -> String:
@@ -2968,7 +2976,9 @@ func _give_gear(p: Dictionary, item: Dictionary, r_idx: int) -> void:
 	# Weapons of another type play differently, so they wait in the bag. The rusty starter is dropped for any of the class.
 	var same_type: bool = slot != "weapon" or str(item.get("wt", "")) == weapon_type(p) or (int(cur.get("v", 0)) == 0 and str(item["wt"]) in CLASS_WEAPONS.get(p["cls"], []))
 	var mine := Items.can_use(Items.kind_of(item), str(p["cls"])) # never another class's gear
-	if auto_equip(p) and mine and same_type and not cur.get("lk", false) and not _has_gems(cur) and item_score(item) > item_score(cur):
+	var cs := str(cur.get("set", "")) # never break a set bonus the hero has by itself
+	var keeps_set: bool = cs == "" or str(item.get("set", "")) == cs or Sets.worn(p, cs, Items.SLOTS) < 2
+	if auto_equip(p) and mine and same_type and keeps_set and not cur.get("lk", false) and not _has_gems(cur) and item_score(item) > item_score(cur):
 		p["gear"][slot] = item
 		_spawn_float(p["x"], p["y"] - 0.5, "EQUIP %s +%d!" % [item_name, item["v"]], "crit")
 		if r_idx < 4: log_line = "%s equipped %s (+%d)" % [p["name"], item_name, item["v"]]

@@ -109,6 +109,9 @@ static func on_stairs(w) -> void:
 			if not p["alive"]: continue
 			var r := 4 + int(w.rng.randf() < 0.25) + int(w.rng.randf() < 0.05)
 			var it: Dictionary = w.make_item(w._pick_slot(), mini(r, 6), str(p["cls"]))
+			var mine: Dictionary = w.Sets.counts(p, w.Items.SLOTS)
+			if not mine.is_empty() and w.rng.randf() < 0.5: # often a piece of a set the hero already wears
+				it["set"] = mine.keys()[w.rng.randi() % mine.size()]; w.title_item(it)
 			w._give_gear(p, it, mini(r, 6))
 			w._spawn_float(p["x"], p["y"] - 1.0, "GLASS PACT PAID!", "crit")
 	w.pact = {}

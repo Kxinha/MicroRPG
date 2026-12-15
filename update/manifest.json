@@ -1,15 +1,15 @@
 {
-  "version": "5.6.0",
+  "version": "5.7.0",
   "min_build": 2,
   "date": "2026-12-15",
   "notes": [
-    "Altars of Pact: red altars from floor 8 offer a pact for the whole floor (Blood, Flesh, Swarm, Glass, Greed), harder monsters for bigger loot",
-    "Elite affixes really work now: Shielded, Berserk, Frozen, Arcane orbs, Teleporter, Molten, Splitter, and deep elites with two affixes from floor 60"
+    "Set items: from floor 15, green beams mark set pieces. 9 sets; wear 2 pieces for stats, 4 for a legendary power, 6 for +25% damage and 10% less damage taken",
+    "Auto equip never breaks a set bonus you wear, and the Pact of Glass often pays a piece of your set"
   ],
   "pack": {
-    "file": "MicroRPG-5.6.0.zip",
-    "sha256": "302f9acb96d616ffcc1342bc4f5ab05c8beb37b9c5ed842bf20c5dfce553bfe1",
-    "size": 2802015
+    "file": "MicroRPG-5.7.0.zip",
+    "sha256": "4a206390c0ee77efaea17b12e8fb8551e4d9b4967e4766346c94109e344522c0",
+    "size": 2804758
   },
   "release": {
     "version": "5.4.1",
