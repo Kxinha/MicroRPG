@@ -92,12 +92,14 @@ const Events := preload("res://events.gd") # rare events of a floor
 const VoidR := preload("res://voidrealm.gd") # the things, lords and Essences of the Void
 const Aspects := preload("res://aspects.gd") # legendary powers on any Legendary+ piece
 const Pylons := preload("res://pylons.gd") # pylons: short party buffs found on the floors
+const Pacts := preload("res://pacts.gd") # altars of pact: a harder floor that pays more
+const Elites := preload("res://elites.gd") # what the elite affixes do
 const RARITIES := Items.RARITIES
 const TRIAL_CHARGE := 1.2 # seconds standing on the altar to start it
-const AFFIXES := ["Vampiric", "Swift", "Armored", "Berserk", "Arcane", "Relentless"]
+const AFFIXES := ["Vampiric", "Swift", "Armored", "Berserk", "Arcane", "Relentless", "Molten", "Frozen", "Teleporter", "Splitter", "Shielded"]
 ## Takes the hit but never flies back: Relentless elites, Orc Brutes and Stone Golems keep walking at you
 func no_knockback(e: Dictionary) -> bool:
-	return str(e.get("ai", "")) == "tank" or str(e.get("affix", "")) == "Relentless" or bool(ENEMY_DEFS.get(str(e.get("k", "")), {}).get("nokb", false))
+	return str(e.get("ai", "")) == "tank" or Elites.has(e, "Relentless") or bool(ENEMY_DEFS.get(str(e.get("k", "")), {}).get("nokb", false))
 
 # Weapon types: each one plays differently (cooldown, reach, area, damage)
 const WEAPONS := {
@@ -252,6 +254,7 @@ var _next_eid := 1
 var spawn_pt := Vector2i(3, 8)
 var pets := {}  # pid -> {x, y, c (the loot it carries), t}, loot.gd
 var event := {} # the rare event of this floor, events.gd: {k, t, ...}
+var pact := {} # the pact of this floor, pacts.gd: {k, by}
 var pings: Array = [] # map marks of the party: [{x, y, k, pid, t, n}]
 # Debug mode (main.gd, only with MICRORPG_DEBUG=1 or --debug, solo): never saved
 var dbg_god := {}  # pid -> true: life never drops
@@ -587,7 +590,7 @@ func _asp_taken(p: Dictionary, dmg: int) -> int:
 		dmg -= soak
 		_spawn_float(p["x"], p["y"] - 0.5, "BARRIER", "ok")
 	p["hit_at"] = time_s
-	var m := 1.0 - asp(p, "stone") / 100.0 + asp(p, "glass") / 300.0 - Pylons.guard(p)
+	var m := 1.0 - asp(p, "stone") / 100.0 + asp(p, "glass") / 300.0 - Pylons.guard(p) + Pacts.hurt_mult(self)
 	var gd := 0
 	for q in players.values():
 		if q != p and q["alive"] and Vector2(q["x"] - p["x"], q["y"] - p["y"]).length() <= 5.0: gd = maxi(gd, asp(q, "guardian"))
@@ -887,6 +890,7 @@ func boss_alive() -> bool:
 	return false
 
 func _count_kill(e: Dictionary) -> void:
+	if int(e.get("hp", 0)) <= 0: Elites.on_death(self, e)
 	if not e.get("minion", false): floor_kills += 1
 	if floor_kills == need_kills and not enemies.is_empty() and not boss_alive():
 		log_line = "Now light %d runes to open the stairs" % runes_left() if runes_left() > 0 else "Stairs OPEN! Clear the whole floor for a bonus"
@@ -912,7 +916,7 @@ func gen_floor() -> void:
 	enemies.clear()
 	Loot.floor_ends(self)
 	items.clear()
-	event = {}
+	event = {}; pact = {}
 	pings.clear()
 	projectiles.clear()
 	slashes.clear()
@@ -1077,6 +1081,7 @@ func gen_floor() -> void:
 		_place_braziers(rooms)
 		_place_secrets(rooms)
 		Pylons.place(self, rooms)
+		Pacts.place(self, rooms)
 		need_kills = ceili(enemies.size() * kill_quota(floor_num))
 		_place_guardians()
 		_place_runes(rooms)
@@ -1719,6 +1724,9 @@ func _spawn_enemy(ep: Vector2i, boss: bool, force := "") -> void:
 		"bk": bk, "rk": rk, "enr": false, "sp_t": 4.0, "life": -1.0
 	})
 	_next_eid += 1
+	if affix != "": Elites.on_spawn(self, enemies[-1], rng)
+	if Pacts.active(self) == "blood": enemies[-1]["atk"] = int(round(int(enemies[-1]["atk"]) * 1.6))
+	elif Pacts.active(self) == "flesh": enemies[-1]["max_hp"] = int(int(enemies[-1]["max_hp"]) * 1.8); enemies[-1]["hp"] = enemies[-1]["max_hp"]
 
 func _spawn_treasure_goblin(ep: Vector2i) -> void:
 	var hp := int(round((8.0 + floor_num * 3.0) * hp_scale()))
@@ -1813,7 +1821,9 @@ func set_input(pid: String, dx: float, dy: float, atk: bool, use_pot: bool, dash
 	if atk: p["atk_req"] = true; p["atk_buf"] = 0.18 # a click a little too early still counts
 	if dash: p["dash_req"] = true
 	if skill: p["skill_req"] = true
-	if use_pot and p["pot"] > 0 and (p["hp"] < p["max_hp"] or float(p.get("poison_t", 0.0)) > 0.0):
+	if use_pot and Pacts.no_potions(self) and p["pot"] > 0 and int(time_s * 2.0) != int(float(p.get("np_t", -1.0)) * 2.0):
+		p["np_t"] = time_s; _spawn_float(p["x"], p["y"] - 0.6, "PACT OF GREED: NO POTIONS", "err")
+	elif use_pot and p["pot"] > 0 and (p["hp"] < p["max_hp"] or float(p.get("poison_t", 0.0)) > 0.0):
 		p["pot"] -= 1
 		stat_add(p, "pots", 1)
 		if is_hell(floor_num): p["hpot"] = true
@@ -2074,6 +2084,7 @@ func tick(dt: float) -> void:
 
 		if not portals.is_empty(): _tick_portal(p)
 		if Vector2(stairs.x - p["x"], stairs.y - p["y"]).length() < 0.5 and stairs_unlocked():
+			Pacts.on_stairs(self)
 			floor_num += 1
 			gen_floor()
 			for oid in players.keys(): # Bottomless Flask
@@ -2531,7 +2542,7 @@ func _hit_enemy(p: Dictionary, ei: int, dmg: int, is_crit: bool, kb: Vector2) ->
 	if int(p.get("venom", 0)) > 0:
 		p["venom"] = int(p["venom"]) - 1
 		e["psn_t"] = 4.0; e["psn_d"] = maxi(1, int(p["atk"]) / 2 + 1)
-	if e.get("affix", "") == "Armored":
+	if Elites.has(e, "Armored"):
 		eff_dmg = max(1, int(eff_dmg * 0.7))
 	var wkind := Items.kind_of(p["gear"]["weapon"])
 	var pow_v := Items.item_power(p["gear"]["weapon"], wkind)
@@ -2551,6 +2562,7 @@ func _hit_enemy(p: Dictionary, ei: int, dmg: int, is_crit: bool, kb: Vector2) ->
 		if face.length_squared() > 0.01 and kb.normalized().dot(face) < -0.3:
 			eff_dmg = max(1, int(eff_dmg * 0.2))
 			_spawn_float(e["x"], e["y"] - 0.3, "BLOCK", "dmg")
+	if int(e.get("shd", 0)) > 0: eff_dmg = Elites.absorb(self, e, eff_dmg)
 	e["hp"] -= eff_dmg
 	_charge_ult(p, 1)
 	e["flash"] = 0.14
@@ -2803,7 +2815,8 @@ func _award_enemy_kill(p: Dictionary, e: Dictionary) -> void:
 	var xp_gain := int(round(((25 + floor_num * 6) if is_b else (6 + floor_num * 2.5)) * (1.6 if is_el else 1.0) * asc_mult * min_mult * mut_xp * (1.0 + (gear_mod(p, "xp") + minf(100.0, gear_stat(p, "xp"))) / 100.0)))
 	var g_gain := int(round(((30 + floor_num * 7) if is_b else (3 + floor_num * 2)) * (1.6 if is_el else 1.0) * asc_mult * min_mult * mut_g * (1.0 + (gear_mod(p, "gold") + minf(100.0, gear_stat(p, "gold"))) / 100.0)))
 	if is_gob: g_gain *= 8
-	g_gain = int(g_gain * Pylons.gold_mult(p))
+	g_gain = int(g_gain * Pylons.gold_mult(p) * Pacts.gold_mult(self))
+	xp_gain = int(xp_gain * Pacts.xp_mult(self))
 	if floor_num < EASY_FLOORS and mode != "DAILY" and not is_b: # packed first floors: each monster pays a bit less
 		xp_gain = maxi(1, int(round(xp_gain * (0.6 + 0.4 * early01(floor_num)))))
 		g_gain = maxi(1, int(round(g_gain * early_loot(floor_num))))
@@ -2856,6 +2869,7 @@ func _award_enemy_kill(p: Dictionary, e: Dictionary) -> void:
 	if well > 0 and not uses_fury(p): p["mp"] = minf(float(p["max_mp"]), float(p["mp"]) + well)
 	log_line = "%s defeated %s (+%dXP)" % [p["name"], e["name"], xp_gain]
 	_asp_on_kill(p, e, g_gain)
+	Pacts.on_kill(self, p, e)
 	_drop_at = Vector2.INF
 	Events.on_kill(self, p, e)
 
@@ -2904,7 +2918,7 @@ func make_item(slot: String, r_idx: int, cls: String = "Warrior", kind := "") ->
 func _try_gear_drop(p: Dictionary, source: String) -> bool:
 	_try_gem_drop(p, source)
 	var early := early_loot(floor_num) if source in ["enemy", "elite", "chest"] and mode != "DAILY" else 1.0
-	if rng.randf() >= Items.drop_chance(source, mutator == "Cursed", biome_idx() == HELL, biome_idx() == VOID) * early * (1.0 + ev(p, "drop") / 100.0) * (2.0 if event.get("k", "") == "moon" else 1.0) * Pylons.drop_mult(p): return false
+	if rng.randf() >= Items.drop_chance(source, mutator == "Cursed", biome_idx() == HELL, biome_idx() == VOID) * early * (1.0 + ev(p, "drop") / 100.0) * (2.0 if event.get("k", "") == "moon" else 1.0) * Pylons.drop_mult(p) * Pacts.drop_mult(self): return false
 	_roll_gear_drop(p, source)
 	return true
 
@@ -2939,7 +2953,7 @@ func _pid_of(p: Dictionary) -> String:
 func _try_gem_drop(p: Dictionary, source: String) -> void:
 	var ch := float(Gems.DROP.get(source, 0.0)) * (3.0 if biome_idx() == VOID else (2.0 if biome_idx() == HELL else 1.0)) * (1.0 + (ev(p, "drop") + gear_mod(p, "luck")) / 100.0)
 	if event.get("k", "") == "moon": ch *= 2.0
-	ch *= 1.0 + asp(p, "jeweler") / 100.0
+	ch *= (1.0 + asp(p, "jeweler") / 100.0) * Pacts.drop_mult(self)
 	if rng.randf() >= ch: return
 	var c := Gems.code(Gems.kind_for(biome_idx(), cursed_stretch(), rng), Gems.tier_for(floor_num, source, rng))
 	var at := _drop_at if _drop_at.is_finite() else Vector2(p["x"], p["y"])
@@ -3390,6 +3404,7 @@ func _tick_enemies(dt: float) -> void:
 			if ai == "flee":
 				_move_enemy(e, -dir, dt)
 				continue
+			if str(e.get("affix", "")) != "": Elites.tick(self, e, p, dir, dist, dt)
 			if Deep.DEFS.has(e["k"]): Deep.act(self, e, p, dir, dist, dt)
 			elif VoidR.DEFS.has(e["k"]): VoidR.act(self, e, p, dir, dist, dt)
 			if ai == "boss" and int(e.get("bk", -1)) >= 0:
@@ -3397,8 +3412,9 @@ func _tick_enemies(dt: float) -> void:
 
 			if dist < 0.8 and e["cd"] <= 0.0:
 				e["cd"] = 0.95
-				_damage_player(p, e["atk"], str(e["name"]))
-				if ai == "vamp" or e.get("affix", "") == "Vampiric":
+				_damage_player(p, Elites.melee_atk(e), str(e["name"]))
+				Elites.on_melee(self, e, p)
+				if ai == "vamp" or Elites.has(e, "Vampiric"):
 					e["hp"] = min(e["max_hp"], e["hp"] + max(1, int(e["atk"] / 2)))
 					_spawn_float(e["x"], e["y"], "+HP", "ok")
 				if e["k"] in ["S", "K", "Z"]:
@@ -4042,10 +4058,10 @@ func to_dict() -> Dictionary:
 		"seed": map_seed, "fl": floor_num, "w": w, "h": h, "safe": is_safe,
 		"rev": map_rev, "nk": need_kills, "fk": floor_kills, "t": snappedf(time_s, 0.01), "g": Array(grid), "exp": Array(explored),
 		"p": players, "e": enemies, "i": items, "pr": projectiles, "sl": slashes, "tot": totems, "mut": mutator, "lay": layout, "tri": trial, "run": runes, "por": portals, "rea": reaper, "zn": zones, "flts": floats,
-		"st": [stairs.x, stairs.y], "log": log_line, "mode": mode, "won": won, "evt": event, "day": daily_day, "drk": daily_ranked, "pet": pets
+		"st": [stairs.x, stairs.y], "log": log_line, "mode": mode, "won": won, "evt": event, "pact": pact, "day": daily_day, "drk": daily_ranked, "pet": pets
 	}
 
-const NET_ENEMY_KEYS := ["id", "k", "name", "affix", "x", "y", "hp", "max_hp", "state", "flash", "tele_t", "chg_dx", "chg_dy", "burn_t", "fuse", "face_x", "face_y", "enr", "bk", "cr_t", "cr_id", "mim", "stun_t", "ice", "psn_t", "rk"]
+const NET_ENEMY_KEYS := ["id", "k", "name", "affix", "affix2", "shd", "x", "y", "hp", "max_hp", "state", "flash", "tele_t", "chg_dx", "chg_dy", "burn_t", "fuse", "face_x", "face_y", "enr", "bk", "cr_t", "cr_id", "mim", "stun_t", "ice", "psn_t", "rk"]
 const NET_RANGE := 17.0
 
 func _near_any_player(x: float, y: float) -> bool:
@@ -4081,7 +4097,7 @@ func to_net(with_bags: bool) -> Dictionary:
 	var its: Array = []
 	for it in items:
 		if it["k"] == "C" or _near_any_player(it["x"], it["y"]): its.append(Loot.net_copy(it))
-	return {"pet": pets, "evt": Events.net_copy(event), "png": pings, "rev": map_rev, "t": snappedf(time_s, 0.01), "p": ps, "e": es, "i": its, "pr": projectiles, "sl": slashes,
+	return {"pact": pact, "pet": pets, "evt": Events.net_copy(event), "png": pings, "rev": map_rev, "t": snappedf(time_s, 0.01), "p": ps, "e": es, "i": its, "pr": projectiles, "sl": slashes,
 		"tot": totems, "tri": trial, "run": runes, "por": portals, "rea": reaper, "zn": zones, "flts": floats, "log": log_line, "left": left, "open": stairs_unlocked()}
 
 func apply_net(d: Dictionary) -> void:
@@ -4096,7 +4112,7 @@ func apply_net(d: Dictionary) -> void:
 	enemies = d["e"]; items = d["i"]; projectiles = d["pr"]; slashes = d["sl"]; totems = d["tot"]
 	trial = d["tri"]; runes = d["run"]; portals = d["por"]; reaper = d["rea"]; zones = d["zn"]; floats = d["flts"]; log_line = d["log"]
 	net_left = int(d["left"]); net_open = bool(d["open"])
-	pets = d.get("pet", {}); event = d.get("evt", {}); pings = d.get("png", [])
+	pets = d.get("pet", {}); event = d.get("evt", {}); pings = d.get("png", []); pact = d.get("pact", {})
 	refresh_visibility()
 
 # Recomputes the fog only when a hero enters another tile or a wall changed
@@ -4148,6 +4164,7 @@ func from_dict(d: Dictionary) -> void:
 	zones = d.get("zn", [])
 	floats = d.get("flts", [])
 	event = d.get("evt", {}) if d.get("evt", {}) is Dictionary else {}
+	pact = d.get("pact", {}) if d.get("pact", {}) is Dictionary else {}
 	for l in [floats, slashes, projectiles]:
 		for o in l: _fx_n = maxi(_fx_n, int(o.get("n", 0)))
 	clear_awarded = is_safe or enemies.is_empty()
@@ -4277,6 +4294,7 @@ func use_door(pid: String) -> void:
 	var p: Dictionary = players[pid]
 	if not p["alive"]: return
 	if Events.use(self, pid): return # the Ghost Merchant
+	if Pacts.use(self, pid): return # an altar of pact
 	var q := door_near(p)
 	if q.x < 0: return
 	if _tile(q.x, q.y) == "+":
