@@ -37,13 +37,13 @@ func test_all_sigils() -> void:
 	var w := _world(20)
 	var keys := []
 	for it in _of(w, "K"): keys.append(str(it["ck"]))
-	_assert(keys.size() == 3, "three sigils")
-	for i in 3:
+	_assert(keys.size() == 5, "five sigils")
+	for i in 5:
 		var left := _of(w, "K")
 		if left.is_empty(): break
 		_stand(w, left[0])
 		w.use_door("1")
-	_assert(_of(w, "K").is_empty() and Curses.heat(w) == 3, "all three sigils taken, Heat 3 (%d)" % Curses.heat(w))
+	_assert(_of(w, "K").is_empty() and Curses.heat(w) == 5, "all five sigils taken, Heat 5 (%d)" % Curses.heat(w))
 	var all_one := true
 	for k in keys: if not Curses.has(w, k): all_one = false
 	_assert(all_one, "each taken once")

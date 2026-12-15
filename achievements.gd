@@ -43,7 +43,7 @@ const LIST := [
 	["party6", "Full Party", "Play with six heroes on the same floor", 0, "Events"],
 	["boss2", "Twice Blessed Giant", "Defeat a boss with two affixes", 1, "Slayer"],
 	["pact1", "Blood Price", "Seal a pact at a red altar", 0, "Daring"],
-	["heat5", "Playing with Fire", "Bind all three curses of a sanctuary", 1, "Daring"],
+	["heat5", "Playing with Fire", "Bind all five curses of a sanctuary", 1, "Daring"],
 	["heat15", "Inferno", "Survive 10 curses in one run", 2, "Daring"],
 	["heat27", "Every Curse", "Survive 30 curses in one run", 5, "Daring"],
 	["bounty1", "Contract Killer", "Finish a bounty", 0, "Daring"],
@@ -121,7 +121,7 @@ static func done(id: String, w, p: Dictionary) -> bool:
 		"party6": return w.players.size() >= 6
 		"boss2": return w.stat(p, "boss2") >= 1
 		"pact1": return w.stat(p, "pacts") >= 1
-		"heat5": return w.Curses.heat(w) >= 3
+		"heat5": return w.Curses.heat(w) >= 5
 		"heat15": return w.curse_won >= 10
 		"heat27": return w.curse_won >= 30
 		"bounty1": return w.stat(p, "bounties") >= 1

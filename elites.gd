@@ -16,7 +16,7 @@ const ORB_EVERY := 3.2
 const BLINK_EVERY := 6.0
 
 static func has(e: Dictionary, a: String) -> bool:
-	return str(e.get("affix", "")) == a or str(e.get("affix2", "")) == a
+	return str(e.get("affix", "")) == a or str(e.get("affix2", "")) == a or str(e.get("affix3", "")) == a
 
 ## Right after an elite is made
 static func on_spawn(w, e: Dictionary, lr: RandomNumberGenerator) -> void:
@@ -47,7 +47,7 @@ static func on_boss(w, e: Dictionary, lr: RandomNumberGenerator) -> void:
 ## Affixes of a boss for its life bar, as "Shielded, Frozen" or ""
 static func boss_tag(e: Dictionary) -> String:
 	var t := []
-	for k in ["affix", "affix2"]:
+	for k in ["affix", "affix2", "affix3"]:
 		if str(e.get(k, "")) != "": t.append(str(e[k]))
 	return ", ".join(t)
 

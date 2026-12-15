@@ -110,6 +110,7 @@ static func net_copy(it: Dictionary) -> Dictionary:
 
 # ---------- The pet ----------
 static func tick_pets(w, dt: float) -> void:
+	if w.Curses.pets_away(w): return # Betrayal: the pet left until the curses lift
 	for pid in w.players.keys():
 		var p: Dictionary = w.players[pid]
 		if not has_pet(p):

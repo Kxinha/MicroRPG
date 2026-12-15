@@ -15,4 +15,4 @@ env -i HOME="$data/home" PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 \
     XDG_DATA_HOME="$data" XDG_CONFIG_HOME="$data/cfg" XDG_CACHE_HOME="$data/cache" \
     "${envs[@]}" \
     xvfb-run -a -s "-screen 0 ${ISO_SCREEN:-1280x900}x24 -nolisten tcp" \
-    godot --display-driver x11 --audio-driver Dummy "$@"
+    "${GODOT:-godot}" --display-driver x11 --audio-driver Dummy "$@"

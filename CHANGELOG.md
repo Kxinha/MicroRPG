@@ -2,6 +2,13 @@
 
 Full releases include platform downloads. Subsequent code updates can ship through the in-game menu.
 
+## 5.16.0 (2026-12-15)
+- Five sigils in every sanctuary from floor 10. Three dark Void sigils with a skull that make the monsters monstrous, two Red sigils that weaken you. Bind any of them
+- Void curses. Tyrant puts two bosses on every floor with 500% more life and 1000% more damage. Horde brings ten times the monsters and the slain rise again until the stairs open. Iron gives 600% more life and no critical hits. Fury gives 400% more damage and every blow bleeds
+- More Void curses. Chosen makes every monster an elite with three affixes. Haste makes them move and attack twice as fast. Embers corpses explode for 20% of your life. Splitter halves split once more. Vengeance makes every death power up the monsters nearby, up to ten times. Brittle Bones gives them 25% crits for five times the damage
+- Red curses. Famine, no potions, no regen, no life steal. Gloom, two tiles of sight and no map. Sloth, 40% slower and no dash. Ruin, your gear is worth half. Betrayal, your pet, mercenaries and summons leave you
+- The Reaper curse is gone. Curses pay double now, +150% gold and XP and +120% drops each, the Tribute gives two boss pieces per curse, one Soul Ember from two curses and two for all five
+
 ## 5.15.0 (2026-12-15)
 - Cleaner screen. A sharper font with bigger letters, far fewer messages, no more shouting or popups like PET BROUGHT IT
 - Floor rules as icons under the floor title. Curses, mutator, pact, event, contract, nemesis, Hell, Void and the Reaper, hover one to read it

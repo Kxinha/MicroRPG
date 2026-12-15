@@ -135,7 +135,9 @@ func test_achievements() -> void:
 	var p: Dictionary = w.players["1"]
 	_assert(not Ach.done("heat5", w, p) and not Ach.done("set4", w, p) and not Ach.done("gamble10", w, p), "a fresh hero has none of them")
 	w.curses = {"iron": 1, "fury": 1, "horde": 1}
-	_assert(Ach.done("heat5", w, p) and not Ach.done("heat15", w, p), "three curses at once count")
+	_assert(not Ach.done("heat5", w, p), "three curses are not enough any more")
+	w.curses = {"iron": 1, "fury": 1, "horde": 1, "sloth": 1, "ruin": 1}
+	_assert(Ach.done("heat5", w, p) and not Ach.done("heat15", w, p), "five curses at once count")
 	w.curse_won = 10
 	_assert(Ach.done("heat15", w, p) and not Ach.done("heat27", w, p), "ten curses survived count")
 	w.curse_won = 30
