@@ -90,6 +90,8 @@ const Gems := preload("res://gems.gd") # gems and sockets
 const Loot := preload("res://loot.gd") # loot on the floor and the pet
 const Events := preload("res://events.gd") # rare events of a floor
 const VoidR := preload("res://voidrealm.gd") # the things, lords and Essences of the Void
+const Aspects := preload("res://aspects.gd") # legendary powers on any Legendary+ piece
+const Pylons := preload("res://pylons.gd") # pylons: short party buffs found on the floors
 const RARITIES := Items.RARITIES
 const TRIAL_CHARGE := 1.2 # seconds standing on the altar to start it
 const AFFIXES := ["Vampiric", "Swift", "Armored", "Berserk", "Arcane", "Relentless"]
@@ -482,6 +484,164 @@ func gear_stat(p: Dictionary, stat: String) -> int:
 # Power of the worn piece of a kind, 0 when it has none
 func gpow(p: Dictionary, kind: String) -> int:
 	return Items.item_power(p["gear"].get(Items.slot_of(kind), {}), kind)
+
+## Strength of an aspect (aspects.gd) on the worn pieces, 0 without it
+func asp(p: Dictionary, key: String) -> int:
+	var total := 0
+	var g = p.get("gear", null)
+	if not g is Dictionary: return 0
+	for sk in Items.SLOTS:
+		var it: Dictionary = g.get(sk, {})
+		if str(it.get("asp", "")) == key: total += Aspects.value(key, Items.tier_of(it))
+	return total
+
+var _minion_src := false ## the hit being dealt comes from a minion or totem (aspect Warlord)
+var _asp_t := 0.0
+const STATUS_KEYS := ["stun_t", "slow_t", "burn_t", "psn_t"]
+
+## Extra damage of the aspects and pylons, added to the multiplier of a hit
+func _asp_dmg(p: Dictionary, e: Dictionary) -> float:
+	var m := 0.0
+	if _minion_src: m += asp(p, "warlord") / 100.0
+	m += asp(p, "glass") / 100.0
+	if float(p["hp"]) < float(p["max_hp"]) * 0.5: m += asp(p, "berserk") / 100.0
+	if float(p.get("mom_t", 0.0)) > 0.0: m += int(p.get("mom", 0)) * asp(p, "momentum") / 100.0
+	if float(p.get("elx_t", 0.0)) > 0.0: m += asp(p, "elixir") / 100.0
+	if e["k"] == "B": m += asp(p, "kingslayer") / 100.0
+	var pr := asp(p, "predator")
+	if pr > 0:
+		for k in STATUS_KEYS:
+			if float(e.get(k, 0.0)) > 0.0: m += pr / 100.0; break
+	return m + Pylons.dmg_bonus(p)
+
+## Lightning, sparks, stars and the culling edge, after a hit landed. These hits never chain into more.
+func _asp_procs(p: Dictionary, e: Dictionary, dmg: int, is_crit: bool) -> void:
+	var cull := asp(p, "cull")
+	if cull > 0 and e["k"] != "B" and int(e["hp"]) > 0 and float(e["hp"]) < float(e["max_hp"]) * cull / 100.0:
+		e["hp"] = 0; _spawn_float(e["x"], e["y"] - 0.5, "CULLED", "crit")
+	var st := asp(p, "storm")
+	if st > 0 and rng.randi() % 100 < st:
+		var o := _near_foe(e, 4.0)
+		if not o.is_empty():
+			o["hp"] -= dmg * 2; o["flash"] = 0.14
+			slashes.append({"x": o["x"], "y": o["y"], "t": 0.3, "crit": true, "rad": 0.6, "bx": e["x"], "by": e["y"]})
+			_spawn_float(o["x"], o["y"], "ZAP -%d" % (dmg * 2), "crit")
+	var arc := asp(p, "arc")
+	if arc > 0 and is_crit:
+		var left := arc
+		for o in enemies:
+			if left <= 0: break
+			if o["id"] == e["id"] or int(o["hp"]) <= 0 or Vector2(o["x"] - e["x"], o["y"] - e["y"]).length() > 3.0: continue
+			left -= 1
+			o["hp"] -= maxi(1, dmg / 2); o["flash"] = 0.14
+			slashes.append({"x": o["x"], "y": o["y"], "t": 0.25, "crit": true, "rad": 0.5, "bx": e["x"], "by": e["y"]})
+	var sf := asp(p, "starfall")
+	if sf > 0:
+		p["sfn"] = int(p.get("sfn", 0)) + 1
+		if int(p["sfn"]) >= Aspects.STAR_EVERY:
+			p["sfn"] = 0
+			var hurt := maxi(1, int(p["atk"]) * sf / 100)
+			for o in enemies:
+				if int(o["hp"]) > 0 and Vector2(o["x"] - e["x"], o["y"] - e["y"]).length() <= 2.2:
+					o["hp"] -= hurt; o["flash"] = 0.14
+			slashes.append({"x": e["x"], "y": e["y"], "t": 0.4, "crit": true, "rad": 2.2})
+			_spawn_float(e["x"], e["y"] - 0.7, "STARFALL -%d" % hurt, "gold")
+
+## The closest living foe to another one, within dist
+func _near_foe(e: Dictionary, dist: float) -> Dictionary:
+	var best: Dictionary = {}; var bd := dist
+	for o in enemies:
+		if o["id"] == e["id"] or int(o["hp"]) <= 0: continue
+		var d := Vector2(o["x"] - e["x"], o["y"] - e["y"]).length()
+		if d < bd and has_los(e["x"], e["y"], o["x"], o["y"]): bd = d; best = o
+	return best
+
+## What the aspects of the killer do when a foe falls
+func _asp_on_kill(p: Dictionary, e: Dictionary, gold: int) -> void:
+	if asp(p, "momentum") > 0:
+		p["mom"] = mini(Aspects.MOMENTUM_MAX, int(p.get("mom", 0)) + 1); p["mom_t"] = Aspects.MOMENTUM_T
+	var bb := asp(p, "bloodbath")
+	if bb > 0 and p["alive"]: p["hp"] = mini(int(p["max_hp"]), int(p["hp"]) + maxi(1, int(int(p["max_hp"]) * bb / 100.0 * deep_heal())))
+	var sy := asp(p, "siphon")
+	if sy > 0: p["mp"] = minf(100.0 if uses_fury(p) else float(p["max_mp"]), float(p["mp"]) + (100.0 if uses_fury(p) else float(p["max_mp"])) * sy / 100.0)
+	if asp(p, "swift") > 0 and rng.randi() % 100 < asp(p, "swift"): p["dash_cd"] = 0.0
+	if asp(p, "midas") > 0 and rng.randi() % 100 < asp(p, "midas"):
+		Loot.drop(self, _pid_of(p), Vector2(e["x"], e["y"]) + Vector2(0.4, 0.2), {"k": "$", "v": maxi(1, gold * 3)})
+	var ch := asp(p, "chain")
+	if ch > 0 and not e.get("chn", false):
+		var hurt := maxi(1, int(e["max_hp"]) * ch / 100)
+		if e["k"] == "B": hurt = mini(hurt, int(p["atk"]) * 6)
+		for o in enemies:
+			if o["id"] == e["id"] or int(o["hp"]) <= 0 or Vector2(o["x"] - e["x"], o["y"] - e["y"]).length() > 2.0: continue
+			var h := hurt if o["k"] != "B" else mini(hurt, int(o["max_hp"]) / 20) # bosses only feel a scratch
+			o["hp"] -= h; o["flash"] = 0.14; o["chn"] = true
+			_spawn_float(o["x"], o["y"], "-%d" % h, "crit")
+		slashes.append({"x": e["x"], "y": e["y"], "t": 0.35, "crit": true, "rad": 2.0})
+
+## A blow on a hero after its defense: barriers, stone, glass, friends' guardians, frost and thorns
+func _asp_taken(p: Dictionary, dmg: int) -> int:
+	var bw := asp(p, "bulwark")
+	if bw > 0 and time_s - float(p.get("hit_at", -99.0)) >= Aspects.BULWARK_WAIT:
+		var cap := maxi(1, int(int(p["max_hp"]) * bw / 100.0))
+		var soak := mini(dmg, cap)
+		dmg -= soak
+		_spawn_float(p["x"], p["y"] - 0.5, "BARRIER", "ok")
+	p["hit_at"] = time_s
+	var m := 1.0 - asp(p, "stone") / 100.0 + asp(p, "glass") / 300.0 - Pylons.guard(p)
+	var gd := 0
+	for q in players.values():
+		if q != p and q["alive"] and Vector2(q["x"] - p["x"], q["y"] - p["y"]).length() <= 5.0: gd = maxi(gd, asp(q, "guardian"))
+	m -= gd / 100.0
+	if dmg > 0: dmg = maxi(1, int(round(dmg * maxf(0.2, m))))
+	var fr := asp(p, "frost")
+	if fr > 0 and rng.randi() % 100 < fr:
+		for e in enemies:
+			if Vector2(e["x"] - p["x"], e["y"] - p["y"]).length() < 1.6: Spells._stun(e, 1.2, true)
+	var tc := asp(p, "thorncoat")
+	if tc > 0 and dmg > 0:
+		var best: Dictionary = {}; var bd := 2.5
+		for e in enemies:
+			var d := Vector2(e["x"] - p["x"], e["y"] - p["y"]).length()
+			if d < bd: bd = d; best = e
+		if not best.is_empty():
+			var back := maxi(1, dmg * tc / 100)
+			best["hp"] -= back; best["flash"] = 0.14
+			_spawn_float(best["x"], best["y"], "-%d THORN" % back, "dmg")
+	return dmg
+
+## Echo: some casts cost nothing
+func echo_refund(p: Dictionary, cost: float) -> void:
+	var e := 100 if Pylons.free_cast(p) else asp(p, "echo")
+	if e > 0 and cost > 0.0 and rng.randi() % 100 < e:
+		p["mp"] = float(p["mp"]) + cost
+		if e < 100: _spawn_float(p["x"], p["y"] - 0.9, "ECHO", "gold")
+
+## Timers of the aspects, and the burning aura once a second
+func _tick_aspects(dt: float) -> void:
+	_asp_t += dt
+	var sec := _asp_t >= 1.0
+	if sec: _asp_t = 0.0
+	for p in players.values():
+		if float(p.get("mom_t", 0.0)) > 0.0:
+			p["mom_t"] = float(p["mom_t"]) - dt
+			if p["mom_t"] <= 0.0: p["mom"] = 0
+		if float(p.get("elx_t", 0.0)) > 0.0: p["elx_t"] = maxf(0.0, float(p["elx_t"]) - dt)
+		if not sec or not p["alive"] or is_safe: continue
+		var em := asp(p, "ember")
+		if em <= 0: continue
+		var hurt := maxi(1, int(p["atk"]) * em / 100)
+		for e in enemies:
+			if int(e["hp"]) > 0 and Vector2(e["x"] - p["x"], e["y"] - p["y"]).length() <= 2.0:
+				e["hp"] -= hurt; e["burn_t"] = maxf(float(e.get("burn_t", 0.0)), 1.2)
+				_spawn_float(e["x"], e["y"], "-%d" % hurt, "crit")
+
+## Name of a piece from its kind, rarity and aspect
+func title_item(it: Dictionary) -> void:
+	var kind := Items.kind_of(it)
+	if not Items.NAMES.has(kind): return
+	var base := str(Items.NAMES[kind][Items.tier_of(it)])
+	var a := str(it.get("asp", ""))
+	it["name"] = (Aspects.prefix(a) + " " if Aspects.valid(a) else "") + base
 
 # ---------- Ability ranks: 0 is the skill (E), 1 to 5 the spells, 6 the ultimate (F) ----------
 # Every level gives a point, also the levels a hero already had, so nothing has to be saved but the ranks.
@@ -916,6 +1076,7 @@ func gen_floor() -> void:
 					_set_tile(mp_p.x, mp_p.y, "~")
 		_place_braziers(rooms)
 		_place_secrets(rooms)
+		Pylons.place(self, rooms)
 		need_kills = ceili(enemies.size() * kill_quota(floor_num))
 		_place_guardians()
 		_place_runes(rooms)
@@ -1032,7 +1193,7 @@ func void_infuse(pid: String, idx: int, li: int) -> bool:
 	var up := int(it.get("up", 0))
 	var v0 := maxi(int(round(int(it.get("v0", it["v"])) * 1.45)), int(round(Items.base_value(floor_num, Items.VOID_T) * float(Items.SLOT_SCALE.get(str(it["slot"]), 1.0)))))
 	it["r"] = "Void"; it["v0"] = v0; it["v"] = upgraded_value(it, up)
-	it["name"] = str(Items.NAMES[kind][Items.VOID_T])
+	title_item(it)
 	it["mods"] = {}
 	for _k in _mod_count(it): _roll_mod(it)
 	var mk := str(VoidR.LORDS[li]["mod"])
@@ -1662,6 +1823,7 @@ func set_input(pid: String, dx: float, dy: float, atk: bool, use_pot: bool, dash
 		p["poison_t"] = 0.0; p["slow_t"] = 0.0
 		_spawn_float(p["x"], p["y"], "+%d HP (Cured)" % heal, "ok")
 		log_line = "%s drank Potion (+%d HP, cured status)" % [p["name"], heal]
+		if asp(p, "elixir") > 0: p["elx_t"] = 8.0
 
 func apply_ai_cmd(pid: String, cmd: String) -> void:
 	var tokens := cmd.strip_edges().to_upper().split(" ", false)
@@ -1720,7 +1882,9 @@ func tick(dt: float) -> void:
 						if ei < 0 or enemies[ei]["id"] != e["id"]: hit = true; break
 					if players.has(pr["pid"]):
 						_gain_fury(players[pr["pid"]], float(pr.get("fury", 0.0)), 1 if pr.has("fury") else 0, bool(pr.get("crit", false)))
+						_minion_src = bool(pr.get("mn", false))
 						_hit_enemy(players[pr["pid"]], ei, pr["dmg"], bool(pr.get("crit", false)), Vector2(pr["vx"], pr["vy"]).normalized())
+						_minion_src = false
 					if pr.get("pierce", false): continue
 					hit = true; break
 			if not hit and pr.get("col", "") == "heal":
@@ -1746,8 +1910,12 @@ func tick(dt: float) -> void:
 						hit = true; break
 		if hit: projectiles.remove_at(i)
 
+	_minion_src = true
 	_tick_totems(dt)
+	_minion_src = false
 	_tick_auras(dt)
+	_tick_aspects(dt)
+	Pylons.tick(self, dt)
 	Loot.tick_pets(self, dt)
 	Events.tick(self, dt)
 	for i in range(pings.size() - 1, -1, -1):
@@ -1863,6 +2031,8 @@ func tick(dt: float) -> void:
 					continue
 				if it["k"] == "P":
 					continue # the Ghost Merchant waits for the door key
+				if it["k"] == "Y":
+					Pylons.activate(self, p, it); items.remove_at(ii); continue
 				if it["k"] == "!": p["pot"] += 1; _spawn_float(p["x"], p["y"], "+1 POT", "ok")
 				elif it["k"] == "B": _bless_party(p)
 				elif it.get("mim", false): _wake_mimic(it)
@@ -1958,7 +2128,7 @@ func _tick_totems(dt: float) -> void:
 		if best.is_empty(): continue
 		t["cd"] = 0.7
 		var dir := Vector2(best["x"] - t["x"], best["y"] - t["y"]).normalized()
-		projectiles.append({"x": t["x"], "y": t["y"], "vx": dir.x * 6.0, "vy": dir.y * 6.0, "dmg": t["dmg"], "t": 1.3, "from_player": true, "pid": t["pid"], "col": "spirit"})
+		projectiles.append({"x": t["x"], "y": t["y"], "vx": dir.x * 6.0, "vy": dir.y * 6.0, "dmg": t["dmg"], "t": 1.3, "from_player": true, "mn": true, "pid": t["pid"], "col": "spirit"})
 		# Totems also mend and strengthen the heroes nearby
 		var mend := 0.015 * float(t.get("m", 1.0))
 		for q in Spells._friends(self, Vector2(t["x"], t["y"]), float(t.get("r", TOTEM_R))):
@@ -2090,14 +2260,14 @@ func _tick_skeleton(t: Dictionary, idx: int, dt: float) -> void:
 				var dir := to_e.normalized()
 				match mk:
 					"archer":
-						projectiles.append({"x": t["x"], "y": t["y"], "vx": dir.x * 9.0, "vy": dir.y * 9.0, "dmg": int(t["dmg"]), "t": 1.0, "from_player": true, "pid": t["pid"], "col": "arc", "wt": "Bow"})
+						projectiles.append({"x": t["x"], "y": t["y"], "vx": dir.x * 9.0, "vy": dir.y * 9.0, "dmg": int(t["dmg"]), "t": 1.0, "from_player": true, "mn": true, "pid": t["pid"], "col": "arc", "wt": "Bow"})
 					"golem": # crushes all around and stuns
 						slashes.append({"x": t["x"] + dir.x * 0.6, "y": t["y"] + dir.y * 0.6, "t": 0.3, "crit": true, "rad": 1.6})
 						for o in Spells._around(self, pos + dir * 0.6, 1.6):
 							Spells._stun(o, 0.6); Spells._hit(self, p, o, int(t["dmg"]), (Vector2(o["x"], o["y"]) - pos).normalized())
 					"demon":
 						if bd > 1.3: # a fireball from afar
-							projectiles.append({"x": t["x"], "y": t["y"], "vx": dir.x * 7.5, "vy": dir.y * 7.5, "dmg": int(t["dmg"]), "t": 1.0, "from_player": true, "pid": t["pid"], "col": "fire", "crit": true})
+							projectiles.append({"x": t["x"], "y": t["y"], "vx": dir.x * 7.5, "vy": dir.y * 7.5, "dmg": int(t["dmg"]), "t": 1.0, "from_player": true, "mn": true, "pid": t["pid"], "col": "fire", "crit": true})
 						else:
 							slashes.append({"x": e["x"], "y": e["y"], "t": 0.3, "crit": true, "rad": 1.3, "fire": true})
 							for o in Spells._around(self, Vector2(e["x"], e["y"]), 1.3):
@@ -2179,6 +2349,7 @@ func _cast_class_skill(pid: String, p: Dictionary) -> void:
 		if uses_fury(p): _spawn_float(p["x"], p["y"] - 0.6, "NO FURY", "err"); p["skill_cd"] = 0.3
 		return
 	p["mp"] -= cost
+	echo_refund(p, cost)
 	p["skill_cd"] = 2.8 * ab_wait_of(ab_up(p, 0)) * (1.0 - gpow(p, "Tome") / 100.0) * (1.0 - ev(p, "cdr") / 100.0)
 	_healer = p
 	_class_skill(pid, p)
@@ -2372,6 +2543,7 @@ func _hit_enemy(p: Dictionary, ei: int, dmg: int, is_crit: bool, kb: Vector2) ->
 	if e["k"] == "B": em += ev(p, "boss") / 100.0
 	elif e.get("affix", "") != "" or int(e.get("rk", 0)) > 0 or Deep.DEFS.has(e["k"]) or VoidR.DEFS.has(e["k"]): em += ev(p, "elite") / 100.0
 	if ev(p, "exec") > 0.0 and float(e["hp"]) < float(e["max_hp"]) * 0.25: em += ev(p, "exec") / 100.0
+	em += _asp_dmg(p, e)
 	if em != 1.0: eff_dmg = maxi(1, int(eff_dmg * em))
 	if e["k"] == "N":
 		# Shield Knight blocks hits that come from the side it is facing
@@ -2401,6 +2573,7 @@ func _hit_enemy(p: Dictionary, ei: int, dmg: int, is_crit: bool, kb: Vector2) ->
 		var steal := mini(ceili(eff_dmg * eff_ls * deep_heal()), maxi(2, int(p["max_hp"] * 0.06)))
 		p["hp"] = min(p["max_hp"], p["hp"] + steal)
 	_spawn_float(e["x"], e["y"], ("CRIT -%d!" % eff_dmg) if is_crit else ("-%d" % eff_dmg), "crit" if is_crit else "dmg")
+	if not _minion_src: _asp_procs(p, e, eff_dmg, is_crit)
 	if e["hp"] <= 0 and not Deep.cheats_death(self, e):
 		if ev(p, "onkill") > 0.0 and p["alive"]: p["hp"] = mini(int(p["max_hp"]), int(p["hp"]) + maxi(1, int(p["max_hp"] * ev(p, "onkill") / 100.0)))
 		_award_enemy_kill(p, e)
@@ -2630,6 +2803,7 @@ func _award_enemy_kill(p: Dictionary, e: Dictionary) -> void:
 	var xp_gain := int(round(((25 + floor_num * 6) if is_b else (6 + floor_num * 2.5)) * (1.6 if is_el else 1.0) * asc_mult * min_mult * mut_xp * (1.0 + (gear_mod(p, "xp") + minf(100.0, gear_stat(p, "xp"))) / 100.0)))
 	var g_gain := int(round(((30 + floor_num * 7) if is_b else (3 + floor_num * 2)) * (1.6 if is_el else 1.0) * asc_mult * min_mult * mut_g * (1.0 + (gear_mod(p, "gold") + minf(100.0, gear_stat(p, "gold"))) / 100.0)))
 	if is_gob: g_gain *= 8
+	g_gain = int(g_gain * Pylons.gold_mult(p))
 	if floor_num < EASY_FLOORS and mode != "DAILY" and not is_b: # packed first floors: each monster pays a bit less
 		xp_gain = maxi(1, int(round(xp_gain * (0.6 + 0.4 * early01(floor_num)))))
 		g_gain = maxi(1, int(round(g_gain * early_loot(floor_num))))
@@ -2681,6 +2855,7 @@ func _award_enemy_kill(p: Dictionary, e: Dictionary) -> void:
 	if str(p["cls"]) == "Summoner": p["mp"] = minf(float(p["max_mp"]), float(p["mp"]) + float(p["max_mp"]) * 0.06)
 	if well > 0 and not uses_fury(p): p["mp"] = minf(float(p["max_mp"]), float(p["mp"]) + well)
 	log_line = "%s defeated %s (+%dXP)" % [p["name"], e["name"], xp_gain]
+	_asp_on_kill(p, e, g_gain)
 	_drop_at = Vector2.INF
 	Events.on_kill(self, p, e)
 
@@ -2721,13 +2896,15 @@ func make_item(slot: String, r_idx: int, cls: String = "Warrior", kind := "") ->
 	for _m in MOD_COUNT[rar]: _roll_mod(it)
 	var so := Gems.roll_sockets(rar, rng)
 	if not so.is_empty(): it["so"] = so
-	it["name"] = str(Items.NAMES[Items.kind_of(it)][r_idx])
+	var a := Aspects.roll(r_idx, rng)
+	if a != "": it["asp"] = a
+	title_item(it)
 	return it
 
 func _try_gear_drop(p: Dictionary, source: String) -> bool:
 	_try_gem_drop(p, source)
 	var early := early_loot(floor_num) if source in ["enemy", "elite", "chest"] and mode != "DAILY" else 1.0
-	if rng.randf() >= Items.drop_chance(source, mutator == "Cursed", biome_idx() == HELL, biome_idx() == VOID) * early * (1.0 + ev(p, "drop") / 100.0) * (2.0 if event.get("k", "") == "moon" else 1.0): return false
+	if rng.randf() >= Items.drop_chance(source, mutator == "Cursed", biome_idx() == HELL, biome_idx() == VOID) * early * (1.0 + ev(p, "drop") / 100.0) * (2.0 if event.get("k", "") == "moon" else 1.0) * Pylons.drop_mult(p): return false
 	_roll_gear_drop(p, source)
 	return true
 
@@ -2762,6 +2939,7 @@ func _pid_of(p: Dictionary) -> String:
 func _try_gem_drop(p: Dictionary, source: String) -> void:
 	var ch := float(Gems.DROP.get(source, 0.0)) * (3.0 if biome_idx() == VOID else (2.0 if biome_idx() == HELL else 1.0)) * (1.0 + (ev(p, "drop") + gear_mod(p, "luck")) / 100.0)
 	if event.get("k", "") == "moon": ch *= 2.0
+	ch *= 1.0 + asp(p, "jeweler") / 100.0
 	if rng.randf() >= ch: return
 	var c := Gems.code(Gems.kind_for(biome_idx(), cursed_stretch(), rng), Gems.tier_for(floor_num, source, rng))
 	var at := _drop_at if _drop_at.is_finite() else Vector2(p["x"], p["y"])
@@ -2990,6 +3168,36 @@ func reforge_item(pid: String, idx: int) -> bool:
 	for _k in _mod_count(it): _roll_mod(it)
 	_spawn_float(p["x"], p["y"] - 0.5, "REFORGED", "gold")
 	log_line = "%s reforged %s" % [p["name"], it["name"]]
+	return true
+
+## Aspects at the forge: Extract puts the aspect of a bag piece in the hero's book (the piece is gone),
+## Imprint writes an aspect of the book on a Legendary or better piece (bag or worn)
+func extract_aspect(pid: String, idx: int) -> bool:
+	if not players.has(pid) or idx < 0 or idx >= 100: return false
+	var p: Dictionary = players[pid]
+	var it := item_at(p, idx)
+	var a := str(it.get("asp", ""))
+	if not Aspects.valid(a) or it.get("lk", false): return false
+	if not _pay(p, Aspects.extract_cost(Items.tier_of(it), floor_num)): return false
+	if not p.get("aspb") is Array: p["aspb"] = []
+	var fresh: bool = not a in p["aspb"]
+	if fresh: p["aspb"].append(a)
+	p["inv"].remove_at(idx)
+	_spawn_float(p["x"], p["y"] - 0.6, "ASPECT LEARNED!" if fresh else "ASPECT KNOWN", "crit" if fresh else "gold")
+	log_line = "%s %s %s" % [p["name"], "learned the aspect" if fresh else "already knew", Aspects.name_of(a)]
+	return true
+
+func imprint_aspect(pid: String, idx: int, a: String) -> bool:
+	if not players.has(pid) or not Aspects.valid(a): return false
+	var p: Dictionary = players[pid]
+	if not a in Aspects.book(p): return false
+	var it := item_at(p, idx)
+	if not Aspects.can_hold(it, Items) or str(it.get("asp", "")) == a: return false
+	if not _pay(p, Aspects.imprint_cost(Items.tier_of(it), floor_num)): return false
+	it["asp"] = a
+	title_item(it)
+	_spawn_float(p["x"], p["y"] - 0.6, "IMPRINTED!", "crit")
+	log_line = "%s imprinted %s on %s" % [p["name"], Aspects.name_of(a), it["name"]]
 	return true
 
 ## Auto equip on or off: off, drops always go to the bag (a piece that lights rooms or shows treasure stays on)
@@ -3712,6 +3920,9 @@ func _damage_player(p: Dictionary, raw: int, src: String) -> void:
 	if ev(p, "dr") > 0.0: dmg = maxi(1, int(round(dmg * (1.0 - ev(p, "dr") / 100.0))))
 	var gdr := minf(30.0, gear_mod(p, "dr")) # Obsidian gems
 	if gdr > 0.0: dmg = maxi(1, int(round(dmg * (1.0 - gdr / 100.0))))
+	dmg = _asp_taken(p, dmg)
+	if dmg <= 0:
+		p["invuln"] = 0.2; return
 	if ev(p, "maxhit") > 0.0: dmg = mini(dmg, maxi(1, int(int(p["max_hp"]) * ev(p, "maxhit") / 100.0))) # Unbreakable
 	p["hp"] -= dmg; p["flash"] = 0.16; p["invuln"] = 0.30
 	if p["hp"] <= 0 and float(p.get("angel_t", 0.0)) > 0.0:

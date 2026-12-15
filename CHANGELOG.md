@@ -2,6 +2,12 @@
 
 Full releases include platform downloads. Subsequent code updates can ship through the in-game menu.
 
+## 5.5.0 (2026-12-15)
+- Aspects: 24 legendary powers that may come on Legendary or better pieces, like lightning on hits, foes that burst when they die, damage that stacks with kills or a barrier after a quiet moment. The piece shows it in its name
+- Forge, third tab (G): extract the aspect of a piece into your book (the piece is lost) and imprint any aspect of the book on another Legendary or better piece
+- Pylons: about one floor in three hides a glowing pylon. Touching it gives the whole party Power, Fortune, Aegis, Conduit lightning or free spells for 30 s
+- Inventory card fits long items: stats in two columns, sockets in one line, Lock and Sell side by side
+
 ## 5.4.1 (2026-12-13)
 - New download for 32 bit Windows 10 (old PCs), with in-game updates like every other copy
 

@@ -126,6 +126,7 @@ static func cast(w, pid: String, i: int) -> bool:
 		w._spawn_float(p["x"], p["y"] - 0.6, "NO FURY" if w.uses_fury(p) else "NO MANA", "err"); return false
 	var sp: Array = of(str(p["cls"]))[i]
 	p["mp"] = float(p["mp"]) - mp
+	w.echo_refund(p, mp)
 	c[i] = cooldown(w, p, i)
 	var ct := cast_time(p, i)
 	if ct > 0.0: # the strong ones channel first
