@@ -41,6 +41,17 @@ const LIST := [
 	["horde", "Horde Breaker", "Break The Horde", 0, "Events"],
 	["ghost", "Ghostly Deal", "Buy from the Ghost Merchant", 0, "Events"],
 	["party6", "Full Party", "Play with six heroes on the same floor", 0, "Events"],
+	["boss2", "Twice Blessed Giant", "Defeat a boss with two affixes", 1, "Slayer"],
+	["pact1", "Blood Price", "Seal a pact at a red altar", 0, "Daring"],
+	["heat5", "Playing with Fire", "Reach Heat 5 with curse sigils", 1, "Daring"],
+	["heat15", "Inferno", "Reach Heat 15", 2, "Daring"],
+	["heat27", "Every Curse", "Bind every curse three times (Heat 27)", 5, "Daring"],
+	["bounty1", "Contract Killer", "Finish a bounty", 0, "Daring"],
+	["bounty25", "Bounty Hunter", "Finish 25 bounties in one run", 1, "Daring"],
+	["gamble10", "High Roller", "Wager 10 times at the Gambler in one run", 0, "Daring"],
+	["set4", "Matching Outfit", "Wear four pieces of one set", 0, "Loot"],
+	["set6", "Full Regalia", "Wear six pieces of one set", 1, "Loot"],
+	["scholar", "Scholar", "Know 10 aspects in your book", 1, "Loot"],
 ]
 var m: Node2D
 var got := {}   ## id -> date
@@ -106,6 +117,20 @@ static func done(id: String, w, p: Dictionary) -> bool:
 		"horde": return w.stat(p, "horde") >= 1
 		"ghost": return w.stat(p, "ghost") >= 1
 		"party6": return w.players.size() >= 6
+		"boss2": return w.stat(p, "boss2") >= 1
+		"pact1": return w.stat(p, "pacts") >= 1
+		"heat5": return w.Curses.heat(w) >= 5
+		"heat15": return w.Curses.heat(w) >= 15
+		"heat27": return w.Curses.heat(w) >= 27
+		"bounty1": return w.stat(p, "bounties") >= 1
+		"bounty25": return w.stat(p, "bounties") >= 25
+		"gamble10": return w.stat(p, "gamble") >= 10
+		"set4", "set6":
+			var c: Dictionary = w.Sets.counts(p, w.Items.SLOTS)
+			for k in c.keys():
+				if int(c[k]) >= (4 if id == "set4" else 6): return true
+			return false
+		"scholar": return w.Aspects.book(p).size() >= 10
 	return false
 
 ## Once a second while playing

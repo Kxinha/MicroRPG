@@ -1,15 +1,15 @@
 {
-  "version": "5.10.0",
+  "version": "5.11.0",
   "min_build": 2,
   "date": "2026-12-15",
   "notes": [
-    "Forge Sets tab: attune any Epic or better piece to a set you have found, and finish sets on purpose",
-    "Boss affixes: from floor 30 every boss rolls Shielded, Berserk, Frozen, Arcane, Vampiric or Armored, two from floor 100"
+    "The Gambler: a golden idol in every sanctuary from floor 10 trades gold for a random piece, never Common, and often one of the sets you know",
+    "11 new achievements for Heat, pacts, bounties, sets, aspects, the Gambler and two affix bosses"
   ],
   "pack": {
-    "file": "MicroRPG-5.10.0.zip",
-    "sha256": "3e2d2a2d0614e4c1a2bedab6d1ac72d1ea2d5ffad89bdd9533860b6e1c22e0b8",
-    "size": 2811936
+    "file": "MicroRPG-5.11.0.zip",
+    "sha256": "ef48ad6d48bc17399ab92b7fd86403819d81c8ed4f48fb24d926d39961f2168d",
+    "size": 2814289
   },
   "release": {
     "version": "5.4.1",
