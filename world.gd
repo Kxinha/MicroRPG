@@ -88,6 +88,7 @@ const Deep := preload("res://deep.gd") # the creatures of floor 61 and deeper
 const Spells := preload("res://spells.gd") # mana spells on keys 1, 2, 3
 const Gems := preload("res://gems.gd") # gems and sockets
 const Loot := preload("res://loot.gd") # loot on the floor and the pet
+const Gamble := preload("res://gamble.gd") # the Gambler idol of the sanctuaries
 const Events := preload("res://events.gd") # rare events of a floor
 const VoidR := preload("res://voidrealm.gd") # the things, lords and Essences of the Void
 const Aspects := preload("res://aspects.gd") # legendary powers on any Legendary+ piece
@@ -259,6 +260,7 @@ var pets := {}  # pid -> {x, y, c (the loot it carries), t}, loot.gd
 var event := {} # the rare event of this floor, events.gd: {k, t, ...}
 var pact := {} # the pact of this floor, pacts.gd: {k, by}
 var bounty := {} # the contract of this floor, bounties.gd
+var gambles := {} # wagers of each hero at the Gambler of this sanctuary: {pid: count}
 var curses := {} # curses of the run, curses.gd: {key: stacks}; their sum is the Heat
 var pings: Array = [] # map marks of the party: [{x, y, k, pid, t, n}]
 # Debug mode (main.gd, only with MICRORPG_DEBUG=1 or --debug, solo): never saved
@@ -926,7 +928,7 @@ func gen_floor() -> void:
 	enemies.clear()
 	Loot.floor_ends(self)
 	items.clear()
-	event = {}; pact = {}; bounty = {}
+	event = {}; pact = {}; bounty = {}; gambles = {}
 	pings.clear()
 	projectiles.clear()
 	slashes.clear()
@@ -966,6 +968,7 @@ func gen_floor() -> void:
 			players[pid]["alive"] = true
 		log_line = "Sanctuary Floor %d - Full Restore! Press 1-6 to buy upgrades" % floor_num
 		Curses.place(self)
+		Gamble.place(self)
 	else:
 		var rooms: Array[Rect2i] = []
 		var max_rooms := room_count(floor_num)
@@ -2056,7 +2059,7 @@ func tick(dt: float) -> void:
 				if it.has("o"):
 					if Loot.take(self, p, pid, it): items.remove_at(ii)
 					continue
-				if it["k"] in ["P", "A", "K"]:
+				if it["k"] in ["P", "A", "K", "J"]:
 					continue # the Ghost Merchant, altars of pact and curse sigils wait for the door key
 				if it["k"] == "Y":
 					Pylons.activate(self, p, it); items.remove_at(ii); continue
@@ -2865,6 +2868,7 @@ func _award_enemy_kill(p: Dictionary, e: Dictionary) -> void:
 			if lord: stat_add(q, "arch", 1); stat_add(q, "arch_solo", int(players.size() == 1))
 			if unmaker: stat_add(q, "unmaker", 1); stat_add(q, "unmaker_solo", int(players.size() == 1))
 			if elder: stat_add(q, "elder", 1)
+			if str(e.get("affix2", "")) != "": stat_add(q, "boss2", 1)
 			for _n in (7 if unmaker else (5 if lord else (3 if biome_idx() == VOID else (2 if elder or biome_idx() == HELL else 1)))) + int(ev(q, "bossdrop")): _roll_gear_drop(q, "ancient" if floor_num % 25 == 0 or lord or elder or cursed_stretch() else "boss")
 			_try_gem_drop(q, "ancient" if floor_num % 25 == 0 or cursed_stretch() else "boss")
 			if unmaker:
@@ -4100,7 +4104,7 @@ func to_dict() -> Dictionary:
 		"seed": map_seed, "fl": floor_num, "w": w, "h": h, "safe": is_safe,
 		"rev": map_rev, "nk": need_kills, "fk": floor_kills, "t": snappedf(time_s, 0.01), "g": Array(grid), "exp": Array(explored),
 		"p": players, "e": enemies, "i": items, "pr": projectiles, "sl": slashes, "tot": totems, "mut": mutator, "lay": layout, "tri": trial, "run": runes, "por": portals, "rea": reaper, "zn": zones, "flts": floats,
-		"st": [stairs.x, stairs.y], "log": log_line, "mode": mode, "won": won, "evt": event, "pact": pact, "cur": curses, "bty": bounty, "day": daily_day, "drk": daily_ranked, "pet": pets
+		"st": [stairs.x, stairs.y], "log": log_line, "mode": mode, "won": won, "evt": event, "pact": pact, "cur": curses, "bty": bounty, "gmb": gambles, "day": daily_day, "drk": daily_ranked, "pet": pets
 	}
 
 const NET_ENEMY_KEYS := ["id", "k", "name", "affix", "affix2", "shd", "x", "y", "hp", "max_hp", "state", "flash", "tele_t", "chg_dx", "chg_dy", "burn_t", "fuse", "face_x", "face_y", "enr", "bk", "cr_t", "cr_id", "mim", "stun_t", "ice", "psn_t", "rk", "wanted"]
@@ -4139,7 +4143,7 @@ func to_net(with_bags: bool) -> Dictionary:
 	var its: Array = []
 	for it in items:
 		if it["k"] == "C" or _near_any_player(it["x"], it["y"]): its.append(Loot.net_copy(it))
-	return {"pact": pact, "cur": curses, "bty": bounty, "pet": pets, "evt": Events.net_copy(event), "png": pings, "rev": map_rev, "t": snappedf(time_s, 0.01), "p": ps, "e": es, "i": its, "pr": projectiles, "sl": slashes,
+	return {"pact": pact, "cur": curses, "bty": bounty, "gmb": gambles, "pet": pets, "evt": Events.net_copy(event), "png": pings, "rev": map_rev, "t": snappedf(time_s, 0.01), "p": ps, "e": es, "i": its, "pr": projectiles, "sl": slashes,
 		"tot": totems, "tri": trial, "run": runes, "por": portals, "rea": reaper, "zn": zones, "flts": floats, "log": log_line, "left": left, "open": stairs_unlocked()}
 
 func apply_net(d: Dictionary) -> void:
@@ -4154,7 +4158,7 @@ func apply_net(d: Dictionary) -> void:
 	enemies = d["e"]; items = d["i"]; projectiles = d["pr"]; slashes = d["sl"]; totems = d["tot"]
 	trial = d["tri"]; runes = d["run"]; portals = d["por"]; reaper = d["rea"]; zones = d["zn"]; floats = d["flts"]; log_line = d["log"]
 	net_left = int(d["left"]); net_open = bool(d["open"])
-	pets = d.get("pet", {}); event = d.get("evt", {}); pings = d.get("png", []); pact = d.get("pact", {}); curses = d.get("cur", {}); bounty = d.get("bty", {})
+	pets = d.get("pet", {}); event = d.get("evt", {}); pings = d.get("png", []); pact = d.get("pact", {}); curses = d.get("cur", {}); bounty = d.get("bty", {}); gambles = d.get("gmb", {})
 	refresh_visibility()
 
 # Recomputes the fog only when a hero enters another tile or a wall changed
@@ -4209,6 +4213,7 @@ func from_dict(d: Dictionary) -> void:
 	pact = d.get("pact", {}) if d.get("pact", {}) is Dictionary else {}
 	curses = d.get("cur", {}) if d.get("cur", {}) is Dictionary else {}
 	bounty = d.get("bty", {}) if d.get("bty", {}) is Dictionary else {}
+	gambles = d.get("gmb", {}) if d.get("gmb", {}) is Dictionary else {}
 	for l in [floats, slashes, projectiles]:
 		for o in l: _fx_n = maxi(_fx_n, int(o.get("n", 0)))
 	clear_awarded = is_safe or enemies.is_empty()
@@ -4340,6 +4345,7 @@ func use_door(pid: String) -> void:
 	if Events.use(self, pid): return # the Ghost Merchant
 	if Pacts.use(self, pid): return # an altar of pact
 	if Curses.use(self, pid): return # a curse sigil in a sanctuary
+	if Gamble.use(self, pid): return # the Gambler idol
 	var q := door_near(p)
 	if q.x < 0: return
 	if _tile(q.x, q.y) == "+":

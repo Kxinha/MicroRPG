@@ -921,6 +921,9 @@ func _draw_frame() -> void:
 		if it["k"] == "K":
 			_draw_sigil(it, c, font)
 			continue
+		if it["k"] == "J":
+			_draw_gambler(it, c, font)
+			continue
 		if it["k"] == "C":
 			var glow := 12.0 + sin(world.time_s * 5.0) * 2.0
 			var mim: bool = it.get("mim", false)
@@ -2562,7 +2565,7 @@ func _draw_help(vs: Vector2, _font: Font) -> void:
 		_key(p, keys[i][0], 56)
 		_t(p + Vector2(68, 14), keys[i][1], 13)
 	var y := r.position.y + 270
-	for l in [["Trial ends at floor 50, Hard at 100, Endless never. Cleared runs pay Soul Embers.", Color(1.0, 0.72, 0.3)], ["Kill enough enemies to open the stairs. The deeper the floor, the bigger the map.", UI_TEXT], ["Cracked walls hide vaults. Pylons buff the party. Bounties pay a cache.", UI_TEXT], ["Bosses on x5 and x9, with affixes from floor 30. Sanctuaries: shop and curse sigils.", UI_GREEN], ["Below floor 25, wake the runes and slay their wardens to open the stairs.", UI_BLUE], ["Violet altars start trials. Red altars offer a pact: harder floor, bigger loot.", UI_VIOLET], ["A fallen ally rises if you stand next to them for 2.5 seconds.", UI_GREEN], ["Below floor 30 the Reaper comes for the slow. Below 40, portals link far rooms.", UI_VIOLET], ["In the deep, potions and life steal fade. Bring a tank and a healer.", UI_RED], ["Deep bosses: tanks block the CRUSH beam, healers cure DOOM, all share the gold circle.", UI_RED], ["Gear is rare. Forge to +10. Aspects on Legendary+. Sets: attune Epic+ at the forge (G).", UI_GOLD], ["Games save on every new floor. Credits: AUDIO_CREDITS.md, font Cinzel (OFL)", UI_DIM]]:
+	for l in [["Trial ends at floor 50, Hard at 100, Endless never. Cleared runs pay Soul Embers.", Color(1.0, 0.72, 0.3)], ["Kill enough enemies to open the stairs. The deeper the floor, the bigger the map.", UI_TEXT], ["Cracked walls hide vaults. Pylons buff the party. Bounties pay a cache.", UI_TEXT], ["Bosses on x5 and x9, affixed from 30. Sanctuaries: shop, Gambler, curse sigils.", UI_GREEN], ["Below floor 25, wake the runes and slay their wardens to open the stairs.", UI_BLUE], ["Violet altars start trials. Red altars offer a pact: harder floor, bigger loot.", UI_VIOLET], ["A fallen ally rises if you stand next to them for 2.5 seconds.", UI_GREEN], ["Below floor 30 the Reaper comes for the slow. Below 40, portals link far rooms.", UI_VIOLET], ["In the deep, potions and life steal fade. Bring a tank and a healer.", UI_RED], ["Deep bosses: tanks block the CRUSH beam, healers cure DOOM, all share the gold circle.", UI_RED], ["Gear is rare. Forge to +10. Aspects on Legendary+. Sets: attune Epic+ at the forge (G).", UI_GOLD], ["Games save on every new floor. Credits: AUDIO_CREDITS.md, font Cinzel (OFL)", UI_DIM]]:
 		_t(Vector2(r.position.x + 28, y), l[0], 13, l[1]); y += 21
 	_t(Vector2(r.position.x, r.end.y - 16), "ESC, H or Enter to go back", 12, UI_DIM, 660, 1)
 
@@ -2937,6 +2940,25 @@ func _draw_sigil(it: Dictionary, c: Vector2, font: Font) -> void:
 		var col: Color = [UI_RED, UI_GOLD, UI_TEXT][i]
 		draw_string_outline(font, c + Vector2(-200, -82 + i * 15), lines[i], HORIZONTAL_ALIGNMENT_CENTER, 400, 12, 4, Color.BLACK)
 		draw_string(font, c + Vector2(-200, -82 + i * 15), lines[i], HORIZONTAL_ALIGNMENT_CENTER, 400, 12, col)
+
+## The Gambler's golden idol; next to it, the price of the next wager
+func _draw_gambler(it: Dictionary, c: Vector2, font: Font) -> void:
+	var G = World.Gamble
+	var pulse := 15.0 + sin(world.time_s * 4.0 + float(it["x"])) * 4.0
+	_glow(c, pulse * 1.8, Color(G.COL, 0.5))
+	draw_texture_rect_region(Catalog.ICONS, Rect2(c - Vector2(18, 24), Vector2(36, 36)), Rect2(69, Items.MISC_ROW * 34 + 1, 32, 32), G.COL.lerp(Color.WHITE, 0.3))
+	_to(c + Vector2(-80, 24), "The Gambler", 12, G.COL, 160, 1)
+	var me: Dictionary = world.players.get(net.my_pid, {})
+	if me.is_empty() or G.near(world, me) != it: return
+	var cost: int = G.cost(world, net.my_pid)
+	var lines := ["WAGER %sG for a random piece, Uncommon or better" % _short(cost),
+		"Known sets may come back on Epic or better pieces",
+		"[%s] wager (every wager here costs more)" % ctl.name("door")]
+	for i in 3:
+		var col: Color = [UI_GOLD if int(me["gold"]) >= cost else UI_RED, UI_GREEN, UI_TEXT][i]
+		var at := c + Vector2(-436, -14 + i * 15) # to its left, clear of the sigils above
+		draw_string_outline(font, at, lines[i], HORIZONTAL_ALIGNMENT_RIGHT, 410, 12, 4, Color.BLACK)
+		draw_string(font, at, lines[i], HORIZONTAL_ALIGNMENT_RIGHT, 410, 12, col)
 
 ## A dark altar; next to it, the cost and the gain of its pact and the key that takes it
 func _draw_pact_altar(it: Dictionary, c: Vector2, font: Font) -> void:
