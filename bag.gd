@@ -18,6 +18,7 @@ var gem_tab := false ## the lower box shows the gems instead of the forge (G)
 var asp_tab := false ## the lower box shows the aspects (G again)
 var asp_sel := 0 ## the aspect of the book picked to imprint
 const Aspects := preload("res://aspects.gd")
+const Sets := preload("res://sets.gd")
 var ess_sel := -1 ## the Essence the Void forge uses (TAB), -1 = the one there is most of
 const VoidR := preload("res://voidrealm.gd")
 
@@ -398,10 +399,18 @@ func _detail(r: Rect2, me: Dictionary) -> void:
 		m._t(Vector2(x + 2, y + 7), "Aspect: " + Aspects.name_of(ak), 12, Aspects.COL)
 		m.draw_multiline_string(ThemeDB.fallback_font, Vector2(x + 2, y + 20), at, HORIZONTAL_ALIGNMENT_LEFT, w - 8, 10, -1, m.UI_TEXT)
 		y += ah + 24.0
+	var sk := str(it.get("set", ""))
+	if Sets.valid(sk): # the set: what 2, 4 and 6 worn pieces give, lit when the hero has them
+		var sl: Array = Sets.card_lines(sk, Sets.worn(me, sk, Items.SLOTS), Aspects)
+		m._box(Rect2(x - 4, y - 6, w + 8, 16.0 + 13.0 * (sl.size() - 1) + 8.0), Sets.COL.darkened(0.85), Color(Sets.COL, 0.55), 5)
+		m._t(Vector2(x + 2, y + 7), str(sl[0][0]), 12, Sets.colour(sk), w - 6)
+		for i in range(1, sl.size()):
+			m._t(Vector2(x + 2, y + 7 + 13.0 * i + 2.0), str(sl[i][0]), 10, Sets.COL if sl[i][1] else m.UI_DIM, w - 6)
+		y += 16.0 + 13.0 * (sl.size() - 1) + 14.0
 	var usable := Items.can_use(kind, str(me["cls"]))
 	if not usable:
 		m.draw_multiline_string(ThemeDB.fallback_font, Vector2(x, y + 6), "Not for your class, sell only.\nOnly %s" % Items.users_text(kind), HORIZONTAL_ALIGNMENT_LEFT, w, 12, 3, m.UI_RED)
-	elif not worn: # what changes if you wear it
+	elif not worn and y < r.end.y - 140.0: # what changes if you wear it (when there is room)
 		y += 4.0
 		m._rule(Vector2(x, y - 8), w)
 		m._t(Vector2(x, y + 9), "IF YOU WEAR IT", 10, m.UI_GOLD); y += 26.0
@@ -413,7 +422,7 @@ func _detail(r: Rect2, me: Dictionary) -> void:
 			m._t(Vector2(x, y), a[i][0], 12, m.UI_TEXT)
 			m._t(Vector2(x, y), "%s%d%s" % ["+" if d > 0 else "", roundi(d), a[i][2]], 13, m.UI_GREEN if d > 0 else m.UI_RED, w, 2); y += 17.0
 		if same: m._t(Vector2(x, y), "Nothing changes", 12, m.UI_DIM)
-	elif Items.STAT.has(kind) and not it.has("wt"):
+	elif worn and Items.STAT.has(kind) and not it.has("wt"):
 		m.draw_multiline_string(ThemeDB.fallback_font, Vector2(x, y + 6), str(Items.STAT_TEXT[Items.STAT[kind]]), HORIZONTAL_ALIGNMENT_LEFT, w, 11, 4, m.UI_DIM)
 	var by := r.end.y - 102.0
 	var can_off: bool = worn and str(it.get("slot", "")) != "weapon" and me["inv"].size() < World.bag_cap(me)

@@ -23,7 +23,9 @@ static func drop(w, pid: String, pos: Vector2, d: Dictionary) -> void:
 	w.items.append(d)
 
 static func gear(w, pid: String, pos: Vector2, item: Dictionary, r_idx: int) -> void:
-	drop(w, pid, pos, {"k": "G", "ik": Items.kind_of(item), "ti": r_idx, "nm": str(item["name"]), "it": item})
+	var d := {"k": "G", "ik": Items.kind_of(item), "ti": r_idx, "nm": str(item["name"]), "it": item}
+	if item.has("set"): d["st"] = 1 # a set piece: a green beam
+	drop(w, pid, pos, d)
 
 static func gem(w, pid: String, pos: Vector2, c: String) -> void:
 	drop(w, pid, pos, {"k": "M", "g": c})
