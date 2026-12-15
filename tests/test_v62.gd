@@ -134,12 +134,12 @@ func test_achievements() -> void:
 	var w := _world(33)
 	var p: Dictionary = w.players["1"]
 	_assert(not Ach.done("heat5", w, p) and not Ach.done("set4", w, p) and not Ach.done("gamble10", w, p), "a fresh hero has none of them")
-	w.curses = {"iron": 3, "fury": 2}
-	_assert(Ach.done("heat5", w, p) and not Ach.done("heat15", w, p), "Heat 5 counts")
-	var all := {}
-	for k in World.Curses.KEYS: all[k] = 3
-	w.curses = all
-	_assert(Ach.done("heat27", w, p), "every curse three times is Heat 27")
+	w.curses = {"iron": 1, "fury": 1, "horde": 1}
+	_assert(Ach.done("heat5", w, p) and not Ach.done("heat15", w, p), "three curses at once count")
+	w.curse_won = 10
+	_assert(Ach.done("heat15", w, p) and not Ach.done("heat27", w, p), "ten curses survived count")
+	w.curse_won = 30
+	_assert(Ach.done("heat27", w, p), "thirty curses survived count")
 	for sk in ["head", "armor", "ring", "feet"]:
 		var it := w.make_item(sk, 4, "Warrior"); it["set"] = "moon"; p["gear"][sk] = it
 	_assert(Ach.done("set4", w, p) and not Ach.done("set6", w, p), "four worn pieces of a set")

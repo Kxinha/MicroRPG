@@ -130,9 +130,10 @@ const ULT_TEXT := {
 	"Ranger": "Arrows fly in every direction", "Shaman": "Four spirit totems rise around you",
 	"Summoner": "Six more skeletons rise and fight until slain, nothing else is lost", "Cleric": "Raise the fallen, heal everyone fully, Rage and Renew for all"}
 
-func tip(at: Vector2, title: String, lines: Array, col: Color) -> void:
-	_tip = {"at": at, "title": title, "lines": lines, "col": col}
+func tip(at: Vector2, title: String, lines: Array, col: Color, below := false) -> void:
+	_tip = {"at": at, "title": title, "lines": lines, "col": col, "below": below}
 
+## Drawn last of all by main.gd, over every banner and toast
 func _draw_tip(vs: Vector2) -> void:
 	if _tip.is_empty(): return
 	var f := ThemeDB.fallback_font
@@ -140,15 +141,15 @@ func _draw_tip(vs: Vector2) -> void:
 	var h := 34.0
 	var hs: Array = []
 	for l in _tip["lines"]:
-		var lh: float = f.get_multiline_string_size(str(l[0]), HORIZONTAL_ALIGNMENT_LEFT, w - 24.0, 12).y
+		var lh: float = f.get_multiline_string_size(str(l[0]), HORIZONTAL_ALIGNMENT_LEFT, w - 24.0, 14).y
 		hs.append(lh); h += lh + 3.0
 	var at: Vector2 = _tip["at"]
-	var p := Vector2(clampf(at.x - w * 0.5, 6.0, vs.x - w - 6.0), maxf(6.0, at.y - h))
+	var p := Vector2(clampf(at.x - w * 0.5, 6.0, vs.x - w - 6.0), at.y if _tip.get("below", false) else maxf(6.0, at.y - h))
 	m._frame(Rect2(p, Vector2(w, h)), _tip["col"])
 	m._title(p + Vector2(12, 22), str(_tip["title"]), 15, _tip["col"])
 	var y := p.y + 28.0
 	for i in hs.size():
-		m.draw_multiline_string(f, Vector2(p.x + 12, y + 12), str(_tip["lines"][i][0]), HORIZONTAL_ALIGNMENT_LEFT, w - 24.0, 12, -1, _tip["lines"][i][1])
+		m.draw_multiline_string(f, Vector2(p.x + 12, y + 12), str(_tip["lines"][i][0]), HORIZONTAL_ALIGNMENT_LEFT, w - 24.0, 14, -1, _tip["lines"][i][1])
 		y += hs[i] + 3.0
 
 ## What the rank of an ability gives now
@@ -173,7 +174,6 @@ func _cast(i: int) -> void:
 			if not m.world.is_safe: m.net.send_inv("spell", i - 1)
 
 func draw(vs: Vector2, me: Dictionary) -> void:
-	_tip = {}
 	var w: World = m.world
 	var cls := str(me["cls"])
 	var fury := w.uses_fury(me)
@@ -249,7 +249,6 @@ func draw(vs: Vector2, me: Dictionary) -> void:
 	else: _globe(gr, 42.0, mr, Color(0.14, 0.32, 0.92), m._short(int(me["mp"])), "of " + m._short(int(me["max_mp"])), 2.0)
 	_buffs(vs, me)
 	_side(vs, me)
-	_draw_tip(vs)
 
 func _ability_tip(me: Dictionary, i: int, r: Rect2) -> void:
 	var w: World = m.world
@@ -264,29 +263,50 @@ func _ability_tip(me: Dictionary, i: int, r: Rect2) -> void:
 	tip(Vector2(r.get_center().x, r.position.y - 28.0), w.ab_name(me, i), lines, m.CLS_COL.get(cls, m.UI_BLUE))
 
 # ---------- buffs ----------
+const BS := 34.0 ## size of a buff icon
+var _bmax := {} ## the longest time seen of each running buff, for its sweep
+
+## Over the action bar: what helps the hero on the left, what hurts on the right in red, each with a sweep
+## of the time it has left. Ailments also carry their name, they are what kills.
 func _buffs(vs: Vector2, me: Dictionary) -> void:
-	var list: Array = []
+	var good: Array = []; var bad: Array = []
 	for b in BUFFS:
 		var t := float(me.get(b[0], 0.0))
-		if t <= 0.0: continue
+		if t <= 0.0:
+			_bmax.erase(b[0]); continue
 		if b[0] == "bone_t" and int(me.get("bone", 0)) <= 0: continue
-		list.append([b[1], b[2], b[3], "" if b[0] in ["grace_t", "wind_t", "prot_t"] else str(ceili(t)), b[4]])
-	if int(me.get("venom", 0)) > 0: list.append(["sp_poison_blade", "Venom", "Your next hits poison", str(int(me["venom"])), true])
-	if int(me.get("combo", 0)) >= 2: list.append(["sp_i_gold", "Combo", "Kills in a row", "x%d" % int(me["combo"]), true])
+		var aura: bool = b[0] in ["grace_t", "wind_t", "prot_t"]
+		if t > float(_bmax.get(b[0], 0.0)) + 0.05: _bmax[b[0]] = t # new or refreshed
+		var sweep := 1.0 if aura else clampf(t / maxf(0.01, float(_bmax[b[0]])), 0.0, 1.0)
+		(good if b[4] else bad).append([b[1], b[2], b[3], "" if aura else str(ceili(t)), b[4], sweep])
+	if int(me.get("venom", 0)) > 0: good.append(["sp_poison_blade", "Venom", "Your next hits poison", str(int(me["venom"])), true, 1.0])
+	if int(me.get("combo", 0)) >= 2: good.append(["sp_i_gold", "Combo", "Kills in a row", "x%d" % int(me["combo"]), true, 1.0])
 	var pk := Pylons.active(me)
-	if pk != "": list.append(["shrine", Pylons.NAME[pk], Pylons.INFO[pk], str(ceili(float(me["pyl_t"]))), true])
-	if float(me.get("mom_t", 0.0)) > 0.0 and int(me.get("mom", 0)) > 0: list.append(["sp_b_rage", "Momentum", "+%d%% damage from your kills" % (int(me["mom"]) * m.world.asp(me, "momentum")), "x%d" % int(me["mom"]), true])
-	if float(me.get("elx_t", 0.0)) > 0.0: list.append(["sp_b_renew", "Elixir", "+%d%% damage" % m.world.asp(me, "elixir"), str(ceili(float(me["elx_t"]))), true])
-	if m.world.asp(me, "bulwark") > 0 and m.world.time_s - float(me.get("hit_at", -99.0)) >= Aspects.BULWARK_WAIT: list.append(["sp_divine_shield", "Barrier", "The next blow is soaked up to %d%% of your life" % m.world.asp(me, "bulwark"), "", true])
-	if list.is_empty(): return
-	var x := vs.x * 0.5 - list.size() * 17.0; var y := vs.y - 128.0
-	for b in list:
-		var r := Rect2(x, y, 30, 30)
-		m._box(r, Color(0.05, 0.05, 0.07, 0.9), Color(0.85, 0.68, 0.3) if b[4] else m.UI_RED, 5, 2)
-		m._sprite(b[0], r.get_center(), 25.0)
-		if b[3] != "": m._to(Vector2(x, y + 28), b[3], 11, Color.WHITE, 28, 2)
-		if _hov(r): tip(Vector2(x + 15, y - 4), b[1], [[b[2], m.UI_TEXT]], m.UI_GOLD if b[4] else m.UI_RED)
-		x += 34.0
+	if pk != "": good.append(["shrine", Pylons.NAME[pk], Pylons.INFO[pk], str(ceili(float(me["pyl_t"]))), true, 1.0])
+	if float(me.get("mom_t", 0.0)) > 0.0 and int(me.get("mom", 0)) > 0: good.append(["sp_b_rage", "Momentum", "+%d%% damage from your kills" % (int(me["mom"]) * m.world.asp(me, "momentum")), "x%d" % int(me["mom"]), true, 1.0])
+	if float(me.get("elx_t", 0.0)) > 0.0: good.append(["sp_b_renew", "Elixir", "+%d%% damage" % m.world.asp(me, "elixir"), str(ceili(float(me["elx_t"]))), true, 1.0])
+	if m.world.asp(me, "bulwark") > 0 and m.world.time_s - float(me.get("hit_at", -99.0)) >= Aspects.BULWARK_WAIT: good.append(["sp_divine_shield", "Barrier", "The next blow is soaked up to %d%% of your life" % m.world.asp(me, "bulwark"), "", true, 1.0])
+	if good.is_empty() and bad.is_empty(): return
+	var step := BS + 6.0
+	var gap := 18.0 if not good.is_empty() and not bad.is_empty() else 0.0
+	var x := roundf(vs.x * 0.5 - (good.size() * step + gap + bad.size() * step - 6.0) * 0.5); var y := vs.y - 138.0
+	for b in good:
+		_buff(Rect2(x, y, BS, BS), b); x += step
+	x += gap
+	for b in bad:
+		_buff(Rect2(x, y, BS, BS), b); x += step
+
+func _buff(r: Rect2, b: Array) -> void:
+	var good: bool = b[4]
+	var c := r.get_center()
+	var col: Color = Color(0.85, 0.68, 0.3) if good else m.UI_RED
+	if not good: m._glow(c, 30.0 + sin(m.world.time_s * 7.0) * 4.0, Color(1.0, 0.12, 0.1, 0.45))
+	m._box(r, Color(0.05, 0.05, 0.07, 0.92), col, 5, 2)
+	m._sprite(b[0], c, 28.0)
+	if float(b[5]) < 0.999: _pie(c, BS * 0.5 - 2.0, 1.0 - float(b[5]), Color(0, 0, 0, 0.55))
+	if b[3] != "": m._to(r.position + Vector2(0, BS - 3.0), b[3], 11, Color.WHITE, BS - 3.0, 2)
+	if not good: m._to(Vector2(c.x - 40.0, r.position.y - 4.0), b[1], 10, Color(1.0, 0.45, 0.4), 80.0, 1)
+	if _hov(r): tip(Vector2(c.x, r.position.y - 6.0), b[1], [[b[2], m.UI_TEXT]], m.UI_GOLD if good else m.UI_RED)
 
 # ---------- the small buttons on the right ----------
 func _side(vs: Vector2, me: Dictionary) -> void:

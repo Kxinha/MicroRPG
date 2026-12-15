@@ -37,8 +37,8 @@ static func on_down(w, p: Dictionary, src: String) -> void:
 		best["nem"] = lv
 		best["hp"] = best["max_hp"]; best["atk"] = int(round(int(best["atk"]) * 1.15))
 		if active(w): w.nemesis["lv"] = lv; w.nemesis["vic"] = str(p["name"])
-		w._spawn_float(best["x"], best["y"] - 0.9, "NEMESIS GROWS!", "err")
-		w.log_line = "%s fell to %s again. It grows to level %d" % [p["name"], best["name"], lv]
+		w._spawn_float(best["x"], best["y"] - 0.9, "NEMESIS GROWS", "err")
+		w.log_line = "%s grows stronger, level %d" % [best["name"], lv]
 		return
 	if active(w): return # one nemesis at a time
 	if str(best.get("affix", "")) == "" and int(best.get("rk", 0)) <= 0: return # only elites and veterans remember
@@ -46,7 +46,7 @@ static func on_down(w, p: Dictionary, src: String) -> void:
 	w.nemesis = {"k": str(best["k"]), "nm": make_name(w, kn), "af": str(best.get("affix", "")), "lv": 1, "due": w.floor_num + DELAY, "vic": str(p["name"])}
 	best["fled"] = true
 	w._spawn_float(best["x"], best["y"] - 0.9, "IT WILL REMEMBER", "err")
-	w.log_line = "%s felled %s and slipped away. It will hunt you as %s" % [best["name"], p["name"], w.nemesis["nm"]]
+	w.log_line = "%s slipped away. It returns as %s" % [best["name"], w.nemesis["nm"]]
 
 ## On a fresh floor: the nemesis comes back when it is due (never in sanctuaries, boss or Void floors)
 static func place(w) -> void:
@@ -73,7 +73,7 @@ static func place(w) -> void:
 	if w.Elites.has(e, "Shielded"): e["shd"] = maxi(1, int(int(e["max_hp"]) * 0.3))
 	e["max_hp"] = int(int(e["max_hp"]) * (2.5 + 0.5 * lv)); e["hp"] = e["max_hp"]
 	e["atk"] = int(round(int(e["atk"]) * (1.25 + 0.1 * lv)))
-	w.log_line = "Your nemesis is here: %s, level %d" % [e["name"], lv]
+	w.log_line = "Your nemesis is on this floor, %s, level %d" % [e["name"], lv]
 
 ## The nemesis fell
 static func on_kill(w, e: Dictionary) -> void:
@@ -89,5 +89,5 @@ static func on_kill(w, e: Dictionary) -> void:
 		w.Loot.drop(w, pid, Vector2(e["x"], e["y"]), {"k": "$", "v": int((100 + w.floor_num * 30) * lv * w.Curses.gold_mult(w))})
 		w.stat_add(p, "nemesis", 1)
 		w.stat_max(p, "nemesis_lv", lv)
-		w._spawn_float(p["x"], p["y"] - 1.0, "NEMESIS SLAIN!", "crit")
-	w.log_line = "%s is slain at last (level %d)" % [e["name"], lv]
+		w._spawn_float(p["x"], p["y"] - 1.0, "NEMESIS SLAIN", "crit")
+	w.log_line = "%s is slain, level %d" % [e["name"], lv]

@@ -40,7 +40,7 @@ static func use(w, pid: String) -> bool:
 	var c := cost(w, pid)
 	if int(p["gold"]) < c:
 		w._spawn_float(p["x"], p["y"] - 0.6, "NEED %dG" % c, "err")
-		w.log_line = "%s needs %dG to wager" % [p["name"], c]
+		w.log_line = "Not enough gold, %dG needed" % c
 		return true
 	p["gold"] = int(p["gold"]) - c
 	if not w.gambles is Dictionary: w.gambles = {}
@@ -56,6 +56,6 @@ static func use(w, pid: String) -> bool:
 	var at := Vector2(idol["x"], idol["y"] + 1.0)
 	w.Loot.gear(w, pid, at, item, r_idx)
 	var rn: String = w.RARITIES[r_idx]
-	w._spawn_float(idol["x"], idol["y"] - 0.9, ("* %s! *" % rn.to_upper()) if r_idx >= 4 else rn.to_upper(), "crit" if r_idx >= 4 else "gold")
-	w.log_line = "%s wagered %dG and won %s %s" % [p["name"], c, rn, item["name"]]
+	w._spawn_float(idol["x"], idol["y"] - 0.9, rn.to_upper(), "crit" if r_idx >= 4 else "gold")
+	w.log_line = "The Gambler pays out, %s, %s" % [item["name"], rn]
 	return true

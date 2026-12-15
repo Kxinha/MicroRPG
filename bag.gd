@@ -321,7 +321,7 @@ func _forge(r: Rect2, me: Dictionary) -> void:
 		m._t(r.position + Vector2(12, 72), "Next", 12, m.UI_DIM)
 		m._t(r.position + Vector2(46, 72), "%d to %d %s" % [int(it["v"]), w.upgraded_value(it, up + 1), _power_line(it)], 13, m.UI_GREEN)
 		var nb := 5 if up < 5 else 10
-		m._t(r.position + Vector2(0, 72), "bonus stat now!" if up + 1 == nb else "bonus stat at +%d" % nb, 11, m.UI_GOLD if up + 1 == nb else m.UI_DIM, r.size.x - 12, 2)
+		m._t(r.position + Vector2(0, 72), "Bonus stat on this upgrade" if up + 1 == nb else "Bonus stat at +%d" % nb, 11, m.UI_GOLD if up + 1 == nb else m.UI_DIM, r.size.x - 12, 2)
 	else: m._t(r.position + Vector2(0, 72), "Fully upgraded", 13, m.UI_GOLD, r.size.x, 1)
 	var c := w.upgrade_cost(it)
 	_big(Rect2(r.position + Vector2(10, 84), Vector2(r.size.x - 20, 40)), "U", "Upgrade to +%d" % (up + 1) if up < World.UP_MAX else "Upgraded", "upgrade", c if up < World.UP_MAX else -1, gold >= c and up < World.UP_MAX, m.UI_GOLD)
@@ -360,7 +360,7 @@ func _detail(r: Rect2, me: Dictionary) -> void:
 	var it := item(sel)
 	var x := r.position.x + 12; var w := r.size.x - 24
 	if not real(it):
-		m.draw_multiline_string(ThemeDB.fallback_font, Vector2(x, r.position.y + 90), "Click a piece to see it.\n\nDouble click or right click wears it.\n\nAuto (Q) wears better drops at once, Manual keeps every drop in the bag. Locked pieces (L) are never replaced.\n\nGear is rare. Bosses always drop some.", HORIZONTAL_ALIGNMENT_CENTER, w, 13, -1, m.UI_DIM)
+		m.draw_multiline_string(ThemeDB.fallback_font, Vector2(x, r.position.y + 90), "Click a piece to see it.\n\nDouble click or right click wears it.\n\nAuto (Q) wears better drops at once, Manual keeps every drop in the bag. Locked pieces (L) are never replaced.\n\nGear is rare. Bosses always drop some.", HORIZONTAL_ALIGNMENT_CENTER, w, 15, -1, m.UI_DIM)
 		return
 	var wl: World = m.world
 	var kind := Items.kind_of(it); var t := Items.tier_of(it); var col: Color = m._rarity_col(str(it["r"]))
@@ -398,18 +398,18 @@ func _detail(r: Rect2, me: Dictionary) -> void:
 		m._t(Vector2(x, y), "( ) ".repeat(empty) + ("empty socket" if empty == 1 else "empty sockets"), 12, m.UI_DIM); y += 16.0
 	var pw := Items.power_text(kind, t)
 	if pw != "":
-		var ph: float = ThemeDB.fallback_font.get_multiline_string_size(pw, HORIZONTAL_ALIGNMENT_LEFT, w - 8, 10).y
+		var ph: float = ThemeDB.fallback_font.get_multiline_string_size(pw, HORIZONTAL_ALIGNMENT_LEFT, w - 8, 13).y
 		m._box(Rect2(x - 4, y - 6, w + 8, ph + 22), col.darkened(0.8), Color(col, 0.5), 5)
 		m._t(Vector2(x + 2, y + 7), str(Items.POWERS[kind][0]), 12, m.UI_GOLD)
-		m.draw_multiline_string(ThemeDB.fallback_font, Vector2(x + 2, y + 20), pw, HORIZONTAL_ALIGNMENT_LEFT, w - 8, 10, -1, m.UI_TEXT)
+		m.draw_multiline_string(ThemeDB.fallback_font, Vector2(x + 2, y + 20), pw, HORIZONTAL_ALIGNMENT_LEFT, w - 8, 13, -1, m.UI_TEXT)
 		y += ph + 24.0
 	var ak := str(it.get("asp", ""))
 	if Aspects.valid(ak):
 		var at := Aspects.text(ak, t)
-		var ah: float = ThemeDB.fallback_font.get_multiline_string_size(at, HORIZONTAL_ALIGNMENT_LEFT, w - 8, 10).y
+		var ah: float = ThemeDB.fallback_font.get_multiline_string_size(at, HORIZONTAL_ALIGNMENT_LEFT, w - 8, 13).y
 		m._box(Rect2(x - 4, y - 6, w + 8, ah + 22), Aspects.COL.darkened(0.82), Color(Aspects.COL, 0.6), 5)
 		m._t(Vector2(x + 2, y + 7), "Aspect: " + Aspects.name_of(ak), 12, Aspects.COL)
-		m.draw_multiline_string(ThemeDB.fallback_font, Vector2(x + 2, y + 20), at, HORIZONTAL_ALIGNMENT_LEFT, w - 8, 10, -1, m.UI_TEXT)
+		m.draw_multiline_string(ThemeDB.fallback_font, Vector2(x + 2, y + 20), at, HORIZONTAL_ALIGNMENT_LEFT, w - 8, 13, -1, m.UI_TEXT)
 		y += ah + 24.0
 	var sk := str(it.get("set", ""))
 	if Sets.valid(sk): # the set: what 2, 4 and 6 worn pieces give, lit when the hero has them
@@ -421,7 +421,7 @@ func _detail(r: Rect2, me: Dictionary) -> void:
 		y += 16.0 + 13.0 * (sl.size() - 1) + 14.0
 	var usable := Items.can_use(kind, str(me["cls"]))
 	if not usable:
-		m.draw_multiline_string(ThemeDB.fallback_font, Vector2(x, y + 6), "Not for your class, sell only.\nOnly %s" % Items.users_text(kind), HORIZONTAL_ALIGNMENT_LEFT, w, 12, 3, m.UI_RED)
+		m.draw_multiline_string(ThemeDB.fallback_font, Vector2(x, y + 6), "Not for your class, sell only.\nOnly %s" % Items.users_text(kind), HORIZONTAL_ALIGNMENT_LEFT, w, 14, 3, m.UI_RED)
 	elif not worn and y < r.end.y - 140.0: # what changes if you wear it (when there is room)
 		y += 4.0
 		m._rule(Vector2(x, y - 8), w)
@@ -435,7 +435,7 @@ func _detail(r: Rect2, me: Dictionary) -> void:
 			m._t(Vector2(x, y), "%s%d%s" % ["+" if d > 0 else "", roundi(d), a[i][2]], 13, m.UI_GREEN if d > 0 else m.UI_RED, w, 2); y += 17.0
 		if same: m._t(Vector2(x, y), "Nothing changes", 12, m.UI_DIM)
 	elif worn and Items.STAT.has(kind) and not it.has("wt"):
-		m.draw_multiline_string(ThemeDB.fallback_font, Vector2(x, y + 6), str(Items.STAT_TEXT[Items.STAT[kind]]), HORIZONTAL_ALIGNMENT_LEFT, w, 11, 4, m.UI_DIM)
+		m.draw_multiline_string(ThemeDB.fallback_font, Vector2(x, y + 6), str(Items.STAT_TEXT[Items.STAT[kind]]), HORIZONTAL_ALIGNMENT_LEFT, w, 13, 4, m.UI_DIM)
 	var by := r.end.y - 102.0
 	var can_off: bool = worn and str(it.get("slot", "")) != "weapon" and me["inv"].size() < World.bag_cap(me)
 	if not worn: _big(Rect2(x - 4, by, w + 8, 38), "E", "Equip", "equip", -1, usable, m.UI_GREEN)
@@ -547,14 +547,14 @@ func _aspects(r: Rect2, me: Dictionary) -> void:
 	var bk := Aspects.book(me)
 	y += 52.0
 	if bk.is_empty():
-		m.draw_multiline_string(ThemeDB.fallback_font, Vector2(x, y), "Your book of aspects is empty. Extract the aspect of a piece to learn it, then imprint it on any Legendary or better piece.", HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 24, 11, 4, m.UI_DIM)
+		m.draw_multiline_string(ThemeDB.fallback_font, Vector2(x, y), "Your book of aspects is empty. Extract the aspect of a piece to learn it, then imprint it on any Legendary or better piece.", HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 24, 13, 4, m.UI_DIM)
 		return
 	var k := str(bk[posmod(asp_sel, bk.size())])
 	m._btn_text(Rect2(x - 2, y - 12, 24, 22), "", "<", act.bind("asp_prev"), false, Aspects.COL)
 	m._btn_text(Rect2(r.end.x - 34, y - 12, 24, 22), "", ">", act.bind("asp_next"), false, Aspects.COL)
 	m._t(Vector2(x, y + 4), "%s  (%d/%d known)" % [Aspects.name_of(k), bk.size(), Aspects.KEYS.size()], 12, Aspects.COL, r.size.x - 24, 1)
 	var tier := maxi(Aspects.FIRST_TIER, Items.tier_of(it)) if real(it) else Aspects.FIRST_TIER
-	m.draw_multiline_string(ThemeDB.fallback_font, Vector2(x, y + 22), Aspects.text(k, tier), HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 24, 11, 2, m.UI_TEXT)
+	m.draw_multiline_string(ThemeDB.fallback_font, Vector2(x, y + 22), Aspects.text(k, tier), HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 24, 13, 2, m.UI_TEXT)
 	var ic := Aspects.imprint_cost(Items.tier_of(it), w.floor_num) if real(it) else -1
 	var can_i: bool = real(it) and Aspects.can_hold(it, Items) and ak != k and gold >= ic
 	_mini(Rect2(x - 2, r.end.y - 34, r.size.x - 20, 26), "K  Imprint %sG" % m._short(ic) if real(it) and Aspects.can_hold(it, Items) else "K  Imprint: needs a Legendary or better", "imprint", can_i)
@@ -576,7 +576,7 @@ func _sets(r: Rect2, me: Dictionary) -> void:
 	var kn := Sets.known(me)
 	y += 30.0
 	if kn.is_empty():
-		m.draw_multiline_string(ThemeDB.fallback_font, Vector2(x, y), "You know no set yet. Sets drop from floor %d; the first piece of a set teaches it, then any Epic or better piece can be attuned to it here." % Sets.FROM, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 24, 11, 4, m.UI_DIM)
+		m.draw_multiline_string(ThemeDB.fallback_font, Vector2(x, y), "You know no set yet. Sets drop from floor %d; the first piece of a set teaches it, then any Epic or better piece can be attuned to it here." % Sets.FROM, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 24, 13, 4, m.UI_DIM)
 		return
 	var k := str(kn[posmod(set_sel, kn.size())])
 	m._btn_text(Rect2(x - 2, y - 12, 24, 22), "", "<", act.bind("set_prev"), false, Sets.COL)

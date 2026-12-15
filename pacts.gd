@@ -94,7 +94,7 @@ static func use(w, pid: String) -> bool:
 	w.stat_add(p, "pacts", 1)
 	for q in w.players.values():
 		w._spawn_float(q["x"], q["y"] - 1.0, NAME[k].to_upper(), "err")
-	w.log_line = "%s sealed the %s" % [p["name"], NAME[k]]
+	w.log_line = "%s sealed" % NAME[k]
 	return true
 
 ## A monster of the Swarm died: its piece of gear
@@ -113,5 +113,5 @@ static func on_stairs(w) -> void:
 			if not mine.is_empty() and w.rng.randf() < 0.5: # often a piece of a set the hero already wears
 				it["set"] = mine.keys()[w.rng.randi() % mine.size()]; w.title_item(it)
 			w._give_gear(p, it, mini(r, 6))
-			w._spawn_float(p["x"], p["y"] - 1.0, "GLASS PACT PAID!", "crit")
+			w._spawn_float(p["x"], p["y"] - 1.0, "GLASS PACT PAID", "crit")
 	w.pact = {}

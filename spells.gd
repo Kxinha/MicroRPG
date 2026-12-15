@@ -131,8 +131,8 @@ static func cast(w, pid: String, i: int) -> bool:
 	var ct := cast_time(p, i)
 	if ct > 0.0: # the strong ones channel first
 		p["chan_t"] = ct; p["chan_max"] = ct; p["chan_i"] = i
-		w._spawn_float(p["x"], p["y"] - 0.8, str(sp[0]).to_upper() + "...", "crit")
-		w.log_line = "%s is casting %s" % [p["name"], sp[0]]
+		w._spawn_float(p["x"], p["y"] - 0.8, str(sp[0]).to_upper(), "crit")
+		pass
 		return true
 	w._healer = p
 	_effect(w, pid, i)
@@ -155,7 +155,7 @@ static func _effect(w, pid: String, i: int) -> void:
 			w.slashes.append({"x": hc.x, "y": hc.y, "t": 0.2, "crit": true, "rad": 1.2})
 			for e in _around(w, hc, 1.4 * area): _stun(e, 1.6); _hit(w, p, e, int(atk * 1.5), face)
 		"War Cry":
-			for q in _friends(w, at, 9.0 * area): q["rage_t"] = maxf(float(q.get("rage_t", 0.0)), 6.0 * long); q["haste_t"] = 6.0 * long; w._spawn_float(q["x"], q["y"] - 0.5, "RAGE!", "crit")
+			for q in _friends(w, at, 9.0 * area): q["rage_t"] = maxf(float(q.get("rage_t", 0.0)), 6.0 * long); q["haste_t"] = 6.0 * long; w._spawn_float(q["x"], q["y"] - 0.5, "RAGE", "crit")
 			w.slashes.append({"x": at.x, "y": at.y, "t": 0.3, "crit": true, "rad": 5.0 * area})
 			w.taunt_area(pid, up, 5.0 * long) # and every enemy around turns on the warrior
 		"Leap Slam":
@@ -254,7 +254,7 @@ static func _effect(w, pid: String, i: int) -> void:
 			_ground(w, pid, at, "storm", 3.0 * long, int(atk * 0.9), 1.9 * area)
 		"Avatar of War":
 			p["rage_t"] = 10.0 * long; p["guard_t"] = 10.0 * long
-			w._spawn_float(p["x"], p["y"] - 0.6, "AVATAR OF WAR!", "crit")
+			w._spawn_float(p["x"], p["y"] - 0.6, "AVATAR OF WAR", "crit")
 			w.slashes.append({"x": at.x, "y": at.y, "t": 0.45, "crit": true, "rad": 3.0})
 		"Shadow Dance":
 			var done := {}; var from := at
@@ -315,7 +315,7 @@ static func _effect(w, pid: String, i: int) -> void:
 			pr["boom"] = 2.0 * area; pr["boom_dmg"] = int(atk * 3.0)
 		"Call of the Wild":
 			for k in 2 + more: _minion(w, pid, at + face.rotated(PI * 0.5 + k * TAU / (2 + more)) * 0.8, "wolf", 20.0 * long, maxi(3, int(atk * 1.2)), 2 + more)
-			w._spawn_float(p["x"], p["y"] - 0.6, "AWOOO!", "ok")
+			w._spawn_float(p["x"], p["y"] - 0.6, "PACK CALL", "ok")
 		"Chain Heal":
 			var from := at; var done := {}
 			for jump in 4 + more:
@@ -352,7 +352,7 @@ static func _effect(w, pid: String, i: int) -> void:
 				q["poison_t"] = 0.0; q["slow_t"] = 0.0; q["doom_t"] = 0.0
 				w._spawn_float(q["x"], q["y"] - 0.5, "HYMN", "gold")
 			w.slashes.append({"x": at.x, "y": at.y, "t": 0.6, "crit": false, "rad": 10.0 * ha, "heal": true})
-	w.log_line = "%s cast %s!" % [p["name"], sp[0]]
+	pass
 	p["spell_n"] = int(p.get("spell_n", 0)) + 1; p["spell_last"] = i
 
 # ---------------------------------------------------------------- helpers

@@ -99,7 +99,7 @@ static func boss_special(w, e: Dictionary, kind: Dictionary, dir: Vector2) -> vo
 			for k in 12: Deep._shot(w, e, w.time_s + k * TAU / 12.0, 3.6)
 		"devour": # pulls everyone in, then five bites land one after the other on each hero
 			e["pull_t"] = 1.2
-			w._spawn_float(e["x"], e["y"] - 0.8, "DEVOUR!", "err")
+			w._spawn_float(e["x"], e["y"] - 0.8, "DEVOUR", "err")
 			for p in heroes:
 				for n in 5: Deep._zone(w, Vector2(p["x"], p["y"]) + Vector2.from_angle(n * 1.3) * (0.3 * n), 0.85, 0.5 + n * 0.28, dmg)
 		"invert": # everything far from the saint burns, only close to it is safe; then a burst of light
@@ -112,7 +112,7 @@ static func boss_special(w, e: Dictionary, kind: Dictionary, dir: Vector2) -> vo
 				for n in 7: Deep._zone(w, Vector2(p["x"], p["y"]) + Vector2.from_angle(w.rng.randf() * TAU) * w.rng.randf_range(0.0, 2.6), 0.65, 0.45 + w.rng.randf() * 1.3, dmg)
 		"unmake": # the lord of the Void: collapse, then waves, then a spiral of nothing
 			e["pull_t"] = 1.5
-			w._spawn_float(e["x"], e["y"] - 0.8, "UNMAKE!", "err")
+			w._spawn_float(e["x"], e["y"] - 0.8, "UNMAKE", "err")
 			Deep._zone(w, me, 2.6, 1.6, dmg * 1.4)
 			Deep.wave(w, me, 1.9, int(dmg))
 			for k in 18: Deep._shot(w, e, w.time_s * 2.3 + k * TAU / 18.0, 3.0 if k % 2 == 0 else 4.4)

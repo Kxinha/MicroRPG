@@ -99,7 +99,7 @@ static func on_stairs(w) -> void:
 
 static func _lose(w, why: String) -> void:
 	w.bounty["fail"] = true
-	w.log_line = "Bounty failed: %s" % why
+	w.log_line = "Bounty failed, %s" % why
 	for q in w.players.values():
 		if q["alive"]: w._spawn_float(q["x"], q["y"] - 1.0, "BOUNTY FAILED", "err")
 
@@ -115,8 +115,8 @@ static func _win(w) -> void:
 		var g := int((40 + w.floor_num * 12) * w.Curses.gold_mult(w))
 		w.Loot.drop(w, pid, Vector2(p["x"], p["y"]), {"k": "$", "v": g})
 		w.stat_add(p, "bounties", 1)
-		w._spawn_float(p["x"], p["y"] - 1.0, "BOUNTY DONE!", "crit")
-	w.log_line = "Bounty done: %s. Every hero got a Bounty Cache" % NAME[kind(w)]
+		w._spawn_float(p["x"], p["y"] - 1.0, "BOUNTY DONE", "crit")
+	w.log_line = "Bounty done, %s. A cache for every hero" % NAME[kind(w)]
 
 ## The line under the floor title
 static func text(w) -> String:

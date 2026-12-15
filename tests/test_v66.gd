@@ -45,7 +45,7 @@ func test_all_sigils() -> void:
 		w.use_door("1")
 	_assert(_of(w, "K").is_empty() and Curses.heat(w) == 3, "all three sigils taken, Heat 3 (%d)" % Curses.heat(w))
 	var all_one := true
-	for k in keys: if Curses.stacks(w, k) != 1: all_one = false
+	for k in keys: if not Curses.has(w, k): all_one = false
 	_assert(all_one, "each taken once")
 
 func test_mercs_solo() -> void:
@@ -54,7 +54,7 @@ func test_mercs_solo() -> void:
 
 func test_cost() -> void:
 	var w := _world(30)
-	_assert(Mercs.cost(w) == 1000 + 30 * 140, "a mercenary costs %dG on floor 30" % Mercs.cost(w))
+	_assert(Mercs.cost(w) == 3000 + 22 * 30 * 30, "a mercenary costs %dG on floor 30" % Mercs.cost(w))
 	_assert(Mercs.cost(w) > 4 * (150 + 30 * 30), "far dearer than a wager")
 	_assert(Mercs.until_of(10) == 19 and Mercs.until_of(150) == 159, "contracts run until floor yy9")
 
