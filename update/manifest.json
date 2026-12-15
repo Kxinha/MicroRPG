@@ -1,18 +1,17 @@
 {
-  "version": "5.16.0",
+  "version": "5.17.0",
   "min_build": 2,
   "date": "2026-12-15",
   "notes": [
-    "Five sigils in every sanctuary from floor 10. Three dark Void sigils with a skull that make the monsters monstrous, two Red sigils that weaken you. Bind any of them",
-    "Void curses. Tyrant puts two bosses on every floor with 500% more life and 1000% more damage. Horde brings ten times the monsters and the slain rise again until the stairs open. Iron gives 600% more life and no critical hits. Fury gives 400% more damage and every blow bleeds",
-    "More Void curses. Chosen makes every monster an elite with three affixes. Haste makes them move and attack twice as fast. Embers corpses explode for 20% of your life. Splitter halves split once more. Vengeance makes every death power up the monsters nearby, up to ten times. Brittle Bones gives them 25% crits for five times the damage",
-    "Red curses. Famine, no potions, no regen, no life steal. Gloom, two tiles of sight and no map. Sloth, 40% slower and no dash. Ruin, your gear is worth half. Betrayal, your pet, mercenaries and summons leave you",
-    "The Reaper curse is gone. Curses pay double now, +150% gold and XP and +120% drops each, the Tribute gives two boss pieces per curse, one Soul Ember from two curses and two for all five"
+    "Deadly mutators. From floor 10 a floor may roll one of 16 cruel twists, same chance as before, never on boss floors, sanctuaries or the Daily",
+    "Bloodmoon, Vengeful, Splitter, Thorns, Silence, Drought, Bleeding and Glass Cannon change how you fight, and each pays more XP, gold or drops",
+    "Hunted sends an unseen hunter that drops a Legendary piece. Collapse crumbles the floor toward the stairs. Doom Clock brings the Reaper after 40 seconds",
+    "Leech Floor drains whoever stands still. Mirror gives every monster a shadow twin. No Retreat opens the stairs only when all are dead. Elite Pack fills every room with elites. Pandemonium rolls two at once"
   ],
   "pack": {
-    "file": "MicroRPG-5.16.0.zip",
-    "sha256": "8d1e20e8a380442ef74db1f1e0a570008ae4e3bd11c96060b2764ebdc962f52e",
-    "size": 3100562
+    "file": "MicroRPG-5.17.0.zip",
+    "sha256": "08ed4906863f7ca16f5a7b26c755b9d5a9fbaa85127913fde853a5804ccf4851",
+    "size": 3106466
   },
   "release": {
     "version": "5.4.1",

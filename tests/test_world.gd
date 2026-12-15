@@ -474,6 +474,7 @@ func test_biomes_and_light() -> void:
 	_assert(seen[0] > 20 and seen[1] > 8, "Lit and dark floors both show up %s" % str(seen))
 	# The new sight agrees with the straight line test nearly everywhere
 	w.map_seed = 5; w.floor_num = 61; w.gen_floor()
+	w.mutator = "Darkness"; w.update_visibility() # the short sight this check was made for (the roll of this seed changed in 5.17)
 	var miss := 0; var total := 0
 	for y in w.h:
 		for x in w.w:
