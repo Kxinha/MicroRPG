@@ -83,7 +83,7 @@ static func act(w, e: Dictionary, p: Dictionary, dir: Vector2, dist: float, dt: 
 		"c": _zone(w, me, 0.9, 1.0, atk * 0.6) # rot behind each step
 		"d":
 			if dist > 4.0: e["trick"] = 0.5; return
-			w._spawn_float(e["x"], e["y"] - 0.4, "SCREAM!", "err")
+			w._spawn_float(e["x"], e["y"] - 0.4, "SCREAM", "err")
 			_zone(w, me, 2.4, 1.0, atk * 0.9, true)
 		"e": # lightning where the hero is and where it is going
 			var go := Vector2(float(p.get("ix", 0.0)), float(p.get("iy", 0.0)))
@@ -105,27 +105,27 @@ static func act(w, e: Dictionary, p: Dictionary, dir: Vector2, dist: float, dt: 
 			var b := it + dir * 1.1
 			if not w._can_stand(b.x, b.y): e["trick"] = 0.5; return
 			e["x"] = b.x; e["y"] = b.y; e["cd"] = 0.7
-			w._spawn_float(b.x, b.y - 0.4, "RIFT!", "err")
+			w._spawn_float(b.x, b.y - 0.4, "RIFT", "err")
 			_zone(w, b, 1.3, 0.6, atk * 1.1)
 		"i":
 			for s in [-0.6, -0.3, 0.0, 0.3, 0.6]: _shot(w, e, dir.angle() + s, 4.6)
 		"j":
 			if dist > 3.5: e["trick"] = 0.5; return
-			w._spawn_float(e["x"], e["y"] - 0.4, "QUAKE!", "err")
+			w._spawn_float(e["x"], e["y"] - 0.4, "QUAKE", "err")
 			_zone(w, me, 2.3, 1.0, atk * 1.5, true)
 		"l": # a cone of fire that widens
-			w._spawn_float(e["x"], e["y"] - 0.5, "BREATH!", "err")
+			w._spawn_float(e["x"], e["y"] - 0.5, "BREATH", "err")
 			for n in 5: _zone(w, me + dir * (1.3 + n * 1.25), 0.65 + n * 0.22, 0.8 + n * 0.12, atk * 1.3)
 		"n":
 			for n in 10: _shot(w, e, w.time_s * 1.3 + n * TAU / 10.0, 3.8, "ice")
 		"o": # drags the hero in, then bites the ground
-			w._spawn_float(e["x"], e["y"] - 0.5, "DEVOUR!", "err")
+			w._spawn_float(e["x"], e["y"] - 0.5, "DEVOUR", "err")
 			e["pull_t"] = 0.8
 			_zone(w, me, 1.9, 1.5, atk * 1.6)
 		"p":
 			if float(p["invuln"]) > 0.0: e["trick"] = 0.4; return
 			p["slow_t"] = 2.5; p["dash_cd"] = maxf(float(p["dash_cd"]), 2.0); p["skill_cd"] = float(p["skill_cd"]) + 1.5
-			w._spawn_float(p["x"], p["y"] - 0.5, "TIME STOLEN!", "err")
+			w._spawn_float(p["x"], p["y"] - 0.5, "TIME STOLEN", "err")
 			_zone(w, it, 1.2, 1.3, atk)
 		"q":
 			var kin := 0
@@ -134,7 +134,7 @@ static func act(w, e: Dictionary, p: Dictionary, dir: Vector2, dist: float, dt: 
 			if kin < 4: w._spawn_minion("Z", e["x"], e["y"])
 			for n in 6: _shot(w, e, dir.angle() + n * TAU / 6.0, 4.4)
 		"r":
-			w._spawn_float(e["x"], e["y"] - 0.6, "END!", "err")
+			w._spawn_float(e["x"], e["y"] - 0.6, "END", "err")
 			_zone(w, it, 1.3, 1.0, atk * 1.4)
 			for n in 8: _zone(w, me + Vector2.from_angle(n * TAU / 8.0) * 3.0, 0.9, 1.3, atk * 1.2)
 
@@ -176,7 +176,7 @@ static func boss_special(w, e: Dictionary, kind: Dictionary, dir: Vector2) -> vo
 			for n in 8: _shot(w, e, n * TAU / 8.0, 6.0)
 		"gravity":
 			e["pull_t"] = 1.5
-			w._spawn_float(e["x"], e["y"] - 0.8, "COLLAPSE!", "err")
+			w._spawn_float(e["x"], e["y"] - 0.8, "COLLAPSE", "err")
 			_zone(w, me, 2.8, 2.0, float(e["atk"]) * 1.6)
 		"coils":
 			for n in 12: _shot(w, e, w.time_s * 1.9 + n * TAU / 12.0, 3.4 if n % 2 == 0 else 5.0)

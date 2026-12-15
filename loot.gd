@@ -1,5 +1,7 @@
 extends RefCounted
 # Loot on the floor and the pet that fetches it.
+# 5.15.0: nobody starts with a pet. A Bat Familiar waits on a perch in every sanctuary from floor 10 and
+# costs a fortune (PET_BASE + PET_SQ x floor squared). It belongs to the hero that bought it for the run.
 # Gear and gems no longer jump into the bag: they fall where the enemy died, and only the hero they
 # belong to ("o") sees them and picks them up by walking over them. Every hero has its own drops,
 # so a party never fights for loot. A little bat follows each hero and flies (over walls) to fetch
@@ -13,6 +15,48 @@ const PICK_R := 0.6   ## a hero takes its loot this close
 const PET_R := 9.0    ## the pet looks for loot this far from its hero
 const PET_SPD := 7.5
 const PET_RESCUE := 4 ## rarity index the pet always saves when the floor ends (Legendary)
+const PET_FROM := 10
+const PET_BASE := 6000
+const PET_SQ := 30
+const PET_COL := Color(0.75, 0.85, 1.0)
+
+static func has_pet(p: Dictionary) -> bool:
+	return bool(p.get("pet", false))
+
+static func pet_cost(w) -> int:
+	return PET_BASE + PET_SQ * w.floor_num * w.floor_num
+
+## The perch in a sanctuary, while some hero has no pet yet
+static func place_perch(w) -> void:
+	if not w.is_safe or w.floor_num < PET_FROM: return
+	if w.players.values().all(func(q): return has_pet(q)): return
+	var cx := int(w.w / 2) + 6; var cy := int(w.h / 2) # the other side of the shop from the Gambler
+	for d in 5:
+		for c in [Vector2i(cx + d, cy), Vector2i(cx, cy + d), Vector2i(cx, cy - d)]:
+			if w._tile(c.x, c.y) == "." and Vector2(c.x + 0.5, c.y + 0.5).distance_to(w.stairs) > 1.5:
+				w.items.append({"k": "PT", "x": c.x + 0.5, "y": c.y + 0.5}); return
+
+static func near_perch(w, p: Dictionary) -> Dictionary:
+	for it in w.items:
+		if it["k"] == "PT" and Vector2(it["x"] - p["x"], it["y"] - p["y"]).length() < 1.4: return it
+	return {}
+
+## Door key at the perch: the hero buys the bat
+static func buy_pet(w, pid: String) -> bool:
+	var p: Dictionary = w.players[pid]
+	if near_perch(w, p).is_empty(): return false
+	if has_pet(p): return true
+	var c := pet_cost(w)
+	if int(p["gold"]) < c:
+		w._spawn_float(p["x"], p["y"] - 0.6, "NEED %dG" % c, "err")
+		w.log_line = "Not enough gold, %dG needed" % c
+		return true
+	p["gold"] = int(p["gold"]) - c
+	p["pet"] = true
+	if w.players.values().all(func(q): return has_pet(q)): w.items.erase(near_perch(w, p)) # nobody left to sell it to
+	w.stat_add(p, "pets", 1)
+	w.log_line = "The Bat Familiar follows %s now" % p["name"]
+	return true
 
 ## A new drop on the floor for hero pid. kind "G" is a piece of gear (it), "M" a gem (g).
 static func drop(w, pid: String, pos: Vector2, d: Dictionary) -> void:
@@ -68,6 +112,8 @@ static func net_copy(it: Dictionary) -> Dictionary:
 static func tick_pets(w, dt: float) -> void:
 	for pid in w.players.keys():
 		var p: Dictionary = w.players[pid]
+		if not has_pet(p):
+			w.pets.erase(pid); continue
 		var pet: Dictionary = w.pets.get(pid, {})
 		if pet.is_empty():
 			pet = {"x": float(p["x"]) - 0.7, "y": float(p["y"]) - 0.7, "c": {}, "t": -1.0}
@@ -81,7 +127,6 @@ static func tick_pets(w, dt: float) -> void:
 				give(w, p, carry)
 				pet["c"] = {}
 				w.stat_add(p, "pet", 1)
-				w._spawn_float(p["x"], p["y"] - 1.0, "PET BROUGHT IT", "ok")
 			goal = Vector2(p["x"], p["y"])
 		elif p["alive"]:
 			var best := -1; var bd := PET_R
@@ -112,7 +157,7 @@ static func floor_ends(w) -> void:
 		if not it["k"] in ["G", "M", "VE"]: continue
 		var pid := str(it.get("o", ""))
 		if not w.players.has(pid): continue
-		if it["k"] in ["M", "VE"] or int(it.get("ti", 0)) >= PET_RESCUE:
+		if it["k"] in ["M", "VE"] or (int(it.get("ti", 0)) >= PET_RESCUE and has_pet(w.players[pid])):
 			give(w, w.players[pid], it)
 	for pid in w.pets.keys():
 		var pet: Dictionary = w.pets[pid]

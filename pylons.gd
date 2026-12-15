@@ -71,9 +71,9 @@ static func activate(w, p: Dictionary, it: Dictionary) -> void:
 	for q in w.players.values():
 		if not q["alive"]: continue
 		q["pyl"] = k; q["pyl_t"] = TIME
-		w._spawn_float(q["x"], q["y"] - 1.0, NAME[k].to_upper() + "!", "gold")
+		w._spawn_float(q["x"], q["y"] - 1.0, NAME[k].to_upper(), "gold")
 	w.stat_add(p, "pylons", 1)
-	w.log_line = "%s woke the %s: %s for %d s" % [p["name"], NAME[k], INFO[k], int(TIME)]
+	w.log_line = "%s. %s for %d s" % [NAME[k], INFO[k], int(TIME)]
 
 static func tick(w, dt: float) -> void:
 	for p in w.players.values():

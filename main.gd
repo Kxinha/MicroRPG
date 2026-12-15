@@ -21,11 +21,14 @@ const Aspects := preload("res://aspects.gd")
 const Catalog := preload("res://catalog.gd")
 const Eternal := preload("res://eternal.gd")
 const Hud := preload("res://hud.gd")
+const HudFx := preload("res://hud_fx.gd")
 const Bag := preload("res://bag.gd")
 const Skills := preload("res://skills.gd")
 const Controls := preload("res://controls.gd")
 var ctl: Controls # every game key, Options > Controls
 var hud: Hud      # globes, action bar, buffs
+var fx: HudFx     # the rules of the floor as icons, the curse animations
+var fx_row_h := 0.0
 var bag: Bag      # inventory and forge
 var skills: Skills # abilities and talents (T)
 var click_skill := false # a click on the action bar asks for the class skill, the dash or a potion
@@ -112,7 +115,8 @@ func _ready() -> void:
 	ach = Achievements.new(self)
 	goals = Goals.new(self)
 	chars = Chars.new(self)
-	hud = Hud.new(self); bag = Bag.new(self); skills = Skills.new(self)
+	hud = Hud.new(self); fx = HudFx.new(self); bag = Bag.new(self); skills = Skills.new(self)
+	_load_ui_font()
 	_load_title_font()
 	OS.low_processor_usage_mode = true # only draws when something changed: weak PCs stay cool
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST # crisp minimap
@@ -558,14 +562,14 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 	match act:
 		"catalog": cat.open("PLAY"); queue_redraw(); return
 		"ult": net.send_inv("ult"); return
-		"call1": net.send_callout("Follow me!"); return
+		"call1": net.send_callout("Follow me"); return
 		"call2":
-			net.send_callout("Need Heal!")
+			net.send_callout("Need healing")
 			if world.players.has(net.my_pid): net.send_ping(float(world.players[net.my_pid]["x"]), float(world.players[net.my_pid]["y"]), "help")
 			return
 		"ping": _ping_here(); return
 		"call3":
-			net.send_callout("Boss here!")
+			net.send_callout("Boss here")
 			_ping_here("foe")
 			return
 	var si := ["spell1", "spell2", "spell3", "spell4", "spell5"].find(act)
@@ -653,7 +657,7 @@ func _host_error(err: Error) -> String:
 
 func _enter_play(msg: String) -> void:
 	screen = "PLAY"; pause_open = false; inv_open = false; map_open = false; talent_open = false
-	_last_hp = -1; _last_lv = -1; shake_t = 0.0; victory_hidden = false
+	_last_hp = -1; _last_lv = -1; shake_t = 0.0; victory_hidden = false; fx.reset()
 	status_msg = msg
 
 # The host told which heroes of ours it keeps: none means a new hero, else the list to pick from
@@ -718,7 +722,7 @@ func _pick_daily() -> void:
 
 func _start_with_class(cls: String) -> void:
 	selected_class = cls
-	inv_open = false; map_open = false; talent_open = false; _last_hp = -1; _last_lv = -1; shake_t = 0.0
+	inv_open = false; map_open = false; talent_open = false; _last_hp = -1; _last_lv = -1; shake_t = 0.0; fx.reset()
 	victory_hidden = false
 	net.my_ranks = et.ranks.duplicate() # the host adds our Eternal Talents to the hero
 	if pending_mode == "JOIN": # already connected: the host makes the new hero
@@ -788,6 +792,7 @@ func _draw() -> void:
 	if not (screen == "PLAY" and world.won and not victory_hidden): # the victory card already shows the prize
 		et.draw_toast(get_viewport_rect().size) # a Soul Ember shows up on any screen
 		ach.draw_toast(get_viewport_rect().size)
+	if screen == "PLAY" and not _overlay_open(): hud._draw_tip(get_viewport_rect().size)
 
 func _draw_frame() -> void:
 	_update_cursor()
@@ -893,8 +898,8 @@ func _draw_frame() -> void:
 			var chg := float(world.trial["chg"]) / World.TRIAL_CHARGE
 			if chg > 0.0:
 				draw_arc(ac, 22.0, -PI * 0.5, -PI * 0.5 + TAU * chg, 24, Color(1.0, 0.9, 0.4), 4.0)
-			draw_string_outline(font, ac + Vector2(-140, -26), "TRIAL OF %d WAVES, stand here" % world.trial_waves(), HORIZONTAL_ALIGNMENT_CENTER, 280, 16, 4, Color.BLACK)
-			draw_string(font, ac + Vector2(-140, -26), "TRIAL OF %d WAVES, stand here" % world.trial_waves(), HORIZONTAL_ALIGNMENT_CENTER, 280, 16, Color(0.9, 0.75, 1.0))
+			draw_string_outline(font, ac + Vector2(-140, -26), "TRIAL OF %d WAVES, stand here" % world.trial_waves(), HORIZONTAL_ALIGNMENT_CENTER, 280, 18, 4, Color.BLACK)
+			draw_string(font, ac + Vector2(-140, -26), "TRIAL OF %d WAVES, stand here" % world.trial_waves(), HORIZONTAL_ALIGNMENT_CENTER, 280, 18, Color(0.9, 0.75, 1.0))
 
 	_pt("zones_portals")
 	# Blood and slime left by the dead
@@ -930,6 +935,9 @@ func _draw_frame() -> void:
 			continue
 		if it["k"] == "H":
 			_draw_merc_post(it, c, font)
+			continue
+		if it["k"] == "PT":
+			_draw_pet_perch(it, c, font)
 			continue
 		if it["k"] == "C":
 			var glow := 12.0 + sin(world.time_s * 5.0) * 2.0
@@ -1124,7 +1132,7 @@ func _draw_frame() -> void:
 		var ccol := Color(0.4, 0.75, 1.0) if held else Color(1.0, 0.25, 0.2)
 		draw_line(off + Vector2(e["x"], e["y"]) * TILE, cb, Color(ccol, 0.55), 9.0 - 2.5 * float(e["cr_t"]))
 		draw_arc(cb, 18.0 + 26.0 * float(e["cr_t"]) / World.CRUSH_T, 0.0, TAU, 24, ccol, 3.0)
-		_to(cb + Vector2(-70, -46), "TANK HOLDS" if held else "CRUSH!", 18, ccol, 140, 1)
+		_to(cb + Vector2(-70, -46), "Tank holds" if held else "Crush", 18, ccol, 140, 1)
 
 	# Spirit Totems (Shaman): pole + pulsing ring showing heal range
 	for t in world.totems:
@@ -1244,8 +1252,10 @@ func _draw_frame() -> void:
 		if float(p.get("invuln", 0.0)) > 0.35: # a real shield, not the blink after a blow
 			draw_arc(c, 16.0, 0.0, TAU, 16, Color(0.45, 0.92, 1.0, 0.8), 2.0)
 		_draw_hp(c - Vector2(12, 30), 24.0, float(p["hp"]) / maxf(1.0, float(p["max_hp"])))
-		var tag := "%s  %d" % [str(p["name"]).substr(0, Net.NAME_MAX), int(p["lv"])]
-		_to(c + Vector2(-90, -38 - (12.0 if world.ev(p, "crown") > 0.0 else 0.0)), tag, 16, Color(1.0, 0.9, 0.55) if is_me else CLS_COL.get(str(p["cls"]), UI_TEXT).lightened(0.25), 180, 1)
+		# Names stay hidden so they do not cover the fight: hover a hero, or hold the info key, to read it
+		if ctl.held("info") or (get_local_mouse_position() / zoom).distance_to(c) < 30.0:
+			var tag := "%s  %d" % [str(p["name"]).substr(0, Net.NAME_MAX), int(p["lv"])]
+			_to(c + Vector2(-90, -38 - (12.0 if world.ev(p, "crown") > 0.0 else 0.0)), tag, 16, Color(1.0, 0.9, 0.55) if is_me else CLS_COL.get(str(p["cls"]), UI_TEXT).lightened(0.25), 180, 1)
 
 	# The Reaper is seen even through walls and fog
 	if world.reaper.get("on", false):
@@ -1253,6 +1263,8 @@ func _draw_frame() -> void:
 		_glow(gp, 60.0, Color(0.6, 0.0, 0.1, 0.55))
 		_sprite("reaper", gp, 64.0, world.players.has(net.my_pid) and float(world.players[net.my_pid]["x"]) > float(world.reaper["x"]))
 
+	fx.watch()
+	fx.draw_world(off)
 	_pt("players_reaper")
 	# Floating damage numbers & particles
 	for pt in particles:
@@ -1262,7 +1274,7 @@ func _draw_frame() -> void:
 	for fl in world.floats:
 		var c := off + Vector2(fl["x"] * TILE, fl["y"] * TILE)
 		var col := Color(1.0, 0.9, 0.25) if fl["col"] == "crit" else (Color(0.35, 0.95, 0.55) if fl["col"] == "ok" else (Color(1.0, 0.35, 0.35) if fl["col"] == "err" else (Color(1.0, 0.85, 0.3) if fl["col"] == "gold" else Color.WHITE)))
-		var fsz := 18 + (4 if float(fl["t"]) > 0.68 else 0)
+		var fsz := 19 + (4 if float(fl["t"]) > 0.68 else 0)
 		draw_string_outline(font, c, str(fl["txt"]), HORIZONTAL_ALIGNMENT_LEFT, -1, fsz, 4, Color(0, 0, 0, 0.8))
 		draw_string(font, c, str(fl["txt"]), HORIZONTAL_ALIGNMENT_LEFT, -1, fsz, col)
 
@@ -1279,9 +1291,10 @@ func _draw_frame() -> void:
 
 	_pt("bars_radar")
 	_draw_hud(vs)
+	fx.draw_screen(vs)
 	_pt("hud")
 	if debug_on and status_msg.begins_with("DEBUG"):
-		var dw := ThemeDB.fallback_font.get_string_size(status_msg, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 24.0
+		var dw := ThemeDB.fallback_font.get_string_size(status_msg, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 24.0
 		_box(Rect2(vs.x * 0.5 - dw * 0.5, vs.y - 168, dw, 24), Color(0.12, 0.02, 0.03, 0.85), UI_RED, 6)
 		_t(Vector2(vs.x * 0.5 - dw * 0.5, vs.y - 151), status_msg, 13, Color(1.0, 0.55, 0.5), dw, 1)
 
@@ -1400,7 +1413,7 @@ func _draw_big_map(vs: Vector2, font: Font) -> void:
 	var s := mw / world.w
 	draw_rect(Rect2(Vector2(ox - 12, oy - 30), Vector2(mw + 24, mh + 44)), Color(0.03, 0.04, 0.07, 0.94))
 	draw_rect(Rect2(Vector2(ox - 12, oy - 30), Vector2(mw + 24, mh + 44)), Color(0.3, 0.45, 0.65), false, 2.0)
-	draw_string(font, Vector2(ox, oy - 10), "FLOOR %d  |  %s to close  |  %s or middle mouse to ping" % [world.floor_num, ctl.name("map"), ctl.name("ping")], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.4, 0.82, 1.0))
+	draw_string(font, Vector2(ox, oy - 10), "FLOOR %d  |  %s to close  |  %s or middle mouse to ping" % [world.floor_num, ctl.name("map"), ctl.name("ping")], HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(0.4, 0.82, 1.0))
 	_update_map_tex()
 	draw_texture_rect(_map_tex, bounds, false)
 	_draw_map_marks(Vector2(ox, oy), Rect2(0, 0, world.w, world.h), s, clampf(s * 0.35, 1.0, 2.2))
@@ -1517,7 +1530,7 @@ func _gfx_watch(dt: float) -> void:
 	_slow_t = _slow_t + dt if Engine.get_frames_per_second() < 40.0 else 0.0
 	if _slow_t > 6.0:
 		_gfx_low = true
-		world.log_line = "Slow PC found: low graphics on"
+		world.log_line = "Low graphics on for this PC"
 		_apply_gfx()
 
 func _sp_rect(name: String) -> Rect2:
@@ -1735,7 +1748,7 @@ func _draw_ground_real() -> void:
 				c.draw_polyline(PackedVector2Array([pos + Vector2(9, 3), pos + Vector2(16, 11), pos + Vector2(12, 18), pos + Vector2(21, 30)]), ck, 3.0)
 				c.draw_line(pos + Vector2(16, 11), pos + Vector2(27, 8), ck, 2.0)
 			">":
-				if not world.stairs_unlocked(): c.draw_string(font, pos + Vector2(12, 26), "X", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1.0, 0.45, 0.4))
+				if not world.stairs_unlocked(): c.draw_string(font, pos + Vector2(12, 26), "X", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color(1.0, 0.45, 0.4))
 			"M": _sprite("merchant", mid - Vector2(0, 3), 38.0, false, Color.WHITE, c)
 			"^": _sprite("spikes", mid, 36.0, false, Color.WHITE, c)
 			"&": _sprite("shrine", mid - Vector2(0, 4), 38.0, false, Color.WHITE, c)
@@ -1821,11 +1834,19 @@ func _box(r: Rect2, bg: Color, line := Color(0, 0, 0, 0), rad := 6, bw := 1) -> 
 
 # Text at baseline p. al: 0 left, 1 center, 2 right (inside width w)
 func _t(p: Vector2, s: String, size := 13, col := UI_TEXT, w := -1.0, al := 0) -> void:
-	draw_string(ThemeDB.fallback_font, p, s, [HORIZONTAL_ALIGNMENT_LEFT, HORIZONTAL_ALIGNMENT_CENTER, HORIZONTAL_ALIGNMENT_RIGHT][al], w, size, col)
+	draw_string(ThemeDB.fallback_font, p, s, [HORIZONTAL_ALIGNMENT_LEFT, HORIZONTAL_ALIGNMENT_CENTER, HORIZONTAL_ALIGNMENT_RIGHT][al], w, fs(size), col)
 
 func _to(p: Vector2, s: String, size := 13, col := UI_TEXT, w := -1.0, al := 0) -> void:
-	draw_string_outline(ThemeDB.fallback_font, p, s, [HORIZONTAL_ALIGNMENT_LEFT, HORIZONTAL_ALIGNMENT_CENTER, HORIZONTAL_ALIGNMENT_RIGHT][al], w, size, 4, Color(0, 0, 0, 0.85 * col.a))
+	draw_string_outline(ThemeDB.fallback_font, p, s, [HORIZONTAL_ALIGNMENT_LEFT, HORIZONTAL_ALIGNMENT_CENTER, HORIZONTAL_ALIGNMENT_RIGHT][al], w, fs(size), 4, Color(0, 0, 0, 0.85 * col.a))
 	_t(p, s, size, col, w, al)
+
+## The UI font (Source Sans 3) is drawn a little larger than the sizes the layout was made with
+static func fs(size: int) -> int:
+	return size + 2 if size >= 11 else size + 3
+
+## Width of a text in the UI font at a layout size
+func tw(s: String, size: int) -> float:
+	return ThemeDB.fallback_font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs(size)).x
 
 func _bar(r: Rect2, ratio: float, col: Color, label := "") -> void:
 	draw_rect(r, Color(0, 0, 0, 0.65))
@@ -1871,6 +1892,17 @@ func _frame(r: Rect2, accent := UI_GOLD) -> void:
 		_diamond(c, 6.0, Color(0.1, 0.08, 0.06)); _diamond(c, 4.0, accent)
 
 var title_font: Font
+## Every text of the game uses Source Sans 3 (OFL, fonts/OFL-SourceSans3.txt), semibold; the engine's own font stays as a fallback for rare glyphs
+func _load_ui_font() -> void:
+	if not ResourceLoader.exists("res://fonts/SourceSans3.ttf"): return
+	var ff: Variant = load("res://fonts/SourceSans3.ttf")
+	if not ff is FontFile or ThemeDB.fallback_font is FontVariation: return
+	var fv := FontVariation.new()
+	fv.base_font = ff
+	fv.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): 600}
+	fv.fallbacks = [ThemeDB.fallback_font]
+	ThemeDB.fallback_font = fv
+
 func _load_title_font() -> void:
 	title_font = ThemeDB.fallback_font
 	var ff: Variant = load("res://fonts/Cinzel.ttf") if ResourceLoader.exists("res://fonts/Cinzel.ttf") else null
@@ -1950,6 +1982,13 @@ func _role_col(cls: String) -> Color:
 		"HEALER", "SUPPORT": return UI_GREEN
 	return UI_RED
 
+## 18000 -> "18,000 gold"
+func _price(n: int) -> String:
+	var t := str(absi(n)); var out := ""
+	while t.length() > 3:
+		out = "," + t.right(3) + out; t = t.left(t.length() - 3)
+	return ("-" if n < 0 else "") + t + out + " gold"
+
 func _short(n: int) -> String:
 	if n >= 1000000: return "%.1fM" % (n / 1000000.0)
 	if n >= 10000: return "%.1fk" % (n / 1000.0)
@@ -1968,30 +2007,34 @@ func _draw_icard(vs: Vector2) -> void:
 	if _icard.is_empty(): return
 	var lines: Array = _icard.get("lines", [])
 	var font := ThemeDB.fallback_font
-	var bw := font.get_string_size(str(_icard["title"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
-	for l in lines: bw = maxf(bw, font.get_string_size(str(l[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x)
+	var bw := font.get_string_size(str(_icard["title"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
+	for l in lines: bw = maxf(bw, font.get_string_size(str(l[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x)
 	var kt := str(_icard.get("key", ""))
-	bw = maxf(bw, font.get_string_size(kt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 40.0)
+	bw = maxf(bw, font.get_string_size(kt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 40.0)
 	bw = minf(vs.x - 40.0, bw + 28.0)
-	var bh := 30.0 + lines.size() * 17.0 + (24.0 if kt != "" else 0.0)
+	var bh := 32.0 + lines.size() * 19.0 + (26.0 if kt != "" else 0.0)
 	var r := Rect2(vs.x * 0.5 - bw * 0.5, vs.y - (SHOP_Y + 8.0 if world.is_safe else 150.0) - bh, bw, bh)
 	var col: Color = _icard.get("col", UI_GOLD)
 	_box(r, Color(0.03, 0.03, 0.05, 0.93), col, 8, 2)
 	_t(r.position + Vector2(0, 21), str(_icard["title"]), 14, col, bw, 1)
 	for i in lines.size():
-		_t(r.position + Vector2(0, 40 + i * 17), str(lines[i][0]), 12, lines[i][1], bw, 1)
+		_t(r.position + Vector2(0, 42 + i * 19), str(lines[i][0]), 12, lines[i][1], bw, 1)
 	if kt != "":
-		var ky := r.position.y + 30.0 + lines.size() * 17.0
-		var kw := font.get_string_size(kt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+		var ky := r.position.y + 34.0 + lines.size() * 19.0
+		var kw := font.get_string_size(kt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
 		var kx := vs.x * 0.5 - (kw + 38.0) * 0.5
 		_key(Vector2(kx, ky), ctl.name("door"), 30.0)
 		_t(Vector2(kx + 38.0, ky + 14.0), kt, 12, UI_TEXT)
 func _overlay_open() -> bool:
 	return pause_open or inv_open or map_open or talent_open or ctl.held("info")
 
+const LOG_T := 5.0 ## seconds a log line stays on screen
+var _log_seen := ""
+var _log_at := 0.0
 func _draw_hud(vs: Vector2) -> void:
 	if not world.players.has(net.my_pid): return
 	var me: Dictionary = world.players[net.my_pid]
+	hud._tip = {}
 	hud.card(me)
 	_draw_party()
 	_draw_objective(vs, me)
@@ -2003,12 +2046,15 @@ func _draw_hud(vs: Vector2) -> void:
 		var dq := world.door_near(me)
 		if dq.x >= 0:
 			var txt := "%s  %s door" % [ctl.name("door"), "Open" if world._tile(dq.x, dq.y) == "+" else "Close"]
-			var bw := ThemeDB.fallback_font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 18.0
+			var bw := ThemeDB.fallback_font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 18.0
 			var bp := Vector2(vs.x * 0.5 - bw * 0.5, vs.y * 0.5 - 52)
 			_box(Rect2(bp, Vector2(bw, 20)), Color(0.04, 0.05, 0.08, 0.85), UI_GOLD, 8)
 			_t(bp + Vector2(0, 15), txt, 12, UI_GOLD, bw, 1)
-	if world.log_line != "":
-		_to(Vector2(10, vs.y - (SHOP_Y + 8.0 if world.is_safe and _icard.is_empty() else 140.0)), world.log_line, 13, Color(0.92, 0.90, 0.84, 0.95), vs.x - 20, 1)
+	if world.log_line != _log_seen:
+		_log_seen = world.log_line; _log_at = Time.get_ticks_msec() / 1000.0
+	var log_a := clampf((LOG_T - (Time.get_ticks_msec() / 1000.0 - _log_at)) * 1.5, 0.0, 1.0)
+	if world.log_line != "" and log_a > 0.0 and _icard.is_empty():
+		_to(Vector2(10, vs.y - (SHOP_Y + 12.0 if world.is_safe else 186.0)), world.log_line, 13, Color(0.92, 0.90, 0.84, 0.95 * log_a), vs.x - 20, 1)
 	if upd.state == Updater.State.NEEDED:
 		_to(Vector2(10, 18), "MicroRPG %s is out. It installs from the main menu." % upd.new_version(), 12, UI_GOLD, vs.x - 20, 1)
 	hud.draw(vs, me)
@@ -2016,19 +2062,6 @@ func _draw_hud(vs: Vector2) -> void:
 # Allies at a glance: the healer's most important window
 func _draw_party() -> void:
 	var y := 64.0
-	# Deep floors: warn when the living party has no tank or no healer
-	if world.floor_num >= 100 and not world.is_safe:
-		var has := {}
-		for pid in world.players.keys():
-			var q: Dictionary = world.players[pid]
-			if q["alive"]: has[str(World.ROLES.get(q["cls"], "DAMAGE"))] = true
-		var cx := 8.0
-		y = 82.0
-		for need in [["TANK", "NO TANK"], ["HEALER", "NO HEALER"]]:
-			if has.has(need[0]) or (need[0] == "HEALER" and has.has("SUPPORT")): continue
-			_box(Rect2(cx, 60, 76, 17), Color(0.15, 0.0, 0.02, 0.85), UI_RED, 8)
-			_t(Vector2(cx, 73), need[1], 10, UI_RED, 76, 1)
-			cx += 82.0
 	for pid in world.players.keys():
 		if str(pid) == net.my_pid: continue
 		var p: Dictionary = world.players[pid]
@@ -2042,15 +2075,14 @@ func _draw_party() -> void:
 		_t(Vector2(18, y + 14), "%s  %d" % [str(p["name"]).substr(0, 9), int(p["lv"])], 11, UI_TEXT if alive else UI_DIM)
 		_t(Vector2(18, y + 14), str(World.ROLES.get(p["cls"], "DAMAGE")), 9, _role_col(p["cls"]), 142, 2)
 		if alive:
-			_bar(Rect2(18, y + 18, 142, 11), r, UI_VIOLET if doomed else _hp_col(r), "HEAL!  %s" % _short(int(p["hp"])) if doomed else _short(int(p["hp"])))
+			_bar(Rect2(18, y + 18, 142, 11), r, UI_VIOLET if doomed else _hp_col(r), "Doomed  %s" % _short(int(p["hp"])) if doomed else _short(int(p["hp"])))
 		else:
-			_bar(Rect2(18, y + 18, 142, 11), float(p.get("rev_t", 0.0)) / 2.5, UI_GREEN, "DOWN! stand close")
+			_bar(Rect2(18, y + 18, 142, 11), float(p.get("rev_t", 0.0)) / 2.5, UI_GREEN, "Down, stand close to revive")
 		y += 38.0
 
 func _compass(d: Vector2) -> String:
 	return ("S" if d.y > 1.5 else ("N" if d.y < -1.5 else "")) + ("E" if d.x > 1.5 else ("W" if d.x < -1.5 else ""))
 
-const MUT_SHORT := {"Darkness": "less sight", "Swarm": "many weak foes", "Gold Rush": "2x gold", "Frenzy": "fast foes", "Cursed": "no regen, more loot", "Brittle": "potions heal half", "Ironhide": "foes +50% HP"}
 func _draw_objective(vs: Vector2, me: Dictionary) -> void:
 	var x0 := 212.0
 	var wd := minf(vs.x - 12.0 - minf(world.w, 60) * 3.0 - 10.0 - x0, 420.0)
@@ -2058,74 +2090,15 @@ func _draw_objective(vs: Vector2, me: Dictionary) -> void:
 	var goal := world.shown_goal()
 	var title := ("FLOOR %d OF %d   %s" % [world.floor_num, goal, world.biome_name()]) if goal > 0 else ("FLOOR %d   %s" % [world.floor_num, world.biome_name()])
 	if world.mode == "DAILY": title = ("DAILY RANKED   " if world.daily_ranked and not daily.dead else "DAILY PRACTICE   ") + title
-	if Curses.heat(world) > 0: title += "   HEAT %d" % Curses.heat(world)
 	_t(Vector2(x0 + 8, 25), title, 13, UI_TEXT, wd - 16, 1)
-	var mw := 0.0
-	if world.mutator != "":
-		var mt: String = world.mutator.to_upper() + "  " + str(MUT_SHORT.get(world.mutator, ""))
-		mw = ThemeDB.fallback_font.get_string_size(mt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 16.0
-		_box(Rect2(x0, 56, mw, 17), Color(0.04, 0.05, 0.08, 0.85), Color(1.0, 0.65, 0.3), 8)
-		_t(Vector2(x0, 69), mt, 10, Color(1.0, 0.65, 0.3), mw, 1)
-	if world.is_safe and Curses.heat(world) > 0: # the curses of the run, read in every sanctuary
-		var ctx := Curses.badge(world)
-		var cw := minf(wd, ThemeDB.fallback_font.get_string_size(ctx, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 16.0)
-		_box(Rect2(x0, 56, cw, 17), Color(0.07, 0.03, 0.12, 0.88), Curses.COL, 8)
-		_t(Vector2(x0, 69), ctx, 10, Curses.COL.lerp(Color.WHITE, 0.35), cw, 1)
-		mw = cw
-	var pk := Pacts.active(world)
-	if pk != "": # the pact the party took, next to the mutator
-		var ptx: String = str(Pacts.NAME[pk]).to_upper() + "  " + str(Pacts.COST[pk])
-		var pw := ThemeDB.fallback_font.get_string_size(ptx, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 16.0
-		var px0 := x0 + (mw + 6.0 if mw > 0.0 else 0.0)
-		_box(Rect2(px0, 56, pw, 17), Color(0.12, 0.02, 0.04, 0.88), Pacts.COL, 8)
-		_t(Vector2(px0, 69), ptx, 10, Color(1.0, 0.5, 0.55), pw, 1)
-		mw = px0 + pw - x0
-	# Hint that this floor hides a party shrine behind a cracked wall
-	for it in world.items:
-		if it["k"] == "B":
-			var sx := x0 + (mw + 6.0 if mw > 0.0 else 0.0)
-			_box(Rect2(sx, 56, 112, 17), Color(0.06, 0.03, 0.12, 0.85), UI_VIOLET, 8)
-			_t(Vector2(sx, 69), "SHRINE HIDDEN", 10, UI_VIOLET, 112, 1)
-			break
-	var ek := str(world.event.get("k", ""))
-	if ek != "": # the rare event of the floor, right under the title
-		var et_txt: String = Events.NAME[ek] + "  " + Events.INFO[ek]
-		if ek == "horde":
-			var hw := int(world.event.get("wave", 0))
-			et_txt = "THE HORDE  " + ("wave %d of %d, %d left" % [hw, Events.HORDE_WAVES, int(world.event.get("left", 0))] if hw > 0 else "comes in %d s" % maxi(0, int(float(world.event.get("next", 0.0)) - float(world.event.get("t", 0.0)))))
-			if world.event.get("done", false): et_txt = "THE HORDE IS BROKEN"
-		elif ek == "rain" and float(world.event.get("t", 0.0)) > Events.RAIN_T: et_txt = "GOLD RAIN is over"
-		var ew := ThemeDB.fallback_font.get_string_size(et_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 34.0
-		var ecol: Color = {"rain": UI_GOLD, "moon": UI_RED, "horde": Color(1.0, 0.5, 0.3), "merchant": Color(0.6, 0.95, 1.0)}[ek]
-		_box(Rect2(x0, 76, ew, 19), Color(0.04, 0.05, 0.08, 0.88), ecol, 8)
-		_sprite({"rain": "ev_rain", "moon": "ev_moon", "horde": "ev_horde", "merchant": "merchant"}[ek], Vector2(x0 + 12, 85), 16.0)
-		_t(Vector2(x0 + 24, 90), et_txt, 10, ecol)
-	var btx := Bounties.text(world)
-	if btx != "": # the contract of the floor, under the event when there is one
-		var by := 76.0 + (22.0 if ek != "" else 0.0)
-		var bcol: Color = UI_GREEN if world.bounty.get("done", false) else (UI_DIM if world.bounty.get("fail", false) else Bounties.COL)
-		var bw := ThemeDB.fallback_font.get_string_size(btx, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 20.0
-		_box(Rect2(x0, by, bw, 19), Color(0.06, 0.04, 0.02, 0.88), bcol, 8)
-		_t(Vector2(x0 + 10, by + 14), btx, 10, bcol)
-	if World.Nemesis.active(world): # who hunts the party, under the event and the contract
-		var nm: Dictionary = world.nemesis
-		var here := world.enemies.any(func(o): return int(o.get("nem", 0)) > 0)
-		var ntx := "NEMESIS  %s, level %d, %s" % [nm.get("nm", "?"), int(nm.get("lv", 1)), "is on this floor" if here else ("hunts you from floor %d" % int(nm.get("due", 0)) if world.floor_num < int(nm.get("due", 0)) else "hunts you")]
-		var ny := 76.0 + (22.0 if ek != "" else 0.0) + (22.0 if btx != "" else 0.0)
-		var nw := ThemeDB.fallback_font.get_string_size(ntx, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 20.0
-		_box(Rect2(x0, ny, nw, 19), Color(0.08, 0.02, 0.02, 0.88), World.Nemesis.COL, 8)
-		_t(Vector2(x0 + 10, ny + 14), ntx, 10, World.Nemesis.COL)
+	fx_row_h = fx.draw_row(x0, 56.0, maxf(wd, vs.x - x0 - 330.0), me)
 	if world.is_safe and not world.won: # the run goals, read in every sanctuary under the minimap
 		goals.draw_box(Vector2(vs.x - 312.0, 30.0 + minf(world.h, 42) * 3.0))
-	if not world.reaper.is_empty() and float(world.reaper["left"]) < 90.0:
-		var rt := "THE REAPER HUNTS YOU" if world.reaper["on"] else "REAPER IN %d s" % int(world.reaper["left"])
-		_box(Rect2(x0 + wd - 170, 56, 170, 17), Color(0.15, 0.0, 0.02, 0.9), UI_RED, 8)
-		_t(Vector2(x0 + wd - 170, 69), rt, 11, UI_RED, 170, 1)
 	var obj := ""; var col := UI_DIM
 	if world.won:
-		obj = "%s cleared! Be happy" % World.MODES[world.mode]["name"]; col = UI_GOLD
+		obj = "%s cleared" % World.MODES[world.mode]["name"]; col = UI_GOLD
 	elif world.is_safe:
-		obj = "Sanctuary"; col = UI_GREEN
+		obj = "Rest and prepare. The stairs are open"; col = UI_GREEN
 	elif world.trial_active():
 		obj = "Trial wave %d/%d, %d left" % [world.trial["wave"], world.trial_waves(), int(world.trial.get("left", 0))]; col = UI_VIOLET
 	elif world.stairs_unlocked():
@@ -2151,9 +2124,9 @@ func _draw_objective(vs: Vector2, me: Dictionary) -> void:
 
 const SHOP_Y := 168.0 ## the sanctuary shop strip sits this far over the bottom edge
 func _draw_shop(vs: Vector2, me: Dictionary) -> void:
-	var goods := [["Weapon", "+2 attack"], ["Vitality", "+6 life"], ["Armor", "+1 defense"], ["Boots", "sight" if world.spd_full(me) else "speed, sight"], ["Potion", "+1 potion"], ["Bag", "%d slots" % World.bag_cap(me) if World.bag_cap(me) >= World.BAG_MAX else "%d to %d slots" % [World.bag_cap(me), World.bag_cap(me) + World.BAG_STEP]]]
+	var goods := [["Weapon", "+2 Attack"], ["Vitality", "+6 Life"], ["Armor", "+1 Defense"], ["Boots", "Sight" if world.spd_full(me) else "Speed and sight"], ["Potion", "+1 Potion"], ["Bag", "%d slots" % World.bag_cap(me) if World.bag_cap(me) >= World.BAG_MAX else "%d to %d slots" % [World.bag_cap(me), World.bag_cap(me) + World.BAG_STEP]]]
 	var cnt := 7 if world.floor_num >= 100 and world.mode == "ENDLESS" else 6
-	if cnt == 7: goods.append(["ASCEND", "start over"])
+	if cnt == 7: goods.append(["Ascend", ""])
 	var cw := minf(132.0, (vs.x - 100.0) / cnt) # clear of the I T M ESC buttons on the right
 	var x := vs.x * 0.5 - cnt * cw * 0.5 + 3.0; var y := vs.y - SHOP_Y
 	for i in cnt: # one slim strip of six: key, name and price on top, the gain under it
@@ -2164,7 +2137,7 @@ func _draw_shop(vs: Vector2, me: Dictionary) -> void:
 		_key(r.position + Vector2(5, 4), str(i + 1), 18)
 		_t(r.position + Vector2(28, 17), goods[i][0], 12, UI_TEXT)
 		_t(r.position + Vector2(0, 17), "MAX" if cost >= 999999 else ("%sG" % _short(cost) if i < 6 else ""), 11, UI_DIM if cost >= 999999 else (UI_GOLD if can else UI_RED), r.size.x - 6, 2)
-		_t(r.position + Vector2(8, 34), goods[i][1] if i < 6 else "start over, forever +15%", 10, UI_GREEN, r.size.x - 12)
+		_t(r.position + Vector2(8, 34), goods[i][1] if i < 6 else "Start over, +15% forever", 10, UI_GREEN, r.size.x - 12)
 
 # ---------- Screens ----------
 func _menu_back(vs: Vector2) -> void:
@@ -2256,13 +2229,13 @@ func _draw_update(vs: Vector2) -> void:
 		_t(Vector2(x, y + 44), what + (", " + _size_text(size) if size > 0 else ""), 13, UI_BLUE, w)
 		var ny := y + 74.0
 		if upd.state == S.FAILED:
-			draw_multiline_string(font, Vector2(x, ny), upd.error, HORIZONTAL_ALIGNMENT_LEFT, w, 13, 4, UI_RED)
+			draw_multiline_string(font, Vector2(x, ny), upd.error, HORIZONTAL_ALIGNMENT_LEFT, w, 15, 4, UI_RED)
 		else:
 			var notes: Variant = upd.manifest.get("notes", [])
 			if notes is Array:
 				for i in mini(notes.size(), 4):
-					draw_multiline_string(font, Vector2(x, ny), "* " + str(notes[i]), HORIZONTAL_ALIGNMENT_LEFT, w, 13, 2, UI_TEXT)
-					ny += 20.0 * mini(2, 1 + int(font.get_string_size(str(notes[i]), HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x / w))
+					draw_multiline_string(font, Vector2(x, ny), "* " + str(notes[i]), HORIZONTAL_ALIGNMENT_LEFT, w, 15, 2, UI_TEXT)
+					ny += 20.0 * mini(2, 1 + int(font.get_string_size(str(notes[i]), HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x / w))
 		var bw := (w - 12.0) * 0.5
 		_btn_text(Rect2(x, r.end.y - 62, bw, 40), "U", "Try again" if upd.state == S.FAILED else "Update now", upd.install, true, UI_GREEN)
 		_btn_text(Rect2(x + bw + 12, r.end.y - 62, bw, 40), "Q", "Quit", get_tree().quit, false, UI_RED)
@@ -2404,15 +2377,15 @@ func _draw_mode(vs: Vector2) -> void:
 		_t(b.position + Vector2(0, 50), World.MODES[k]["name"].to_upper(), 26, col, cw, 1)
 		_t(b.position + Vector2(0, 74), info[0], 14, UI_TEXT, cw, 1)
 		draw_line(b.position + Vector2(24, 90), b.position + Vector2(cw - 24, 90), col.darkened(0.4), 1.0)
-		draw_multiline_string(ThemeDB.fallback_font, b.position + Vector2(16, 116), info[1], HORIZONTAL_ALIGNMENT_LEFT, cw - 32, 13, 7, UI_TEXT)
+		draw_multiline_string(ThemeDB.fallback_font, b.position + Vector2(16, 116), info[1], HORIZONTAL_ALIGNMENT_LEFT, cw - 32, 15, 7, UI_TEXT)
 		_box(Rect2(b.position + Vector2(14, 246), Vector2(cw - 28, 30)), Color(0.12, 0.07, 0.03, 0.8), Color(1.0, 0.62, 0.25), 6)
 		if k != "ENDLESS": et.ember_icon(b.position + Vector2(30, 261), 6.0)
 		_t(b.position + Vector2(14, 266), info[2], 13, Color(1.0, 0.78, 0.4), cw - 28, 1)
 		if info[3] != "":
 			_t(b.position + Vector2(0, 302), info[3], 12, UI_GOLD, cw, 1)
-			_t(b.position + Vector2(0, 320), "bring a tank and a healer", 11, UI_DIM, cw, 1)
+			_t(b.position + Vector2(0, 320), "Bring a tank and a healer", 11, UI_DIM, cw, 1)
 		else:
-			_t(b.position + Vector2(0, 310), "good for a first run", 12, UI_GREEN, cw, 1)
+			_t(b.position + Vector2(0, 310), "Good for a first run", 12, UI_GREEN, cw, 1)
 	_t(Vector2(r.position.x, r.end.y - 40), "Bosses on floors ending in 9 may drop a Soul Ember (1%, very rare)", 12, Color(1.0, 0.72, 0.3), 760, 1)
 	_t(Vector2(r.position.x, r.end.y - 16), "Keys 1 to 3 or click   |   ESC back", 12, UI_DIM, 760, 1)
 
@@ -2457,7 +2430,7 @@ func _draw_victory(vs: Vector2) -> void:
 	var x := r.position.x; var y := r.position.y
 	var title: String = {"HARD": "HARD CONQUERED", "DAILY": "DAILY COMPLETE"}.get(world.mode, "TRIAL COMPLETE")
 	_t(Vector2(x, y + 50), title, 32, gold, 500, 1)
-	_t(Vector2(x, y + 82), "You did it. Be happy!", 18, UI_GREEN, 500, 1)
+	_t(Vector2(x, y + 82), "Run complete", 18, UI_GREEN, 500, 1)
 	var line := "Floors 1 to %d, all of them" % world.floor_num
 	if world.is_hell(51): line = "Floors 1 to %d, through the fire of Hell" % world.floor_num
 	if world.is_void(51): line = "Floors 1 to %d, and you came back from the Void" % world.floor_num
@@ -2506,7 +2479,7 @@ func _draw_mp_slots(vs: Vector2) -> void:
 	if mp_metas.size() < SaveMgr.MAX_SLOTS: _read_mp_metas()
 	var r := Rect2(vs * 0.5 - Vector2(290, 206), Vector2(580, 412))
 	_panel(r, "HOST A GAME", UI_GREEN)
-	_t(Vector2(r.position.x, r.position.y + 32), "multiplayer saves", 12, UI_DIM, r.size.x - 24, 2)
+	_t(Vector2(r.position.x, r.position.y + 32), "Multiplayer saves", 12, UI_DIM, r.size.x - 24, 2)
 	for s in range(1, SaveMgr.MAX_SLOTS + 1):
 		var meta: Dictionary = mp_metas[s - 1]
 		var b := Rect2(r.position.x + 20, r.position.y + 52 + (s - 1) * 100, 540, 92)
@@ -2636,10 +2609,10 @@ func _pause_act(a: String) -> void:
 		"save":
 			if net.is_offline():
 				if SaveMgr.save_slot(net.active_slot, world, net.my_pid):
-					status_msg = "Saved Daily Challenge" if world.mode == "DAILY" else "Saved Slot %d!" % net.active_slot
+					status_msg = "Saved Daily Challenge" if world.mode == "DAILY" else "Saved to slot %d" % net.active_slot
 				else: status_msg = "Save failed"
 			elif net.is_host and net.mp_slot > 0 and net.save_mp():
-				status_msg = "Saved Slot %d!" % net.mp_slot
+				status_msg = "Saved to slot %d" % net.mp_slot
 		"restart":
 			if net.is_offline():
 				pause_open = false
@@ -2649,7 +2622,7 @@ func _pause_act(a: String) -> void:
 			_rank_watch()
 			upd.check_if_stale()
 			store_char()
-			net.stop_session(); screen = "MENU"; pause_open = false; inv_open = false; map_open = false; talent_open = false; _last_hp = -1; _last_lv = -1; shake_t = 0.0
+			net.stop_session(); screen = "MENU"; pause_open = false; inv_open = false; map_open = false; talent_open = false; _last_hp = -1; _last_lv = -1; shake_t = 0.0; fx.reset()
 		"quit": # solo runs are saved by stop_session, then the window closes
 			_rank_watch(); store_char(); net.stop_session(); get_tree().quit()
 
@@ -2692,7 +2665,7 @@ func _draw_dead(vs: Vector2, _font: Font) -> void:
 	_t(Vector2(x, y + 76), "Floor %d, %s" % [world.floor_num, world.biome_name()], 15, UI_TEXT, 380, 1)
 	_t(Vector2(x, y + 98), "%s LV %d   |   best floor %d" % [me["cls"], int(me["lv"]), int(me.get("best_fl", world.floor_num))], 13, UI_DIM, 380, 1)
 	if world.mode == "DAILY": _t(Vector2(x, y + 122), "Daily: ranked on floor %d. Again is practice" % daily.best if world.daily_ranked else "Daily practice run", 13, DAILY_COL, 380, 1)
-	elif dead_rank > 0: _t(Vector2(x, y + 122), "Number %d of the Top 10!" % dead_rank, 14, UI_GOLD, 380, 1)
+	elif dead_rank > 0: _t(Vector2(x, y + 122), "Rank %d of the Top 10" % dead_rank, 14, UI_GOLD, 380, 1)
 	if net.is_offline():
 		_btn_text(Rect2(x + 20, y + 172, 110, 40), "R", "Again", _retry, false, UI_GREEN)
 		_btn_text(Rect2(x + 135, y + 172, 110, 40), "M", "Menu", _pause_act.bind("menu"), false, UI_BLUE)
@@ -2738,7 +2711,7 @@ func _draw_join(vs: Vector2, _font: Font) -> void:
 	var x := r.position.x + 24; var w := r.size.x - 48; var y := r.position.y
 	_t(Vector2(x, y + 64), "Joining as", 12, UI_DIM)
 	_t(Vector2(x + 74, y + 64), Net.clean_name(hero_name, "Hero"), 14, Color(1.0, 0.9, 0.55))
-	_t(Vector2(x, y + 64), "change it in Multiplayer", 11, UI_DIM, w, 2)
+	_t(Vector2(x, y + 64), "Change it in Multiplayer", 11, UI_DIM, w, 2)
 	_t(Vector2(x, y + 92), "HOST ADDRESS", 11, UI_DIM)
 	var b := Rect2(x, y + 100, w - 116, 40)
 	_box(b, Color(0.03, 0.04, 0.07), UI_BLUE, 6, 2)
@@ -2747,7 +2720,7 @@ func _draw_join(vs: Vector2, _font: Font) -> void:
 	_btn_text(Rect2(x + w - 108, y + 100, 108, 40), "^V", "Paste", _paste_ip, false, UI_GOLD)
 	_t(Vector2(x, y + 158), "IP or IP:port.  Ctrl+V pastes, Delete clears", 11, UI_DIM)
 	_btn_text(Rect2(x, y + 170, w, 42), "ENT", "Join", _join_go, false, UI_GREEN, "continue your hero or make one")
-	if join_error != "": draw_multiline_string(ThemeDB.fallback_font, Vector2(x, y + 234), join_error, HORIZONTAL_ALIGNMENT_LEFT, w, 13, 2, UI_RED)
+	if join_error != "": draw_multiline_string(ThemeDB.fallback_font, Vector2(x, y + 234), join_error, HORIZONTAL_ALIGNMENT_LEFT, w, 15, 2, UI_RED)
 	var ib := Rect2(x, y + 266, w, 78)
 	_box(ib, Color(0.12, 0.08, 0.03, 0.85), UI_GOLD, 6)
 	_t(ib.position + Vector2(12, 20), "LOCAL NETWORK ONLY", 13, UI_GOLD)
@@ -2802,7 +2775,7 @@ func _draw_rank_online(r: Rect2) -> void:
 	var heads := ["", "PLAYER", "HERO", "CLASS", "FLOOR", "LV", "TIME" if rank_tab == 2 else "DEPTH"]
 	for c in heads.size(): _t(Vector2(x + xs[c], y), heads[c], 11, UI_DIM)
 	var top: Array = d["top"]
-	if top.is_empty(): _t(Vector2(r.position.x, y + 150), "Nobody yet. Be the first!" if rank_tab == 1 else "Nobody has tried today's Daily yet. Be the first!", 15, UI_GOLD, r.size.x, 1)
+	if top.is_empty(): _t(Vector2(r.position.x, y + 150), "No runs yet" if rank_tab == 1 else "No runs today yet", 15, UI_GOLD, r.size.x, 1)
 	for i in mini(top.size(), 11):
 		var e: Dictionary = top[i]
 		var by := y + 10 + i * 32
@@ -2841,8 +2814,8 @@ func _draw_enemy_radar(vs: Vector2, font: Font) -> void:
 		var side := Vector2(-dir.y, dir.x) * 8.0
 		draw_colored_polygon(PackedVector2Array([tip + dir * 2.0, edge - side * 1.3, edge + side * 1.3]), Color(0, 0, 0, 0.8))
 		draw_colored_polygon(PackedVector2Array([tip, edge - side, edge + side]), Color(0.45, 1.0, 0.85, pulse))
-		draw_string_outline(font, edge - dir * 18.0 + Vector2(-8, 5), "%dm" % int(d.length()), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 3, Color.BLACK)
-		draw_string(font, edge - dir * 18.0 + Vector2(-8, 5), "%dm" % int(d.length()), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.75, 1.0, 0.9))
+		draw_string_outline(font, edge - dir * 18.0 + Vector2(-8, 5), "%dm" % int(d.length()), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 3, Color.BLACK)
+		draw_string(font, edge - dir * 18.0 + Vector2(-8, 5), "%dm" % int(d.length()), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.75, 1.0, 0.9))
 
 var _banner_floor := -1
 var _banner_start := 0.0
@@ -2856,13 +2829,13 @@ func _draw_floor_banner(vs: Vector2, font: Font) -> void:
 	var is_boss := world.is_boss_floor(world.floor_num) and not world.is_safe
 	var title := "FLOOR %d  |  %s" % [world.floor_num, world.biome_name()]
 	if world.layout != "": title += "  |  " + world.layout
-	var sub := "BOSS FLOOR" if is_boss else ("Safe Zone: shop & full restore" if world.is_safe else "")
+	var sub := "Boss floor" if is_boss else ("Sanctuary. Life and mana restored" if world.is_safe else "")
 	var tcol := Color(1.0, 0.35, 0.4, a) if is_boss else Color(0.9, 0.95, 1.0, a)
 	if world.floor_num in [31, 51, 101]:
-		sub = "The deep weakens potions and life steal. A tank and a healer will save you!"
-	if world.dark: sub = "It is dark in here. Find the braziers and light them"
+		sub = "The deep weakens potions and life steal. Bring a tank and a healer"
+	if world.dark: sub = "Dark floor. Light the braziers"
 	if world.floor_num > 1 and world.floor_num % 10 == 1:
-		sub = "You reached a new place, its natives are tougher" if sub == "" else sub
+		sub = "A new region. Its monsters are tougher" if sub == "" else sub
 		tcol = Color(1.0, 0.85, 0.4, a)
 	if world.is_hell(world.floor_num): # the bad luck of the deep
 		var last := world.is_hell_end(world.floor_num)
@@ -2870,21 +2843,29 @@ func _draw_floor_banner(vs: Vector2, font: Font) -> void:
 		tcol = Color(1.0, 0.28, 0.12, a)
 	if world.is_void(world.floor_num): # even worse luck
 		var vend := world.is_void_end(world.floor_num)
-		sub = "Nhal'Zeth the Unmaker waits in the dark" if vend else ("You fell into THE VOID. Stay near a lit brazier or the dark eats you" if world.floor_num % 10 == 1 else "Stay in the light. Potions are weak, nothing heals you here")
+		sub = "Nhal'Zeth the Unmaker waits in the dark" if vend else ("The Void. Stay near a lit brazier or the dark eats you" if world.floor_num % 10 == 1 else "Stay in the light. Potions are weak, nothing heals you here")
 		tcol = Color(0.7, 0.4, 1.0, a)
 	if world.mutator != "" and not world.is_hell_end(world.floor_num) and not world.is_void_end(world.floor_num):
-		sub = "%s: %s" % [world.mutator.to_upper(), World.MUTATORS[world.mutator]]
+		sub = "%s. %s" % [world.mutator, World.MUTATORS[world.mutator]]
 		tcol = Color(1.0, 0.75, 0.3, a)
 	if world.mode == "TRIAL" and world.floor_num == 50 and world.goal_floor() > 50:
 		sub = "This is not the end. The gate of Hell opened below you"; tcol = Color(1.0, 0.28, 0.12, a)
 		if world.is_void(51): sub = "This is not the end. The Void opened below you"; tcol = Color(0.7, 0.4, 1.0, a)
-	if world.won: sub = "%s complete. Be happy!" % World.MODES[world.mode]["name"]; tcol = Color(1.0, 0.85, 0.35, a)
+	if world.won: sub = "%s complete" % World.MODES[world.mode]["name"]; tcol = Color(1.0, 0.85, 0.35, a)
+	var curse := ""
+	if Curses.heat(world) > 0 and not world.is_safe:
+		var cn: Array = []
+		for ck in Curses.KEYS:
+			if Curses.has(world, ck): cn.append(HudFx.short_name(ck))
+		curse = "Cursed by " + (", ".join(cn.slice(0, cn.size() - 1)) + " and " + cn[-1] if cn.size() > 1 else cn[0])
 	var y := vs.y * 0.32
-	draw_rect(Rect2(Vector2(0, y - 34), Vector2(vs.x, 62 if sub != "" else 44)), Color(0, 0, 0, 0.55 * a))
-	draw_string_outline(font, Vector2(0, y), title, HORIZONTAL_ALIGNMENT_CENTER, vs.x, 24, 5, Color(0, 0, 0, a))
-	draw_string(font, Vector2(0, y), title, HORIZONTAL_ALIGNMENT_CENTER, vs.x, 24, tcol)
+	draw_rect(Rect2(Vector2(0, y - 34), Vector2(vs.x, (62 if sub != "" else 44) + (22 if curse != "" else 0))), Color(0, 0, 0, 0.55 * a))
+	draw_string_outline(font, Vector2(0, y), title, HORIZONTAL_ALIGNMENT_CENTER, vs.x, 26, 5, Color(0, 0, 0, a))
+	draw_string(font, Vector2(0, y), title, HORIZONTAL_ALIGNMENT_CENTER, vs.x, 26, tcol)
 	if sub != "":
-		draw_string(font, Vector2(0, y + 22), sub, HORIZONTAL_ALIGNMENT_CENTER, vs.x, 14, Color(1.0, 0.88, 0.6, a))
+		draw_string(font, Vector2(0, y + 22), sub, HORIZONTAL_ALIGNMENT_CENTER, vs.x, 16, Color(1.0, 0.88, 0.6, a))
+	if curse != "":
+		draw_string(font, Vector2(0, y + (44 if sub != "" else 22)), curse, HORIZONTAL_ALIGNMENT_CENTER, vs.x, 16, Color(0.85, 0.6, 1.0, a))
 
 func _draw_boss_bar(vs: Vector2, font: Font) -> void:
 	var row := 0
@@ -2892,16 +2873,16 @@ func _draw_boss_bar(vs: Vector2, font: Font) -> void:
 		if e["k"] != "B": continue
 		if not world.is_tile_explored(int(e["x"]), int(e["y"])): continue
 		var bw := vs.x - 216.0 - 210.0
-		var pos := Vector2(216.0, (80 if world.mutator != "" or float(world.reaper.get("left", 999.0)) < 90.0 else 62) + row * 34)
+		var pos := Vector2(216.0, (56.0 + fx_row_h + 8.0 if fx_row_h > 0.0 else 62.0) + row * 34)
 		row += 1
 		var ratio := clampf(float(e["hp"]) / maxf(1.0, float(e["max_hp"])), 0.0, 1.0)
 		draw_rect(Rect2(pos - Vector2(2, 2), Vector2(bw + 4, 16)), Color(0, 0, 0, 0.8))
 		draw_rect(Rect2(pos, Vector2(bw, 12)), Color(0.25, 0.05, 0.08))
 		draw_rect(Rect2(pos, Vector2(bw * ratio, 12)), Color(1.0, 0.2, 0.2) if e.get("enr", false) else Color(0.8, 0.2, 0.55))
 		draw_line(pos + Vector2(bw * 0.5, 0), pos + Vector2(bw * 0.5, 12), Color(1, 1, 1, 0.5), 1.0)
-		draw_string(font, pos + Vector2(4, 28), "%s%s  %s/%s" % [e["name"], "  (ENRAGED)" if e.get("enr", false) else "", _short(int(e["hp"])), _short(int(e["max_hp"]))], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 0.85, 0.85))
+		draw_string(font, pos + Vector2(4, 28), "%s%s  %s/%s" % [e["name"], "  Enraged" if e.get("enr", false) else "", _short(int(e["hp"])), _short(int(e["max_hp"]))], HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(1.0, 0.85, 0.85))
 		var btag := World.Elites.boss_tag(e)
-		if btag != "": draw_string(font, pos + Vector2(4, 28), btag.to_upper(), HORIZONTAL_ALIGNMENT_RIGHT, bw - 8, 12, Color(1.0, 0.8, 0.25))
+		if btag != "": draw_string(font, pos + Vector2(4, 28), btag.to_upper(), HORIZONTAL_ALIGNMENT_RIGHT, bw - 8, 14, Color(1.0, 0.8, 0.25))
 
 var _puff_floor := -1
 func _check_enemy_deaths() -> void:
@@ -2949,8 +2930,8 @@ func _draw_loot(it: Dictionary, c: Vector2, font: Font) -> void:
 		var me0: Dictionary = world.players.get(net.my_pid, {})
 		if not me0.is_empty() and Vector2(me0["x"], me0["y"]).distance_to(Vector2(it["x"], it["y"])) < 4.5:
 			var en := str(World.VoidR.LORDS[li]["ess"])
-			draw_string_outline(font, c + Vector2(-90, -22), en, HORIZONTAL_ALIGNMENT_CENTER, 180, 12, 4, Color.BLACK)
-			draw_string(font, c + Vector2(-90, -22), en, HORIZONTAL_ALIGNMENT_CENTER, 180, 12, ESS_COL[li % ESS_COL.size()])
+			draw_string_outline(font, c + Vector2(-90, -22), en, HORIZONTAL_ALIGNMENT_CENTER, 180, 14, 4, Color.BLACK)
+			draw_string(font, c + Vector2(-90, -22), en, HORIZONTAL_ALIGNMENT_CENTER, 180, 14, ESS_COL[li % ESS_COL.size()])
 		return
 	if it["k"] == "M":
 		var gc := str(it.get("g", ""))
@@ -2969,8 +2950,8 @@ func _draw_loot(it: Dictionary, c: Vector2, font: Font) -> void:
 	var me: Dictionary = world.players.get(net.my_pid, {})
 	if not me.is_empty() and Vector2(me["x"], me["y"]).distance_to(Vector2(it["x"], it["y"])) < 4.5:
 		var nm := str(it.get("nm", ""))
-		draw_string_outline(font, c + Vector2(-90, -22), nm, HORIZONTAL_ALIGNMENT_CENTER, 180, 12, 4, Color.BLACK)
-		draw_string(font, c + Vector2(-90, -22), nm, HORIZONTAL_ALIGNMENT_CENTER, 180, 12, col)
+		draw_string_outline(font, c + Vector2(-90, -22), nm, HORIZONTAL_ALIGNMENT_CENTER, 180, 14, 4, Color.BLACK)
+		draw_string(font, c + Vector2(-90, -22), nm, HORIZONTAL_ALIGNMENT_CENTER, 180, 14, col)
 
 ## The six Essences of the Void lords (voidrealm.gd LORDS order), their colour and icon
 const ESS_COL := [Color(0.75, 0.75, 0.85), Color(0.75, 0.35, 1.0), Color(1.0, 0.55, 0.75), Color(1.0, 0.9, 0.45), Color(0.95, 0.95, 1.0), Color(0.45, 1.0, 0.9)]
@@ -2981,18 +2962,62 @@ func essence_icon(p: Vector2, px: float, li: int, on: CanvasItem = null) -> void
 func _draw_sigil(it: Dictionary, c: Vector2, font: Font) -> void:
 	var k := str(it.get("ck", ""))
 	if not Curses.LIST.has(k): return
-	var pulse := 14.0 + sin(world.time_s * 3.0 + float(it["x"])) * 4.0
-	_glow(c, pulse * 1.8, Color(Curses.COL, 0.55))
-	_sprite("shrine", c - Vector2(0, 6), 36.0, false, Curses.COL.lerp(Color.WHITE, 0.2))
-	var st := Curses.stacks(world, k)
-	_to(c + Vector2(-80, 24), str(Curses.LIST[k][0]) + ("  %d/%d" % [st, Curses.MAX_STACK] if st > 0 else ""), 11, Curses.COL.lerp(Color.WHITE, 0.4), 160, 1)
+	var t := world.time_s; var sd := float(it["x"])
+	var col := Curses.COL
+	# a rune circle on the ground, turning, and a second one against it
+	var ring := PackedVector2Array()
+	for i in 33: ring.append(c + Vector2(cos(i * TAU / 32.0) * 30.0, sin(i * TAU / 32.0) * 12.0 + 14.0))
+	draw_colored_polygon(ring, Color(0.25, 0.05, 0.35, 0.35))
+	draw_polyline(ring, Color(col, 0.75), 2.0)
+	for i in 6:
+		var a := t * 0.9 + i * TAU / 6.0
+		var rp := c + Vector2(cos(a) * 30.0, sin(a) * 12.0 + 14.0)
+		draw_colored_polygon(PackedVector2Array([rp + Vector2(0, -4), rp + Vector2(3, 0), rp + Vector2(0, 4), rp + Vector2(-3, 0)]), Color(0.9, 0.65, 1.0, 0.9))
+	for i in 4:
+		var a := -t * 1.4 + i * TAU / 4.0
+		draw_arc(c + Vector2(0, 14), 18.0, a, a + 0.9, 6, Color(col.lerp(Color.WHITE, 0.3), 0.6), 1.5)
+	# motes rising out of it
+	for i in 6:
+		var ph := fmod(t * 0.55 + i / 6.0 + sd * 0.13, 1.0)
+		_circ(c + Vector2(sin(i * 2.3 + t * 1.3) * 16.0, 12.0 - ph * 52.0), 2.4 * (1.0 - ph) + 0.6, Color(0.85, 0.55, 1.0, 0.9 * (1.0 - ph)))
+	# the glyph of the curse floats over the circle
+	var gp := c + Vector2(0, -16.0 + sin(t * 2.2 + sd) * 4.0)
+	_glow(gp, 34.0 + sin(t * 3.0 + sd) * 5.0, Color(col, 0.55))
+	fx.glyph(str(Curses.LIST[k][2]), gp, 14.0, col.lerp(Color.WHITE, 0.4))
+	_to(c + Vector2(-80, 40), HudFx.short_name(k), 15, col.lerp(Color.WHITE, 0.45), 160, 1)
 	var me: Dictionary = world.players.get(net.my_pid, {})
 	if me.is_empty() or Curses.near(world, me) != it: return
-	var h := Curses.heat(world) + 1
-	_icard = {"title": str(Curses.LIST[k][0]).to_upper(), "col": Curses.COL.lerp(Color.WHITE, 0.3), "lines": [
-		["Curse: " + str(Curses.LIST[k][1]) + " for the rest of the run", UI_RED],
-		["Heat %d: loot +%d%%, gold and XP +%d%%" % [h, int(round(h * Curses.DROP_PER_HEAT * 100)), int(round(h * Curses.GOLD_PER_HEAT * 100))], UI_GOLD]],
-		"key": "take it (you may take every sigil here)"}
+	var n := Curses.heat(world) + 1
+	var lines: Array = [[str(Curses.LIST[k][1]), UI_RED], ["Holds until floor %d, the next sanctuary" % Curses.until(world), UI_DIM],
+		["Each curse: +%d%% gold and XP, +%d%% drops" % [int(Curses.GOLD_PER * 100), int(Curses.DROP_PER * 100)], UI_GOLD],
+		["Tribute on floor %d, per curse a boss piece and %s" % [Curses.until(world), _price(300 + Curses.until(world) * 90)], UI_GOLD]]
+	if k == "horde": lines.append(["Each monster pays a third, there are ten times as many", UI_DIM])
+	if n == 3: lines.append(["The third curse: a Soul Ember on the Tribute", UI_VIOLET])
+	_icard = {"title": str(Curses.LIST[k][0]).to_upper(), "col": col.lerp(Color.WHITE, 0.3), "lines": lines, "key": "Bind"}
+
+## The perch of the Bat Familiar: bought once, it follows the hero for the rest of the run
+func _draw_pet_perch(it: Dictionary, c: Vector2, font: Font) -> void:
+	var L = World.Loot
+	var t := world.time_s
+	draw_line(c + Vector2(-16, 6), c + Vector2(16, 6), Color(0.45, 0.32, 0.18), 4.0)
+	draw_line(c + Vector2(0, 6), c + Vector2(0, 20), Color(0.35, 0.24, 0.14), 4.0)
+	_shadow(c + Vector2(0, 20), 12.0)
+	var me: Dictionary = world.players.get(net.my_pid, {})
+	var owned: bool = not me.is_empty() and L.has_pet(me)
+	var bp := c + Vector2(0, -6.0 + sin(t * 2.0) * 2.0)
+	_glow(bp, 24.0, Color(L.PET_COL, 0.3))
+	_sprite("pet_bat", bp, 30.0 * (1.0 + sin(t * 14.0) * 0.05), false, Color(1, 1, 1, 0.45 if owned else 1.0))
+	_to(c + Vector2(-80, 38), "Bat Familiar", 15, L.PET_COL, 160, 1)
+	if me.is_empty() or L.near_perch(world, me) != it: return
+	var cost: int = L.pet_cost(world)
+	if owned:
+		_icard = {"title": "BAT FAMILIAR", "col": L.PET_COL, "lines": [["Already at your side", UI_GREEN]], "key": ""}
+		return
+	_icard = {"title": "BAT FAMILIAR", "col": L.PET_COL, "lines": [
+		[_price(cost), UI_GOLD if int(me["gold"]) >= cost else UI_RED],
+		["Picks up gold, gems and gear for you", UI_TEXT],
+		["Saves the best pieces left behind on a floor", UI_TEXT],
+		["Yours for the rest of the run", UI_GREEN]], "key": "Buy"}
 
 ## A mercenary post: the fighter waiting to be hired; next to it, the price
 func _draw_merc_post(it: Dictionary, c: Vector2, font: Font) -> void:
@@ -3004,15 +3029,15 @@ func _draw_merc_post(it: Dictionary, c: Vector2, font: Font) -> void:
 	_glow(c, 26.0 + sin(world.time_s * 3.0 + float(it["x"])) * 3.0, Color(M.COL, 0.3))
 	_shadow(c + Vector2(0, 14), 12.0)
 	_sprite(spr, c - Vector2(0, 4), 44.0 if k != "archer" else 36.0, false, Color(M.COL, 0.85))
-	_to(c + Vector2(-80, 24), str(d[0]), 11, M.COL, 160, 1)
+	_to(c + Vector2(-80, 26), str(d[0]), 15, M.COL, 160, 1)
 	var me: Dictionary = world.players.get(net.my_pid, {})
 	if me.is_empty() or M.near(world, me) != it: return
 	var cost: int = M.cost(world)
 	var has: bool = not M.of(world, net.my_pid).is_empty()
-	_icard = {"title": str(d[0]).to_upper(), "col": M.COL, "lines": [
-		["%s%s, %sG" % [str(d[4]).left(1).to_upper(), str(d[4]).substr(1), _short(cost)], UI_GOLD if int(me["gold"]) >= cost else UI_RED],
-		["Fights at your side until floor %d, then leaves" % M.until_of(world.floor_num), UI_GREEN]],
-		"key": "hire" + (" (replaces your mercenary)" if has else "")}
+	var lines: Array = [[_price(cost), UI_GOLD if int(me["gold"]) >= cost else UI_RED], [str(d[4]), UI_TEXT],
+		["Fights at your side until floor %d" % M.until_of(world.floor_num), UI_GREEN]]
+	if has: lines.append(["Your current mercenary leaves", UI_DIM])
+	_icard = {"title": str(d[0]).to_upper(), "col": M.COL, "lines": lines, "key": "Hire"}
 
 ## The Gambler's golden idol; next to it, the price of the next wager
 func _draw_gambler(it: Dictionary, c: Vector2, font: Font) -> void:
@@ -3020,14 +3045,16 @@ func _draw_gambler(it: Dictionary, c: Vector2, font: Font) -> void:
 	var pulse := 15.0 + sin(world.time_s * 4.0 + float(it["x"])) * 4.0
 	_glow(c, pulse * 1.8, Color(G.COL, 0.5))
 	draw_texture_rect_region(Catalog.ICONS, Rect2(c - Vector2(18, 24), Vector2(36, 36)), Rect2(69, Items.MISC_ROW * 34 + 1, 32, 32), G.COL.lerp(Color.WHITE, 0.3))
-	_to(c + Vector2(-80, 24), "The Gambler", 12, G.COL, 160, 1)
+	_to(c + Vector2(-80, 26), "The Gambler", 15, G.COL, 160, 1)
 	var me: Dictionary = world.players.get(net.my_pid, {})
 	if me.is_empty() or G.near(world, me) != it: return
 	var cost: int = G.cost(world, net.my_pid)
 	_icard = {"title": "THE GAMBLER", "col": G.COL, "lines": [
-		["A random piece, Uncommon or better, for %sG" % _short(cost), UI_GOLD if int(me["gold"]) >= cost else UI_RED],
-		["Known sets may come back on Epic or better pieces", UI_GREEN]],
-		"key": "wager (each wager here costs more)"}
+		[_price(cost), UI_GOLD if int(me["gold"]) >= cost else UI_RED],
+		["A random piece, Uncommon or better", UI_TEXT],
+		["Known sets may return on Epic or better", UI_TEXT],
+		["Every wager here costs more than the last", UI_DIM]],
+		"key": "Wager"}
 
 ## A dark altar; next to it, the cost and the gain of its pact and the key that takes it
 func _draw_pact_altar(it: Dictionary, c: Vector2, font: Font) -> void:
@@ -3035,13 +3062,13 @@ func _draw_pact_altar(it: Dictionary, c: Vector2, font: Font) -> void:
 	var pulse := 16.0 + sin(world.time_s * 2.5 + float(it["x"])) * 5.0
 	_glow(c, pulse * 1.9, Color(Pacts.COL, 0.6))
 	_sprite("shrine", c - Vector2(0, 6), 40.0, false, Color(0.75, 0.2, 0.3))
-	_to(c + Vector2(-80, 26), str(Pacts.NAME.get(k, "Altar")), 12, Color(1.0, 0.45, 0.5), 160, 1)
+	_to(c + Vector2(-80, 26), str(Pacts.NAME.get(k, "Altar")), 15, Color(1.0, 0.45, 0.5), 160, 1)
 	var me: Dictionary = world.players.get(net.my_pid, {})
 	if me.is_empty() or Pacts.near(world, me).is_empty(): return
 	var free := Pacts.active(world) == ""
 	_icard = {"title": str(Pacts.NAME.get(k, "Altar")).to_upper(), "col": Color(1.0, 0.45, 0.5), "lines": [
-		["Cost: " + str(Pacts.COST.get(k, "")), UI_RED], ["Gain: " + str(Pacts.GAIN.get(k, "")), UI_GOLD]] + ([] if free else [["One pact per floor", UI_DIM]]),
-		"key": "take the pact for the whole party" if free else ""}
+		[HudFx._cap(str(Pacts.COST.get(k, ""))), UI_RED], [HudFx._cap(str(Pacts.GAIN.get(k, ""))), UI_GOLD], ["For the whole party, this floor only", UI_DIM]] + ([] if free else [["One pact per floor", UI_DIM]]),
+		"key": "Take the pact" if free else ""}
 
 func _draw_ghost_merchant(c: Vector2, font: Font) -> void:
 	var a := 0.55 + sin(world.time_s * 2.0) * 0.15
@@ -3055,8 +3082,8 @@ func _draw_ghost_merchant(c: Vector2, font: Font) -> void:
 		else:
 			txt = "%s  %sG  [%s]" % [o["nm"], _short(int(o["price"])), ctl.name("door")]
 			col = _rarity_col(str(o["r"]))
-	draw_string_outline(font, c + Vector2(-150, -34), txt, HORIZONTAL_ALIGNMENT_CENTER, 300, 13, 4, Color.BLACK)
-	draw_string(font, c + Vector2(-150, -34), txt, HORIZONTAL_ALIGNMENT_CENTER, 300, 13, col)
+	draw_string_outline(font, c + Vector2(-150, -34), txt, HORIZONTAL_ALIGNMENT_CENTER, 300, 15, 4, Color.BLACK)
+	draw_string(font, c + Vector2(-150, -34), txt, HORIZONTAL_ALIGNMENT_CENTER, 300, 15, col)
 
 func _draw_pets(off: Vector2) -> void:
 	if not pet_on: return
@@ -3091,8 +3118,8 @@ func _draw_pings(off: Vector2, font: Font) -> void:
 			draw_arc(c, 10.0 + ph * 26.0, 0, TAU, 32, Color(col, (1.0 - ph) * 0.8 * fade), 3.0)
 		_diamond(c - Vector2(0, 26 + sin(age * 6.0) * 3.0), 8.0, Color(col, fade))
 		var txt := "%s  %s" % [PING_TXT.get(str(g["k"]), ""), str(g.get("nm", ""))]
-		draw_string_outline(font, c + Vector2(-100, -40), txt, HORIZONTAL_ALIGNMENT_CENTER, 200, 13, 4, Color(0, 0, 0, fade))
-		draw_string(font, c + Vector2(-100, -40), txt, HORIZONTAL_ALIGNMENT_CENTER, 200, 13, Color(col, fade))
+		draw_string_outline(font, c + Vector2(-100, -40), txt, HORIZONTAL_ALIGNMENT_CENTER, 200, 15, 4, Color(0, 0, 0, fade))
+		draw_string(font, c + Vector2(-100, -40), txt, HORIZONTAL_ALIGNMENT_CENTER, 200, 15, Color(col, fade))
 		# off screen: an arrow at the edge points to it
 		var view := Rect2(Vector2(40, 40), vs - Vector2(80, 80))
 		if not view.has_point(c):
@@ -3146,7 +3173,7 @@ func _begin_daily(cls: String) -> void:
 	var ranked := daily.begin(today, cls)
 	net.my_name = chars.user
 	net.start_solo(World.daily_seed(today), cls, SaveMgr.DAILY_SLOT, "DAILY", today, ranked)
-	world.log_line = "DAILY CHALLENGE %s: %s" % [today, "RANKED, one life" if world.daily_ranked else "practice, it does not count"]
+	world.log_line = "Daily Challenge %s, %s" % [today, "ranked, one life" if world.daily_ranked else "practice"]
 
 ## Sends the hero's best to the online ranking when it gets better. Cheap: two int checks a frame.
 func _rank_watch() -> void:

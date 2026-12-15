@@ -38,7 +38,7 @@ static func roll(w) -> void:
 			w.items.append({"k": "P", "x": spot.x + 0.5, "y": spot.y + 0.5})
 			w.event["x"] = spot.x + 0.5; w.event["y"] = spot.y + 0.5
 			w.event["offers"] = {}
-	w.log_line = "EVENT %s: %s" % [NAME[k], INFO[k]]
+	w.log_line = "%s. %s" % [NAME[k], INFO[k]]
 
 ## A floor tile at least dist steps from where the heroes start
 static func _far_spot(w, lr: RandomNumberGenerator, dist: float) -> Vector2i:
@@ -77,7 +77,7 @@ static func tick(w, dt: float) -> void:
 					if not p["alive"]: continue
 					w.items.append({"k": "C", "x": p["x"] + 0.6, "y": p["y"], "v": 20 + w.floor_num * 6, "sec": true})
 					w.stat_add(p, "horde", 1)
-				w.log_line = "THE HORDE IS BROKEN! A chest for every hero"
+				w.log_line = "The horde is broken. A chest for every hero"
 		"merchant":
 			for pid in w.players.keys():
 				var p: Dictionary = w.players[pid]
@@ -112,7 +112,7 @@ static func _horde_wave(w, n: int) -> void:
 		e["max_hp"] = int(e["max_hp"] * 1.3); e["hp"] = e["max_hp"]
 		w._trial_hunt(e)
 		ev["left"] = int(ev["left"]) + 1
-	w.log_line = "THE HORDE: wave %d of %d is coming!" % [n, HORDE_WAVES]
+	w.log_line = "The horde, wave %d of %d" % [n, HORDE_WAVES]
 	for p in alive: w._spawn_float(p["x"], p["y"] - 1.0, "HORDE WAVE %d" % n, "err")
 
 static func on_kill(w, p: Dictionary, e: Dictionary) -> void:
@@ -140,14 +140,14 @@ static func use(w, pid: String) -> bool:
 	if o.is_empty(): return true
 	if o["sold"]: w.log_line = "The Ghost Merchant has nothing more for you"; return true
 	if int(p["gold"]) < int(o["price"]):
-		w.log_line = "Not enough gold: %s costs %dG" % [o["nm"], o["price"]]
+		w.log_line = "Not enough gold, %dG needed" % o["price"]
 		w._spawn_float(p["x"], p["y"] - 0.6, "NEED %dG" % o["price"], "err")
 		return true
 	p["gold"] = int(p["gold"]) - int(o["price"])
 	o["sold"] = true
 	w._give_gear(p, o["it"], int(o["ti"]))
 	w.stat_add(p, "ghost", 1)
-	w.log_line = "%s bought %s from the Ghost Merchant" % [p["name"], o["nm"]]
+	w.log_line = "Bought %s" % o["nm"]
 	return true
 
 ## Guests only need what they draw

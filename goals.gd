@@ -13,7 +13,7 @@ const POOL := {
 	"kills": ["Slay %d enemies", 400, 120.0, 20000],
 	"boss": ["Slay %d bosses", 3, 0.8, 200],
 	"bounty": ["Finish %d bounties", 3, 0.5, 100],
-	"heat": ["Reach Heat %d", 3, 0.4, 27],
+	"heat": ["Survive %d curses", 3, 0.4, 27],
 	"floor": ["Reach floor %d", 25, 6.0, 2000],
 	"gamble": ["Wager %d times at the Gambler", 3, 0.5, 60],
 	"nemesis": ["Slay %d nemeses", 1, 0.25, 20],
@@ -65,7 +65,7 @@ static func progress(id: String, w, p: Dictionary) -> int:
 		"kills": return int(p.get("kills", 0))
 		"boss": return int(p.get("boss_kills", 0))
 		"bounty": return w.stat(p, "bounties")
-		"heat": return w.Curses.heat(w)
+		"heat": return w.curse_won
 		"floor": return int(w.floor_num)
 		"gamble": return w.stat(p, "gamble")
 		"nemesis": return w.stat(p, "nemesis")

@@ -11,9 +11,9 @@ const REACH := 1.4
 const COL := Color(1.0, 0.85, 0.55)
 ## key: [name, minion kind, life x hero life, damage x hero attack, what it does]
 const KINDS := {
-	"guard": ["Sellsword Guard", "golem", 1.6, 0.6, "a wall of life that draws the blows"],
-	"archer": ["Hired Archer", "archer", 0.7, 0.85, "shoots from afar"],
-	"imp": ["Bound Imp", "demon", 1.0, 1.0, "fireballs and burning claws"],
+	"guard": ["Sellsword Guard", "golem", 1.6, 0.6, "Tank. Draws the attacks of nearby monsters"],
+	"archer": ["Hired Archer", "archer", 0.7, 0.85, "Ranged damage from a safe distance"],
+	"imp": ["Bound Imp", "demon", 1.0, 1.0, "Fire damage, up close and at range"],
 }
 const ORDER := ["guard", "archer", "imp"]
 
@@ -32,8 +32,9 @@ static func near(w, p: Dictionary) -> Dictionary:
 		if it["k"] == "H" and Vector2(it["x"] - p["x"], it["y"] - p["y"]).length() < REACH: return it
 	return {}
 
+## Dear on purpose (5.15.0): about two thirds of what a hero has saved by that floor
 static func cost(w) -> int:
-	return 1000 + w.floor_num * 140
+	return 3000 + 22 * w.floor_num * w.floor_num
 
 ## The last floor a mercenary hired on floor fl fights on: the yy9 floor of its ten
 static func until_of(fl: int) -> int:
@@ -67,7 +68,7 @@ static func use(w, pid: String) -> bool:
 	var c := cost(w)
 	if int(p["gold"]) < c:
 		w._spawn_float(p["x"], p["y"] - 0.6, "NEED %dG" % c, "err")
-		w.log_line = "%s needs %dG to hire" % [p["name"], c]
+		w.log_line = "Not enough gold, %dG needed" % c
 		return true
 	p["gold"] = int(p["gold"]) - c
 	var old := of(w, pid)
@@ -76,8 +77,7 @@ static func use(w, pid: String) -> bool:
 	w.totems.append({"kind": "skel", "mk": str(KINDS[k][1]), "merc": true, "mn": k, "x": post["x"], "y": post["y"] - 1.0,
 		"t": 99.0, "life": 99.0, "cd": 0.3, "hit_t": 0.0, "pid": pid, "dmg": s[1], "hp": s[0], "mhp": s[0], "until": until_of(w.floor_num)})
 	w.stat_add(p, "mercs", 1)
-	w._spawn_float(post["x"], post["y"] - 0.9, "HIRED!", "ok")
-	w.log_line = "%s hired a %s for %dG, it fights until floor %d" % [p["name"], KINDS[k][0], c, until_of(w.floor_num)]
+	w.log_line = "%s hired until floor %d" % [KINDS[k][0], until_of(w.floor_num)]
 	return true
 
 ## In every sanctuary the mercenaries heal and match their hero's strength again

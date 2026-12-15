@@ -64,6 +64,6 @@ func forfeit(w) -> void:
 func status_text(today: String) -> String:
 	if date != today: load_day(today)
 	if tries == 0: return "Not tried yet today: your first run is the ranked one"
-	if won: return "Beaten today on floor 30! Runs now are practice"
+	if won: return "Beaten today on floor 30. Further runs are practice"
 	if dead: return "Ranked run over on floor %d. Runs now are practice" % best
 	return "Ranked run on floor %d, still alive" % best

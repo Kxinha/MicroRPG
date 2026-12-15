@@ -179,7 +179,7 @@ func _detail(d: Rect2) -> void:
 	icon(Vector2(x + 6, y + 6), 64, kind, t, Color.WHITE if has else Color(0, 0, 0, 0.8))
 	if not has: m._t(Vector2(x, y + 49), "?", 32, c, 76, 1)
 	var nm: String = Items.NAMES[kind][t] if has else "Not found yet"
-	m.draw_multiline_string(ThemeDB.fallback_font, Vector2(x + 88, y + 16), nm, HORIZONTAL_ALIGNMENT_LEFT, wd - 88, 16 if nm.length() <= 20 else 13, 2, c if has else m.UI_DIM)
+	m.draw_multiline_string(ThemeDB.fallback_font, Vector2(x + 88, y + 16), nm, HORIZONTAL_ALIGNMENT_LEFT, wd - 88, 18 if nm.length() <= 20 else 15, 2, c if has else m.UI_DIM)
 	m._t(Vector2(x + 88, y + 56), "%s %s" % [Items.RARITIES[t], Items.kind_name(kind)], 12, c)
 	if has: m._t(Vector2(x + 88, y + 73), "First found on floor %d" % int(found[id]), 11, m.UI_DIM)
 	var cls := _cls()
@@ -199,14 +199,14 @@ func _detail(d: Rect2) -> void:
 	m._box(Rect2(x, y, wd, 62), c.darkened(0.82) if pw != "" else Color(0.05, 0.06, 0.09), Color(0, 0, 0, 0), 5)
 	if pw != "":
 		m._t(Vector2(x + 10, y + 19), "POWER  %s" % Items.POWERS[kind][0], 13, c)
-		m.draw_multiline_string(ThemeDB.fallback_font, Vector2(x + 10, y + 37), pw, HORIZONTAL_ALIGNMENT_LEFT, wd - 20, 12, 2, m.UI_TEXT)
+		m.draw_multiline_string(ThemeDB.fallback_font, Vector2(x + 10, y + 37), pw, HORIZONTAL_ALIGNMENT_LEFT, wd - 20, 14, 2, m.UI_TEXT)
 	else:
 		m._t(Vector2(x + 10, y + 19), "No power", 13, m.UI_DIM)
 		m._t(Vector2(x + 10, y + 37), "Its power begins at %s." % Items.RARITIES[mini(6, Items.first_power(kind))], 12, m.UI_DIM)
 	y += 76
 	if t >= Items.VOID_T:
 		m._t(Vector2(x, y), "ONLY IN THE VOID", 11, c)
-		m.draw_multiline_string(ThemeDB.fallback_font, Vector2(x, y + 22), "Never drops by luck. Each Void lord gives every hero 1 in %d, Nhal'Zeth 1 in 2.5. Or the Void forge: an Ancient piece and %d Essences of one lord. The Essence adds a big bonus stat, every socket opens." % [int(round(1.0 / VoidR.VOID_ITEM)), VoidR.INFUSE], HORIZONTAL_ALIGNMENT_LEFT, wd, 12, 7, m.UI_TEXT)
+		m.draw_multiline_string(ThemeDB.fallback_font, Vector2(x, y + 22), "Never drops by luck. Each Void lord gives every hero 1 in %d, Nhal'Zeth 1 in 2.5. Or the Void forge: an Ancient piece and %d Essences of one lord. The Essence adds a big bonus stat, every socket opens." % [int(round(1.0 / VoidR.VOID_ITEM)), VoidR.INFUSE], HORIZONTAL_ALIGNMENT_LEFT, wd, 14, 7, m.UI_TEXT)
 		return
 	m._t(Vector2(x, y), "ANY %s DROP" % Items.RARITIES[t].to_upper(), 11, c)
 	_floor_picker(Vector2(x + (wd - 172) * 0.5, y + 10))

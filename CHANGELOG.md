@@ -2,6 +2,17 @@
 
 Full releases include platform downloads. Subsequent code updates can ship through the in-game menu.
 
+## 5.15.0 (2026-12-15)
+- Cleaner screen. A sharper font with bigger letters, far fewer messages, no more shouting or popups like PET BROUGHT IT
+- Floor rules as icons under the floor title. Curses, mutator, pact, event, contract, nemesis, Hell, Void and the Reaper, hover one to read it
+- Curses are brutal now. Ten sigils from floor 10, bind one, two or all three, each holds until the next sanctuary. Tyrant gives bosses 300% more life and damage, Horde brings ten times the monsters
+- Surviving them pays a Tribute in the next sanctuary, a boss piece and gold per curse and a Soul Ember for all three. The old mild curses of a saved run are lifted
+- Curse animations. Sigils turn and glow, binding one shakes the screen and sends its glyph to the icon row
+- Buffs on the left, ailments on the right in red with their name, each with a sweep of the time left
+- Hero names stay hidden, hover a hero or hold the info key to read it
+- Nobody starts with the Bat Familiar any more. Buy it at the perch of a sanctuary, 18,000 gold on floor 20
+- Mercenaries cost far more, 22,800 gold on floor 30
+
 ## 5.14.1 (2026-12-15)
 - Sanctuary: the R key now works on sigils, the Gambler, mercenaries and altars; every sigil can be taken
 - Cleaner sanctuary: bigger room, slim shop strip, one info card; mercenaries only solo, dearer, until floor yy9

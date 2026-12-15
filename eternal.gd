@@ -619,7 +619,7 @@ func _bottom(vs: Vector2) -> void:
 		m._t(Vector2(bx, y + 62), "MASTERED", 15, col.lightened(0.3), 196, 1)
 	else:
 		m._btn_text(Rect2(bx, y + 36, 196, 40), "ENT", "Learn", learn.bind(sel), why == "", m.UI_GOLD if why == "" else m.UI_LINE)
-		if why != "": m.draw_multiline_string(ThemeDB.fallback_font, Vector2(bx, y + 92), why, HORIZONTAL_ALIGNMENT_LEFT, 200, 11, 2, m.UI_RED)
+		if why != "": m.draw_multiline_string(ThemeDB.fallback_font, Vector2(bx, y + 92), why, HORIZONTAL_ALIGNMENT_LEFT, 200, 13, 2, m.UI_RED)
 	m._t(Vector2(0, vs.y - 6), "Click a node, click it again to learn   |   drag or arrows to move   |   wheel or F to zoom", 10, m.UI_DIM, vs.x - 230, 1)
 
 func _summary(vs: Vector2) -> void:

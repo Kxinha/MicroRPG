@@ -1,92 +1,113 @@
 extends RefCounted
-# Curse Sigils: every sanctuary from floor 10 shows three sigils. Standing next to one and pressing the
-# door key binds its curse to the rest of the run, for the whole party. Take one, two or all three. Each curse taken (they stack up
-# to MAX_STACK) adds one Heat, and Heat makes every drop, gold and XP richer for good. Taking none is fine.
-# It is how a run gets as hard and as rich as the players want, with no end.
-# Items are {"k": "K", "ck": key, "x", "y"}; the run keeps World.curses = {key: stacks}.
+# Curse Sigils (5.15.0): every sanctuary from floor 10 shows three sigils. The door key next to one binds
+# its curse to the party until the next sanctuary, ten floors of real pain. Take none, one, two or all three.
+# While a curse holds, gold, XP and drops are much richer; reaching the next sanctuary alive pays a Tribute
+# (one strong piece per curse for every hero, a Soul Ember for all three) and lifts the curses.
+# The first ten floors are never cursed: the first sigils stand in the sanctuary of floor 10.
+# Items are {"k": "K", "ck": key, "x", "y"}; the run keeps World.curses = {key: 1} and World.curse_won.
 
-## key: [name, text of one stack]
+## key: [name, what it does, glyph of hud_fx.gd]
 const LIST := {
-	"iron": ["Sigil of Iron", "monsters have 30% more life"],
-	"fury": ["Sigil of Fury", "monsters hit 20% harder"],
-	"haste": ["Sigil of Haste", "monsters move 10% faster"],
-	"horde": ["Sigil of the Horde", "20% more monsters"],
-	"chosen": ["Sigil of the Chosen", "many more elites"],
-	"famine": ["Sigil of Famine", "potions heal 20% less"],
-	"embers": ["Sigil of Embers", "slain monsters may leave fire behind"],
-	"tyrant": ["Sigil of the Tyrant", "bosses have 40% more life"],
-	"gloom": ["Sigil of Gloom", "you see one step less"],
+	"tyrant": ["Sigil of the Tyrant", "Bosses have 300% more life and deal 300% more damage", "crown"],
+	"horde": ["Sigil of the Horde", "Ten times as many monsters", "swarm"],
+	"iron": ["Sigil of Iron", "Monsters have 200% more life", "iron"],
+	"fury": ["Sigil of Fury", "Monsters deal 150% more damage", "sword"],
+	"chosen": ["Sigil of the Chosen", "Every monster is an elite", "star"],
+	"famine": ["Sigil of Famine", "Potions heal 75% less and life never regenerates", "flask"],
+	"haste": ["Sigil of Haste", "Monsters move 50% faster", "haste"],
+	"gloom": ["Sigil of Gloom", "Every floor is dark and your sight is halved", "eye"],
+	"embers": ["Sigil of Embers", "Every slain monster bursts into flame", "flame"],
+	"reaper": ["Sigil of the Reaper", "The Reaper hunts every floor and comes twice as soon", "hourglass"],
 }
-const KEYS := ["iron", "fury", "haste", "horde", "chosen", "famine", "embers", "tyrant", "gloom"]
-const MAX_STACK := 3
+const KEYS := ["tyrant", "horde", "iron", "fury", "chosen", "famine", "haste", "gloom", "embers", "reaper"]
 const FROM := 10
-const COL := Color(0.65, 0.35, 1.0)
+const COL := Color(0.72, 0.30, 1.0)
 const REACH := 1.4
-const DROP_PER_HEAT := 0.10
-const GOLD_PER_HEAT := 0.12
-const LUCK_PER_HEAT := 6.0
+## While cursed, per curse held
+const GOLD_PER := 0.75
+const DROP_PER := 0.60
+const LUCK_PER := 30.0
+## The Horde pays each monster this much, ten times as many of them still pay three times as much
+const HORDE_PAY := 0.3
+const HORDE_X := 10.0
+## Monsters on one floor never go past this, whatever the Horde says (the game must stay smooth)
+const HORDE_CAP := 900
 
-static func stacks(w, key: String) -> int:
-	return int(w.curses.get(key, 0)) if w.curses is Dictionary else 0
+static func has(w, key: String) -> bool:
+	return w.curses is Dictionary and w.curses.has(key)
 
+## How many curses hold the party right now (0 to 3)
 static func heat(w) -> int:
-	var h := 0
-	if w.curses is Dictionary:
-		for k in w.curses.keys(): h += int(w.curses[k])
-	return h
+	return w.curses.size() if w.curses is Dictionary else 0
 
-static func drop_mult(w) -> float:
-	return 1.0 + heat(w) * DROP_PER_HEAT
+## The floor where the curses of this stretch lift: the next sanctuary
+static func until(w) -> int:
+	return int(w.floor_num / 10) * 10 + 10
+
+static func _pay(w) -> float:
+	return HORDE_PAY if has(w, "horde") else 1.0
 
 static func gold_mult(w) -> float:
-	return 1.0 + heat(w) * GOLD_PER_HEAT
+	return (1.0 + heat(w) * GOLD_PER) * _pay(w)
+
+static func xp_mult(w) -> float:
+	return gold_mult(w)
+
+static func drop_mult(w) -> float:
+	return (1.0 + heat(w) * DROP_PER) * _pay(w)
 
 static func luck(w) -> float:
-	return heat(w) * LUCK_PER_HEAT
+	return heat(w) * LUCK_PER
 
 static func elite_bonus(w) -> float:
-	return 0.12 * stacks(w, "chosen")
+	return 1.0 if has(w, "chosen") else 0.0
 
 static func horde_mult(w) -> float:
-	return 1.0 + 0.2 * stacks(w, "horde")
+	return HORDE_X if has(w, "horde") else 1.0
 
 static func heal_mult(w) -> float:
-	return maxf(0.2, 1.0 - 0.2 * stacks(w, "famine"))
+	return 0.25 if has(w, "famine") else 1.0
 
-static func sight(w) -> int:
-	return stacks(w, "gloom")
+static func no_regen(w) -> bool:
+	return has(w, "famine")
 
-## A new monster of a cursed run
+## Sight of a hero under Gloom
+static func sight(w, v: int) -> int:
+	return maxi(2, int(v / 2)) if has(w, "gloom") else v
+
+## Reaper on every floor, and sooner. The Horde gives it longer, there is ten times as much to cut through
+static func reaper_on(w) -> bool:
+	return has(w, "reaper")
+
+static func reaper_mult(w) -> float:
+	return (0.5 if has(w, "reaper") else 1.0) * (2.5 if has(w, "horde") else 1.0)
+
+## A new monster of a cursed floor
 static func on_spawn(w, e: Dictionary, boss: bool) -> void:
-	if heat(w) <= 0: return
-	var life := 1.0 + 0.3 * stacks(w, "iron") + (0.4 * stacks(w, "tyrant") if boss else 0.0)
+	if heat(w) <= 0 or w.is_safe: return
+	var life := (3.0 if has(w, "iron") else 1.0) * (4.0 if boss and has(w, "tyrant") else 1.0)
 	if life > 1.0:
-		e["max_hp"] = int(int(e["max_hp"]) * life); e["hp"] = e["max_hp"]
-	var f := stacks(w, "fury")
-	if f > 0: e["atk"] = int(round(int(e["atk"]) * (1.0 + 0.2 * f)))
-	var hs := stacks(w, "haste")
-	if hs > 0 and e.has("spd"): e["spd"] = float(e["spd"]) * (1.0 + 0.1 * hs)
+		e["max_hp"] = int(float(e["max_hp"]) * life); e["hp"] = e["max_hp"]
+	var dmg := (2.5 if has(w, "fury") else 1.0) * (4.0 if boss and has(w, "tyrant") else 1.0)
+	if dmg > 1.0: e["atk"] = int(round(float(e["atk"]) * dmg))
+	if has(w, "haste") and e.has("spd"): e["spd"] = float(e["spd"]) * 1.5
 
-## A monster died: Embers may leave fire where it fell
+## A monster died: Embers always leaves fire where it fell
 static func on_death(w, e: Dictionary) -> void:
-	var s := stacks(w, "embers")
-	if s <= 0 or e.get("minion", false): return
-	if w.rng.randf() < 0.2 * s:
-		w._add_zone(Vector2(e["x"], e["y"]), 1.0, 1.6, maxi(1, int(e["atk"]) / 2))
+	if not has(w, "embers") or e.get("minion", false): return
+	w._add_zone(Vector2(e["x"], e["y"]), 1.2, 2.2, maxi(1, int(e["atk"])))
 
-## Three sigils in the sanctuary, from the run's seed, never one at its most
+## Three sigils in the sanctuary, from the run's seed
 static func place(w) -> void:
 	if not w.is_safe or w.floor_num < FROM or w.mode == "DAILY": return
 	var lr := RandomNumberGenerator.new()
 	lr.seed = w.map_seed * 7919 + w.floor_num * 104729
-	var pool := []
-	for k in KEYS:
-		if stacks(w, k) < MAX_STACK: pool.append(k)
+	var pool: Array = KEYS.duplicate()
 	for i in pool.size(): # shuffle with the seed
 		var j := lr.randi_range(i, pool.size() - 1)
 		var t = pool[i]; pool[i] = pool[j]; pool[j] = t
 	var cx := int(w.w / 2); var y := 3
-	for i in mini(3, pool.size()):
+	for i in 3:
 		w.items.append({"k": "K", "ck": pool[i], "x": cx + (i - 1) * 4 + 0.5, "y": y + 0.5})
 
 static func near(w, p: Dictionary) -> Dictionary:
@@ -94,7 +115,7 @@ static func near(w, p: Dictionary) -> Dictionary:
 		if it["k"] == "K" and Vector2(it["x"] - p["x"], it["y"] - p["y"]).length() < REACH: return it
 	return {}
 
-## Door key next to a sigil: its curse binds the run and that sigil fades; the others stay to be taken too
+## Door key next to a sigil: its curse binds the party until the next sanctuary
 static func use(w, pid: String) -> bool:
 	var p: Dictionary = w.players[pid]
 	var it := near(w, p)
@@ -102,18 +123,28 @@ static func use(w, pid: String) -> bool:
 	var k := str(it.get("ck", ""))
 	if not LIST.has(k): return false
 	if not w.curses is Dictionary: w.curses = {}
-	w.curses[k] = mini(MAX_STACK, stacks(w, k) + 1)
+	w.curses[k] = 1
 	w.items.erase(it)
 	w.stat_add(p, "curses", 1)
-	for q in w.players.values():
-		w._spawn_float(q["x"], q["y"] - 1.0, "HEAT %d" % heat(w), "crit")
-	w.log_line = "%s took the %s: %s. Heat %d, loot +%d%%, gold and XP +%d%%" % [p["name"], LIST[k][0], LIST[k][1], heat(w), int(round(heat(w) * DROP_PER_HEAT * 100)), int(round(heat(w) * GOLD_PER_HEAT * 100))]
+	w.log_line = "" # every screen plays the CURSE BOUND banner (hud_fx.gd)
 	return true
 
-## One line for the HUD
-static func badge(w) -> String:
-	var parts := []
-	for k in KEYS:
-		var s := stacks(w, k)
-		if s > 0: parts.append(str(LIST[k][0]).trim_prefix("Sigil of ").trim_prefix("the ") + ("" if s == 1 else " x%d" % s))
-	return "HEAT %d  %s" % [heat(w), ", ".join(parts)]
+## A sanctuary: the curses of the last ten floors lift, and the party is paid for surviving them
+static func tribute(w) -> void:
+	var n := heat(w)
+	if n <= 0: return
+	w.curse_won += n
+	for pid in w.players.keys():
+		var p: Dictionary = w.players[pid]
+		w._drop_at = Vector2(p["x"], p["y"])
+		for _i in n: w._roll_gear_drop(p, "boss")
+		var g := int((300 + w.floor_num * 90) * n)
+		p["gold"] = int(p["gold"]) + g
+		if n >= 3: w.ember_out.append([pid, 1, "Three curses survived to floor %d" % w.floor_num, "curse"])
+	w._drop_at = Vector2.INF
+	w.log_line = "The curses lift. Tribute paid for %d curse%s" % [n, "" if n == 1 else "s"]
+	w.curses = {}
+
+## Short rules of a curse for tooltips
+static func lines(k: String) -> Array:
+	return [str(LIST[k][1])]
