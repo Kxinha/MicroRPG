@@ -94,6 +94,7 @@ const Aspects := preload("res://aspects.gd") # legendary powers on any Legendary
 const Pylons := preload("res://pylons.gd") # pylons: short party buffs found on the floors
 const Pacts := preload("res://pacts.gd") # altars of pact: a harder floor that pays more
 const Curses := preload("res://curses.gd") # curse sigils in sanctuaries: Heat for the rest of the run
+const Bounties := preload("res://bounties.gd") # optional floor contracts that pay a Bounty Cache
 const Sets := preload("res://sets.gd") # set items: 2, 4 and 6 worn pieces wake bonuses
 const Elites := preload("res://elites.gd") # what the elite affixes do
 const RARITIES := Items.RARITIES
@@ -257,6 +258,7 @@ var spawn_pt := Vector2i(3, 8)
 var pets := {}  # pid -> {x, y, c (the loot it carries), t}, loot.gd
 var event := {} # the rare event of this floor, events.gd: {k, t, ...}
 var pact := {} # the pact of this floor, pacts.gd: {k, by}
+var bounty := {} # the contract of this floor, bounties.gd
 var curses := {} # curses of the run, curses.gd: {key: stacks}; their sum is the Heat
 var pings: Array = [] # map marks of the party: [{x, y, k, pid, t, n}]
 # Debug mode (main.gd, only with MICRORPG_DEBUG=1 or --debug, solo): never saved
@@ -898,7 +900,7 @@ func boss_alive() -> bool:
 
 func _count_kill(e: Dictionary) -> void:
 	if int(e.get("hp", 0)) <= 0:
-		Elites.on_death(self, e); Curses.on_death(self, e)
+		Elites.on_death(self, e); Curses.on_death(self, e); Bounties.on_kill(self, e)
 	if not e.get("minion", false): floor_kills += 1
 	if floor_kills == need_kills and not enemies.is_empty() and not boss_alive():
 		log_line = "Now light %d runes to open the stairs" % runes_left() if runes_left() > 0 else "Stairs OPEN! Clear the whole floor for a bonus"
@@ -924,7 +926,7 @@ func gen_floor() -> void:
 	enemies.clear()
 	Loot.floor_ends(self)
 	items.clear()
-	event = {}; pact = {}
+	event = {}; pact = {}; bounty = {}
 	pings.clear()
 	projectiles.clear()
 	slashes.clear()
@@ -1101,6 +1103,8 @@ func gen_floor() -> void:
 				trial = {"x": tc.x + 0.5, "y": tc.y + 0.5, "wave": 0, "chg": 0.0}
 		_place_portals(rooms)
 		_place_mimics()
+		Bounties.place(self)
+		if runes_left() > 0 and Bounties.kind(self) == "swift": bounty["lim"] = float(bounty["lim"]) + 25.0 * runes_left()
 		if floor_num >= REAPER_FLOOR: reaper = {"left": reaper_time(), "on": false, "x": 0.0, "y": 0.0, "cd": 0.0}
 		if is_void(floor_num) and (mutator == "" or is_void_end(floor_num) or floor_num % 10 == 1):
 			log_line = "Nhal'Zeth the Unmaker waits in the dark. Nobody is coming" if is_void_end(floor_num) else "You fell into THE VOID. Stay in the light. It ends at floor %d" % (int(floor_num / 10) * 10 + 9)
@@ -1836,6 +1840,7 @@ func set_input(pid: String, dx: float, dy: float, atk: bool, use_pot: bool, dash
 	elif use_pot and p["pot"] > 0 and (p["hp"] < p["max_hp"] or float(p.get("poison_t", 0.0)) > 0.0):
 		p["pot"] -= 1
 		stat_add(p, "pots", 1)
+		Bounties.on_potion(self)
 		if is_hell(floor_num): p["hpot"] = true
 		var heal: int = maxi(1, int(maxf(8 + int(p["lv"]) * 2, int(p["max_hp"]) * 0.3) * deep_heal() * (0.5 if mutator == "Brittle" else 1.0) * (VOID_POT if biome_idx() == VOID else 1.0) * (DAILY_POT if mode == "DAILY" else 1.0) * Curses.heal_mult(self) * (1.0 + (gpow(p, "Talisman") + ev(p, "heal")) / 100.0)))
 		p["hp"] = min(p["max_hp"], p["hp"] + heal)
@@ -1869,6 +1874,7 @@ func apply_ai_cmd(pid: String, cmd: String) -> void:
 
 func tick(dt: float) -> void:
 	time_s += dt
+	Bounties.tick(self)
 	_bodies = totems.filter(func(t): return t.has("mhp"))
 	for i in range(slashes.size() - 1, -1, -1):
 		slashes[i]["t"] -= dt
@@ -2057,6 +2063,7 @@ func tick(dt: float) -> void:
 				elif it["k"] == "B": _bless_party(p)
 				elif it.get("mim", false): _wake_mimic(it)
 				elif it["k"] == "C":
+					Bounties.on_chest(self, it)
 					p["gold"] += it["v"]; _spawn_float(p["x"], p["y"], "CHEST +%dG!" % it["v"], "gold")
 					_drop_at = Vector2(it["x"], it["y"])
 					_try_gear_drop(p, "vault" if it.get("sec", false) else "chest")
@@ -2095,6 +2102,7 @@ func tick(dt: float) -> void:
 		if not portals.is_empty(): _tick_portal(p)
 		if Vector2(stairs.x - p["x"], stairs.y - p["y"]).length() < 0.5 and stairs_unlocked():
 			Pacts.on_stairs(self)
+			Bounties.on_stairs(self)
 			floor_num += 1
 			gen_floor()
 			for oid in players.keys(): # Bottomless Flask
@@ -4075,10 +4083,10 @@ func to_dict() -> Dictionary:
 		"seed": map_seed, "fl": floor_num, "w": w, "h": h, "safe": is_safe,
 		"rev": map_rev, "nk": need_kills, "fk": floor_kills, "t": snappedf(time_s, 0.01), "g": Array(grid), "exp": Array(explored),
 		"p": players, "e": enemies, "i": items, "pr": projectiles, "sl": slashes, "tot": totems, "mut": mutator, "lay": layout, "tri": trial, "run": runes, "por": portals, "rea": reaper, "zn": zones, "flts": floats,
-		"st": [stairs.x, stairs.y], "log": log_line, "mode": mode, "won": won, "evt": event, "pact": pact, "cur": curses, "day": daily_day, "drk": daily_ranked, "pet": pets
+		"st": [stairs.x, stairs.y], "log": log_line, "mode": mode, "won": won, "evt": event, "pact": pact, "cur": curses, "bty": bounty, "day": daily_day, "drk": daily_ranked, "pet": pets
 	}
 
-const NET_ENEMY_KEYS := ["id", "k", "name", "affix", "affix2", "shd", "x", "y", "hp", "max_hp", "state", "flash", "tele_t", "chg_dx", "chg_dy", "burn_t", "fuse", "face_x", "face_y", "enr", "bk", "cr_t", "cr_id", "mim", "stun_t", "ice", "psn_t", "rk"]
+const NET_ENEMY_KEYS := ["id", "k", "name", "affix", "affix2", "shd", "x", "y", "hp", "max_hp", "state", "flash", "tele_t", "chg_dx", "chg_dy", "burn_t", "fuse", "face_x", "face_y", "enr", "bk", "cr_t", "cr_id", "mim", "stun_t", "ice", "psn_t", "rk", "wanted"]
 const NET_RANGE := 17.0
 
 func _near_any_player(x: float, y: float) -> bool:
@@ -4114,7 +4122,7 @@ func to_net(with_bags: bool) -> Dictionary:
 	var its: Array = []
 	for it in items:
 		if it["k"] == "C" or _near_any_player(it["x"], it["y"]): its.append(Loot.net_copy(it))
-	return {"pact": pact, "cur": curses, "pet": pets, "evt": Events.net_copy(event), "png": pings, "rev": map_rev, "t": snappedf(time_s, 0.01), "p": ps, "e": es, "i": its, "pr": projectiles, "sl": slashes,
+	return {"pact": pact, "cur": curses, "bty": bounty, "pet": pets, "evt": Events.net_copy(event), "png": pings, "rev": map_rev, "t": snappedf(time_s, 0.01), "p": ps, "e": es, "i": its, "pr": projectiles, "sl": slashes,
 		"tot": totems, "tri": trial, "run": runes, "por": portals, "rea": reaper, "zn": zones, "flts": floats, "log": log_line, "left": left, "open": stairs_unlocked()}
 
 func apply_net(d: Dictionary) -> void:
@@ -4129,7 +4137,7 @@ func apply_net(d: Dictionary) -> void:
 	enemies = d["e"]; items = d["i"]; projectiles = d["pr"]; slashes = d["sl"]; totems = d["tot"]
 	trial = d["tri"]; runes = d["run"]; portals = d["por"]; reaper = d["rea"]; zones = d["zn"]; floats = d["flts"]; log_line = d["log"]
 	net_left = int(d["left"]); net_open = bool(d["open"])
-	pets = d.get("pet", {}); event = d.get("evt", {}); pings = d.get("png", []); pact = d.get("pact", {}); curses = d.get("cur", {})
+	pets = d.get("pet", {}); event = d.get("evt", {}); pings = d.get("png", []); pact = d.get("pact", {}); curses = d.get("cur", {}); bounty = d.get("bty", {})
 	refresh_visibility()
 
 # Recomputes the fog only when a hero enters another tile or a wall changed
@@ -4183,6 +4191,7 @@ func from_dict(d: Dictionary) -> void:
 	event = d.get("evt", {}) if d.get("evt", {}) is Dictionary else {}
 	pact = d.get("pact", {}) if d.get("pact", {}) is Dictionary else {}
 	curses = d.get("cur", {}) if d.get("cur", {}) is Dictionary else {}
+	bounty = d.get("bty", {}) if d.get("bty", {}) is Dictionary else {}
 	for l in [floats, slashes, projectiles]:
 		for o in l: _fx_n = maxi(_fx_n, int(o.get("n", 0)))
 	clear_awarded = is_safe or enemies.is_empty()

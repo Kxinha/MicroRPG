@@ -2,6 +2,9 @@
 
 Full releases include platform downloads. Subsequent code updates can ship through the in-game menu.
 
+## 5.9.0 (2026-12-15)
+- Bounties: from floor 5, about one floor in three posts a contract: slay the WANTED elite, hunt elites, reach the stairs in time, go without potions or open every chest. Done pays every hero a Bounty Cache
+
 ## 5.8.0 (2026-12-15)
 - Curse Sigils: every sanctuary from floor 10 offers three curses. Take one for the rest of the run and gain Heat: each Heat gives +10% loot and +12% gold and XP, with no limit
 - Fix: standing on an Altar of Pact no longer breaks the game
