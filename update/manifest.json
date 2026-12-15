@@ -1,15 +1,15 @@
 {
-  "version": "5.7.0",
+  "version": "5.8.0",
   "min_build": 2,
   "date": "2026-12-15",
   "notes": [
-    "Set items: from floor 15, green beams mark set pieces. 9 sets; wear 2 pieces for stats, 4 for a legendary power, 6 for +25% damage and 10% less damage taken",
-    "Auto equip never breaks a set bonus you wear, and the Pact of Glass often pays a piece of your set"
+    "Curse Sigils: every sanctuary from floor 10 offers three curses. Take one for the rest of the run and gain Heat: each Heat gives +10% loot and +12% gold and XP, with no limit",
+    "Fix: standing on an Altar of Pact no longer breaks the game"
   ],
   "pack": {
-    "file": "MicroRPG-5.7.0.zip",
-    "sha256": "4a206390c0ee77efaea17b12e8fb8551e4d9b4967e4766346c94109e344522c0",
-    "size": 2804758
+    "file": "MicroRPG-5.8.0.zip",
+    "sha256": "dc9e376dc4c59b660c6a4c009f2d394f8e59618011919488558deaa8740c7bd2",
+    "size": 2807617
   },
   "release": {
     "version": "5.4.1",
