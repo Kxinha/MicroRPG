@@ -52,6 +52,8 @@ const LIST := [
 	["set4", "Matching Outfit", "Wear four pieces of one set", 0, "Loot"],
 	["set6", "Full Regalia", "Wear six pieces of one set", 1, "Loot"],
 	["scholar", "Scholar", "Know 10 aspects in your book", 1, "Loot"],
+	["nemesis", "Settled the Score", "Slay your nemesis", 1, "Slayer"],
+	["nemesis3", "Old Rival", "Slay a nemesis of level 3 or more", 2, "Slayer"],
 ]
 var m: Node2D
 var got := {}   ## id -> date
@@ -131,6 +133,8 @@ static func done(id: String, w, p: Dictionary) -> bool:
 				if int(c[k]) >= (4 if id == "set4" else 6): return true
 			return false
 		"scholar": return w.Aspects.book(p).size() >= 10
+		"nemesis": return w.stat(p, "nemesis") >= 1
+		"nemesis3": return w.stat(p, "nemesis_lv") >= 3
 	return false
 
 ## Once a second while playing

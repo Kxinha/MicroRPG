@@ -1,14 +1,14 @@
 {
-  "version": "5.12.0",
+  "version": "5.13.0",
   "min_build": 2,
   "date": "2026-12-15",
   "notes": [
-    "Mercenaries: hire a Sellsword Guard, a Hired Archer or a Bound Imp in any sanctuary from floor 10. It follows you down, heals and grows stronger in every sanctuary"
+    "Nemesis: the elite that fells a hero (or brings a lone hero under 15%) gets a name, slips away and hunts you from two floors later, growing each time it strikes. Slay it for boss loot per level"
   ],
   "pack": {
-    "file": "MicroRPG-5.12.0.zip",
-    "sha256": "ebf56f31f2d38b79a885f82bc26d6f6fb438635d2a52cbf18064eee0cefd669f",
-    "size": 2816507
+    "file": "MicroRPG-5.13.0.zip",
+    "sha256": "4b3397f0918704ddf66e3151b84aa70914a66e8ffc68b968801a16f0bf007cfa",
+    "size": 2819431
   },
   "release": {
     "version": "5.4.1",

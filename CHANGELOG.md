@@ -2,6 +2,9 @@
 
 Full releases include platform downloads. Subsequent code updates can ship through the in-game menu.
 
+## 5.13.0 (2026-12-15)
+- Nemesis: the elite that fells a hero (or brings a lone hero under 15%) gets a name, slips away and hunts you from two floors later, growing each time it strikes. Slay it for boss loot per level
+
 ## 5.12.0 (2026-12-15)
 - Mercenaries: hire a Sellsword Guard, a Hired Archer or a Bound Imp in any sanctuary from floor 10. It follows you down, heals and grows stronger in every sanctuary
 
