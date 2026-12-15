@@ -29,6 +29,28 @@ static func on_spawn(w, e: Dictionary, lr: RandomNumberGenerator) -> void:
 	if has(e, "Shielded"): e["shd"] = maxi(1, int(int(e["max_hp"]) * 0.3))
 	if has(e, "Swift") and str(e.get("affix2", "")) == "Swift": e["spd"] = float(e["spd"]) * 1.25
 
+# Boss affixes (5.10.0): from floor 30 every boss rolls one, from floor 100 two, so no two fights
+# play the same. No Splitter, Teleporter, Swift or Molten (its pool would outlive the fight).
+const BOSS_FROM := 30
+const BOSS_TWO := 100
+const BOSS_POOL := ["Shielded", "Berserk", "Frozen", "Arcane", "Vampiric", "Armored"]
+
+static func on_boss(w, e: Dictionary, lr: RandomNumberGenerator) -> void:
+	if w.floor_num < BOSS_FROM: return
+	var pool := BOSS_POOL.duplicate()
+	var a: String = pool[lr.randi() % pool.size()]
+	pool.erase(a)
+	e["affix"] = a
+	if w.floor_num >= BOSS_TWO: e["affix2"] = pool[lr.randi() % pool.size()]
+	if has(e, "Shielded"): e["shd"] = maxi(1, int(int(e["max_hp"]) * 0.3))
+
+## Affixes of a boss for its life bar, as "Shielded, Frozen" or ""
+static func boss_tag(e: Dictionary) -> String:
+	var t := []
+	for k in ["affix", "affix2"]:
+		if str(e.get(k, "")) != "": t.append(str(e[k]))
+	return ", ".join(t)
+
 ## The damage a hit on it really does (Shielded)
 static func absorb(w, e: Dictionary, dmg: int) -> int:
 	var s := int(e.get("shd", 0))

@@ -100,3 +100,38 @@ static func card_lines(key: String, have: int, aspects_script) -> Array:
 
 const MOD_NAME := {"crit": "crit", "dr": "less damage taken", "thorns": "thorns", "ls": "life steal", "gold": "gold", "luck": "better loot",
 	"spd": "speed", "mana": "mana speed", "dmg": "damage", "thornp": "attack as thorns", "xp": "XP"}
+
+# ---------- Attunement (the forge's Sets tab) ----------
+# A hero learns a set the first time one of its pieces comes into its hands (p["setb"]). At the forge,
+# any Epic or better piece can be attuned to a learned set, for gold. It is how a set gets finished
+# on purpose instead of waiting for luck.
+const ATTUNE_TIER := 3
+
+static func learn(p: Dictionary, it: Dictionary) -> void:
+	var k := str(it.get("set", ""))
+	if not LIST.has(k): return
+	if not p.get("setb") is Array: p["setb"] = []
+	if not k in p["setb"]: p["setb"].append(k)
+
+## The sets this hero knows, in the order of LIST
+static func known(p: Dictionary) -> Array:
+	var b = p.get("setb", [])
+	var have := {}
+	if b is Array:
+		for k in b: have[str(k)] = true
+	for it in p.get("inv", []): # saves from before 5.10 learn from what the hero carries
+		if it is Dictionary: have[str(it.get("set", ""))] = true
+	var g = p.get("gear", {})
+	if g is Dictionary:
+		for it in g.values():
+			if it is Dictionary: have[str(it.get("set", ""))] = true
+	var out := []
+	for k in KEYS:
+		if have.has(k): out.append(k)
+	return out
+
+static func can_attune(it: Dictionary, items_script) -> bool:
+	return int(it.get("v", 0)) > 0 and items_script.tier_of(it) >= ATTUNE_TIER
+
+static func attune_cost(tier: int, fl: int) -> int:
+	return int((400 + fl * 25) * (1.0 + 0.6 * maxi(0, tier - ATTUNE_TIER)))
