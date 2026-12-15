@@ -1283,7 +1283,7 @@ func _draw_frame() -> void:
 	vs = screen_size
 	if gfx_high(): draw_texture_rect(_vignette, Rect2(Vector2(-vs.x * 0.1, -vs.y * 0.1), vs * 1.2), false)
 	_pt("vignette")
-	_draw_minimap(vs)
+	if not Curses.no_map(world): _draw_minimap(vs) # Gloom takes the map
 	_pt("minimap")
 	_draw_boss_bar(vs, font)
 	_draw_floor_banner(vs, font)
@@ -1300,7 +1300,7 @@ func _draw_frame() -> void:
 
 	cat.draw_card(vs)
 	if talent_open and world.players.has(net.my_pid): skills.draw(vs, world.players[net.my_pid])
-	if map_open: _draw_big_map(vs, font)
+	if map_open and not Curses.no_map(world): _draw_big_map(vs, font)
 	if inv_open and world.players.has(net.my_pid): bag.draw(vs)
 	if (ctl.held("info") or force_tab) and not (inv_open or talent_open or pause_open): _draw_tab_panel(vs, font)
 	if world.players.has(net.my_pid) and not world.players[net.my_pid]["alive"]:
@@ -2958,41 +2958,55 @@ const ESS_COL := [Color(0.75, 0.75, 0.85), Color(0.75, 0.35, 1.0), Color(1.0, 0.
 func essence_icon(p: Vector2, px: float, li: int, on: CanvasItem = null) -> void:
 	(on if on else self).draw_texture_rect_region(Catalog.ICONS, Rect2(p, Vector2(px, px)), Rect2(clampi(li, 0, 5) * 34 + 1, Items.ESSENCE_ROW * 34 + 1, 32, 32))
 
-## A curse sigil in a sanctuary; next to it, the curse, what Heat pays and the key that binds it
+## A curse sigil in a sanctuary; next to it, the curse, what it pays and the key that binds it.
+## The Void sigils are dark with a skull over the circle, the Red ones bleed
 func _draw_sigil(it: Dictionary, c: Vector2, font: Font) -> void:
 	var k := str(it.get("ck", ""))
 	if not Curses.LIST.has(k): return
 	var t := world.time_s; var sd := float(it["x"])
-	var col := Curses.COL
+	var vd := Curses.is_void(k)
+	var col := Curses.col(k)
+	var fill := Color(Curses.VOID_DARK, 0.85) if vd else Color(0.35, 0.02, 0.02, 0.4)
+	var mote := Color(0.7, 0.45, 1.0) if vd else Color(1.0, 0.45, 0.35)
 	# a rune circle on the ground, turning, and a second one against it
 	var ring := PackedVector2Array()
 	for i in 33: ring.append(c + Vector2(cos(i * TAU / 32.0) * 30.0, sin(i * TAU / 32.0) * 12.0 + 14.0))
-	draw_colored_polygon(ring, Color(0.25, 0.05, 0.35, 0.35))
-	draw_polyline(ring, Color(col, 0.75), 2.0)
+	if vd: _glow(c + Vector2(0, 14), 46.0, Color(0.0, 0.0, 0.0, 0.7)) # the Void swallows the light around it
+	draw_colored_polygon(ring, fill)
+	draw_polyline(ring, Color(col, 0.85), 2.0)
 	for i in 6:
-		var a := t * 0.9 + i * TAU / 6.0
+		var a := t * (0.6 if vd else 0.9) + i * TAU / 6.0
 		var rp := c + Vector2(cos(a) * 30.0, sin(a) * 12.0 + 14.0)
-		draw_colored_polygon(PackedVector2Array([rp + Vector2(0, -4), rp + Vector2(3, 0), rp + Vector2(0, 4), rp + Vector2(-3, 0)]), Color(0.9, 0.65, 1.0, 0.9))
+		draw_colored_polygon(PackedVector2Array([rp + Vector2(0, -4), rp + Vector2(3, 0), rp + Vector2(0, 4), rp + Vector2(-3, 0)]), Color(mote, 0.9))
 	for i in 4:
 		var a := -t * 1.4 + i * TAU / 4.0
 		draw_arc(c + Vector2(0, 14), 18.0, a, a + 0.9, 6, Color(col.lerp(Color.WHITE, 0.3), 0.6), 1.5)
-	# motes rising out of it
+	# motes rising out of it (the Void ones fall in)
 	for i in 6:
 		var ph := fmod(t * 0.55 + i / 6.0 + sd * 0.13, 1.0)
-		_circ(c + Vector2(sin(i * 2.3 + t * 1.3) * 16.0, 12.0 - ph * 52.0), 2.4 * (1.0 - ph) + 0.6, Color(0.85, 0.55, 1.0, 0.9 * (1.0 - ph)))
-	# the glyph of the curse floats over the circle
+		var y := (-40.0 + ph * 52.0) if vd else (12.0 - ph * 52.0)
+		var a2 := ph if vd else 1.0 - ph
+		_circ(c + Vector2(sin(i * 2.3 + t * 1.3) * 16.0 * (1.0 - ph * 0.6 if vd else 1.0), y), 2.4 * a2 + 0.6, Color(mote, 0.9 * a2))
+	# over the circle: a skull for the Void, the glyph of the curse for the Red ones
 	var gp := c + Vector2(0, -16.0 + sin(t * 2.2 + sd) * 4.0)
-	_glow(gp, 34.0 + sin(t * 3.0 + sd) * 5.0, Color(col, 0.55))
-	fx.glyph(str(Curses.LIST[k][2]), gp, 14.0, col.lerp(Color.WHITE, 0.4))
+	if vd:
+		_glow(gp, 36.0 + sin(t * 3.0 + sd) * 5.0, Color(col, 0.5))
+		_glow(gp, 20.0, Color(0, 0, 0, 0.6))
+		fx.glyph("skull", gp, 15.0, Color(0.88, 0.8, 1.0))
+		fx.glyph(str(Curses.LIST[k][2]), gp + Vector2(16, 12), 6.0, col.lerp(Color.WHITE, 0.3))
+	else:
+		_glow(gp, 34.0 + sin(t * 3.0 + sd) * 5.0, Color(col, 0.55))
+		fx.glyph(str(Curses.LIST[k][2]), gp, 14.0, col.lerp(Color.WHITE, 0.4))
 	_to(c + Vector2(-80, 40), HudFx.short_name(k), 15, col.lerp(Color.WHITE, 0.45), 160, 1)
 	var me: Dictionary = world.players.get(net.my_pid, {})
 	if me.is_empty() or Curses.near(world, me) != it: return
 	var n := Curses.heat(world) + 1
 	var lines: Array = [[str(Curses.LIST[k][1]), UI_RED], ["Holds until floor %d, the next sanctuary" % Curses.until(world), UI_DIM],
 		["Each curse: +%d%% gold and XP, +%d%% drops" % [int(Curses.GOLD_PER * 100), int(Curses.DROP_PER * 100)], UI_GOLD],
-		["Tribute on floor %d, per curse a boss piece and %s" % [Curses.until(world), _price(300 + Curses.until(world) * 90)], UI_GOLD]]
+		["Tribute on floor %d, per curse %d boss pieces and %s" % [Curses.until(world), Curses.TRIBUTE_PIECES, _price(300 + Curses.until(world) * 90)], UI_GOLD]]
 	if k == "horde": lines.append(["Each monster pays a third, there are ten times as many", UI_DIM])
-	if n == 3: lines.append(["The third curse: a Soul Ember on the Tribute", UI_VIOLET])
+	var em := Curses.embers_for(n)
+	if em > Curses.embers_for(n - 1): lines.append(["Curse number %d: %d Soul Ember%s on the Tribute" % [n, em, "" if em == 1 else "s"], UI_VIOLET])
 	_icard = {"title": str(Curses.LIST[k][0]).to_upper(), "col": col.lerp(Color.WHITE, 0.3), "lines": lines, "key": "Bind"}
 
 ## The perch of the Bat Familiar: bought once, it follows the hero for the rest of the run

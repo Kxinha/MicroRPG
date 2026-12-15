@@ -126,6 +126,31 @@ func glyph(kind: String, c: Vector2, s: float, col: Color) -> void:
 			m.draw_arc(c, s * 0.3, 0.0, TAU, 16, col, lw)
 			for d in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
 				m.draw_line(c + d * s * 0.46, c + d * s * 0.9, col, lw)
+		"split": # one body tearing into two
+			m.draw_circle(c + Vector2(-0.34, 0.1) * s, s * 0.4, col)
+			m.draw_circle(c + Vector2(0.34, -0.1) * s, s * 0.4, col)
+			m.draw_polyline(_pts(c, s, [Vector2(0.06, -0.8), Vector2(-0.12, -0.3), Vector2(0.1, 0.1), Vector2(-0.1, 0.5), Vector2(0.04, 0.8)]), dk, lw)
+		"rage": # stacked arrows, ever stronger
+			for i in 3:
+				var yy := 0.5 - i * 0.48
+				m.draw_colored_polygon(_pts(c, s, [Vector2(-0.6, yy + 0.2), Vector2(0, yy - 0.3), Vector2(0.6, yy + 0.2), Vector2(0.36, yy + 0.32), Vector2(0, yy + 0.02), Vector2(-0.36, yy + 0.32)]), col)
+		"crack": # a bone breaking
+			m.draw_line(c + Vector2(-0.56, 0.56) * s, c + Vector2(0.56, -0.56) * s, col, maxf(2.0, s * 0.3))
+			for p in [Vector2(-0.62, 0.42), Vector2(-0.42, 0.66), Vector2(0.62, -0.42), Vector2(0.42, -0.66)]: m.draw_circle(c + p * s, s * 0.18, col)
+			m.draw_polyline(_pts(c, s, [Vector2(-0.22, -0.22), Vector2(0.02, 0.0), Vector2(-0.06, 0.08), Vector2(0.2, 0.26)]), dk, lw)
+		"anchor": # a weight chained to the feet
+			m.draw_arc(c + Vector2(0, -0.58) * s, s * 0.16, 0.0, TAU, 12, col, lw)
+			m.draw_line(c + Vector2(0, -0.42) * s, c + Vector2(0, 0.62) * s, col, lw * 1.3)
+			m.draw_line(c + Vector2(-0.34, -0.16) * s, c + Vector2(0.34, -0.16) * s, col, lw)
+			m.draw_arc(c + Vector2(0, 0.12) * s, s * 0.56, PI * 0.15, PI * 0.85, 12, col, lw * 1.2)
+		"broken": # a shield split down the middle
+			m.draw_colored_polygon(_pts(c, s, [Vector2(-0.66, -0.64), Vector2(-0.08, -0.64), Vector2(0.06, -0.2), Vector2(-0.1, 0.2), Vector2(0, 0.74), Vector2(-0.66, 0.04)]), col)
+			m.draw_colored_polygon(_pts(c, s, [Vector2(0.06, -0.64), Vector2(0.66, -0.64), Vector2(0.66, 0.04), Vector2(0.12, 0.66), Vector2(0.06, 0.2), Vector2(0.2, -0.2)]), col)
+		"dagger": # a knife in the back
+			m.draw_colored_polygon(_pts(c, s, [Vector2(0, -0.86), Vector2(0.16, -0.1), Vector2(-0.16, -0.1)]), col)
+			m.draw_line(c + Vector2(-0.42, -0.06) * s, c + Vector2(0.42, -0.06) * s, col, lw)
+			m.draw_line(c + Vector2(0, -0.06) * s, c + Vector2(0, 0.5) * s, col, lw * 1.2)
+			m.draw_circle(c + Vector2(0, 0.62) * s, s * 0.14, col)
 		"cross":
 			m.draw_rect(Rect2(c + Vector2(-0.2, -0.66) * s, Vector2(0.4, 1.32) * s), col)
 			m.draw_rect(Rect2(c + Vector2(-0.66, -0.2) * s, Vector2(1.32, 0.4) * s), col)
@@ -162,7 +187,7 @@ func entries(me: Dictionary) -> Array:
 			["Your curses pay +%d%% gold and XP, +%d%% drops" % [gold_x, drop_x], m.UI_GOLD],
 			["Reach floor %d alive for the Tribute" % Curses.until(w), m.UI_GOLD]]
 		if k == "horde": cl.insert(1, ["Each monster pays a third", m.UI_DIM])
-		out.append([Curses.LIST[k][2], Curses.COL, "", "Curse  " + short_name(k), cl, 0.5 + 0.5 * sin(w.time_s * 2.4), k])
+		out.append([Curses.LIST[k][2], Curses.col(k), "", ("Void curse  " if Curses.is_void(k) else "Curse  ") + short_name(k), cl, 0.5 + 0.5 * sin(w.time_s * 2.4), k])
 	if w.mutator != "":
 		out.append([MUT_GLYPH.get(w.mutator, "star"), ORANGE, "", w.mutator, [[str(World.MUTATORS.get(w.mutator, "")), m.UI_TEXT]], 0.0, ""])
 	var pk: String = Pacts.active(w)
@@ -279,12 +304,13 @@ func draw_world(off: Vector2) -> void:
 		var t := now - float(a["t0"])
 		if t < 0.0 or t > 1.1: continue
 		var c: Vector2 = off + Vector2(a["at"]) * m.TILE
+		var ac := Curses.col(str(a["k"]))
 		var k := t / 1.1
 		for j in 3:
 			var kk := clampf(k * 1.4 - j * 0.18, 0.0, 1.0)
 			if kk <= 0.0: continue
-			m.draw_arc(c, 20.0 + kk * 300.0, 0.0, TAU, 48, Color(Curses.COL.lerp(Color.WHITE, 0.2 * j), (1.0 - kk) * 0.8), 6.0 - j * 1.5)
-		m._glow(c, 40.0 + k * 90.0, Color(Curses.COL, 0.7 * (1.0 - k)))
+			m.draw_arc(c, 20.0 + kk * 300.0, 0.0, TAU, 48, Color(ac.lerp(Color.WHITE, 0.2 * j), (1.0 - kk) * 0.8), 6.0 - j * 1.5)
+		m._glow(c, 40.0 + k * 90.0, Color(ac, 0.7 * (1.0 - k)))
 		for i in 12: # dark sparks flung out
 			var ang := i * TAU / 12.0 + float(a["k"].hash() % 7)
 			var d := 18.0 + k * 150.0 * (0.7 + 0.3 * sin(i * 3.1))
@@ -298,21 +324,23 @@ func draw_screen(vs: Vector2) -> void:
 		var t := now - float(a["t0"])
 		if t < 0.0: continue
 		var k: String = a["k"]
-		if t < 0.5: m.draw_rect(Rect2(Vector2.ZERO, vs), Color(0.35, 0.05, 0.5, 0.22 * (1.0 - t / 0.5)))
+		var ac := Curses.col(k)
+		var vd := Curses.is_void(k)
+		if t < 0.5: m.draw_rect(Rect2(Vector2.ZERO, vs), (Color(0.03, 0.0, 0.08, 0.5) if vd else Color(0.5, 0.03, 0.03, 0.25)) * Color(1, 1, 1, 1.0 - t / 0.5))
 		var from: Vector2 = (m._cam_offset() + Vector2(a["at"]) * m.TILE + Vector2(0, -16)) * m.zoom
 		var to: Vector2 = _slots.get(k, Vector2(vs.x * 0.5, 70))
 		if t < FLY_AT: # the glyph rises out of the sigil, big
 			var u := t / FLY_AT
 			var p := from + Vector2(0, -40.0 * u)
-			m._glow(p, 46.0, Color(Curses.COL, 0.6))
-			glyph(Curses.LIST[k][2], p, 12.0 + 12.0 * u, Curses.COL.lerp(Color.WHITE, 0.35))
+			m._glow(p, 46.0, Color(ac, 0.6))
+			glyph("skull" if vd else Curses.LIST[k][2], p, 12.0 + 12.0 * u, ac.lerp(Color.WHITE, 0.35))
 		elif t < FLY_AT + FLY_T: # then flies into its icon
 			var u := (t - FLY_AT) / FLY_T
 			var e := 1.0 - pow(1.0 - u, 3.0)
 			var p0 := from + Vector2(0, -40)
 			var p := p0.lerp(to, e) + Vector2(0, -60.0 * sin(PI * e))
-			m._glow(p, 40.0 - 20.0 * e, Color(Curses.COL, 0.55))
-			glyph(Curses.LIST[k][2], p, lerpf(24.0, 9.5, e), Curses.COL.lerp(Color.WHITE, 0.35))
+			m._glow(p, 40.0 - 20.0 * e, Color(ac, 0.55))
+			glyph(Curses.LIST[k][2], p, lerpf(24.0, 9.5, e), ac.lerp(Color.WHITE, 0.35))
 		elif t < FLY_AT + FLY_T + 0.5: # lands with a ring
 			var u := (t - FLY_AT - FLY_T) / 0.5
 			m.draw_arc(to, 14.0 + 26.0 * u, 0.0, TAU, 24, Color(0.9, 0.6, 1.0, 1.0 - u), 3.0)
@@ -321,12 +349,12 @@ func draw_screen(vs: Vector2) -> void:
 		if ba > 0.0:
 			var y := vs.y * 0.42
 			m.draw_rect(Rect2(Vector2(0, y - 36), Vector2(vs.x, 70)), Color(0.06, 0.0, 0.1, 0.62 * ba))
-			m.draw_rect(Rect2(Vector2(0, y - 36), Vector2(vs.x, 2)), Color(Curses.COL, 0.8 * ba))
-			m.draw_rect(Rect2(Vector2(0, y + 32), Vector2(vs.x, 2)), Color(Curses.COL, 0.8 * ba))
+			m.draw_rect(Rect2(Vector2(0, y - 36), Vector2(vs.x, 2)), Color(ac, 0.8 * ba))
+			m.draw_rect(Rect2(Vector2(0, y + 32), Vector2(vs.x, 2)), Color(ac, 0.8 * ba))
 			var tf: Font = m.title_font if m.title_font != null else ThemeDB.fallback_font
-			var title := "CURSE BOUND  " + short_name(k).to_upper()
+			var title := ("VOID CURSE BOUND  " if vd else "CURSE BOUND  ") + short_name(k).to_upper()
 			m.draw_string_outline(tf, Vector2(0, y), title, HORIZONTAL_ALIGNMENT_CENTER, vs.x, 28, 6, Color(0, 0, 0, ba))
-			m.draw_string(tf, Vector2(0, y), title, HORIZONTAL_ALIGNMENT_CENTER, vs.x, 28, Color(0.88, 0.62, 1.0, ba))
+			m.draw_string(tf, Vector2(0, y), title, HORIZONTAL_ALIGNMENT_CENTER, vs.x, 28, Color(ac.lerp(Color.WHITE, 0.45), ba))
 			m._to(Vector2(0, y + 23), "%s until floor %d" % [str(Curses.LIST[k][1]), Curses.until(w)], 14, Color(1.0, 0.78, 0.78, ba), vs.x, 1)
 	var lt := now - _lift_t
 	if lt >= 0.0 and lt < 3.0:

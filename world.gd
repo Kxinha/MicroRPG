@@ -266,6 +266,8 @@ var nemesis := {} # the nemesis of the run, nemesis.gd: {k, nm, af, lv, due, vic
 var gambles := {} # wagers of each hero at the Gambler of this sanctuary: {pid: count}
 var curses := {} # curses of this stretch, curses.gd: {key: 1}, lifted in the next sanctuary
 var curse_won := 0 # curses the party lived through this run
+var curse_q: Array = [] # the Horde: slain monsters waiting to rise again, host only, curses.gd
+var betrayed: Array = [] # mercenaries Betrayal sent away until the curses lift
 var pings: Array = [] # map marks of the party: [{x, y, k, pid, t, n}]
 # Debug mode (main.gd, only with MICRORPG_DEBUG=1 or --debug, solo): never saved
 var dbg_god := {}  # pid -> true: life never drops
@@ -348,7 +350,7 @@ func init_game(seed_val: int = 1337, run_mode := "ENDLESS") -> void:
 	mode = run_mode if MODES.has(run_mode) else "ENDLESS"
 	daily_day = ""; daily_ranked = false
 	won = false; ember_out.clear()
-	curses = {}; nemesis = {}; curse_won = 0
+	curses = {}; nemesis = {}; curse_won = 0; curse_q = []; betrayed = []
 	map_seed = seed_val
 	floor_num = 1
 	time_s = 0.0
@@ -466,7 +468,11 @@ func gear_mod(p: Dictionary, key: String) -> float:
 		if typeof(mods) == TYPE_DICTIONARY:
 			total += float(mods.get(key, 0))
 		if it.has("so"): total += Gems.item_bonus(it, key)
-	return total + Sets.mod(p, key, Items.SLOTS)
+	total += Sets.mod(p, key, Items.SLOTS)
+	if Curses.gear_mult(self) < 1.0: # Ruin halves the gear, not the Eternal Talents
+		var et := ev(p, key) if key in ["gold", "xp", "spd"] else 0.0
+		total = et + (total - et) * Curses.gear_mult(self)
+	return total
 
 ## A bonus of the Eternal Talents (eternal.gd) this hero carries from run to run, 0 without it
 func ev(p: Dictionary, key: String) -> float:
@@ -495,11 +501,11 @@ func gear_stat(p: Dictionary, stat: String) -> int:
 		if it.is_empty(): continue
 		var k := Items.kind_of(it)
 		if (sk == "weapon" and stat == "atk") or str(Items.STAT.get(k, "")) == stat: total += int(it.get("v", 0))
-	return total
+	return int(total * Curses.gear_mult(self))
 
 # Power of the worn piece of a kind, 0 when it has none
 func gpow(p: Dictionary, kind: String) -> int:
-	return Items.item_power(p["gear"].get(Items.slot_of(kind), {}), kind)
+	return int(Items.item_power(p["gear"].get(Items.slot_of(kind), {}), kind) * Curses.gear_mult(self))
 
 ## Strength of an aspect (aspects.gd) on the worn pieces, 0 without it
 func asp(p: Dictionary, key: String) -> int:
@@ -912,6 +918,7 @@ func _count_kill(e: Dictionary) -> void:
 		log_line = "Light %d runes to open the stairs" % runes_left() if runes_left() > 0 else "The stairs are open"
 
 func gen_floor() -> void:
+	curse_q.clear()
 	is_safe = is_safe_floor(floor_num)
 	var fsz := floor_size(floor_num)
 	# The Void: every floor ends in a dedicated arena of its own, built east of the rooms
@@ -1067,6 +1074,7 @@ func gen_floor() -> void:
 			if Curses.has(self, "horde"): count = mini(count, maxi(0, Curses.HORDE_CAP - enemies.size()))
 			# Boss floors: one boss, two after floor 100, three after floor 200. The Void: two to four lords
 			var lords := (_void_lords.size() if vd else mini(3, 1 + int(floor_num / 100))) if lord_floor and i == rooms.size() - 1 else 0
+			if not vd and i == rooms.size() - 1: lords = maxi(lords, Curses.bosses(self)) # the Tyrant: two bosses on every floor
 			if vd and lords > 0: count += 10 + 3 * players.size() + int(r.get_area() / 25) # and the arena is full of their servants
 			for c in maxi(count, lords):
 				var ep := _rand_floor_in(r)
@@ -1117,7 +1125,7 @@ func gen_floor() -> void:
 		Bounties.place(self)
 		Nemesis.place(self)
 		if runes_left() > 0 and Bounties.kind(self) == "swift": bounty["lim"] = float(bounty["lim"]) + 25.0 * runes_left()
-		if floor_num >= REAPER_FLOOR or Curses.reaper_on(self): reaper = {"left": reaper_time(), "on": false, "x": 0.0, "y": 0.0, "cd": 0.0}
+		if floor_num >= REAPER_FLOOR: reaper = {"left": reaper_time(), "on": false, "x": 0.0, "y": 0.0, "cd": 0.0}
 		if is_void(floor_num) and (mutator == "" or is_void_end(floor_num) or floor_num % 10 == 1):
 			log_line = "Nhal'Zeth the Unmaker waits in the dark" if is_void_end(floor_num) else "The Void. Stay close to the light. It ends on floor %d" % (int(floor_num / 10) * 10 + 9)
 		elif is_hell(floor_num) and (mutator == "" or is_hell_end(floor_num) or floor_num % 10 == 1):
@@ -1535,7 +1543,7 @@ func _wake_mimic(it: Dictionary) -> void:
 
 func reaper_time() -> float:
 	var lord := (120.0 if cursed_stretch() else 60.0) if is_boss_floor(floor_num) else 0.0 # bosses take long
-	return ((240.0 + w * h / 30.0 + runes.size() * 40.0) * (0.65 if biome_idx() == VOID else 1.0) + lord) * Curses.reaper_mult(self)
+	return ((240.0 + w * h / 30.0 + runes.size() * 40.0) * (0.65 if biome_idx() == VOID else 1.0) + lord) * (2.5 if Curses.has(self, "horde") else 1.0)
 
 func _tick_reaper(dt: float) -> void:
 	if reaper.is_empty() or players.is_empty(): return
@@ -1849,7 +1857,7 @@ func set_input(pid: String, dx: float, dy: float, atk: bool, use_pot: bool, dash
 	if atk: p["atk_req"] = true; p["atk_buf"] = 0.18 # a click a little too early still counts
 	if dash: p["dash_req"] = true
 	if skill: p["skill_req"] = true
-	if use_pot and Pacts.no_potions(self) and p["pot"] > 0 and int(time_s * 2.0) != int(float(p.get("np_t", -1.0)) * 2.0):
+	if use_pot and (Pacts.no_potions(self) or Curses.no_potions(self)) and p["pot"] > 0 and int(time_s * 2.0) != int(float(p.get("np_t", -1.0)) * 2.0):
 		p["np_t"] = time_s; _spawn_float(p["x"], p["y"] - 0.6, "NO POTIONS", "err")
 	elif use_pot and p["pot"] > 0 and (p["hp"] < p["max_hp"] or float(p.get("poison_t", 0.0)) > 0.0):
 		p["pot"] -= 1
@@ -1889,6 +1897,7 @@ func apply_ai_cmd(pid: String, cmd: String) -> void:
 func tick(dt: float) -> void:
 	time_s += dt
 	Bounties.tick(self)
+	Curses.tick(self, dt)
 	_bodies = totems.filter(func(t): return t.has("mhp"))
 	for i in range(slashes.size() - 1, -1, -1):
 		slashes[i]["t"] -= dt
@@ -1998,9 +2007,10 @@ func tick(dt: float) -> void:
 		if ev(p, "regen") > 0.0 and mutator != "Cursed" and biome_idx() != VOID and not Curses.no_regen(self) and p["hp"] < p["max_hp"]: # Regrowth, Lifebloom
 			p["rg"] = float(p.get("rg", 0.0)) + float(p["max_hp"]) * ev(p, "regen") / 1000.0 * dt * deep_heal()
 			if p["rg"] >= 1.0: p["hp"] = mini(int(p["max_hp"]), int(p["hp"]) + int(p["rg"])); p["rg"] = float(p["rg"]) - int(p["rg"])
-		if enemies.is_empty() and mutator != "Cursed" and biome_idx() != VOID and float(p.get("poison_t", 0.0)) <= 0.0 and p["hp"] < p["max_hp"] and int(time_s * 2.0) != int((time_s - dt) * 2.0):
+		if enemies.is_empty() and mutator != "Cursed" and biome_idx() != VOID and not Curses.no_regen(self) and float(p.get("poison_t", 0.0)) <= 0.0 and p["hp"] < p["max_hp"] and int(time_s * 2.0) != int((time_s - dt) * 2.0):
 			p["hp"] = min(p["max_hp"], int(p["hp"]) + 1)
 
+		if p["dash_req"] and Curses.no_dash(self): p["dash_req"] = false # Sloth
 		if p["dash_req"] and p["dash_cd"] <= 0.0:
 			p["dash_cd"] = 1.4 * (1.0 - gpow(p, "Boots") / 100.0) * (1.0 - ev(p, "dash") / 100.0); p["dash_t"] = 0.16; p["invuln"] = 0.22 + ev(p, "phase")
 			var go := Vector2(p["ix"], p["iy"]) # the dash follows the feet, not the mouse
@@ -2015,7 +2025,7 @@ func tick(dt: float) -> void:
 		var move_x: float = p.get("ddx", p["fx"]) if p["dash_t"] > 0.0 else p["ix"]
 		var move_y: float = p.get("ddy", p["fy"]) if p["dash_t"] > 0.0 else p["iy"]
 		var slow_mult := 0.6 if float(p.get("slow_t", 0.0)) > 0.0 else 1.0
-		var spd: float = minf(float(p["spd"]), spd_cap(p)) * (1.0 + minf(SPD_GEAR_MAX + ev(p, "spdcap"), gear_mod(p, "spd") + gear_stat(p, "spd") + gpow(p, "Cloak")) / 100.0) * (2.5 if p["dash_t"] > 0.0 else slow_mult) * (0.45 if float(p.get("chan_t", 0.0)) > 0.0 else 1.0) * (1.1 if float(p.get("haste_t", 0.0)) > 0.0 else 1.0)
+		var spd: float = minf(float(p["spd"]), spd_cap(p)) * (1.0 + minf(SPD_GEAR_MAX + ev(p, "spdcap"), gear_mod(p, "spd") + gear_stat(p, "spd") + gpow(p, "Cloak")) / 100.0) * (2.5 if p["dash_t"] > 0.0 else slow_mult) * (0.45 if float(p.get("chan_t", 0.0)) > 0.0 else 1.0) * (1.1 if float(p.get("haste_t", 0.0)) > 0.0 else 1.0) * Curses.speed_mult(self)
 		_move_player_smooth(p, move_x * spd * dt, move_y * spd * dt)
 		if p["dash_t"] > 0.0: _break_cracks(p["x"] + move_x * 0.4, p["y"] + move_y * 0.4, 0.35)
 
@@ -2565,6 +2575,8 @@ func _ult_strike(p: Dictionary, rad: float, mult: float, max_hits: int, need_los
 
 func _hit_enemy(p: Dictionary, ei: int, dmg: int, is_crit: bool, kb: Vector2) -> void:
 	var e: Dictionary = enemies[ei]
+	if is_crit and Curses.no_crit(self): # Iron: no blow is critical
+		is_crit = false; dmg = maxi(1, int(round(dmg / (1.75 + ev(p, "critd") / 100.0))))
 	var eff_dmg: int = dmg + gear_stat(p, "atk") + int(p["m_atk"]) - 1
 	var gdmg := gear_mod(p, "dmg") # Starstone gems
 	if gdmg > 0.0: eff_dmg = int(round(eff_dmg * (1.0 + gdmg / 100.0)))
@@ -2613,7 +2625,7 @@ func _hit_enemy(p: Dictionary, ei: int, dmg: int, is_crit: bool, kb: Vector2) ->
 		if _can_stand(kx, e["y"]): e["x"] = kx
 		if _can_stand(e["x"], ky): e["y"] = ky
 	var eff_ls := float(p["ls"]) + gear_mod(p, "ls") / 100.0
-	if eff_ls > 0.0 and p["hp"] < p["max_hp"]:
+	if eff_ls > 0.0 and p["hp"] < p["max_hp"] and not Curses.no_leech(self):
 		var steal := mini(ceili(eff_dmg * eff_ls * deep_heal()), maxi(2, int(p["max_hp"] * 0.06)))
 		p["hp"] = min(p["max_hp"], p["hp"] + steal)
 	_spawn_float(e["x"], e["y"], "-%d" % eff_dmg, "crit" if is_crit else "dmg")
@@ -3382,6 +3394,7 @@ func _tick_enemies(dt: float) -> void:
 				_count_kill(e)
 				_check_floor_clear_bonus()
 	_tick_n += 1
+	var c_rate := Curses.attack_rate(self) # Haste: monsters ready their blows twice as fast
 	for e in enemies:
 		if (_tick_n + int(e["id"])) % 12 == 0: _update_sleep(e)
 		if e.get("zz", false): continue
@@ -3392,7 +3405,7 @@ func _tick_enemies(dt: float) -> void:
 				if _can_stand(fp.x + 0.5, fp.y + 0.5): break
 				fp = _find_free_near(Vector2i(int(e["x"]), int(e["y"])), r)
 			e["x"] = fp.x + 0.5; e["y"] = fp.y + 0.5
-		e["cd"] = maxf(0.0, e["cd"] - dt)
+		e["cd"] = maxf(0.0, e["cd"] - dt * c_rate)
 		e["flash"] = maxf(0.0, e["flash"] - dt)
 		if float(e.get("fuse", 0.0)) > 0.0:
 			e["fuse"] = float(e["fuse"]) - dt
@@ -3968,6 +3981,8 @@ func is_tile_explored(x: int, y: int) -> bool:
 
 func _damage_player(p: Dictionary, raw: int, src: String) -> void:
 	if p["invuln"] > 0.0: return
+	var foe := src != "Spike Trap"
+	if foe: raw = Curses.blow(self, p, raw) # Brittle Bones
 	if rng.randi() % 100 < gpow(p, "Leather") or randf() * 100.0 < ev(p, "dodge"):
 		p["invuln"] = 0.2; _spawn_float(p["x"], p["y"], "DODGE", "ok"); return
 	var total_def: int = int(p["def"]) + gear_stat(p, "def") + int(p["m_def"]) - 1
@@ -4002,6 +4017,7 @@ func _damage_player(p: Dictionary, raw: int, src: String) -> void:
 		p["invuln"] = 0.2; return
 	if ev(p, "maxhit") > 0.0: dmg = mini(dmg, maxi(1, int(int(p["max_hp"]) * ev(p, "maxhit") / 100.0))) # Unbreakable
 	p["hp"] -= dmg; p["flash"] = 0.16; p["invuln"] = 0.30
+	if foe: Curses.bleed(self, p, dmg) # Fury
 	if p["hp"] <= 0 and float(p.get("angel_t", 0.0)) > 0.0:
 		p["angel_t"] = 0.0; p["hp"] = 1; p["invuln"] = 1.5
 		_spawn_float(p["x"], p["y"] - 0.8, "ANGEL", "gold")
@@ -4181,7 +4197,7 @@ func apply_net(d: Dictionary) -> void:
 	enemies = d["e"]; items = d["i"]; projectiles = d["pr"]; slashes = d["sl"]; totems = d["tot"]
 	trial = d["tri"]; runes = d["run"]; portals = d["por"]; reaper = d["rea"]; zones = d["zn"]; floats = d["flts"]; log_line = d["log"]
 	net_left = int(d["left"]); net_open = bool(d["open"])
-	map_seed = int(d.get("sd", map_seed)); pets = d.get("pet", {}); event = d.get("evt", {}); pings = d.get("png", []); pact = d.get("pact", {}); curses = d.get("cur", {}); curse_won = int(d.get("cwn", curse_won)); bounty = d.get("bty", {}); gambles = d.get("gmb", {}); nemesis = d.get("nem", {})
+	map_seed = int(d.get("sd", map_seed)); pets = d.get("pet", {}); event = d.get("evt", {}); pings = d.get("png", []); pact = d.get("pact", {}); curses = Curses.clean(d.get("cur", {})); curse_won = int(d.get("cwn", curse_won)); bounty = d.get("bty", {}); gambles = d.get("gmb", {}); nemesis = d.get("nem", {})
 	refresh_visibility()
 
 # Recomputes the fog only when a hero enters another tile or a wall changed
@@ -4234,7 +4250,7 @@ func from_dict(d: Dictionary) -> void:
 	floats = d.get("flts", [])
 	event = d.get("evt", {}) if d.get("evt", {}) is Dictionary else {}
 	pact = d.get("pact", {}) if d.get("pact", {}) is Dictionary else {}
-	curses = d.get("cur", {}) if d.get("cur", {}) is Dictionary and int(d.get("cv", 0)) >= 2 else {}
+	curses = Curses.clean(d.get("cur", {})) if int(d.get("cv", 0)) >= 2 else {}
 	curse_won = int(d.get("cwn", 0))
 	bounty = d.get("bty", {}) if d.get("bty", {}) is Dictionary else {}
 	gambles = d.get("gmb", {}) if d.get("gmb", {}) is Dictionary else {}
