@@ -9,21 +9,21 @@ extends RefCounted
 
 ## key: [name, what it does, glyph of hud_fx.gd, tier]
 const LIST := {
-	"tyrant": ["Sigil of the Tyrant", "Two bosses on every floor, with 500% more life and 1000% more damage", "crown", "void"],
-	"horde": ["Sigil of the Horde", "Ten times as many monsters, and the slain rise again until the stairs open", "swarm", "void"],
-	"iron": ["Sigil of Iron", "Monsters have 600% more life and never take critical hits", "iron", "void"],
-	"fury": ["Sigil of Fury", "Monsters deal 400% more damage and every blow makes you bleed", "sword", "void"],
-	"chosen": ["Sigil of the Chosen", "Every monster is an elite with three affixes", "star", "void"],
-	"haste": ["Sigil of Haste", "Monsters move and attack twice as fast", "haste", "void"],
-	"embers": ["Sigil of Embers", "Slain monsters burst into flame and explode for 20% of your life", "flame", "void"],
-	"splitter": ["Sigil of the Splitter", "Every monster splits in two when it dies, and its halves split once more", "split", "void"],
-	"vengeance": ["Sigil of Vengeance", "Every death makes the monsters nearby 50% stronger, up to ten times", "rage", "void"],
-	"brittle": ["Sigil of Brittle Bones", "Monsters land critical hits 25% of the time, for five times the damage", "crack", "void"],
+	"tyrant": ["Sigil of the Tyrant", "Three bosses on every floor, with 1400% more life and 2400% more damage", "crown", "void"],
+	"horde": ["Sigil of the Horde", "Ten times as many monsters, the slain rise again after 8 seconds until the stairs open, and the risen come back 50% stronger", "swarm", "void"],
+	"iron": ["Sigil of Iron", "Monsters have 1400% more life, never take critical hits and shrug off half of every stun and slow", "iron", "void"],
+	"fury": ["Sigil of Fury", "Monsters deal 800% more damage and every blow bleeds you for 60% more over 3 seconds", "sword", "void"],
+	"chosen": ["Sigil of the Chosen", "Every monster is an elite with four affixes and twice the life", "star", "void"],
+	"haste": ["Sigil of Haste", "Monsters move and attack two and a half times as fast", "haste", "void"],
+	"embers": ["Sigil of Embers", "Slain monsters burst into flame and explode for 35% of your life in a wider blast", "flame", "void"],
+	"splitter": ["Sigil of the Splitter", "Every monster splits in two when it dies, three times over, and the halves keep 60% of the life and 90% of the damage", "split", "void"],
+	"vengeance": ["Sigil of Vengeance", "Every death makes the monsters nearby 100% stronger, up to twenty times", "rage", "void"],
+	"brittle": ["Sigil of Brittle Bones", "Monsters land critical hits 35% of the time, for eight times the damage", "crack", "void"],
 	"famine": ["Sigil of Famine", "Potions do nothing, life never regenerates and life steal is gone", "flask", "red"],
-	"gloom": ["Sigil of Gloom", "Every floor is dark, you see two tiles and the map is gone", "eye", "red"],
-	"sloth": ["Sigil of Sloth", "You move 40% slower and cannot dash", "anchor", "red"],
-	"ruin": ["Sigil of Ruin", "Your gear is worth half", "broken", "red"],
-	"betrayal": ["Sigil of Betrayal", "Your pet, mercenaries and summons leave you", "dagger", "red"],
+	"gloom": ["Sigil of Gloom", "Every floor is dark, you see one tile and the map is gone", "eye", "red"],
+	"sloth": ["Sigil of Sloth", "You move 55% slower and cannot dash", "anchor", "red"],
+	"ruin": ["Sigil of Ruin", "Your gear is worth only 30%", "broken", "red"],
+	"betrayal": ["Sigil of Betrayal", "Your pet, mercenaries and summons leave you, and the monsters gain 50% more life", "dagger", "red"],
 }
 const VOID_KEYS := ["tyrant", "horde", "iron", "fury", "chosen", "haste", "embers", "splitter", "vengeance", "brittle"]
 const RED_KEYS := ["famine", "gloom", "sloth", "ruin", "betrayal"]
@@ -43,30 +43,36 @@ const TRIBUTE_PIECES := 2 ## strong pieces per curse for every hero
 ## The Horde pays each monster this much, ten times as many of them still pay three times as much
 const HORDE_PAY := 0.3
 const HORDE_X := 10.0
-const HORDE_RISE := 20.0 ## seconds before a slain monster of the Horde rises again
+const HORDE_RISE := 8.0 ## seconds before a slain monster of the Horde rises again
 ## Monsters on one floor never go past this, whatever the Horde or the Splitter say (the game must stay smooth)
 const HORDE_CAP := 900
-const TYRANT_HP := 6.0
-const TYRANT_ATK := 11.0
-const TYRANT_BOSSES := 2
-const IRON_HP := 7.0
-const FURY_ATK := 5.0
-const BLEED := 0.3 ## share of a Fury blow that bleeds out over BLEED_T seconds
+const TYRANT_HP := 15.0
+const TYRANT_ATK := 25.0
+const TYRANT_BOSSES := 3
+const IRON_HP := 15.0
+const FURY_ATK := 9.0
+const BLEED := 0.6 ## share of a Fury blow that bleeds out over BLEED_T seconds
 const BLEED_T := 3.0
-const HASTE := 2.0
-const EMBER_BLAST := 0.2 ## share of the max life an exploding corpse takes
-const EMBER_R := 1.6
-const SPLIT_GEN := 2 ## a monster splits, its halves split once more
-const SPLIT_HP := 0.5
-const SPLIT_ATK := 0.75
+const HASTE := 2.5
+const EMBER_BLAST := 0.35 ## share of the max life an exploding corpse takes
+const EMBER_R := 2.2
+const SPLIT_GEN := 3 ## a monster splits, its halves split once more
+const SPLIT_HP := 0.6
+const SPLIT_ATK := 0.9
 const VENGE_R := 4.0
-const VENGE_STEP := 0.5
-const VENGE_MAX := 10.0 ## never more than ten times its own damage
-const BRITTLE_CH := 0.25
-const BRITTLE_X := 5.0
-const SLOTH := 0.6
-const RUIN := 0.5
-const GLOOM_SIGHT := 2
+const VENGE_STEP := 1.0
+const VENGE_MAX := 20.0 ## never more than twenty times its own damage
+const BRITTLE_CH := 0.35
+const BRITTLE_X := 8.0
+const SLOTH := 0.45
+const RUIN := 0.3
+const GLOOM_SIGHT := 1
+## 5.19.0: curses stack. Every curse held makes every monster of the stretch this much tougher on top
+const HEAT_HP := 0.6
+const HEAT_ATK := 0.4
+const CHOSEN_HP := 2.0
+const BETRAY_HP := 1.5
+const RISEN := 1.5 ## a monster the Horde raises again
 
 static func has(w, key: String) -> bool:
 	return w.curses is Dictionary and w.curses.has(key)
@@ -159,16 +165,25 @@ static func bosses(w) -> int:
 ## A new monster of a cursed floor
 static func on_spawn(w, e: Dictionary, boss: bool) -> void:
 	if heat(w) <= 0 or w.is_safe: return
-	var life := (IRON_HP if has(w, "iron") else 1.0) * (TYRANT_HP if boss and has(w, "tyrant") else 1.0)
+	var hh := float(heat(w))
+	var life := (IRON_HP if has(w, "iron") else 1.0) * (TYRANT_HP if boss and has(w, "tyrant") else 1.0) * (1.0 + hh * HEAT_HP)
+	if has(w, "chosen"): life *= CHOSEN_HP
+	if has(w, "betrayal"): life *= BETRAY_HP
 	if life > 1.0:
 		e["max_hp"] = int(float(e["max_hp"]) * life); e["hp"] = e["max_hp"]
-	var dmg := (FURY_ATK if has(w, "fury") else 1.0) * (TYRANT_ATK if boss and has(w, "tyrant") else 1.0)
+	var dmg := (FURY_ATK if has(w, "fury") else 1.0) * (TYRANT_ATK if boss and has(w, "tyrant") else 1.0) * (1.0 + hh * HEAT_ATK)
+	if has(w, "iron"): e["iron"] = true
 	if dmg > 1.0: e["atk"] = int(round(float(e["atk"]) * dmg))
 	if has(w, "haste") and e.has("spd"): e["spd"] = float(e["spd"]) * HASTE
+	if has(w, "chosen") and not boss and not e.get("minion", false) and str(e.get("affix", "")) == "":
+		var a0: String = w.AFFIXES[w.rng.randi() % w.AFFIXES.size()] # every single one is an elite
+		e["affix"] = a0; e["name"] = a0 + " " + str(e["name"])
+		if a0 == "Shielded": e["shd"] = maxi(1, int(int(e["max_hp"]) * 0.3))
+		if a0 == "Swift": e["spd"] = float(e["spd"]) * 1.25
 	if has(w, "chosen") and not boss and str(e.get("affix", "")) != "":
 		var pool: Array = w.AFFIXES.duplicate()
 		pool.erase(str(e["affix"])); pool.erase(str(e.get("affix2", "")))
-		for slot in ["affix2", "affix3"]:
+		for slot in ["affix2", "affix3", "affix4"]:
 			if str(e.get(slot, "")) != "" or pool.is_empty(): continue
 			var a: String = pool[w.rng.randi() % pool.size()]
 			pool.erase(a)
@@ -248,6 +263,8 @@ static func tick(w, dt: float) -> void:
 				var spot := _far_spot(w)
 				if spot.x < 0: keep.append(q); continue
 				w._spawn_enemy(spot, false, str(q["k"]))
+				var r: Dictionary = w.enemies[-1] # back from the dead, and angrier
+				r["max_hp"] = int(float(r["max_hp"]) * RISEN); r["hp"] = r["max_hp"]; r["atk"] = int(round(float(r["atk"]) * RISEN))
 			w.curse_q = keep
 	if has(w, "betrayal"): send_away(w)
 

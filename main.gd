@@ -3025,6 +3025,7 @@ func _draw_sigil(it: Dictionary, c: Vector2, font: Font) -> void:
 	if me.is_empty() or Curses.near(world, me) != it: return
 	var n := Curses.heat(world) + 1
 	var lines: Array = [[str(Curses.LIST[k][1]), UI_RED], ["Holds until floor %d, the next sanctuary" % Curses.until(world), UI_DIM],
+		["Curses stack: with %d held every monster has +%d%% life and +%d%% damage" % [n, int(n * Curses.HEAT_HP * 100), int(n * Curses.HEAT_ATK * 100)], UI_RED],
 		["Each curse: +%d%% gold and XP, +%d%% drops" % [int(Curses.GOLD_PER * 100), int(Curses.DROP_PER * 100)], UI_GOLD],
 		["Tribute on floor %d, per curse %d boss pieces and %s" % [Curses.until(world), Curses.TRIBUTE_PIECES, _price(300 + Curses.until(world) * 90)], UI_GOLD]]
 	if k == "horde": lines.append(["Each monster pays a third, there are ten times as many", UI_DIM])

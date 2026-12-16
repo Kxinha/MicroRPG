@@ -2,6 +2,11 @@
 
 Full releases include platform downloads. Subsequent code updates can ship through the in-game menu.
 
+## 5.19.0 (2026-12-15)
+- Curses got brutal and they stack. Every curse you hold gives every monster of the stretch +60% life and +40% damage, so five curses mean x4 life and x3 damage before the sigils themselves
+- Tyrant: three bosses with x15 life and x25 damage. Iron: x15 life, no crits, stuns and slows last half. Fury: x9 damage and twice the bleed. Chosen: every monster is an elite with four affixes and twice the life. Haste: x2.5. Embers: 35% of your life in a wider blast. Splitter: splits three times, halves keep 60% life and 90% damage. Vengeance: +100% per death up to x20. Brittle Bones: 35% crits for x8. Horde: the slain rise after 8 seconds, 50% stronger
+- Red sigils: Sloth 55% slower, Ruin leaves 30% of your gear, Gloom one tile of sight, Betrayal also gives the monsters +50% life
+
 ## 5.18.3 (2026-12-15)
 - Multiplayer holds up in rooms with hundreds of monsters. On a Horde floor each update for the friend was 7.7 KB, 20 times a second, and a 1 Mbit upload choked (1.6 updates a second, 343 ms lag). Monsters now travel in a compact form, 4.6 KB on average, huge fights go 10 times a second and the glide follows the real pace. Same test now holds 92 ms with steady updates
 

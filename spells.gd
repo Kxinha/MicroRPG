@@ -389,10 +389,12 @@ static func _hit(w, p: Dictionary, e: Dictionary, dmg: int, kb: Vector2) -> void
 
 static func _stun(e: Dictionary, t: float, ice := false) -> void:
 	if str(e.get("ai", "")) == "boss": t *= 0.3
+	if e.get("iron", false): t *= 0.5 # Sigil of Iron
 	e["stun_t"] = maxf(float(e.get("stun_t", 0.0)), t)
 	e["ice"] = ice
 
 static func _slow(e: Dictionary, t: float) -> void:
+	if e.get("iron", false): t *= 0.5 # Sigil of Iron
 	e["slow_t"] = maxf(float(e.get("slow_t", 0.0)), t)
 
 ## How far a spell lands: on the mouse cursor, up to far. Without a mouse, always at dist.

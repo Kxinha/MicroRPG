@@ -94,14 +94,14 @@ func test_effects() -> void:
 	var plain := _world(25, 4040)
 	var wi := _cursed(25, 4040, {"iron": 1})
 	var r_hp := _avg(wi, "max_hp") / _avg(plain, "max_hp")
-	_assert(r_hp > 6.6 and r_hp < 7.4, "Iron: monsters have 600%% more life (x%.2f)" % r_hp)
+	_assert(r_hp > 23.0 and r_hp < 25.0, "Iron: monsters have 1400%% more life, x1.6 more for the one curse held (x%.2f)" % r_hp)
 	var pi: Dictionary = wi.players["1"]
 	var ei: Dictionary = wi.enemies[0]; ei["hp"] = 100000; ei["max_hp"] = 100000
 	wi._hit_enemy(pi, 0, 175, true, Vector2.ZERO)
 	_assert(100000 - int(wi.enemies[0]["hp"]) < 175, "Iron: a critical blow lands as a plain one (%d)" % (100000 - int(wi.enemies[0]["hp"])))
 	var wf := _cursed(25, 4040, {"fury": 1})
 	var r_atk := _avg(wf, "atk") / _avg(plain, "atk")
-	_assert(r_atk > 4.6 and r_atk < 5.4, "Fury: monsters deal 400%% more damage (x%.2f)" % r_atk)
+	_assert(r_atk > 12.0 and r_atk < 13.2, "Fury: monsters deal 800%% more damage, x1.4 more for the one curse held (x%.2f)" % r_atk)
 	var pf: Dictionary = wf.players["1"]
 	pf["max_hp"] = 100000; pf["hp"] = 100000; pf["invuln"] = 0.0
 	wf._damage_player(pf, 1000, "Goblin")
@@ -112,13 +112,13 @@ func test_effects() -> void:
 	var wt := _cursed(25, 4040, {"tyrant": 1})
 	var b_hp := _avg(wt, "max_hp", true) / _avg(plain, "max_hp", true)
 	var b_atk := _avg(wt, "atk", true) / _avg(plain, "atk", true)
-	_assert(b_hp > 5.6 and b_hp < 6.4 and b_atk > 10.0 and b_atk < 12.0, "Tyrant: bosses have +500%% life and +1000%% damage (x%.2f, x%.2f)" % [b_hp, b_atk])
-	_assert(_bosses(wt) == 2, "Tyrant: two bosses on a boss floor (%d)" % _bosses(wt))
+	_assert(b_hp > 23.0 and b_hp < 25.0 and b_atk > 33.0 and b_atk < 37.0, "Tyrant: bosses have +1400%% life and +2400%% damage, times the stacking (x%.2f, x%.2f)" % [b_hp, b_atk])
+	_assert(_bosses(wt) == 3, "Tyrant: three bosses on a boss floor (%d)" % _bosses(wt))
 	var wt2 := _cursed(23, 4040, {"tyrant": 1})
-	_assert(_bosses(wt2) == 2 and _bosses(_world(23, 4040)) == 0, "Tyrant: two bosses on a plain floor too (%d)" % _bosses(wt2))
+	_assert(_bosses(wt2) == 3 and _bosses(_world(23, 4040)) == 0, "Tyrant: three bosses on a plain floor too (%d)" % _bosses(wt2))
 	wt2.floor_kills = wt2.need_kills
 	_assert(wt2.boss_alive(), "the stairs wait for the bosses")
-	_assert(absf(_avg(wt, "max_hp") / _avg(plain, "max_hp") - 1.0) < 0.05, "Tyrant leaves the other monsters alone")
+	_assert(absf(_avg(wt, "max_hp") / _avg(plain, "max_hp") - 1.6) < 0.08, "the other monsters only get the stacking (x%.2f)" % (_avg(wt, "max_hp") / _avg(plain, "max_hp")))
 	var wh := _cursed(25, 4040, {"horde": 1})
 	print("  horde: %d monsters against %d" % [wh.enemies.size(), plain.enemies.size()])
 	_assert(wh.enemies.size() >= plain.enemies.size() * 6, "Horde: many times more monsters (%d vs %d)" % [wh.enemies.size(), plain.enemies.size()])
@@ -131,19 +131,19 @@ func test_effects() -> void:
 	wr.enemies.clear(); wr.floor_kills = 0; wr.need_kills = 50
 	var dead := _foe(wr); wr.enemies.erase(dead); wr._count_kill(dead)
 	_assert(wr.curse_q.size() == 1, "Horde: a slain monster waits to rise")
-	for i in 10: Curses.tick(wr, 1.0); wr.time_s += 1.0
-	_assert(wr.enemies.is_empty(), "not before 20 s")
-	for i in 12: Curses.tick(wr, 1.0); wr.time_s += 1.0
+	for i in 6: Curses.tick(wr, 1.0); wr.time_s += 1.0
+	_assert(wr.enemies.is_empty(), "not before 8 s")
+	for i in 4: Curses.tick(wr, 1.0); wr.time_s += 1.0
 	_assert(wr.enemies.size() == 1 and wr.curse_q.is_empty(), "and then it rises again (%d)" % wr.enemies.size())
 	var dead2 := _foe(wr); wr.enemies.erase(dead2); wr._count_kill(dead2)
 	wr.floor_kills = wr.need_kills; wr.enemies.clear()
 	Curses.tick(wr, 0.05)
 	_assert(wr.curse_q.is_empty(), "once the stairs open, nothing rises any more")
 	var ws := _cursed(25, 4040, {"haste": 1})
-	_assert(_avg(ws, "spd") > _avg(plain, "spd") * 1.9, "Haste makes them twice as fast (%.2f vs %.2f)" % [_avg(ws, "spd"), _avg(plain, "spd")])
-	_assert(is_equal_approx(Curses.attack_rate(ws), 2.0), "and they attack twice as often")
+	_assert(_avg(ws, "spd") > _avg(plain, "spd") * 2.3, "Haste makes them about 2.5 times as fast (speed cap) (%.2f vs %.2f)" % [_avg(ws, "spd"), _avg(plain, "spd")])
+	_assert(is_equal_approx(Curses.attack_rate(ws), 2.5), "and they attack 2.5 times as often")
 	var wc := _cursed(25, 4040, {"chosen": 1})
-	var normal := wc.enemies.filter(func(e): return e["k"] != "B" and not e.get("minion", false) and int(e.get("nem", 0)) == 0)
+	var normal := wc.enemies.filter(func(e): return e["k"] != "B" and e["k"] != "Q" and not e.get("minion", false) and int(e.get("nem", 0)) == 0)
 	var elites := normal.filter(func(e): return str(e.get("affix", "")) != "")
 	_assert(elites.size() == normal.size() and normal.size() > 0, "Chosen: every monster is an elite (%d of %d)" % [elites.size(), normal.size()])
 	var three := elites.filter(func(e): return str(e.get("affix2", "")) != "" and str(e.get("affix3", "")) != "" and e["affix"] != e["affix2"] and e["affix2"] != e["affix3"] and e["affix"] != e["affix3"])
@@ -181,8 +181,8 @@ func test_effects() -> void:
 	pru["gear"]["armor"] = {"slot": "armor", "name": "Test Plate", "r": "Rare", "v": 40, "mods": {"dmg": 20}}
 	var d0 := wru.gear_stat(pru, "def"); var m0 := wru.gear_mod(pru, "dmg")
 	wru.curses = {"ruin": 1}
-	_assert(wru.gear_stat(pru, "def") * 2 <= d0 + 1 and d0 > 0, "Ruin: gear armor halved (%d to %d)" % [d0, wru.gear_stat(pru, "def")])
-	_assert(is_equal_approx(wru.gear_mod(pru, "dmg"), m0 * 0.5), "Ruin: gear bonuses halved (%.1f to %.1f)" % [m0, wru.gear_mod(pru, "dmg")])
+	_assert(wru.gear_stat(pru, "def") <= d0 * 0.3 + 1 and d0 > 0, "Ruin: gear armor down to 30%% (%d to %d)" % [d0, wru.gear_stat(pru, "def")])
+	_assert(is_equal_approx(wru.gear_mod(pru, "dmg"), m0 * 0.3), "Ruin: gear bonuses down to 30% (%.1f to %.1f)" % [m0, wru.gear_mod(pru, "dmg")])
 	# Betrayal
 	var wb := _world(25, 4040); var pb: Dictionary = wb.players["1"]
 	wb.totems.append({"kind": "skel", "x": pb["x"], "y": pb["y"], "t": 30.0, "cd": 9.0, "life": 30.0, "hit_t": 0.0, "pid": "1", "dmg": 5, "hp": 50, "mhp": 50})
@@ -198,8 +198,8 @@ func test_effects() -> void:
 	var wbr := _world(25, 4040); var pbr: Dictionary = wbr.players["1"]
 	wbr.curses = {"brittle": 1}
 	var crits := 0
-	for i in 400: if Curses.blow(wbr, pbr, 10) == 50: crits += 1
-	_assert(crits > 60 and crits < 140, "Brittle Bones: a quarter of the blows are crits for x5 (%d of 400)" % crits)
+	for i in 400: if Curses.blow(wbr, pbr, 10) == 80: crits += 1
+	_assert(crits > 100 and crits < 180, "Brittle Bones: 35% of the blows are crits for x8 (%d of 400)" % crits)
 	# Embers
 	var we := _world(25, 4040)
 	we.curses = {"embers": 1}
@@ -214,14 +214,17 @@ func test_effects() -> void:
 	pe["max_hp"] = 1000; pe["hp"] = 1000; pe["invuln"] = 0.0
 	var eb := _foe(we); eb["x"] = pe["x"]; eb["y"] = pe["y"]
 	we._count_kill(eb)
-	_assert(int(pe["hp"]) == 800, "Embers: a corpse next to you blows up for 20%% of your life (%d)" % int(pe["hp"]))
+	_assert(int(pe["hp"]) == 650, "Embers: a corpse next to you blows up for 35%% of your life (%d)" % int(pe["hp"]))
 	# Splitter
 	var wsp := _world(23, 4040); wsp.curses = {"splitter": 1}; wsp.enemies.clear()
 	var e0 := _foe(wsp, 200); wsp.enemies.erase(e0); wsp._count_kill(e0)
-	_assert(wsp.enemies.size() == 2 and int(wsp.enemies[0]["max_hp"]) == 100, "Splitter: it splits in two halves (%d)" % wsp.enemies.size())
+	_assert(wsp.enemies.size() == 2 and int(wsp.enemies[0]["max_hp"]) == 120, "Splitter: it splits in two, each with 60% of the life (%d)" % wsp.enemies.size())
 	for c in wsp.enemies.duplicate():
 		c["hp"] = 0; wsp.enemies.erase(c); wsp._count_kill(c)
 	_assert(wsp.enemies.size() == 4, "and each half splits once more (%d)" % wsp.enemies.size())
+	for c in wsp.enemies.duplicate():
+		c["hp"] = 0; wsp.enemies.erase(c); wsp._count_kill(c)
+	_assert(wsp.enemies.size() == 8, "and a third time (%d)" % wsp.enemies.size())
 	for c in wsp.enemies.duplicate():
 		c["hp"] = 0; wsp.enemies.erase(c); wsp._count_kill(c)
 	_assert(wsp.enemies.is_empty(), "then they stay dead")
@@ -232,10 +235,10 @@ func test_effects() -> void:
 	var a0 := int(avenger["atk"])
 	avenger["x"] = pv["x"] + 3.0; avenger["y"] = pv["y"]
 	var d1 := _foe(wv); d1["x"] = avenger["x"]; d1["y"] = avenger["y"]; wv.enemies.erase(d1); wv._count_kill(d1)
-	_assert(int(avenger["atk"]) == int(round(a0 * 1.5)), "Vengeance: one death, +50%% damage (%d to %d)" % [a0, int(avenger["atk"])])
+	_assert(int(avenger["atk"]) == int(round(a0 * 2.0)), "Vengeance: one death, +100%% damage (%d to %d)" % [a0, int(avenger["atk"])])
 	for i in 900:
 		var dn := _foe(wv); dn["x"] = avenger["x"]; dn["y"] = avenger["y"]; wv.enemies.erase(dn); wv._count_kill(dn)
-	_assert(int(avenger["atk"]) == a0 * 10, "Vengeance: 900 deaths, never more than ten times (%d of %d)" % [int(avenger["atk"]), a0 * 10])
+	_assert(int(avenger["atk"]) == a0 * 20, "Vengeance: 900 deaths, never more than twenty times (%d of %d)" % [int(avenger["atk"]), a0 * 20])
 	# a sanctuary is never cursed
 	var safe := _cursed(30, 4040, {"iron": 1, "horde": 1})
 	_assert(safe.is_safe and safe.enemies.is_empty(), "the sanctuary stays empty and safe")
@@ -345,5 +348,5 @@ func test_worst() -> void:
 	for e in w.enemies: vg = maxf(vg, float(e.get("vg", 1.0)))
 	print("  worst mix: %d kills, at most %d monsters, slowest round %.1f ms, strongest x%.1f" % [kills, most, worst, vg])
 	_assert(most <= Curses.HORDE_CAP + 40, "the floor never goes past the cap (%d)" % most)
-	_assert(vg <= Curses.VENGE_MAX + 0.001, "Vengeance never past ten times (x%.1f)" % vg)
+	_assert(vg <= Curses.VENGE_MAX + 0.001, "Vengeance never past twenty times (x%.1f)" % vg)
 	_assert(worst < 250.0, "120 kills at once stay under 250 ms (%.1f)" % worst)
