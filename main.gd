@@ -115,6 +115,7 @@ func _ready() -> void:
 	ach = Achievements.new(self)
 	goals = Goals.new(self)
 	chars = Chars.new(self)
+	_load_last()
 	hud = Hud.new(self); fx = HudFx.new(self); bag = Bag.new(self); skills = Skills.new(self)
 	_load_ui_font()
 	_load_title_font()
@@ -207,12 +208,17 @@ func _physics_process(dt: float) -> void:
 		var dc := OS.get_environment("MICRORPG_DEBUG_CLASS")
 		net.start_solo(randi() % 100000, dc if dc != "" else "Paladin", 3)
 		world.dbg_void(81); screen = "PLAY"
+	# Return to a friend's game: the host handed our hero back by itself, so step in
+	if screen == "HEROES" and net.active and not net.is_host and net.my_hid != "" and world.players.has(net.my_pid):
+		_enter_play("Client -> %s (back)" % join_ip)
 	if screen != "PLAY" or (pause_open and net.is_offline()):
 		return
 	_gfx_watch(dt)
 	cat.watch(dt, world, net.my_pid)
 	if not debug_on: ach.check(dt); goals.check(dt)
 	_char_t += dt
+	_last_t += dt
+	if _last_t > 3.0: _last_t = 0.0; _note_last()
 	if _char_t > 10.0: _char_t = 0.0; store_char()
 	if debug_on: _debug_watch()
 	else: _rank_watch()
@@ -371,6 +377,7 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 			KEY_DOWN, KEY_S: menu_idx = posmod(menu_idx + 1, MENU_N)
 			KEY_ENTER, KEY_KP_ENTER, KEY_SPACE: _exec_menu(menu_idx)
 			KEY_ESCAPE: menu_idx = MENU_N - 1 # lands on Quit, Enter closes the game
+			KEY_E: _return_last()
 			KEY_T: _exec_menu(2)
 			KEY_C: _exec_menu(3)
 			KEY_A: _exec_menu(4)
@@ -584,6 +591,81 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 	queue_redraw()
 
 const MENU_N := 9
+
+# 5.20.0 Return: the menu button that goes straight back to the last game, solo slot, hosted
+# multiplayer save or the friend's game (connects and takes the same hero again)
+const LAST_FILE := "user://last_session.cfg"
+var last_game := {} ## {kind: solo|host|join, slot, ip, hid, cid, label}
+var _last_key := ""
+var _last_t := 2.5
+func _load_last() -> void:
+	last_game = {}
+	var cf := ConfigFile.new()
+	if cf.load(LAST_FILE) != OK: return
+	for k in ["kind", "slot", "ip", "hid", "cid", "label"]: last_game[k] = cf.get_value("last", k, "")
+	if not ["solo", "host", "join"].has(str(last_game["kind"])): last_game = {}
+
+## Remembers where we play right now. Cheap: writes only when something changed
+func _note_last() -> void:
+	if not net.active or screen != "PLAY": return
+	var g := {"kind": "", "slot": 0, "ip": "", "hid": "", "cid": str(net.my_char.get("cid", "")), "label": ""}
+	var me: Dictionary = world.players.get(net.my_pid, {})
+	var who := ("%s LV %d, floor %d" % [me.get("cls", ""), int(me.get("lv", 1)), world.floor_num]) if not me.is_empty() else "floor %d" % world.floor_num
+	if net.is_offline():
+		if world.mode == "DAILY": return # the Daily has its own button
+		g["kind"] = "solo"; g["slot"] = net.active_slot; g["label"] = "Slot %d, %s" % [net.active_slot, who]
+	elif net.is_host:
+		if net.mp_slot <= 0: return
+		g["kind"] = "host"; g["slot"] = net.mp_slot; g["label"] = "Host slot %d, %s" % [net.mp_slot, who]
+	else:
+		if net.my_hid == "" and me.is_empty(): return
+		g["kind"] = "join"; g["ip"] = join_ip; g["hid"] = net.my_hid; g["label"] = "%s, %s" % [join_ip, who]
+	var key := str(g)
+	if key == _last_key: return
+	_last_key = key; last_game = g
+	var cf := ConfigFile.new()
+	for k in g: cf.set_value("last", k, g[k])
+	cf.save(LAST_FILE)
+
+func _can_return() -> bool:
+	if last_game.is_empty() or upd.blocks_play(): return false
+	match str(last_game["kind"]):
+		"solo":
+			var m := SaveMgr.get_slot_meta(int(last_game["slot"]))
+			return not m.is_empty() and not m.get("won", false)
+		"host":
+			var m := SaveMgr.get_mp_meta(int(last_game["slot"]))
+			return not m.is_empty() and not m.get("won", false)
+		"join": return str(last_game["ip"]) != ""
+	return false
+
+func _return_last() -> void:
+	if not _can_return(): return
+	inv_open = false; map_open = false; talent_open = false; _last_hp = -1; _last_lv = -1; shake_t = 0.0; fx.reset()
+	victory_hidden = false
+	var cid := str(last_game.get("cid", ""))
+	match str(last_game["kind"]):
+		"solo":
+			pending_mode = "SOLO"; selected_slot = int(last_game["slot"])
+			if not _resume_solo(selected_slot, "Back on Slot %d" % selected_slot): screen = "SLOTS"
+		"host":
+			pending_mode = "HOST"
+			if cid != "" and not chars.get_char(cid).is_empty(): char_picked_quiet(cid)
+			_read_mp_metas()
+			_pick_mp_slot(int(last_game["slot"]))
+			if screen != "PLAY": screen = "MPSLOTS"
+		"join":
+			if cid != "" and not chars.get_char(cid).is_empty(): char_picked_quiet(cid)
+			join_ip = str(last_game["ip"])
+			_join_go()
+			if join_error != "": screen = "JOIN"; return
+			net.my_hid = str(last_game.get("hid", "")) # the host gives this same hero back at once
+
+## Same as picking a character on the CHARS screen, without opening any screen
+func char_picked_quiet(cid: String) -> void:
+	var c := chars.get_char(cid)
+	if c.is_empty(): return
+	net.my_char = c; net.my_name = str(c["name"]); selected_class = str(c["cls"])
 const OPT_N := 6
 func _exec_menu(idx: int) -> void:
 	if idx <= 1 and upd.blocks_play(): return # no runs while an update is pending
@@ -2194,6 +2276,10 @@ func _draw_menu(vs: Vector2, _font: Font) -> void:
 	var emb := "%d Soul Ember%s" % [et.embers, "" if et.embers == 1 else "s"]
 	var opts := [["Singleplayer", "Trial, Hard, Endless", "1"], ["Multiplayer", "host or join by IP", "2"], ["Eternal Talents", emb, "T"], ["Item Catalog", "%d of %d found" % [cat.found.size(), cat.total()], "C"], ["Achievements", "%d of %d" % [ach.got.size(), Achievements.LIST.size()], "A"], ["Ranking", "this PC, online, daily", "R"], ["Options", "video, sound, keys", "O"], ["Help", "controls", "H"], ["Quit", "close the game", "Q"]]
 	var top := r.position.y + 112.0
+	if _can_return():
+		var rh := 46.0
+		_btn_text(Rect2(x + 18, top, pw - 36, rh), "E", "Return", _return_last, false, UI_GREEN, str(last_game.get("label", "")))
+		top += rh + 10.0
 	var step := minf(50.0, (r.end.y - 30.0 - top - 16.0) / opts.size())
 	for i in opts.size():
 		var col := UI_RED if i == 8 else (Color(1.0, 0.62, 0.25) if i == 2 else UI_GOLD)
