@@ -29,6 +29,7 @@ func _ess() -> int:
 	if ess_sel >= 0 and int(ve.get(str(ess_sel), 0)) > 0: return ess_sel
 	return VoidR.best_essence(_me())
 var gem_sel := ""    ## gem picked in the pouch
+var _hint := ""      ## what a full bag switch does, shown in the right column while the mouse is on it
 
 func _init(main: Node2D) -> void:
 	m = main
@@ -86,6 +87,7 @@ func act(a: String) -> void:
 			if gem_sel != "": m.net.send_inv("fuse:" + gem_sel)
 		"all": m.net.send_sell_all(); sel = 0
 		"aeq": m.net.send_inv("aeq")
+		"sfl", "swp": m.net.send_inv(a)
 		"catalog":
 			if not real(it): it = _me()["gear"]["weapon"]
 			m.cat.page = 0; m.cat.sel = Vector2i(Items.tier_of(it), maxi(0, Items.KINDS.find(Items.kind_of(it))))
@@ -188,6 +190,7 @@ func draw(vs: Vector2) -> void:
 		page = int(sel / PAGE)
 	page = clampi(page, 0, _pages() - 1)
 	_cells.clear()
+	_hint = ""
 	m._panel(r, "INVENTORY", m.UI_GOLD, 0.55)
 	m._sprite("sp_i_gold", Vector2(r.end.x - 118, r.position.y + 26), 26.0)
 	m._title(r.position + Vector2(0, 33), m._short(int(me["gold"])), 18, m.UI_GOLD, W - 24.0, 2)
@@ -269,9 +272,9 @@ func _grid(r: Rect2, me: Dictionary) -> void:
 			var tb := Rect2(r.position + Vector2(52 + k * 28.0, 5), Vector2(24, 20))
 			m._btn(tb, _page.bind(k), k == page, m.UI_GOLD)
 			m._t(tb.position + Vector2(0, 15), str(k + 1), 12, Color.WHITE if k == page else m.UI_DIM, tb.size.x, 1)
-	for li in PAGE:
+	for li in PAGE: # 5.22.0: a little smaller, so the full bag switches fit under them
 		var i := page * PAGE + li
-		var cb := Rect2(r.position + Vector2(9 + (li % COLS) * 54.0, 28 + int(li / COLS) * 54.0), Vector2(CELL, CELL))
+		var cb := Rect2(r.position + Vector2(14 + (li % COLS) * 52.0, 28 + int(li / COLS) * 52.0), Vector2(50, 50))
 		if i < maxi(inv.size(), cap): _cell(cb, i, inv[i] if i < inv.size() else {}, me)
 		elif i < World.BAG_MAX: # not bought yet
 			m._grad(cb, Color(0.03, 0.03, 0.035), Color(0.02, 0.02, 0.025))
@@ -279,12 +282,23 @@ func _grid(r: Rect2, me: Dictionary) -> void:
 			if i == cap: m._t(cb.position + Vector2(0, 30), "Shop", 10, Color(0.45, 0.4, 0.32), cb.size.x, 1)
 	var on := World.auto_equip(me)
 	var bt := [["Sort", "sort", 58.0], ["Junk", "junk", 58.0], ["Sell all", "all", 70.0], ["Auto" if on else "Manual", "aeq", 76.0]]
-	var bx := 9.0
+	var bx := 7.0
 	for i in 4:
-		var br := Rect2(r.position + Vector2(bx, 250), Vector2(float(bt[i][2]), 32))
+		var br := Rect2(r.position + Vector2(bx, 236), Vector2(float(bt[i][2]), 26))
 		m._btn(br, act.bind(bt[i][1]), i == 3 and on, m.UI_RED if i == 2 else (m.UI_GREEN if i == 3 and on else m.UI_GOLD))
-		m._t(br.position + Vector2(0, 21), str(bt[i][0]), 14, m.UI_TEXT, br.size.x, 1)
+		m._t(br.position + Vector2(0, 18), str(bt[i][0]), 14, m.UI_TEXT, br.size.x, 1)
 		bx += float(bt[i][2]) + 3.0
+	# What a full bag does with new loot. Both off: it stays on the floor, nothing is sold by surprise
+	var sw := [["Sell when full", "sfl", World.sell_full(me), "SELL WHEN FULL\n\nOn: with the bag full, a new piece is sold for gold at once.\n\nOff: it stays on the floor and BAG FULL shows, nothing is sold by surprise."],
+		["Swap the worst", "swp", World.swap_worst(me), "SWAP THE WORST\n\nOn: with the bag full, a piece that beats the weakest piece of the bag takes its place and the weakest is sold.\n\nWith Auto a better piece is worn at once.\n\nLocked pieces and pieces with gems are never sold.\n\nA green arrow over loot under the mouse shows a piece that beats your weakest."]]
+	for i in 2:
+		var br := Rect2(r.position + Vector2(7 + i * 137.0, 264), Vector2(134, 25))
+		var son: bool = sw[i][2]
+		if m._btn(br, act.bind(sw[i][1]), son, m.UI_GREEN if son else m.UI_GOLD): _hint = str(sw[i][3])
+		var cb := Rect2(br.position + Vector2(8, 6), Vector2(13, 13))
+		m._box(cb, m.UI_GREEN if son else Color(0, 0, 0, 0.6), m.UI_GREEN if son else m.UI_DIM, 3, 1)
+		if son: m.draw_polyline(PackedVector2Array([cb.position + Vector2(3, 7), cb.position + Vector2(5.5, 10), cb.position + Vector2(10.5, 3)]), Color(0.02, 0.1, 0.03), 2.2)
+		m._t(br.position + Vector2(27, 17), str(sw[i][0]), 13, m.UI_TEXT if son else m.UI_DIM, br.size.x - 30)
 
 ## Cells that can hold something: the bought ones, or more if an old save carries more
 func _slots() -> int:
@@ -359,8 +373,13 @@ func _detail(r: Rect2, me: Dictionary) -> void:
 	m._inset(r)
 	var it := item(sel)
 	var x := r.position.x + 12; var w := r.size.x - 24
+	if _hint != "":
+		var hl := _hint.split("\n\n", true, 1)
+		m._title(Vector2(x, r.position.y + 40), hl[0], 15, m.UI_GOLD, w, 1)
+		m.draw_multiline_string(ThemeDB.fallback_font, Vector2(x, r.position.y + 76), hl[1] if hl.size() > 1 else "", HORIZONTAL_ALIGNMENT_CENTER, w, 14, -1, m.UI_TEXT)
+		return
 	if not real(it):
-		m.draw_multiline_string(ThemeDB.fallback_font, Vector2(x, r.position.y + 90), "Click a piece to see it.\n\nDouble click or right click wears it.\n\nAuto (Q) wears better drops at once, Manual keeps every drop in the bag. Locked pieces (L) are never replaced.\n\nGear is rare. Bosses always drop some.", HORIZONTAL_ALIGNMENT_CENTER, w, 15, -1, m.UI_DIM)
+		m.draw_multiline_string(ThemeDB.fallback_font, Vector2(x, r.position.y + 90), "Click a piece to see it.\n\nDouble click or right click wears it.\n\nAuto (Q) wears better drops at once, Manual keeps every drop in the bag. Locked pieces (L) are never replaced.\n\nA full bag leaves loot on the floor, unless Sell when full or Swap the worst is on.\n\nGear is rare. Bosses always drop some.", HORIZONTAL_ALIGNMENT_CENTER, w, 15, -1, m.UI_DIM)
 		return
 	var wl: World = m.world
 	var kind := Items.kind_of(it); var t := Items.tier_of(it); var col: Color = m._rarity_col(str(it["r"]))

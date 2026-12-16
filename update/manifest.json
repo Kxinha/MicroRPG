@@ -1,14 +1,14 @@
 {
-  "version": "5.21.0",
+  "version": "5.22.0",
   "min_build": 2,
   "date": "2026-12-15",
   "notes": [
-    "Two dark wishes at the bottom corners of every Hard and Endless sanctuary from floor 10. Death Wish and Lifeless Void bring three Deathbound bosses to every floor until the next sanctuary, and their blows ignore armor, dodge and block, only spell buffs still shield you. They pay no gold or XP: each Death Wish adds 10% to the Hell chance per stretch from floor 51, each Lifeless Void adds 10% to the Void chance from floor 81, stacking for the whole run up to 95%, never certain. Binding one floods the screen red with a short scream. In multiplayer every curse and wish now goes to a party vote, Yes must outnumber No (Y and N keys)"
+    "Full bag rules in the Inventory, nothing is sold by surprise anymore. With both switches off a full bag leaves new loot on the floor and BAG FULL shows. Sell when full sells the new piece for gold. Swap the worst takes a piece that beats the weakest piece of the bag and sells that one, and with Auto a better piece is worn at once. Locked pieces and pieces with gems are never sold. The pet follows the same rules, and a Legendary it saves at the stairs lands at your feet on the next floor. Mouse over loot shows a green arrow when it beats the weakest piece of your bag"
   ],
   "pack": {
-    "file": "MicroRPG-5.21.0.zip",
-    "sha256": "e90af7bf2808ca977c43741cc33a4f77ac7340782587b53586494cfdd2554e46",
-    "size": 3116606
+    "file": "MicroRPG-5.22.0.zip",
+    "sha256": "13e1b5b9380248bad04801361be02215da6a4904ad6c9704ff1db58314bd1010",
+    "size": 3119313
   },
   "release": {
     "version": "5.4.1",

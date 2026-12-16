@@ -3065,10 +3065,23 @@ func _draw_loot(it: Dictionary, c: Vector2, font: Font) -> void:
 	_glow(c, 16.0 + ti * 2.0, Color(col, 0.40))
 	cat.icon(c - Vector2(13, 15 - bob), 26.0, str(it.get("ik", "Sword")), ti)
 	var me: Dictionary = world.players.get(net.my_pid, {})
+	# 5.22.0: under the mouse, a green arrow when this piece beats the weakest piece of the bag
+	if not me.is_empty() and (get_local_mouse_position() / zoom - (c + Vector2(0, -2))).length() < 18.0:
+		var sc := float(it["sc"]) if it.has("sc") else (world.item_score(it["it"]) if it.has("it") else -1.0)
+		if world.beats_worst(me, str(it.get("ik", "")), sc): _better_arrow(c + Vector2(0, -44 + bob * 0.5))
 	if not me.is_empty() and Vector2(me["x"], me["y"]).distance_to(Vector2(it["x"], it["y"])) < 4.5:
 		var nm := str(it.get("nm", ""))
 		draw_string_outline(font, c + Vector2(-90, -22), nm, HORIZONTAL_ALIGNMENT_CENTER, 180, 14, 4, Color.BLACK)
 		draw_string(font, c + Vector2(-90, -22), nm, HORIZONTAL_ALIGNMENT_CENTER, 180, 14, col)
+
+## A green arrow up: better than the weakest piece in the bag
+func _better_arrow(at: Vector2) -> void:
+	var tri := PackedVector2Array([at + Vector2(0, -11), at + Vector2(10, 1), at + Vector2(-10, 1)])
+	var stem := Rect2(at + Vector2(-4, 0), Vector2(8, 9))
+	draw_colored_polygon(PackedVector2Array([at + Vector2(0, -14), at + Vector2(13, 2.5), at + Vector2(6, 2.5), at + Vector2(6, 11), at + Vector2(-6, 11), at + Vector2(-6, 2.5), at + Vector2(-13, 2.5)]), Color(0, 0, 0, 0.85))
+	draw_colored_polygon(tri, UI_GREEN)
+	draw_rect(stem, UI_GREEN)
+	draw_rect(Rect2(at + Vector2(-1.5, -6), Vector2(3, 12)), Color(1, 1, 1, 0.35))
 
 ## The six Essences of the Void lords (voidrealm.gd LORDS order), their colour and icon
 const ESS_COL := [Color(0.75, 0.75, 0.85), Color(0.75, 0.35, 1.0), Color(1.0, 0.55, 0.75), Color(1.0, 0.9, 0.45), Color(0.95, 0.95, 1.0), Color(0.45, 1.0, 0.9)]

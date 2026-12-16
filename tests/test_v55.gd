@@ -123,8 +123,11 @@ func test_bag() -> void:
 	_assert(p["inv"].size() == 12, "test setup")
 	p["inv"].resize(10)
 	var g0 := int(p["gold"])
-	w._bag_or_sell(p, w.make_item("ring", 0, "Rogue"))
-	_assert(p["inv"].size() == 10 and int(p["gold"]) > g0, "A full bag of 10 sells the new piece")
+	p["aeq"] = false
+	_assert(not w._give_gear(p, w.make_item("ring", 0, "Rogue"), 0, true) and int(p["gold"]) == g0, "5.22.0: a full bag of 10 leaves the new piece, nothing sold")
+	p["sfl"] = true
+	w._give_gear(p, w.make_item("ring", 0, "Rogue"), 0, true)
+	_assert(p["inv"].size() == 10 and int(p["gold"]) > g0, "A full bag of 10 sells the new piece with Sell when full")
 	var cost := w.shop_cost("1", 6)
 	_assert(cost >= 500, "A bigger bag is expensive (%d G)" % cost)
 	p["gold"] = cost - 1

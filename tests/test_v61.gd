@@ -38,7 +38,7 @@ func test_learn() -> void:
 	p["inv"].clear()
 	for sk in Items.SLOTS: p["gear"][sk] = _piece(w, sk, 1)
 	_assert(Sets.known(p).is_empty(), "a fresh hero knows no set")
-	w._bag_or_sell(p, _piece(w, "ring", 4, "frost"))
+	p["aeq"] = false; w._give_gear(p, _piece(w, "ring", 4, "frost"), 4); p["aeq"] = true
 	_assert(Sets.known(p) == ["frost"], "a set piece in the bag teaches its set")
 	p["inv"].clear()
 	_assert(Sets.known(p) == ["frost"], "the set stays learned after the piece is gone")

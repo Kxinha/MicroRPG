@@ -360,6 +360,7 @@ func test_bugfixes_connectivity_and_no_softlock() -> void:
 	p1["inv"] = []
 	for _k in World.bag_cap(p1): p1["inv"].append({"slot": "ring", "r": "Common", "v": 1, "mods": {}, "name": "x"})
 	var g0: int = p1["gold"]
+	p1["sfl"] = true # 5.22.0: only with Sell when full on
 	wl._roll_gear_drop(p1, "boss")
 	wl.pick_up_all("1")
 	_assert(p1["gold"] > g0, "Full bag auto-sells extra gear drops into Gold")
