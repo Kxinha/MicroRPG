@@ -116,6 +116,7 @@ const Elites := preload("res://elites.gd") # what the elite affixes do
 const Muts := preload("res://mutators.gd") # the deadly mutators of floor 10 and deeper
 const Market := preload("res://market.gd") # the hall of pedestals of the sanctuaries (6.1.0)
 const Arms := preload("res://arms.gd") # slash, pierce and blunt, and the weight of the armor (6.0.0)
+const Stamina := preload("res://stamina.gd") # the dash and running share one bar (6.2.0)
 const RARITIES := Items.RARITIES
 const TRIAL_CHARGE := 1.2 # seconds standing on the altar to start it
 const AFFIXES := ["Vampiric", "Swift", "Armored", "Berserk", "Arcane", "Relentless", "Molten", "Frozen", "Teleporter", "Splitter", "Shielded"]
@@ -1981,10 +1982,15 @@ func _empty(slot: String) -> Dictionary:
 func remove_player(pid: String) -> void:
 	players.erase(pid)
 
-func set_input(pid: String, dx: float, dy: float, atk: bool, use_pot: bool, dash: bool = false, skill: bool = false, aim := Vector2.ZERO) -> void:
+## The full dash cooldown of a hero: Boots, Eternal talents and the armor weight change it
+func dash_cd_full(p: Dictionary) -> float:
+	return Stamina.DASH_CD * (1.0 - gpow(p, "Boots") / 100.0) * (1.0 - ev(p, "dash") / 100.0) * (1.0 + Arms.fx(p, "dash") / 100.0)
+
+func set_input(pid: String, dx: float, dy: float, atk: bool, use_pot: bool, dash: bool = false, skill: bool = false, aim := Vector2.ZERO, run := false) -> void:
 	if not players.has(pid): return
 	var p: Dictionary = players[pid]
 	if not p["alive"]: return
+	p["run"] = run; p["atk_h"] = atk
 	var v := Vector2(dx, dy)
 	if v.length() > 1.0: v = v.normalized()
 	p["ix"] = v.x; p["iy"] = v.y
@@ -2021,17 +2027,18 @@ func apply_ai_cmd(pid: String, cmd: String) -> void:
 		upgrade_ability(pid, int(tokens[1])); return
 	if tokens.size() >= 2 and tokens[0] == "SPELL":
 		cast_spell(pid, int(tokens[1]) - 1); return
-	var dx := 0.0; var dy := 0.0; var atk := false; var pot := false; var dash := false; var skill := false; var has_dir := false
+	var dx := 0.0; var dy := 0.0; var atk := false; var pot := false; var dash := false; var skill := false; var has_dir := false; var run := false
 	for t in tokens:
 		if DIRS.has(t): dx = DIRS[t].x; dy = DIRS[t].y; has_dir = true
 		elif t == "ATK" or t == "A": atk = true
 		elif t == "DASH" or t == "D": dash = true
+		elif t == "RUN": run = true
 		elif t == "SKILL" or t == "SK": skill = true
 		elif t == "U": pot = true
 		elif t == "DOOR": use_door(pid); return
 	if players.has(pid):
 		var p: Dictionary = players[pid]
-		set_input(pid, dx if has_dir else p["ix"], dy if has_dir else p["iy"], atk, pot, dash, skill)
+		set_input(pid, dx if has_dir else p["ix"], dy if has_dir else p["iy"], atk, pot, dash, skill, Vector2.ZERO, run)
 
 ## Section timer of the tick for tests/bench_crowd.gd (microseconds per part), off in the game
 var prof_on := false
@@ -2171,8 +2178,8 @@ func tick(dt: float) -> void:
 
 		_armor_life(p)
 		if p["dash_req"] and Curses.no_dash(self): p["dash_req"] = false # Sloth
-		if p["dash_req"] and p["dash_cd"] <= 0.0:
-			p["dash_cd"] = 1.4 * (1.0 - gpow(p, "Boots") / 100.0) * (1.0 - ev(p, "dash") / 100.0) * (1.0 + Arms.fx(p, "dash") / 100.0); p["dash_t"] = 0.16; p["invuln"] = 0.22 + ev(p, "phase")
+		if p["dash_req"] and p["dash_cd"] <= 0.0 and Stamina.pay_dash(self, p):
+			p["dash_cd"] = dash_cd_full(p); p["dash_t"] = 0.16; p["invuln"] = 0.22 + ev(p, "phase")
 			var go := Vector2(p["ix"], p["iy"]) # the dash follows the feet, not the mouse
 			if go.length_squared() < 0.01: go = Vector2(p["fx"], p["fy"])
 			p["ddx"] = go.normalized().x; p["ddy"] = go.normalized().y
@@ -2184,7 +2191,7 @@ func tick(dt: float) -> void:
 
 		var move_x: float = p.get("ddx", p["fx"]) if p["dash_t"] > 0.0 else p["ix"]
 		var move_y: float = p.get("ddy", p["fy"]) if p["dash_t"] > 0.0 else p["iy"]
-		var slow_mult := 0.6 if float(p.get("slow_t", 0.0)) > 0.0 else 1.0
+		var slow_mult := (0.6 if float(p.get("slow_t", 0.0)) > 0.0 else 1.0) * Stamina.tick(self, p, dt, Arms.fx(p, "st"))
 		var spd: float = minf(float(p["spd"]), spd_cap(p)) * (1.0 + minf(SPD_GEAR_MAX + ev(p, "spdcap"), gear_mod(p, "spd") + gear_stat(p, "spd") + gpow(p, "Cloak")) / 100.0) * (2.5 if p["dash_t"] > 0.0 else slow_mult) * (0.45 if float(p.get("chan_t", 0.0)) > 0.0 else 1.0) * (1.1 if float(p.get("haste_t", 0.0)) > 0.0 else 1.0) * Curses.speed_mult(self) * (1.0 + Arms.fx(p, "spd") / 100.0)
 		_move_player_smooth(p, move_x * spd * dt, move_y * spd * dt)
 		if p["dash_t"] > 0.0: _break_cracks(p["x"] + move_x * 0.4, p["y"] + move_y * 0.4, 0.35)
@@ -2246,6 +2253,9 @@ func tick(dt: float) -> void:
 			if Vector2(it["x"] - p["x"], it["y"] - p["y"]).length() < 0.6:
 				if it.has("o"):
 					if Loot.take(self, p, pid, it): items.remove_at(ii)
+					continue
+				if it.has("gf"): # 6.2.0 a gift left by a hero: the first one to walk over it
+					if Loot.take_gift(self, p, pid, it): items.remove_at(ii)
 					continue
 				if it["k"] in ["P", "A", "K", "J", "H", "PT", "MK"]:
 					continue # the Ghost Merchant, altars of pact and curse sigils wait for the door key

@@ -30,6 +30,8 @@ func _ess() -> int:
 	return VoidR.best_essence(_me())
 var gem_sel := ""    ## gem picked in the pouch
 var _hint := ""      ## what a full bag switch does, shown in the right column while the mouse is on it
+var gold_open := false ## 6.2.0 the Drop gold box is open (N)
+var gold_amt := ""     ## the amount typed there
 
 func _init(main: Node2D) -> void:
 	m = main
@@ -86,6 +88,12 @@ func act(a: String) -> void:
 		"fuse":
 			if gem_sel != "": m.net.send_inv("fuse:" + gem_sel)
 		"all": m.net.send_sell_all(); sel = 0
+		"drop":
+			if sel < 100 and real(it) and not it.get("lk", false): m.net.send_inv("drop", sel)
+		"gold": gold_open = not gold_open; gold_amt = ""
+		"gold_go":
+			var amt := mini(int(gold_amt), int(_me()["gold"]))
+			if amt > 0: m.net.send_inv("gold", amt); gold_open = false; gold_amt = ""
 		"aeq": m.net.send_inv("aeq")
 		"sfl", "swp": m.net.send_inv(a)
 		"catalog":
@@ -105,7 +113,23 @@ func right_click(at: Vector2) -> void:
 		if c[0].has_point(at): sel = c[1]; act("equip"); return
 var _cells: Array = []
 
+## The quick amounts of the Drop gold box
+func gold_pick(v: String) -> void:
+	var g := int(_me()["gold"])
+	match v:
+		"half": gold_amt = str(int(g / 2))
+		"all": gold_amt = str(g)
+		_: gold_amt = str(mini(g, int(gold_amt) + int(v)))
+
+func _gold_key(k: int) -> void:
+	if k >= KEY_0 and k <= KEY_9 and gold_amt.length() < 9: gold_amt = str(int(gold_amt + str(k - KEY_0)))
+	elif k >= KEY_KP_0 and k <= KEY_KP_9 and gold_amt.length() < 9: gold_amt = str(int(gold_amt + str(k - KEY_KP_0)))
+	elif k == KEY_BACKSPACE: gold_amt = gold_amt.substr(0, maxi(0, gold_amt.length() - 1))
+	elif k in [KEY_ENTER, KEY_KP_ENTER]: act("gold_go")
+	elif k in [KEY_ESCAPE, KEY_N]: gold_open = false
+
 func key(k: int, shift: bool) -> bool: # false closes it
+	if gold_open: _gold_key(k); return true
 	match k:
 		KEY_ESCAPE: return false
 		KEY_UP, KEY_W: _move(0, -1)
@@ -124,6 +148,8 @@ func key(k: int, shift: bool) -> bool: # false closes it
 		KEY_V: act("void")
 		KEY_TAB: ess_sel = (ess_sel + 1) % VoidR.LORDS.size()
 		KEY_Q: act("aeq")
+		KEY_B, KEY_DELETE: act("drop")
+		KEY_N: act("gold")
 		KEY_PAGEDOWN, KEY_BRACKETRIGHT: _page(page + 1)
 		KEY_PAGEUP, KEY_BRACKETLEFT: _page(page - 1)
 		KEY_F:
@@ -194,6 +220,7 @@ func draw(vs: Vector2) -> void:
 	m._panel(r, "INVENTORY", m.UI_GOLD, 0.55)
 	m._sprite("sp_i_gold", Vector2(r.end.x - 118, r.position.y + 26), 26.0)
 	m._title(r.position + Vector2(0, 33), m._short(int(me["gold"])), 18, m.UI_GOLD, W - 24.0, 2)
+	m._btn_text(Rect2(r.end.x - 282, r.position.y + 13, 118, 24), "N", "Drop gold", act.bind("gold"), gold_open, m.UI_GOLD)
 	_hero(Rect2(r.position + Vector2(14, 50), Vector2(230, 482)), me)
 	_grid(Rect2(r.position + Vector2(256, 50), Vector2(286, 290)), me)
 	if set_tab: _sets(Rect2(r.position + Vector2(256, 350), Vector2(286, 182)), me)
@@ -201,6 +228,31 @@ func draw(vs: Vector2) -> void:
 	elif gem_tab: _gems(Rect2(r.position + Vector2(256, 350), Vector2(286, 182)), me)
 	else: _forge(Rect2(r.position + Vector2(256, 350), Vector2(286, 182)), me)
 	_detail(Rect2(r.position + Vector2(554, 50), Vector2(216, 482)), me)
+	if gold_open: _gold_box(Rect2(r.end.x - 330, r.position.y + 42, 316, 166), me)
+
+## 6.2.0 Drop gold: type an amount or pick one, it falls in front of you for a friend to take
+func _gold_box(b: Rect2, me: Dictionary) -> void:
+	m._btns.append([b, func(): pass]) # clicks inside the box never reach the bag under it
+	m._box(Rect2(b.position + Vector2(0, 4), b.size), Color(0, 0, 0, 0.6), Color(0, 0, 0, 0), 8)
+	m._grad(b, Color(0.12, 0.1, 0.07), Color(0.05, 0.045, 0.04))
+	m._box(b, Color(0, 0, 0, 0), m.UI_GOLD, 8, 2)
+	m._t(b.position + Vector2(14, 22), "DROP GOLD FOR A FRIEND", 13, m.UI_GOLD)
+	var fr := Rect2(b.position + Vector2(14, 32), Vector2(b.size.x - 28, 30))
+	m._box(fr, Color(0, 0, 0, 0.75), m.UI_LINE, 5, 1)
+	var amt := mini(int(gold_amt), int(me["gold"]))
+	var caret := "|" if int(Time.get_ticks_msec() / 500) % 2 == 0 else " "
+	m._t(fr.position + Vector2(10, 21), (gold_amt if gold_amt != "" else "") + caret, 16, Color.WHITE)
+	m._t(fr.position + Vector2(0, 21), "of " + m._short(int(me["gold"])) + " G", 12, m.UI_DIM, fr.size.x - 10, 2)
+	var picks := [["+100", "100"], ["+1K", "1000"], ["+10K", "10000"], ["Half", "half"], ["All", "all"]]
+	var pw := (b.size.x - 28 - 4 * 4.0) / 5.0
+	for i in picks.size():
+		var pr := Rect2(b.position + Vector2(14 + i * (pw + 4.0), 68), Vector2(pw, 26))
+		m._btn(pr, gold_pick.bind(picks[i][1]), false, m.UI_GOLD)
+		m._t(pr.position + Vector2(0, 18), str(picks[i][0]), 13, m.UI_TEXT, pr.size.x, 1)
+	var hw := (b.size.x - 32) * 0.5
+	m._btn_text(Rect2(b.position + Vector2(14, 104), Vector2(hw, 32)), "", "Drop", act.bind("gold_go"), amt > 0, m.UI_GOLD, m._short(amt) + " G" if amt > 0 else "")
+	m._btn_text(Rect2(b.position + Vector2(18 + hw, 104), Vector2(hw, 32)), "", "Cancel", act.bind("gold"), false, m.UI_RED)
+	m._t(b.position + Vector2(0, 156), "Type an amount. Enter drops it, Esc closes", 11, m.UI_DIM, b.size.x, 1)
 
 ## One square with a piece in it
 func _cell(b: Rect2, i: int, it: Dictionary, me: Dictionary, empty := "") -> void:
@@ -448,14 +500,14 @@ func _detail(r: Rect2, me: Dictionary) -> void:
 	var usable := Items.can_use(kind, str(me["cls"]))
 	if not usable:
 		m.draw_multiline_string(ThemeDB.fallback_font, Vector2(x, y + 6), "Not for your class, sell only.\nOnly %s" % Items.users_text(kind), HORIZONTAL_ALIGNMENT_LEFT, w, 14, 3, m.UI_RED)
-	elif not worn and y < r.end.y - 140.0: # what changes if you wear it (when there is room)
+	elif not worn and y < r.end.y - 186.0: # what changes if you wear it (when there is room)
 		y += 4.0
 		m._rule(Vector2(x, y - 8), w)
 		m._t(Vector2(x, y + 9), "IF YOU WEAR IT", 10, m.UI_GOLD); y += 26.0
 		var a := stats(me); var b := stats(_with(me, it)); var same := true
 		for i in a.size():
 			var d: float = b[i][1] - a[i][1]
-			if absf(d) < 0.5 or y > r.end.y - 118: continue
+			if absf(d) < 0.5 or y > r.end.y - (164 if not worn else 118): continue
 			same = false
 			m._t(Vector2(x, y), a[i][0], 12, m.UI_TEXT)
 			m._t(Vector2(x, y), "%s%d%s" % ["+" if d > 0 else "", roundi(d), a[i][2]], 13, m.UI_GREEN if d > 0 else m.UI_RED, w, 2); y += 17.0
@@ -464,12 +516,17 @@ func _detail(r: Rect2, me: Dictionary) -> void:
 		m.draw_multiline_string(ThemeDB.fallback_font, Vector2(x, y + 6), str(Items.STAT_TEXT[Items.STAT[kind]]), HORIZONTAL_ALIGNMENT_LEFT, w, 13, 4, m.UI_DIM)
 	var by := r.end.y - 102.0
 	var can_off: bool = worn and str(it.get("slot", "")) != "weapon" and me["inv"].size() < World.bag_cap(me)
-	if not worn: _big(Rect2(x - 4, by, w + 8, 38), "E", "Equip", "equip", -1, usable, m.UI_GREEN)
+	if not worn: _big(Rect2(x - 4, by - 46, w + 8, 38), "E", "Equip", "equip", -1, usable, m.UI_GREEN)
 	else: _big(Rect2(x - 4, by, w + 8, 38), "E", "Take off" if it.get("slot", "") != "weapon" else "In your hands", "equip", -1, can_off, m.UI_BLUE)
 	var hw := (w + 2) * 0.5
+	if not worn: # 6.2.0 Lock and Drop (for a friend) side by side, Sell under them
+		_big(Rect2(x - 4, by - 2, hw, 38), "L", "Unlock" if it.get("lk", false) else "Lock", "lock", -1, true, m.UI_GOLD)
+		_big(Rect2(x + hw + 2, by - 2, hw, 38), "B", "Drop", "drop", -1, not it.get("lk", false), World.Loot.GIFT_COL)
+		if not it.get("lk", false): _small_sell(Rect2(x - 4, by + 42, w + 8, 38), wl.sell_value(it))
+		else: _big(Rect2(x - 4, by + 42, w + 8, 38), "C", "Catalog", "catalog", -1, true, m.UI_BLUE)
+		return
 	_big(Rect2(x - 4, by + 44, hw, 38), "L", "Unlock" if it.get("lk", false) else "Lock", "lock", -1, true, m.UI_GOLD)
-	if not worn and not it.get("lk", false): _small_sell(Rect2(x + hw + 2, by + 44, hw, 38), wl.sell_value(it))
-	else: _big(Rect2(x + hw + 2, by + 44, hw, 38), "C", "Catalog", "catalog", -1, true, m.UI_BLUE)
+	_big(Rect2(x + hw + 2, by + 44, hw, 38), "C", "Catalog", "catalog", -1, true, m.UI_BLUE)
 
 ## Sell button with its price, half width
 func _small_sell(b: Rect2, cost: int) -> void:

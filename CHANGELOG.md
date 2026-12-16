@@ -2,6 +2,11 @@
 
 Full releases include platform downloads. Subsequent code updates can ship through the in-game menu.
 
+## 6.2.0 (2026-12-16)
+- Stamina: a green bar over the dash and potion slots. Tap Dash to dash, it costs a third of the bar, so three dashes in a row and then a short breath. The dash cooldown went from 1.4 to 0.8 seconds
+- Hold Dash to run 30% faster. Running drains the bar, and an empty bar leaves you winded until it refills a little. You run only while not attacking, and attacks and spells never use stamina. Light armor refills it faster, heavy armor slower
+- Gifts: in the inventory, Drop (B) puts a piece of the bag on the floor and Drop gold (N) any amount you type. A green ring marks it with your name and any hero can take it by walking over it. You can take it back after 3 seconds, and a gift nobody took comes back to you at the stairs
+
 ## 6.1.0 (2026-12-16)
 - The Market: every sanctuary (floors 10, 20, 30 and on) now starts in a hall of 20 pedestals with gear for sale. Four rows so everyone finds something: blades and plate, bows and leather, staffs and robes, and jewels (ring, amulet, talisman, cloak, boots)
 - Nothing in the Market is Common, and it gets better the deeper you go. Prices follow the floor and the rarity and change up to 30% from one sanctuary to the next. Stand on a pedestal to see the piece, its damage types or armor weight, its power and whether it beats what you wear. The door key buys it

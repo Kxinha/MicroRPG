@@ -105,6 +105,7 @@ var _last_lv := -1
 var status_msg := ""
 var _pot_was_down := false
 var _dash_was_down := false
+var _dash_hold := 0.0 # seconds the Dash key is held: past Stamina.RUN_HOLD the hero runs
 var _skill_was_down := false
 
 func _ready() -> void:
@@ -250,6 +251,8 @@ func _physics_process(dt: float) -> void:
 	var dash_down := ctl.held("dash")
 	var use_dash := (dash_down and not _dash_was_down) or click_dash
 	_dash_was_down = dash_down
+	_dash_hold = _dash_hold + dt if dash_down else 0.0
+	var run := _dash_hold >= World.Stamina.RUN_HOLD # 6.2.0: tap Dash to dash, keep holding to run
 	var skill_down := ctl.held("skill") or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
 	# A key that both opens doors and casts (a hand edited file) only opens the door next to one
 	if ctl.code("door") == ctl.code("skill") and ctl.held("skill") and world.players.has(net.my_pid) and world.can_interact(world.players[net.my_pid]): skill_down = false
@@ -260,7 +263,7 @@ func _physics_process(dt: float) -> void:
 	if aim != Vector2.ZERO and world.players.has(net.my_pid): # a guest sees its own hero turn at once
 		world.players[net.my_pid]["fx"] = aim.normalized().x
 		world.players[net.my_pid]["fy"] = aim.normalized().y
-	net.send_input(dx, dy, atk, use_pot, use_dash, use_skill, aim)
+	net.send_input(dx, dy, atk, use_pot, use_dash, use_skill, aim, run)
 	_want_draw = true
 
 # Where the mouse points, in tiles from the hero. The hero always fights that way, wherever it walks.
@@ -513,7 +516,7 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 			KEY_Q: _victory_act("quit"); return
 			KEY_ESCAPE, KEY_ENTER, KEY_SPACE: _victory_act("stay"); return
 	var act := ctl.action_of(ev.keycode)
-	if act == "" and ev.keycode in [KEY_Y, KEY_N] and not pause_open and world.curse_vote is Dictionary and not world.curse_vote.is_empty():
+	if act == "" and ev.keycode in [KEY_Y, KEY_N] and not pause_open and not inv_open and world.curse_vote is Dictionary and not world.curse_vote.is_empty():
 		var vt: Dictionary = world.curse_vote
 		if not (net.my_pid in vt.get("yes", []) or net.my_pid in vt.get("no", [])):
 			net.send_inv("vote", 1 if ev.keycode == KEY_Y else 0); queue_redraw(); return
@@ -1055,6 +1058,7 @@ func _draw_frame() -> void:
 		if not world.is_tile_visible(int(it["x"]), int(it["y"])): continue
 		if it.has("o") and str(it["o"]) != net.my_pid: continue
 		var c := off + Vector2(it["x"] * TILE, it["y"] * TILE)
+		if it.has("gf"): _draw_gift_mark(it, c)
 		if it["k"] in ["G", "M"]:
 			_draw_loot(it, c, font)
 			continue
@@ -2793,7 +2797,7 @@ func _draw_help(vs: Vector2, _font: Font) -> void:
 	var r := Rect2(vs * 0.5 - Vector2(330, 272), Vector2(660, 544))
 	_panel(r, "HELP")
 	var k := ctl.name
-	var keys := [[k.call("up") + k.call("left") + k.call("down") + k.call("right") if (k.call("up") + k.call("left") + k.call("down") + k.call("right")).length() == 4 else "MOVE", "Move"], ["CLICK", "Attack where the mouse points"], [k.call("skill"), "Class skill (or right click)"], [k.call("spell1") + " to " + k.call("spell5") if k.call("spell1") == "1" and k.call("spell5") == "5" else "SPELLS", "Spells, learned at levels 3, 6, 10, 16, 24"], [k.call("ult"), "Ultimate, when full"], [k.call("door"), "Open or close a door"], [k.call("dash"), "Dash, also crosses lava"], ["WHEEL", "Zoom in or out"], [k.call("potion"), "Drink potion"], [k.call("skills"), "Abilities and talents"], [k.call("inventory"), "Inventory and forge"], [k.call("map"), "Map"], [k.call("catalog"), "Item catalog"], [k.call("info"), "Stats and party"], ["OPTIONS", "Change every key in Options, Controls"], ["CTRL+KEY", "Raise that ability a rank"]]
+	var keys := [[k.call("up") + k.call("left") + k.call("down") + k.call("right") if (k.call("up") + k.call("left") + k.call("down") + k.call("right")).length() == 4 else "MOVE", "Move"], ["CLICK", "Attack where the mouse points"], [k.call("skill"), "Class skill (or right click)"], [k.call("spell1") + " to " + k.call("spell5") if k.call("spell1") == "1" and k.call("spell5") == "5" else "SPELLS", "Spells, learned at levels 3, 6, 10, 16, 24"], [k.call("ult"), "Ultimate, when full"], [k.call("door"), "Open or close a door"], [k.call("dash"), "Tap to dash (crosses lava), hold to run"], ["WHEEL", "Zoom in or out"], [k.call("potion"), "Drink potion"], [k.call("skills"), "Abilities and talents"], [k.call("inventory"), "Inventory and forge"], [k.call("map"), "Map"], [k.call("catalog"), "Item catalog"], [k.call("info"), "Stats and party"], ["OPTIONS", "Change every key in Options, Controls"], ["CTRL+KEY", "Raise that ability a rank"]]
 	for i in keys.size():
 		var p := r.position + Vector2(28 + (i % 2) * 310, 58 + int(i / 2) * 25)
 		_key(p, keys[i][0], 56)
@@ -3164,6 +3168,15 @@ func _draw_loot(it: Dictionary, c: Vector2, font: Font) -> void:
 		var nm := str(it.get("nm", ""))
 		draw_string_outline(font, c + Vector2(-90, -22), nm, HORIZONTAL_ALIGNMENT_CENTER, 180, 14, 4, Color.BLACK)
 		draw_string(font, c + Vector2(-90, -22), nm, HORIZONTAL_ALIGNMENT_CENTER, 180, 14, col)
+
+## 6.2.0 a gift on the floor: a soft green ring and who left it (with the amount for gold)
+func _draw_gift_mark(it: Dictionary, c: Vector2) -> void:
+	var gc: Color = World.Loot.GIFT_COL
+	draw_arc(c + Vector2(0, 6), 15.0 + sin(world.time_s * 4.0) * 1.5, 0.0, TAU, 28, Color(gc, 0.7), 2.0)
+	var me: Dictionary = world.players.get(net.my_pid, {})
+	if me.is_empty() or Vector2(me["x"], me["y"]).distance_to(Vector2(it["x"], it["y"])) > 4.5: return
+	var t := ("%sG " % _short(int(it.get("v", 0))) if it["k"] == "$" else "") + "from " + str(it.get("gn", "a friend"))
+	_to(c + Vector2(-90, 30), t, 12, gc, 180, 1)
 
 ## A green arrow up: better than the weakest piece in the bag
 func _better_arrow(at: Vector2) -> void:
