@@ -35,7 +35,7 @@ func _init() -> void:
 			var had: int = p["inv"].size(); var gr := str(p["gear"])
 			w._award_enemy_kill(p, e)
 			if p["inv"].size() != had or str(p["gear"]) != gr: drops += 1
-			while int(p["tp"]) > 0:
+			for _k in 8: # 6.4.0 a rank may cost more than the points left
 				t += 1; w.spend_talent("1", [1, 2, 1, 2, 3][t % 5])
 			if p["inv"].size() > 8: w.sell_all_inv("1") if w.has_method("sell_all_inv") else p["inv"].clear()
 		if OS.get_environment("MAXF") != "" and fl >= int(OS.get_environment("MAXF")): break

@@ -55,18 +55,18 @@ func _gain_fury(p: Dictionary, secs: float, n: int, crit: bool) -> void:
 	if n <= 0 or not uses_fury(p) or Muts.no_mana(self): return
 	var was_full := fury_full(p)
 	var g := FURY_HIT * secs * (1.0 + 0.25 * mini(4, n - 1)) * (1.5 if crit else 1.0)
-	g *= 1.0 + minf(100.0, gear_stat(p, "mana")) / 100.0 + 0.03 * int(p.get("t_arc", 0)) + (ev(p, "mana") + gear_mod(p, "mana")) / 100.0
+	g *= 1.0 + minf(100.0, gear_stat(p, "mana")) / 100.0 + (ev(p, "mana") + gear_mod(p, "mana")) / 100.0
 	p["mp"] = minf(FURY_MAX, float(p["mp"]) + g)
 	if fury_full(p) and not was_full: _spawn_float(p["x"], p["y"] - 0.8, "FURY FULL!", "crit")
 ## Burn and poison grow with the hero who lit them (5.24.0). Before they were a flat 2 + floor/4, nothing at depth.
 func dot_power(p: Dictionary) -> int:
 	return int(p.get("atk", 1)) + gear_stat(p, "atk") + int(p.get("m_atk", 0))
 func ignite(e: Dictionary, p: Dictionary, secs: float, mult := 0.3) -> void:
-	var d := maxi(1, int(dot_power(p) * mult))
+	var d := maxi(1, int(dot_power(p) * mult * Attrs.mult(p, "elemx")))
 	if float(e.get("burn_t", 0.0)) <= 0.0 or d > int(e.get("burn_d", 0)): e["burn_d"] = d
 	e["burn_t"] = maxf(float(e.get("burn_t", 0.0)), secs)
 func envenom(e: Dictionary, p: Dictionary, secs: float, mult := 0.5) -> void:
-	var d := maxi(1, int(dot_power(p) * mult))
+	var d := maxi(1, int(dot_power(p) * mult * Attrs.mult(p, "elemx")))
 	if float(e.get("psn_t", 0.0)) <= 0.0 or d > int(e.get("psn_d", 0)): e["psn_d"] = d
 	e["psn_t"] = maxf(float(e.get("psn_t", 0.0)), secs)
 ## Mana classes that live on spells get it back faster
@@ -118,6 +118,7 @@ const Market := preload("res://market.gd") # the hall of pedestals of the sanctu
 const Arms := preload("res://arms.gd") # slash, pierce and blunt, and the weight of the armor (6.0.0)
 const Stamina := preload("res://stamina.gd") # the dash and running share one bar (6.2.0)
 const Dual := preload("res://dual.gd") # a melee weapon in the off hand swings too (6.3.0)
+const Attrs := preload("res://attrs.gd") # seven attributes with sub skills, in place of the talents (6.4.0)
 const RARITIES := Items.RARITIES
 const TRIAL_CHARGE := 1.2 # seconds standing on the altar to start it
 const AFFIXES := ["Vampiric", "Swift", "Armored", "Berserk", "Arcane", "Relentless", "Molten", "Frozen", "Teleporter", "Splitter", "Shielded"]
@@ -817,7 +818,7 @@ func pick_aug(pid: String, code: int) -> bool:
 	return true
 ## Rank and Empowers together, for ability i
 func ab_m(p: Dictionary, i: int) -> float: return ab_pow_of(ab_up(p, i)) * (1.0 + 0.3 * aug_n(p, i, "fierce"))
-func ab_a(p: Dictionary, i: int) -> float: return ab_area_of(ab_up(p, i)) * (1.0 + 0.3 * aug_n(p, i, "wide"))
+func ab_a(p: Dictionary, i: int) -> float: return ab_area_of(ab_up(p, i)) * (1.0 + 0.3 * aug_n(p, i, "wide")) * Attrs.mult(p, "size")
 func ab_t(p: Dictionary, i: int) -> float: return ab_time_of(ab_up(p, i)) * (1.0 + 0.4 * aug_n(p, i, "long"))
 func ab_w(p: Dictionary, i: int) -> float: return ab_wait_of(ab_up(p, i)) * pow(0.75, aug_n(p, i, "quick"))
 func ab_c(p: Dictionary, i: int) -> float: return ab_cost_of(ab_up(p, i)) * pow(0.65, aug_n(p, i, "cheap"))
@@ -902,33 +903,18 @@ func shop_cost(pid: String, slot: int) -> int:
 		6: return 999999 if bag_cap(p) >= BAG_MAX else int(ceil(600.0 * pow((bag_cap(p) - BAG_START) / BAG_STEP + 1.0, 1.7) * off)) # +5 bag slots, dear
 	return 999
 
+## The old talent branches 1 to 4 (the AI command TALENT n) now put a point in a sub skill
 func spend_talent(pid: String, branch: int) -> bool:
+	return spend_attr(pid, str(Attrs.OLD_BRANCH.get(branch, "")))
+
+## 6.4.0 a point (or more, by rank) in a sub skill of the attributes
+func spend_attr(pid: String, sub: String) -> bool:
 	if not players.has(pid): return false
-	var p: Dictionary = players[pid]
-	if int(p.get("tp", 0)) <= 0: return false
-	p["tp"] = int(p["tp"]) - 1
-	match branch:
-		1:
-			p["t_might"] = int(p.get("t_might", 0)) + 1
-			p["atk"] += 1; p["crit"] = minf(0.75, float(p["crit"]) + 0.02)
-			_spawn_float(p["x"], p["y"], "MIGHT +1!", "crit")
-		2:
-			p["t_fort"] = int(p.get("t_fort", 0)) + 1
-			p["max_hp"] += 5; p["hp"] = min(p["max_hp"], p["hp"] + 5); p["def"] += 1
-			_spawn_float(p["x"], p["y"], "FORTITUDE +1!", "ok")
-		3:
-			p["t_arc"] = int(p.get("t_arc", 0)) + 1
-			if not uses_fury(p): p["max_mp"] += 3.0; p["mp"] = minf(float(p["max_mp"]), float(p["mp"]) + 3.0)
-			if int(p["t_arc"]) % 5 == 0: p["ls"] = minf(0.45, float(p["ls"]) + 0.05)
-			_spawn_float(p["x"], p["y"], "ARCANA +1!", "ok")
-		4:
-			p["t_scout"] = int(p.get("t_scout", 0)) + 1
-			p["spd"] = minf(spd_cap(p), float(p["spd"]) + 0.05)
-			if int(p["t_scout"]) % 5 == 0: p["vis"] = min(10, int(p["vis"]) + 1)
-			_spawn_float(p["x"], p["y"], "SCOUTING +1!", "gold")
-		_:
-			p["tp"] += 1; return false
-	return true
+	return Attrs.spend(self, players[pid], sub)
+
+## How much a critical blow multiplies: Eternal Talents and Precision
+func crit_mult(p: Dictionary) -> float:
+	return 1.75 + (ev(p, "critd") + Attrs.val(p, "critd")) / 100.0
 
 func buy_upgrade(pid: String, slot: int) -> bool:
 	if not is_safe or not players.has(pid): return false
@@ -1701,7 +1687,7 @@ func _milestone(p: Dictionary) -> void:
 	p["max_hp"] = int(p["max_hp"] * 1.08); p["hp"] = p["max_hp"]
 	p["atk"] = int(p["atk"] * 1.06) + 1; p["pot"] += 3; p["tp"] = int(p.get("tp", 0)) + 3
 	_spawn_float(p["x"], p["y"] - 0.8, "DEPTH %d" % floor_num, "crit")
-	log_line = "Depth %d. Life +8%%, attack +6%%, 3 talent points, 3 potions" % floor_num
+	log_line = "Depth %d. Life +8%%, attack +6%%, 3 attribute points, 3 potions" % floor_num
 
 func _solid(ch: String) -> bool:
 	return ch == "#" or ch == "%" or ch == "+"
@@ -1958,7 +1944,7 @@ func add_player(pid: String, pname: String = "", cls: String = "Warrior") -> voi
 		"atk": c["atk"], "def": c["def"], "spd": c["spd"], "crit": c["crit"], "ls": c["ls"], "vis": c["vis"],
 		"xp": 0, "lv": 1, "tp": 0, "pot": 2, "gold": 0, "kills": 0, "asc": 0, "relics": 0, "best_fl": 1,
 		"combo": 0, "combo_t": 0.0, "ult": 0,
-		"t_might": 0, "t_fort": 0, "t_arc": 0, "t_scout": 0,
+		"t_might": 0, "t_fort": 0, "t_arc": 0, "t_scout": 0, "at": {},
 		"m_atk": 1, "m_def": 1, "m_exp": 1, "m_atk_xp": 0, "m_def_xp": 0, "m_exp_xp": 0,
 		"gear": _default_gear(cls),
 		"inv": [], "bag": BAG_START, "aeq": true, "sfl": false, "swp": false,
@@ -1985,7 +1971,7 @@ func remove_player(pid: String) -> void:
 
 ## The full dash cooldown of a hero: Boots, Eternal talents and the armor weight change it
 func dash_cd_full(p: Dictionary) -> float:
-	return Stamina.DASH_CD * (1.0 - gpow(p, "Boots") / 100.0) * (1.0 - ev(p, "dash") / 100.0) * (1.0 + Arms.fx(p, "dash") / 100.0)
+	return Stamina.DASH_CD * (1.0 - gpow(p, "Boots") / 100.0) * (1.0 - ev(p, "dash") / 100.0) * (1.0 + Arms.fx(p, "dash") / 100.0) * Attrs.cut(p, "dashcd")
 
 func set_input(pid: String, dx: float, dy: float, atk: bool, use_pot: bool, dash: bool = false, skill: bool = false, aim := Vector2.ZERO, run := false) -> void:
 	if not players.has(pid): return
@@ -2171,8 +2157,8 @@ func tick(dt: float) -> void:
 				p["hp"] = max(1, int(p["hp"]) - 1)
 				_spawn_float(p["x"], p["y"], "-1 PSN", "err")
 		if not uses_fury(p) and not Muts.no_mana(self): p["mp"] = minf(float(p["max_mp"]), float(p["mp"]) + (1.2 + float(p["max_mp"]) * 0.012) * dt * float(MANA_FLOW.get(str(p["cls"]), 1.0)) * (1.0 + minf(300.0, gear_stat(p, "mana") * 2.0) / 100.0) * (1.0 + (ev(p, "mana") + gear_mod(p, "mana")) / 100.0))
-		if ev(p, "regen") > 0.0 and mutator != "Cursed" and biome_idx() != VOID and not Curses.no_regen(self) and p["hp"] < p["max_hp"]: # Regrowth, Lifebloom
-			p["rg"] = float(p.get("rg", 0.0)) + float(p["max_hp"]) * ev(p, "regen") / 1000.0 * dt * deep_heal()
+		if (ev(p, "regen") > 0.0 or Attrs.rank(p, "regen") > 0) and mutator != "Cursed" and biome_idx() != VOID and not Curses.no_regen(self) and p["hp"] < p["max_hp"]: # Regrowth, Lifebloom
+			p["rg"] = float(p.get("rg", 0.0)) + float(p["max_hp"]) * (ev(p, "regen") / 1000.0 + Attrs.val(p, "regen") / 100.0) * dt * deep_heal()
 			if p["rg"] >= 1.0: p["hp"] = mini(int(p["max_hp"]), int(p["hp"]) + int(p["rg"])); p["rg"] = float(p["rg"]) - int(p["rg"])
 		if enemies.is_empty() and mutator != "Cursed" and biome_idx() != VOID and not Curses.no_regen(self) and float(p.get("poison_t", 0.0)) <= 0.0 and p["hp"] < p["max_hp"] and int(time_s * 2.0) != int((time_s - dt) * 2.0):
 			p["hp"] = min(p["max_hp"], int(p["hp"]) + 1)
@@ -2193,7 +2179,7 @@ func tick(dt: float) -> void:
 		var move_x: float = p.get("ddx", p["fx"]) if p["dash_t"] > 0.0 else p["ix"]
 		var move_y: float = p.get("ddy", p["fy"]) if p["dash_t"] > 0.0 else p["iy"]
 		var slow_mult := (0.6 if float(p.get("slow_t", 0.0)) > 0.0 else 1.0) * Stamina.tick(self, p, dt, Arms.fx(p, "st"))
-		var spd: float = minf(float(p["spd"]), spd_cap(p)) * (1.0 + minf(SPD_GEAR_MAX + ev(p, "spdcap"), gear_mod(p, "spd") + gear_stat(p, "spd") + gpow(p, "Cloak")) / 100.0) * (2.5 if p["dash_t"] > 0.0 else slow_mult) * (0.45 if float(p.get("chan_t", 0.0)) > 0.0 else 1.0) * (1.1 if float(p.get("haste_t", 0.0)) > 0.0 else 1.0) * Curses.speed_mult(self) * (1.0 + Arms.fx(p, "spd") / 100.0)
+		var spd: float = minf(float(p["spd"]), spd_cap(p)) * (1.0 + minf(SPD_GEAR_MAX + ev(p, "spdcap"), gear_mod(p, "spd") + gear_stat(p, "spd") + gpow(p, "Cloak")) / 100.0) * (2.5 if p["dash_t"] > 0.0 else slow_mult) * (0.45 if float(p.get("chan_t", 0.0)) > 0.0 else 1.0) * (1.1 if float(p.get("haste_t", 0.0)) > 0.0 else 1.0) * Curses.speed_mult(self) * (1.0 + Arms.fx(p, "spd") / 100.0) * Attrs.mult(p, "walk")
 		_move_player_smooth(p, move_x * spd * dt, move_y * spd * dt)
 		if p["dash_t"] > 0.0: _break_cracks(p["x"] + move_x * 0.4, p["y"] + move_y * 0.4, 0.35)
 
@@ -2202,11 +2188,11 @@ func tick(dt: float) -> void:
 			p["atk_buf"] = 0.0
 			var wt := weapon_type(p)
 			var wd: Dictionary = WEAPONS[wt]
-			p["cd"] = float(wd["cd"]) * Dual.cd_mult(self, p) / (FURY_HASTE if fury_full(p) else 1.0) / (1.0 + ev(p, "aspd") / 100.0) / (1.25 if float(p.get("haste_t", 0.0)) > 0.0 else 1.0) / (1.1 if float(p.get("wind_t", 0.0)) > 0.0 else 1.0)
+			p["cd"] = float(wd["cd"]) * Dual.cd_mult(self, p) / Attrs.speed_mult(p, bool(wd["ranged"])) / (FURY_HASTE if fury_full(p) else 1.0) / (1.0 + ev(p, "aspd") / 100.0) / (1.25 if float(p.get("haste_t", 0.0)) > 0.0 else 1.0) / (1.1 if float(p.get("wind_t", 0.0)) > 0.0 else 1.0)
 			if float(p.get("aim_d", 0.0)) <= 0.0: _aim_help(p, wd)
-			var eff_crit: float = minf(0.85, float(p["crit"]) + gear_stat(p, "crit") * 0.015 + float(wd["crit"]) + (gear_mod(p, "crit") + gpow(p, "Hood")) / 100.0)
+			var eff_crit: float = minf(0.85, float(p["crit"]) + gear_stat(p, "crit") * 0.015 + float(wd["crit"]) + (gear_mod(p, "crit") + gpow(p, "Hood") + Attrs.val(p, "crit")) / 100.0)
 			var is_crit := rng.randf() < eff_crit
-			var base_dmg := float(p["atk"]) * float(wd["mult"]) * ((1.75 + ev(p, "critd") / 100.0) if is_crit else 1.0)
+			var base_dmg := float(p["atk"]) * float(wd["mult"]) * (crit_mult(p) if is_crit else 1.0)
 			if wd["ranged"]:
 				var ps := float(wd["pspd"])
 				projectiles.append({
@@ -2230,7 +2216,7 @@ func tick(dt: float) -> void:
 				if Dual.active(self, p): # 6.3.0 the off hand swings the other way
 					var owt := str(Dual.off_weapon(p)["wt"])
 					_off_blow = true
-					landed += _melee_blow(p, pid, owt, WEAPONS[owt], float(p["atk"]) * Dual.off_mult(self, p) * ((1.75 + ev(p, "critd") / 100.0) if is_crit else 1.0), is_crit, 1)
+					landed += _melee_blow(p, pid, owt, WEAPONS[owt], float(p["atk"]) * Dual.off_mult(self, p) * (crit_mult(p) if is_crit else 1.0), is_crit, 1)
 					_off_blow = false
 				_gain_fury(p, float(wd["cd"]), landed, is_crit)
 		p["atk_req"] = false
@@ -2834,7 +2820,7 @@ func _ult_strike(p: Dictionary, rad: float, mult: float, max_hits: int, need_los
 ## by the difference, like the Eternal Talents do.
 func _armor_life(p: Dictionary) -> void:
 	var had := int(p.get("arm_hp", 0))
-	var want := int(round((int(p["max_hp"]) - had) * Arms.fx(p, "hp") / 100.0))
+	var want := int(round((int(p["max_hp"]) - had) * (Arms.fx(p, "hp") + Attrs.val(p, "vit")) / 100.0)) # heavy armor, Vitality
 	if want == had: return
 	p["max_hp"] = maxi(1, int(p["max_hp"]) + want - had)
 	if p["alive"]: p["hp"] = clampi(int(p["hp"]) + maxi(0, want - had), 1, int(p["max_hp"]))
@@ -2872,11 +2858,12 @@ var _blow_wt := "" ## the weapon of the blow that _hit_enemy is landing, "" for 
 func _hit_enemy(p: Dictionary, ei: int, dmg: int, is_crit: bool, kb: Vector2) -> void:
 	var e: Dictionary = enemies[ei]
 	if is_crit and Curses.no_crit(self): # Iron: no blow is critical
-		is_crit = false; dmg = maxi(1, int(round(dmg / (1.75 + ev(p, "critd") / 100.0))))
+		is_crit = false; dmg = maxi(1, int(round(dmg / crit_mult(p))))
 	var hand: Dictionary = Dual.off_weapon(p) if _off_blow else p["gear"]["weapon"]
-	var eff_dmg: int = dmg + (int(int(hand.get("v", 0)) * Dual.OFF_POWER * Curses.gear_mult(self)) if _off_blow else gear_stat(p, "atk")) + int(p["m_atk"]) - 1
+	var eff_dmg: int = dmg + (int(int(hand.get("v", 0)) * Dual.OFF_POWER * Attrs.mult(p, "dual") * Curses.gear_mult(self)) if _off_blow else gear_stat(p, "atk")) + int(p["m_atk"]) - 1
 	var gdmg := gear_mod(p, "dmg") # Starstone gems
 	if gdmg > 0.0: eff_dmg = int(round(eff_dmg * (1.0 + gdmg / 100.0)))
+	if not _minion_src: eff_dmg = _attr_hit(p, e, eff_dmg)
 	if not dbg_power.is_empty() and dbg_power.has(_pid_of(p)): eff_dmg *= 1000
 	if float(p.get("rage_t", 0.0)) > 0.0: eff_dmg = int(eff_dmg * 1.3)
 	if float(p.get("spirit_t", 0.0)) > 0.0: eff_dmg = int(eff_dmg * 1.15)
@@ -2940,6 +2927,21 @@ func _hit_enemy(p: Dictionary, ei: int, dmg: int, is_crit: bool, kb: Vector2) ->
 		enemies.remove_at(ei)
 		_count_kill(e)
 		_check_floor_clear_bonus()
+
+## 6.4.0 the attributes on a hit: Strength on attacks, Intelligence and Precision on spells,
+## Dexterity's poison and fire edges on attacks. Returns the damage.
+func _attr_hit(p: Dictionary, e: Dictionary, dmg: int) -> int:
+	if _blow_wt != "": # a basic attack, melee or ranged
+		var ranged := bool(WEAPONS.get(_blow_wt, {}).get("ranged", false))
+		var m := Attrs.attack_mult(self, p, ranged)
+		if Attrs.rank(p, "poison") > 0 and rng.randf() * 100.0 < Attrs.val(p, "poison"): envenom(e, p, 4.0, 0.5)
+		if Attrs.rank(p, "elem") > 0 and rng.randf() * 100.0 < Attrs.val(p, "elem"): ignite(e, p, 3.0, 0.3)
+		return dmg if m == 1.0 else maxi(1, int(round(dmg * m)))
+	var sm := Attrs.mult(p, "mdmg") # spells, abilities and what they leave on the ground
+	if _ground_src == 0 and Attrs.rank(p, "crit") > 0 and not Curses.no_crit(self) and rng.randf() < Attrs.spell_crit(p):
+		sm *= crit_mult(p) - 0.25 # spells crit for 1.5x, Critical Damage adds on top
+		_spawn_float(e["x"], e["y"] - 0.5, "CRIT", "crit")
+	return dmg if sm == 1.0 else maxi(1, int(round(dmg * sm)))
 
 # What makes each class special (PASSIVES). Returns the damage of the hit.
 func _class_passive(p: Dictionary, e: Dictionary, dmg: int) -> int:
@@ -3177,7 +3179,7 @@ func _award_enemy_kill(p: Dictionary, e: Dictionary) -> void:
 		_spawn_float(gx, gy, "SPLIT!", "err")
 	p["combo"] = min(5, int(p.get("combo", 0)) + 1)
 	p["combo_t"] = 5.5
-	var asc_mult := (1.0 + float(p.get("asc", 0)) * 0.15 + float(p.get("t_scout", 0)) * 0.05) * (1.0 + float(p["combo"] - 1) * 0.10)
+	var asc_mult := (1.0 + float(p.get("asc", 0)) * 0.15) * (1.0 + float(p["combo"] - 1) * 0.10)
 	var min_mult := 0.3 if is_min else 1.0
 	var mut_xp := 1.3 if mutator in ["Darkness", "Swarm"] else (1.4 if mutator == "Frenzy" else (1.5 if mutator in DEEP_MUTATORS else 1.0))
 	var mut_g := (2.0 if mutator == "Gold Rush" else (1.5 if mutator == "Ironhide" else 1.0)) * (DAILY_GOLD if mode == "DAILY" else 1.0)
@@ -4431,7 +4433,7 @@ func _damage_player(p: Dictionary, raw: int, src: String) -> void:
 	if p["invuln"] > 0.0: return
 	var foe := src != "Spike Trap"
 	if foe: raw = Curses.blow(self, p, raw) # Brittle Bones
-	if not pierce and (rng.randi() % 100 < gpow(p, "Leather") or randf() * 100.0 < ev(p, "dodge") + Arms.fx(p, "dodge")):
+	if not pierce and (rng.randi() % 100 < gpow(p, "Leather") or randf() * 100.0 < ev(p, "dodge") + Arms.fx(p, "dodge") + Attrs.dodge(p, Arms.weights(p))):
 		p["invuln"] = 0.2; _spawn_float(p["x"], p["y"], "DODGE", "ok"); return
 	var total_def: int = 0 if pierce else int(p["def"]) + gear_stat(p, "def") + int(p["m_def"]) - 1
 	var dmg: int = maxi(1, raw if pierce else maxi(raw - total_def, ceili(raw * chip_damage())))
@@ -4465,6 +4467,7 @@ func _damage_player(p: Dictionary, raw: int, src: String) -> void:
 		var gdr := minf(30.0, gear_mod(p, "dr")) # Obsidian gems
 		if gdr > 0.0: dmg = maxi(1, int(round(dmg * (1.0 - gdr / 100.0))))
 		dmg = _asp_taken(p, dmg)
+		dmg = Attrs.taken(p, dmg, src) # Physical and Magic Resist
 	if dmg <= 0:
 		p["invuln"] = 0.2; return
 	if not pierce and ev(p, "maxhit") > 0.0: dmg = mini(dmg, maxi(1, int(int(p["max_hp"]) * ev(p, "maxhit") / 100.0))) # Unbreakable
@@ -4915,6 +4918,12 @@ func _migrate_loaded_state() -> void:
 		p["xp"] = int(p.get("xp", 0)); p["lv"] = int(p.get("lv", 1)); p["tp"] = int(p.get("tp", 0))
 		p["t_might"] = int(p.get("t_might", 0)); p["t_fort"] = int(p.get("t_fort", 0))
 		p["t_arc"] = int(p.get("t_arc", 0)); p["t_scout"] = int(p.get("t_scout", 0))
+		var at: Dictionary = p.get("at", {}) if p.get("at", {}) is Dictionary else {}
+		var clean := {}
+		for k in at:
+			if int(at[k]) > 0 and Attrs.find(str(k))[0] >= 0: clean[str(k)] = mini(Attrs.MAX, int(at[k]))
+		p["at"] = clean
+		Attrs.convert_old(self, p) # 6.4.0 the four talents become points for the attributes
 		p["pot"] = int(p.get("pot", 1)); p["gold"] = int(p.get("gold", 0))
 		p["kills"] = int(p.get("kills", 0)); p["asc"] = int(p.get("asc", 0)); p["relics"] = int(p.get("relics", 0)); p["best_fl"] = int(p.get("best_fl", floor_num))
 		p["combo"] = int(p.get("combo", 0)); p["combo_t"] = float(p.get("combo_t", 0.0)); p["ult"] = int(p.get("ult", 0))
@@ -5144,7 +5153,7 @@ func _nearest_visible_player(x: float, y: float, max_d: float) -> String:
 		var real := Vector2(p["x"] - x, p["y"] - y).length()
 		if real >= max_d: continue
 		# Threat: enemies prefer tanks, and a fresh taunt is almost irresistible
-		var d := real * (0.2 if float(p.get("taunt_t", 0.0)) > 0.0 else (0.6 if is_tank(p) else 1.0))
+		var d := real * (0.2 if float(p.get("taunt_t", 0.0)) > 0.0 else (0.6 if is_tank(p) else 1.0)) * Attrs.threat(p)
 		if d < best_d and has_los(x, y, p["x"], p["y"]):
 			best_d = d; best = pid
 	return best

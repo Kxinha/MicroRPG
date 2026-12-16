@@ -44,6 +44,8 @@ static func fx_text(wt: String) -> String:
 	return ", ".join(parts)
 
 ## The damage of a blow after an open armor, then the rolls of its effects. w is the World.
+const Attrs := preload("res://attrs.gd") # Strength makes the effects stronger, Dexterity more likely (6.4.0)
+
 static func on_hit(w, p: Dictionary, e: Dictionary, wt: String, dmg: int, is_crit: bool) -> int:
 	if float(e.get("shred_t", 0.0)) > 0.0: dmg = int(round(dmg * (1.0 + float(e.get("shred_m", SHRED)))))
 	var d: Dictionary = DT.get(wt, {})
@@ -51,14 +53,15 @@ static func on_hit(w, p: Dictionary, e: Dictionary, wt: String, dmg: int, is_cri
 	var boss: bool = str(e.get("k", "")) == "B"
 	var luck := 1.0 + (0.5 if is_crit else 0.0)
 	for k in d:
-		if w.rng.randf() >= PROC * float(d[k]) * luck: continue
+		if w.rng.randf() >= (PROC + Attrs.proc_bonus(p, k)) * float(d[k]) * luck: continue
 		match k:
-			"s": bleed(w, e, p, BLEED_T, BLEED_M * (3.0 if wt == "Battleaxe" and w.gpow(p, "Battleaxe") > 0 and w.rng.randi() % 100 < w.gpow(p, "Battleaxe") else 1.0))
-			"p": shred(e, SHRED, SHRED_T)
+			"s": bleed(w, e, p, BLEED_T, BLEED_M * Attrs.mult(p, "bleedx") * (3.0 if wt == "Battleaxe" and w.gpow(p, "Battleaxe") > 0 and w.rng.randi() % 100 < w.gpow(p, "Battleaxe") else 1.0))
+			"p": shred(e, SHRED * Attrs.mult(p, "apen"), SHRED_T)
 			"b":
-				e["slow_t"] = maxf(float(e.get("slow_t", 0.0)), SLOW_T)
+				var im := Attrs.mult(p, "impact")
+				e["slow_t"] = maxf(float(e.get("slow_t", 0.0)), SLOW_T * im)
 				if not boss and w.rng.randf() < STUN_SHARE:
-					e["stun_t"] = maxf(float(e.get("stun_t", 0.0)), STUN_T)
+					e["stun_t"] = maxf(float(e.get("stun_t", 0.0)), STUN_T * im)
 					w._spawn_float(e["x"], e["y"] - 0.4, "STUN", "dmg")
 	return dmg
 

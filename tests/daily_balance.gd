@@ -39,7 +39,7 @@ func _init() -> void:
 				p["m_def_xp"] += 1
 				while p["m_def_xp"] >= int(p["m_def"]) * 12: p["m_def_xp"] -= int(p["m_def"]) * 12; p["m_def"] += 1
 				w._award_enemy_kill(p, e); w.pick_up_all("1")
-				while int(p["tp"]) > 0: t += 1; w.spend_talent("1", [1, 2, 1, 2, 3][t % 5])
+				for _k in 8: t += 1; w.spend_talent("1", [1, 2, 1, 2, 3][t % 5]) # 6.4.0 a rank may cost more than the points left
 				if p["inv"].size() > 15: p["inv"].clear()
 		print(line)
 	quit()

@@ -7,6 +7,7 @@ extends RefCounted
 
 const LEVELS := [3, 6, 10, 16, 24]
 const N := 5
+const Attrs := preload("res://attrs.gd") # Intelligence: cast speed, bolt speed, multicast, pierce (6.4.0)
 ## Fury classes pay these instead, wait less, and their spells hit FURY_POWER times as hard
 const FURY_COST := [20.0, 25.0, 35.0, 60.0, 100.0]
 const FURY_POWER := 2.6
@@ -85,7 +86,7 @@ static func cost(w, p: Dictionary, i: int) -> float:
 	return float(of(str(p["cls"]))[i][1]) * (1.0 - w.gpow(p, "Hat") / 100.0) * (1.0 + float(p.get("lv", 1)) * 0.02) * cut
 
 static func cooldown(w, p: Dictionary, i: int) -> float:
-	return float(of(str(p["cls"]))[i][2]) * (FURY_WAIT if w.uses_fury(p) else 1.0) * (1.0 - w.gpow(p, "Tome") / 100.0) * (1.0 - w.ev(p, "cdr") / 100.0) * w.ab_w(p, i + 1)
+	return float(of(str(p["cls"]))[i][2]) * (FURY_WAIT if w.uses_fury(p) else 1.0) * (1.0 - w.gpow(p, "Tome") / 100.0) * (1.0 - w.ev(p, "cdr") / 100.0) * w.ab_w(p, i + 1) * Attrs.cut(p, "cast")
 
 ## Cooldowns left, one per spell
 static func cds(p: Dictionary) -> Array:
@@ -99,7 +100,7 @@ static func cds(p: Dictionary) -> Array:
 
 static func cast_time(p: Dictionary, i: int) -> float:
 	var sp: Array = of(str(p["cls"]))[i]
-	return float(sp[5]) if sp.size() > 5 else 0.0
+	return float(sp[5]) * Attrs.cut(p, "cast") if sp.size() > 5 else 0.0
 
 static func tick(p: Dictionary, dt: float, w = null, pid := "") -> void:
 	var c := cds(p)
@@ -108,7 +109,7 @@ static func tick(p: Dictionary, dt: float, w = null, pid := "") -> void:
 		p["chan_t"] = float(p["chan_t"]) - dt
 		if p["chan_t"] <= 0.0:
 			p["chan_t"] = 0.0
-			if w != null and p["alive"] and not w.is_safe: w._healer = p; _effect(w, pid, int(p.get("chan_i", 0))); w._healer = {}
+			if w != null and p["alive"] and not w.is_safe: w._healer = p; _effect(w, pid, int(p.get("chan_i", 0))); w._healer = {}; _multicast(w)
 	for k in ["hide_t", "rage_t", "angel_t", "bone_t", "guard_t", "storm_t", "haste_t", "ward_t", "renew_t", "spirit_t", "wind_t", "prot_t", "grace_t"]:
 		if float(p.get(k, 0.0)) > 0.0: p[k] = maxf(0.0, float(p[k]) - dt)
 	if float(p.get("bone_t", 0.0)) <= 0.0: p["bone"] = 0
@@ -138,6 +139,7 @@ static func cast(w, pid: String, i: int) -> bool:
 	w._healer = p
 	_effect(w, pid, i)
 	w._healer = {}
+	_multicast(w)
 	return true
 
 ## The spell itself, right away or when its cast time ends
@@ -440,8 +442,26 @@ static func _reach(w, from: Vector2, dir: Vector2, dist: float) -> Vector2:
 	return best
 
 static func _shot(w, pid: String, at: Vector2, dir: Vector2, spd: float, dmg: int, life: float, wt: String, pierce := false) -> Dictionary:
+	var p: Dictionary = w.players.get(pid, {})
+	spd *= Attrs.mult(p, "pspd")
+	if not pierce and Attrs.rank(p, "mpierce") > 0 and w.rng.randf() * 100.0 < Attrs.val(p, "mpierce"): pierce = true
+	var twice: bool = Attrs.rank(p, "count") > 0 and w.rng.randf() * 100.0 < Attrs.val(p, "count")
 	var pr := {"x": at.x + dir.x * 0.4, "y": at.y + dir.y * 0.4, "vx": dir.x * spd, "vy": dir.y * spd, "dmg": maxi(1, dmg),
 		"t": life, "from_player": true, "pid": pid, "col": "arc", "crit": true, "wt": wt}
 	if pierce: pr["pierce"] = true; pr["hit"] = []
+	if twice: pr["mc"] = true # Multicast: twinned by _multicast once the spell has set it up
 	w.projectiles.append(pr)
 	return pr
+
+## Multicast (6.4.0): every bolt a spell marked gets a twin a little to the side, with all the spell put on it
+static func _multicast(w) -> void:
+	var twins: Array = []
+	for pr in w.projectiles:
+		if not pr.has("mc"): continue
+		pr.erase("mc")
+		var two: Dictionary = pr.duplicate(true)
+		var v := Vector2(float(pr["vx"]), float(pr["vy"])).rotated(0.16)
+		two["vx"] = v.x; two["vy"] = v.y
+		if two.has("hit"): two["hit"] = []
+		twins.append(two)
+	w.projectiles.append_array(twins)

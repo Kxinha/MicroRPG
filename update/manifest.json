@@ -1,16 +1,16 @@
 {
-  "version": "6.3.0",
+  "version": "6.4.0",
   "min_build": 2,
   "date": "2026-12-16",
   "notes": [
-    "Dual wield: any melee weapon of the bag can go in the off hand (the Off hand button, or H). Every attack then swings both weapons, two trails that cross, and waits for the slower of the two. Shields still go there too, the off hand holds one or the other",
-    "The off hand blow hits for 45% of its weapon, with its own slash, pierce or blunt effects, its own power and its own bonus stats. Two daggers, a sword and an axe, a mace and a short sword: any pair works, and the bag shows the damage per second of both",
-    "Two handed weapons (Claymore, Maul, Battle Axe, Poleaxe, Halberd, Spear, Scythe) can be held in one hand, but clumsy: 15% slower each and weaker blows. The Might talent takes that away, all of it at 20 ranks"
+    "Attributes: Strength, Combat Agility, Dexterity, Resilience, Precision, Agility and Intelligence, 35 sub skills of 10 ranks on the T screen",
+    "Spells can crit now, bolts can fire twice or pierce, evasion depends on armor, physical and magic resist, threat for tanks",
+    "The four old talents are gone: saved heroes get every point back to spend again"
   ],
   "pack": {
-    "file": "MicroRPG-6.3.0.zip",
-    "sha256": "6126292c6e2693d848f477f2defa64707a7d3e669cc24b59d17dde768a318001",
-    "size": 3259484
+    "file": "MicroRPG-6.4.0.zip",
+    "sha256": "b336be8aeca781c7d2b013b2591fd73fe92dfe05cb15824483176512f407cb8c",
+    "size": 3265189
   },
   "release": {
     "version": "5.4.1",

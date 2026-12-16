@@ -93,9 +93,9 @@ func test_heavy() -> void:
 	var cd0 := maxf(float(World.WEAPONS["Greatsword"]["cd"]), float(World.WEAPONS["Maul"]["cd"])) / float(World.WEAPONS["Greatsword"]["cd"])
 	_assert(is_equal_approx(Dual.cd_mult(w, p), cd0 * 1.3), "two heavy weapons with no Strength: 30%% slower (x%.2f)" % Dual.cd_mult(w, p))
 	_assert(is_equal_approx(Dual.main_mult(w, p), 0.75) and Dual.off_mult(w, p) < float(World.WEAPONS["Maul"]["mult"]) * Dual.OFF_POWER, "and weaker blows")
-	p["t_might"] = 10
+	p["at"] = {"heavy": 5} # 6.4.0 Heavy Handling: 2 Strength per rank
 	_assert(is_equal_approx(Dual.main_mult(w, p), 0.875), "half the Strength takes half of it away")
-	p["t_might"] = Dual.STR_FULL
+	p["at"] = {"heavy": 10}
 	_assert(is_equal_approx(Dual.cd_mult(w, p), cd0) and is_equal_approx(Dual.main_mult(w, p), 1.0) and is_equal_approx(Dual.off_mult(w, p), float(World.WEAPONS["Maul"]["mult"]) * Dual.OFF_POWER), "full Strength removes every penalty")
 	var w2 := _arena()
 	var q: Dictionary = w2.players["1"]
