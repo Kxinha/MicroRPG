@@ -1,16 +1,16 @@
 {
-  "version": "6.2.0",
+  "version": "6.3.0",
   "min_build": 2,
   "date": "2026-12-16",
   "notes": [
-    "Stamina: a green bar over the dash and potion slots. Tap Dash to dash, it costs a third of the bar, so three dashes in a row and then a short breath. The dash cooldown went from 1.4 to 0.8 seconds",
-    "Hold Dash to run 30% faster. Running drains the bar, and an empty bar leaves you winded until it refills a little. You run only while not attacking, and attacks and spells never use stamina. Light armor refills it faster, heavy armor slower",
-    "Gifts: in the inventory, Drop (B) puts a piece of the bag on the floor and Drop gold (N) any amount you type. A green ring marks it with your name and any hero can take it by walking over it. You can take it back after 3 seconds, and a gift nobody took comes back to you at the stairs"
+    "Dual wield: any melee weapon of the bag can go in the off hand (the Off hand button, or H). Every attack then swings both weapons, two trails that cross, and waits for the slower of the two. Shields still go there too, the off hand holds one or the other",
+    "The off hand blow hits for 45% of its weapon, with its own slash, pierce or blunt effects, its own power and its own bonus stats. Two daggers, a sword and an axe, a mace and a short sword: any pair works, and the bag shows the damage per second of both",
+    "Two handed weapons (Claymore, Maul, Battle Axe, Poleaxe, Halberd, Spear, Scythe) can be held in one hand, but clumsy: 15% slower each and weaker blows. The Might talent takes that away, all of it at 20 ranks"
   ],
   "pack": {
-    "file": "MicroRPG-6.2.0.zip",
-    "sha256": "afe4b03c7bb803f7215c56ba0c0004509d6ab96a6c93e984b7132e0e2b812e78",
-    "size": 3257191
+    "file": "MicroRPG-6.3.0.zip",
+    "sha256": "6126292c6e2693d848f477f2defa64707a7d3e669cc24b59d17dde768a318001",
+    "size": 3259484
   },
   "release": {
     "version": "5.4.1",

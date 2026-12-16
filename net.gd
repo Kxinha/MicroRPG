@@ -434,6 +434,7 @@ func _apply_inv(pid: String, action: String, idx: int) -> void:
 			elif action.begins_with("fuse:"): world.fuse_gems(pid, action.substr(5, 8))
 			elif action == "asp_x": world.extract_aspect(pid, idx)
 			elif action == "drop": World.Loot.gift_gear(world, pid, idx)
+			elif action == "off": world.equip_off(pid, idx)
 			elif action == "gold": World.Loot.gift_gold(world, pid, idx)
 			elif action.begins_with("asp_i:"): world.imprint_aspect(pid, idx, action.substr(6, 16))
 			elif action.begins_with("set_a:"): world.attune_set(pid, idx, action.substr(6, 16))
