@@ -2,6 +2,9 @@
 
 Full releases include platform downloads. Subsequent code updates can ship through the in-game menu.
 
+## 5.18.2 (2026-12-15)
+- VSync off really means no FPS cap now. High graphics used to stop at 60 FPS even with VSync off. With VSync on it follows your monitor, 144 Hz screens get 144. Low stays at 30 for weak PCs
+
 ## 5.18.1 (2026-12-15)
 - Smooth multiplayer for the friend who joins. The host sends the game 20 times a second and the joiner drew each one as it came, so heroes, monsters, pets and the camera jumped at 20 frames a second even with a good ping and a fast PC. Now they glide to each new spot at your real frame rate
 

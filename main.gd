@@ -178,6 +178,7 @@ func _on_session_ended(reason: String) -> void:
 	queue_redraw()
 
 func _apply_vsync() -> void:
+	_apply_fps_cap()
 	if DisplayServer.get_name() == "headless": return
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if vsync_on else DisplayServer.VSYNC_DISABLED)
 
@@ -1509,9 +1510,21 @@ func _gfx_setup() -> void:
 	net.my_id = player_id
 	_apply_gfx()
 
+## VSync off means no cap at all on High. VSync on follows the screen. Low keeps 30 for weak PCs.
+func _apply_fps_cap() -> void:
+	if not gfx_high(): Engine.max_fps = 30
+	elif vsync_on: Engine.max_fps = _screen_hz()
+	else: Engine.max_fps = 0
+
+## Refresh rate of the screen the window is on, 60 to 240. Unknown (some Wayland setups) counts as 144.
+func _screen_hz() -> int:
+	var hz := DisplayServer.screen_get_refresh_rate(DisplayServer.window_get_current_screen())
+	if hz <= 0.0: hz = 144.0
+	return clampi(int(round(hz)), 60, 240)
+
 func _apply_gfx() -> void:
 	var hi := gfx_high()
-	Engine.max_fps = 60 if hi else 30
+	_apply_fps_cap()
 	Engine.physics_ticks_per_second = 60 if hi else 30
 	if not hi: particles.clear()
 	# Low paints 800x560 and lets the screen enlarge it: the weakest GPUs fill far fewer pixels
