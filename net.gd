@@ -416,6 +416,7 @@ func _apply_inv(pid: String, action: String, idx: int) -> void:
 		"junk": world.sell_junk(pid)
 		"sort": world.sort_inv(pid)
 		"ability": world.upgrade_ability(pid, idx)
+		"attr": world.spend_attr(pid, World.Attrs.from_code(idx)) # 6.4.0 attribute * 16 + sub skill
 		"aug": world.pick_aug(pid, idx) # an Empower: ability * 10 + choice
 		"upgrade": world.upgrade_item(pid, idx)
 		"reforge": world.reforge_item(pid, idx)
@@ -769,6 +770,7 @@ func hero_from(snap: Dictionary, cls: String, pname: String) -> Dictionary:
 		if str(k) in SNAP_SKIP or not p.has(k) and not str(k) in ["st", "gems", "tp", "ab", "aug", "boss_kills", "rg", "hpot", "hin", "aspb", "setb"]: continue
 		if typeof(snap[k]) != typeof(p.get(k, snap[k])) and not (typeof(snap[k]) in [TYPE_INT, TYPE_FLOAT] and typeof(p.get(k)) in [TYPE_INT, TYPE_FLOAT]): continue
 		p[k] = snap[k]
+	World.Attrs.convert_old(world, p) # a character saved with the old talents (6.4.0)
 	p["alive"] = true; p["hp"] = int(p["max_hp"]); p["invuln"] = 2.0
 	return p
 

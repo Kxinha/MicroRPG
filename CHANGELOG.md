@@ -2,6 +2,11 @@
 
 Full releases include platform downloads. Subsequent code updates can ship through the in-game menu.
 
+## 6.4.0 (2026-12-16)
+- Attributes: Strength, Combat Agility, Dexterity, Resilience, Precision, Agility and Intelligence, 35 sub skills of 10 ranks on the T screen
+- Spells can crit now, bolts can fire twice or pierce, evasion depends on armor, physical and magic resist, threat for tanks
+- The four old talents are gone: saved heroes get every point back to spend again
+
 ## 6.3.0 (2026-12-16)
 - Dual wield: any melee weapon of the bag can go in the off hand (the Off hand button, or H). Every attack then swings both weapons, two trails that cross, and waits for the slower of the two. Shields still go there too, the off hand holds one or the other
 - The off hand blow hits for 45% of its weapon, with its own slash, pierce or blunt effects, its own power and its own bonus stats. Two daggers, a sword and an axe, a mace and a short sword: any pair works, and the bag shows the damage per second of both

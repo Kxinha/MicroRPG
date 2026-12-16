@@ -14,6 +14,11 @@ const RUN_MULT := 1.3    ## running speed
 const RUN_HOLD := 0.22   ## the Dash key held this long turns into running
 const WINDED := 30.0
 const COL := Color(0.55, 0.95, 0.4)
+const Attrs := preload("res://attrs.gd") # Agility makes the feet cheaper and faster (6.4.0)
+
+## Stamina of one dash, less with Light Step
+static func dash_cost(p: Dictionary) -> float:
+	return DASH_COST * Attrs.cut(p, "dashst")
 
 static func max_of(_p: Dictionary) -> float:
 	return MAX
@@ -22,7 +27,7 @@ static func of(p: Dictionary) -> float:
 	return float(p.get("sta", MAX))
 
 static func can_dash(p: Dictionary) -> bool:
-	return of(p) >= DASH_COST
+	return of(p) >= dash_cost(p)
 
 ## Takes the dash cost. False (and a NO STAMINA float now and then) when the bar is too low.
 static func pay_dash(w, p: Dictionary) -> bool:
@@ -31,7 +36,7 @@ static func pay_dash(w, p: Dictionary) -> bool:
 			p["sta_msg"] = w.time_s
 			w._spawn_float(p["x"], p["y"] - 0.6, "NO STAMINA", "err")
 		return false
-	p["sta"] = of(p) - DASH_COST
+	p["sta"] = of(p) - dash_cost(p)
 	p["sta_t"] = DELAY
 	return true
 
@@ -48,9 +53,9 @@ static func tick(w, p: Dictionary, dt: float, arms_st: float) -> float:
 	var st := of(p)
 	var mult := 1.0
 	if running(w, p):
-		st = maxf(0.0, st - RUN_COST * dt)
+		st = maxf(0.0, st - RUN_COST * Attrs.cut(p, "runst") * dt)
 		p["sta_t"] = DELAY
-		mult = RUN_MULT
+		mult = RUN_MULT * Attrs.mult(p, "run")
 		if st <= 0.0:
 			p["winded"] = true
 			w._spawn_float(p["x"], p["y"] - 0.6, "WINDED", "err")

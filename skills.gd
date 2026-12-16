@@ -1,10 +1,13 @@
 extends RefCounted
-# The screen of key T: the abilities and their ranks, and the talents.
+# The screen of key T: the abilities and their ranks, and the attributes (6.4.0, were the talents).
 const Spells := preload("res://spells.gd")
+const Attrs := preload("res://attrs.gd")
 const W := 720.0
 const H := 520.0
 var m: Node2D
-var tab := 1 # 0 talents, 1 abilities
+var tab := 1 # 0 attributes, 1 abilities
+var attr := 0 # the attribute shown on the attributes page
+var sub := 0 # its sub skill under the keys
 var _aug_hint := "" # what the Empower chip under the mouse does, shown on the bottom line
 
 func _init(main: Node2D) -> void:
@@ -17,7 +20,10 @@ func key(k: int, act := "") -> bool: # false closes it; act is the game action o
 	if k == KEY_ESCAPE: return false
 	if k in [KEY_TAB, KEY_LEFT, KEY_RIGHT]: tab = 1 - tab
 	elif tab == 0:
-		if k >= KEY_1 and k <= KEY_4: m.net.send_talent(k - KEY_1 + 1)
+		if k >= KEY_1 and k <= KEY_7: _pick(k - KEY_1)
+		elif k in [KEY_UP, KEY_W]: sub = maxi(0, sub - 1)
+		elif k in [KEY_DOWN, KEY_S]: sub = mini(Attrs.LIST[attr][4].size() - 1, sub + 1)
+		elif k in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE]: m.net.send_inv("attr", Attrs.code(str(Attrs.LIST[attr][4][sub][0])))
 	else:
 		var i: int = m.Controls.SLOTS.find(act)
 		if i >= 0: m.net.send_inv("ability", i)
@@ -25,17 +31,17 @@ func key(k: int, act := "") -> bool: # false closes it; act is the game action o
 
 func draw(vs: Vector2, me: Dictionary) -> void:
 	var r := Rect2(vs * 0.5 - Vector2(W, H) * 0.5, Vector2(W, H))
-	m._panel(r, "ABILITIES" if tab == 1 else "TALENTS", m.UI_GOLD, 0.55)
+	m._panel(r, "ABILITIES" if tab == 1 else "ATTRIBUTES", m.UI_GOLD, 0.55)
 	var ap: int = m.world.ab_points(me); var tp := int(me.get("tp", 0))
 	for i in 2:
 		var b := Rect2(r.end.x - 396 + i * 186, r.position.y + 9, 178, 30)
 		var t: int = [1, 0][i]; var n: int = [ap, tp][i]
 		m._btn(b, func(): tab = t, tab == t, m.UI_GOLD)
-		m._t(b.position + Vector2(12, 20), ["Abilities", "Talents"][i], 14, m.UI_TEXT)
+		m._t(b.position + Vector2(12, 20), ["Abilities", "Attributes"][i], 14, m.UI_TEXT)
 		m._t(b.position + Vector2(0, 20), "%d point%s" % [n, "" if n == 1 else "s"], 12, m.UI_GOLD if n > 0 else m.UI_DIM, 166, 2)
 	if tab == 1: _abilities(r, me, ap)
 	else: _talents(r, me, tp)
-	m._t(Vector2(r.position.x, r.end.y - 12), ("Click or the ability keys raise a rank" if tab == 1 else "Click or keys 1 to 4") + "   |   TAB changes page   |   %s or ESC closes" % m.ctl.name("skills"), 11, m.UI_DIM, W, 1)
+	m._t(Vector2(r.position.x, r.end.y - 12), ("Click or the ability keys raise a rank" if tab == 1 else "1 to 7 attribute, Up Down and Enter, or click") + "   |   TAB changes page   |   %s or ESC closes" % m.ctl.name("skills"), 11, m.UI_DIM, W, 1)
 
 func _abilities(r: Rect2, me: Dictionary, ap: int) -> void:
 	var w: World = m.world
@@ -91,17 +97,43 @@ func _aug_chips(b: Rect2, me: Dictionary, i: int) -> void:
 		m._t(cr.position + Vector2(0, 14), str(World.AUGS[ch[c]][0]), 11, Color.WHITE, cr.size.x, 1)
 		if hov: _aug_hint = str(World.AUGS[ch[c]][0]) + ": " + str(World.AUGS[ch[c]][1]) + ". Picking it again later stacks it."
 
-func _talents(r: Rect2, me: Dictionary, _pts: int) -> void:
-	var rows := [["Might", "t_might", "+1 attack and +2% crit", m.UI_RED, "sp_b_rage"], ["Fortitude", "t_fort", "+5 life and +1 defense", m.UI_GREEN, "sp_b_ward"], ["Arcana", "t_arc", "+3 mana or fury gain, +5% life steal every 5", m.UI_BLUE, "sp_chain_lightning"], ["Scouting", "t_scout", "+speed, +5% XP and gold, +sight every 5", m.UI_GOLD, "sp_b_haste"]]
-	for i in 4:
-		var b := Rect2(r.position.x + 18 + (i % 2) * 346.0, r.position.y + 58 + int(i / 2) * 200.0, 338, 190)
-		var n := int(me.get(rows[i][1], 0)); var col: Color = rows[i][3]
-		m._btn(b, m.net.send_talent.bind(i + 1), false, col)
-		m._glow(b.position + Vector2(169, 60), 70.0, Color(col, 0.18))
-		m._sprite(rows[i][4], b.position + Vector2(169, 58), 64.0)
-		m._key(b.position + Vector2(10, 10), str(i + 1), 22)
-		m._title(b.position + Vector2(0, 38), str(n), 22, m.UI_TEXT, 322, 2)
-		m._title(b.position + Vector2(0, 120), rows[i][0], 19, col, 338, 1)
-		m._t(b.position + Vector2(0, 142), rows[i][2], 12, m.UI_DIM, 338, 1)
-		for k in 5: m._box(Rect2(b.position + Vector2(110 + k * 24, 158), Vector2(20, 9)), col if k < (n % 5 if n % 5 != 0 or n == 0 else 5) else Color(0.03, 0.03, 0.04), Color(col, 0.4), 3)
-	m._t(Vector2(r.position.x, r.end.y - 44), "Every level gives a talent point. They make you stronger for the whole run.", 12, m.UI_DIM, W, 1)
+## 6.4.0 the attributes page: the seven attributes on the left, the sub skills of the chosen one on the right
+func _pick(ai: int) -> void:
+	attr = clampi(ai, 0, Attrs.LIST.size() - 1); sub = 0
+
+func _talents(r: Rect2, me: Dictionary, pts: int) -> void:
+	var x := r.position.x + 18; var y := r.position.y + 50
+	for ai in Attrs.LIST.size():
+		var a: Array = Attrs.LIST[ai]
+		var b := Rect2(x, y + ai * 56.0, 206, 52)
+		var col: Color = a[2]
+		m._btn(b, _pick.bind(ai), attr == ai, col)
+		m._key(b.position + Vector2(10, 8), str(ai + 1), 20)
+		m._t(b.position + Vector2(38, 22), str(a[1]), 15, col)
+		var n := Attrs.points_in(me, ai)
+		m._t(b.position + Vector2(0, 22), str(n), 15, m.UI_TEXT if n > 0 else m.UI_DIM, 194, 2)
+		m._t(b.position + Vector2(38, 42), str(a[3]), 10, m.UI_DIM, 160)
+	var at: Array = Attrs.LIST[attr]
+	var subs: Array = at[4]
+	sub = clampi(sub, 0, subs.size() - 1)
+	var rx := x + 220.0; var rw := r.end.x - 18.0 - rx
+	m._t(Vector2(rx + 4, y + 18), str(at[1]).to_upper(), 17, at[2])
+	m._t(Vector2(rx, y + 18), "%d point%s to spend" % [pts, "" if pts == 1 else "s"], 13, m.UI_GOLD if pts > 0 else m.UI_DIM, rw - 4, 2)
+	var rh := minf(46.0, 362.0 / subs.size())
+	for si in subs.size():
+		var s: Array = subs[si]
+		var key := str(s[0])
+		var rk := Attrs.rank(me, key)
+		var can := Attrs.can(me, key)
+		var b := Rect2(rx, y + 30 + si * rh, rw, rh - 4)
+		if m._btn(b, m.net.send_inv.bind("attr", Attrs.code(key)), si == sub, at[2] if can else m.UI_LINE): sub = si
+		m._t(b.position + Vector2(12, 17), str(s[1]), 13, m.UI_TEXT if rk > 0 else m.UI_DIM)
+		var now := Attrs.words(key, rk) if rk > 0 else "Rank 1: " + Attrs.words(key, 1)
+		m._t(b.position + Vector2(12, rh - 10), now, 10, m.UI_GREEN if rk > 0 else Color(m.UI_DIM, 0.8), rw - 56)
+		for k in Attrs.MAX:
+			m._box(Rect2(b.position + Vector2(rw - 216 + k * 9, 8), Vector2(7, 9)), at[2] if k < rk else Color(0.03, 0.03, 0.04), Color(at[2], 0.45), 2)
+		if rk >= Attrs.MAX: m._t(b.position + Vector2(0, 21), "MAX", 13, m.UI_GOLD, rw - 10, 2)
+		else:
+			var c := Attrs.cost(rk)
+			m._t(b.position + Vector2(0, 21), "+ %d" % c, 13, Color.WHITE if can else m.UI_DIM, rw - 10, 2)
+	m._t(Vector2(rx, r.end.y - 34), "A point per level, 3 per ascension. Ranks 5 to 8 cost 2, ranks 9 and 10 cost 3.", 10, m.UI_DIM, rw, 1)

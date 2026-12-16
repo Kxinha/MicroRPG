@@ -338,7 +338,7 @@ func _buff(r: Rect2, b: Array) -> void:
 # ---------- the small buttons on the right ----------
 func _side(vs: Vector2, me: Dictionary) -> void:
 	var tp: int = int(me.get("tp", 0)) + m.world.ab_points(me)
-	var l := [["sp_i_bag", m.ctl.name("inventory"), "Inventory", m.open_bag, str(me["inv"].size())], ["sp_i_book", m.ctl.name("skills"), "Abilities and talents", m.open_skills, str(tp) if tp > 0 else ""], ["sp_i_map", m.ctl.name("map"), "Map", func(): m.map_open = true, ""], ["sp_i_anvil", "ESC", "Menu", m.open_pause, ""]]
+	var l := [["sp_i_bag", m.ctl.name("inventory"), "Inventory", m.open_bag, str(me["inv"].size())], ["sp_i_book", m.ctl.name("skills"), "Abilities and attributes", m.open_skills, str(tp) if tp > 0 else ""], ["sp_i_map", m.ctl.name("map"), "Map", func(): m.map_open = true, ""], ["sp_i_anvil", "ESC", "Menu", m.open_pause, ""]]
 	for i in l.size():
 		var r := Rect2(vs.x - 42.0, vs.y - 170.0 + i * 41.0, 36, 36)
 		m._btns.append([r, l[i][3]])

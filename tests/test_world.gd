@@ -163,15 +163,14 @@ func test_long_term_progression() -> void:
 	var total_g := 0
 	for sk in g.keys(): total_g += int(g[sk].get("v", 0))
 	_assert(total_g > 0, "Procedural gear drop equipped (total bonus=+%d)" % total_g)
-	# Talent tree spending
+	# Attributes (6.4.0): the old talent branches put a point in a sub skill
 	w.players["1"]["tp"] = 2
-	var atk_b: int = w.players["1"]["atk"]
 	var hp_b: int = w.players["1"]["max_hp"]
-	_assert(w.spend_talent("1", 1) and w.players["1"]["atk"] == atk_b + 1, "Talent Might (+1 ATK, +2% CRIT) works")
-	_assert(w.spend_talent("1", 2) and w.players["1"]["max_hp"] == hp_b + 5 and int(w.players["1"]["tp"]) == 0, "Talent Fortitude (+5 HP, +1 DEF) works")
+	_assert(w.spend_talent("1", 1) and w.Attrs.rank(w.players["1"], "phys") == 1, "Talent 1 raises Physical Damage")
+	_assert(w.spend_talent("1", 2) and int(w.players["1"]["max_hp"]) > hp_b and int(w.players["1"]["tp"]) == 0, "Talent 2 raises Vitality (more max life)")
 	w.players["1"]["tp"] = 1
 	w.apply_ai_cmd("1", "TALENT 3")
-	_assert(int(w.players["1"]["t_arc"]) == 1 and int(w.players["1"]["tp"]) == 0, "AI command TALENT 3 invests Talent Point")
+	_assert(w.Attrs.rank(w.players["1"], "mdmg") == 1 and int(w.players["1"]["tp"]) == 0, "AI command TALENT 3 invests the point")
 	# Boss relic drop
 	w._award_boss_relic(w.players["1"])
 	_assert(int(w.players["1"]["relics"]) == 1, "Boss relic permanently granted to player")
