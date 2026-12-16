@@ -263,7 +263,7 @@ func test_chests_traps_and_new_enemies() -> void:
 	w._spawn_enemy(Vector2i(5, 2), false)
 	w.enemies[0]["k"] = "L"; w.enemies[0]["ai"] = "lich"; w.enemies[0]["cd"] = 0.0
 	w.players["1"]["x"] = 2.5; w.players["1"]["y"] = 2.5
-	w.grid[2] = "#......#"
+	w.grid[2] = "#......#"; w._mask_ok = false # a hand edit of the map: the wall mask is read again
 	w.tick(0.05)
 	_assert(w.projectiles.size() == 4, "Lich (L) casts 4-way cross projectile barrage")
 
