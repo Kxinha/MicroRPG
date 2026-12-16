@@ -356,13 +356,13 @@ static func place(w) -> void:
 	if w.mode in WISH_MODES:
 		var by := int(w.h) - 4
 		for i in WISH_KEYS.size():
-			w.items.append({"k": "K", "ck": WISH_KEYS[i], "x": (4 if i == 0 else int(w.w) - 4) + 0.5, "y": by + 0.5})
+			w.items.append({"k": "K", "ck": WISH_KEYS[i], "x": (int(w.mkt_w) + 4 if i == 0 else int(w.w) - 4) + 0.5, "y": by + 0.5})
 	var lr := RandomNumberGenerator.new()
 	lr.seed = w.map_seed * 7919 + w.floor_num * 104729
 	var vp := _shuffled(VOID_KEYS, lr)
 	var rp := _shuffled(RED_KEYS, lr)
 	var row: Array = [rp[0], vp[0], vp[1], vp[2], rp[1]]
-	var cx := int(w.w / 2); var y := 3
+	var cx: int = w.sanct_cx(); var y := 3
 	for i in row.size():
 		w.items.append({"k": "K", "ck": row[i], "x": cx + (i - 2) * 4 + 0.5, "y": y + 0.5})
 

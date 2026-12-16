@@ -114,6 +114,7 @@ const Bounties := preload("res://bounties.gd") # optional floor contracts that p
 const Sets := preload("res://sets.gd") # set items: 2, 4 and 6 worn pieces wake bonuses
 const Elites := preload("res://elites.gd") # what the elite affixes do
 const Muts := preload("res://mutators.gd") # the deadly mutators of floor 10 and deeper
+const Market := preload("res://market.gd") # the hall of pedestals of the sanctuaries (6.1.0)
 const Arms := preload("res://arms.gd") # slash, pierce and blunt, and the weight of the armor (6.0.0)
 const RARITIES := Items.RARITIES
 const TRIAL_CHARGE := 1.2 # seconds standing on the altar to start it
@@ -273,6 +274,10 @@ var w := 22
 var h := 16
 var time_s := 0.0
 var is_safe := false
+var mkt_w := 0 ## columns of the Market hall west of a sanctuary, 0 without one
+## The middle of the sanctuary room itself, east of the Market hall
+func sanct_cx() -> int:
+	return mkt_w + int((w - mkt_w) / 2)
 var grid: PackedStringArray = []
 var explored: PackedByteArray = []
 var visible_map: PackedByteArray = []
@@ -965,7 +970,7 @@ func void_arena(fl: int) -> Vector2i:
 	return Vector2i(40, 30) if fl % 10 in [5, 9] else Vector2i(30, 22)
 
 func floor_size(fl: int) -> Vector2i:
-	if is_safe_floor(fl): return Vector2i(24, 14)
+	if is_safe_floor(fl): return Vector2i(24 + Market.width(self, fl), 14)
 	# The first 50 floors stay small and packed, so a new hero reaches the stairs fast
 	if fl <= SMALL_FLOORS: return _small_size(fl)
 	var g := pow(clampf(fl, 1.0, 100.0), 0.75)
@@ -1025,6 +1030,7 @@ func _count_kill(e: Dictionary) -> void:
 func gen_floor() -> void:
 	curse_q.clear()
 	is_safe = is_safe_floor(floor_num)
+	mkt_w = Market.width(self, floor_num)
 	var fsz := floor_size(floor_num)
 	# The Void: every floor ends in a dedicated arena of its own, built east of the rooms
 	var arena := void_arena(floor_num) if is_void(floor_num) and not is_safe_floor(floor_num) else Vector2i.ZERO
@@ -1075,8 +1081,10 @@ func gen_floor() -> void:
 	var st := Vector2i(w - 3, int(h / 2))
 
 	if is_safe:
-		_carve_room(Rect2i(2, 2, w - 4, h - 4))
-		_set_tile(int(w / 2), int(h / 2), "M")
+		mkt_w = Market.width(self, floor_num)
+		_carve_room(Rect2i(2 + mkt_w, 2, w - 4 - mkt_w, h - 4))
+		_set_tile(sanct_cx(), int(h / 2), "M")
+		Market.build(self)
 		_set_tile(st.x, st.y, ">")
 		stairs = Vector2(st.x + 0.5, st.y + 0.5)
 		explored.fill(1)
@@ -2239,7 +2247,7 @@ func tick(dt: float) -> void:
 				if it.has("o"):
 					if Loot.take(self, p, pid, it): items.remove_at(ii)
 					continue
-				if it["k"] in ["P", "A", "K", "J", "H", "PT"]:
+				if it["k"] in ["P", "A", "K", "J", "H", "PT", "MK"]:
 					continue # the Ghost Merchant, altars of pact and curse sigils wait for the door key
 				if it["k"] == "Y":
 					Pylons.activate(self, p, it); items.remove_at(ii); continue
@@ -4975,7 +4983,7 @@ func can_interact(p: Dictionary) -> bool:
 	if event.get("k", "") == "merchant" and Vector2(p["x"], p["y"]).distance_to(Vector2(float(event["x"]), float(event["y"]))) <= 1.8: return true
 	if not Pacts.near(self, p).is_empty() or not Curses.near(self, p).is_empty(): return true
 	if not Gamble.near(self, p).is_empty() or not Mercs.near(self, p).is_empty(): return true
-	if not Loot.near_perch(self, p).is_empty(): return true
+	if not Loot.near_perch(self, p).is_empty() or not Market.near(self, p).is_empty(): return true
 	return door_near(p).x >= 0
 
 func use_door(pid: String) -> void:
@@ -4986,6 +4994,7 @@ func use_door(pid: String) -> void:
 	if Pacts.use(self, pid): return # an altar of pact
 	if Curses.use(self, pid): return # a curse sigil in a sanctuary
 	if Gamble.use(self, pid): return # the Gambler idol
+	if Market.use(self, pid): return # a pedestal of the Market
 	if Mercs.use(self, pid): return # a mercenary post
 	if Loot.buy_pet(self, pid): return # the bat perch
 	var q := door_near(p)

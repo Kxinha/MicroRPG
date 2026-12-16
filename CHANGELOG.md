@@ -2,6 +2,11 @@
 
 Full releases include platform downloads. Subsequent code updates can ship through the in-game menu.
 
+## 6.1.0 (2026-12-16)
+- The Market: every sanctuary (floors 10, 20, 30 and on) now starts in a hall of 20 pedestals with gear for sale. Four rows so everyone finds something: blades and plate, bows and leather, staffs and robes, and jewels (ring, amulet, talisman, cloak, boots)
+- Nothing in the Market is Common, and it gets better the deeper you go. Prices follow the floor and the rarity and change up to 30% from one sanctuary to the next. Stand on a pedestal to see the piece, its damage types or armor weight, its power and whether it beats what you wear. The door key buys it
+- In multiplayer every hero buys their own copy of each pedestal, once. What a friend buys stays there for you, so nobody fights over the same piece
+
 ## 6.0.0 (2026-12-16)
 - Arsenal: eight new weapons. Battle Axe, Maul, Poleaxe, Halberd, Mace, Knuckles, Short Sword and Throwing Knives, each with its own reach and speed: long weapons reach far and swing slow, short ones hit very fast. The Sword is now called Longsword, the Bow Light Bow and the Greatsword Claymore
 - Every weapon cuts, pierces or crushes. Slash makes enemies bleed, Pierce opens their armor so they take 15% more damage from everyone (spells too), Blunt slows them and sometimes stuns (bosses only slow). The inventory shows the types of every weapon

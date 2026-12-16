@@ -7,8 +7,8 @@ damage types, a limit on how many enemies one blow hits. Done in phases, each on
 | Phase | Version | What | State |
 |---|---|---|---|
 | 1 Arsenal | 6.0.0 | 8 new weapons (Battle Axe, Maul, Poleaxe, Halberd, Mace, Knuckles, Short Sword, Throwing Knives), slash / pierce / blunt with bleeding, open armor, slow and stun (arms.gd), weapons + body armor + helmets + shields open to every class, armor weight light / medium / heavy | done |
-| 2 Trial market | 6.1.0 | every trial room (floors x0 ... see world trial) gets pedestals: ~5 pieces per role (melee, ranged, magic, support), floor quality, price +-30%, every hero buys their own copy | next |
-| 3 Stamina | 6.2.0 | stamina bar, sprint key, dash costs stamina; drop gear and an amount of gold for a friend | |
+| 2 Market | 6.1.0 | a hall of 20 pedestals west of every sanctuary (floors 10, 20, 30...), rows melee / ranged / magic / jewels, floor quality, price +-30%, every hero buys their own copy once (market.gd). Spell scrolls join the magic row in phase 6 | done |
+| 3 Stamina | 6.2.0 | stamina bar, sprint key, dash costs stamina; drop gear and an amount of gold for a friend | next |
 | 4 Dual wield | 6.3.0 | weapon in the off hand, two swings with mirrored trails; two handed weapons in one hand get a penalty that Strength removes | |
 | 5 Attributes | 6.4.0 | Strength, Combat Agility, Dexterity, Resilience, Precision, Agility, Intelligence with sub skills, replacing the four talents (saves convert the points) | |
 | 6 Magic | 6.5.0 | staffs with 3 innate spells, spell scrolls that teach for good, equip / unequip spells, schools (fire, ice, lightning, poison, necro, demonic, divine) with summons, aggro skill | |
