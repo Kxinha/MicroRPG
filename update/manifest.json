@@ -1,14 +1,14 @@
 {
-  "version": "5.18.1",
+  "version": "5.18.2",
   "min_build": 2,
   "date": "2026-12-15",
   "notes": [
-    "Smooth multiplayer for the friend who joins. The host sends the game 20 times a second and the joiner drew each one as it came, so heroes, monsters, pets and the camera jumped at 20 frames a second even with a good ping and a fast PC. Now they glide to each new spot at your real frame rate"
+    "VSync off really means no FPS cap now. High graphics used to stop at 60 FPS even with VSync off. With VSync on it follows your monitor, 144 Hz screens get 144. Low stays at 30 for weak PCs"
   ],
   "pack": {
-    "file": "MicroRPG-5.18.1.zip",
-    "sha256": "b36afa4d08955271326734120778fe80b8fe453270b18645cda7225be9e89126",
-    "size": 3107398
+    "file": "MicroRPG-5.18.2.zip",
+    "sha256": "d1d5110b64cb84f3d11e5c6f1a638e139357db2604e7ca384d99ded4997eaeab",
+    "size": 3107625
   },
   "release": {
     "version": "5.4.1",
