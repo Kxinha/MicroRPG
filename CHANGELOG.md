@@ -2,6 +2,11 @@
 
 Full releases include platform downloads. Subsequent code updates can ship through the in-game menu.
 
+## 6.6.0 (2026-12-16)
+- Monsters strike with damage types: slash bleeds, pierce breaks your armor, blunt dazes, fire burns, ice chills, storm drains mana, poison poisons, necrotic halves your healing. A potion cures it all
+- Body armor and helmets roll Physical, Magic or Balanced resistance (robes lean magic, plate physical). TAB shows your total Physical and Magic Resist
+- Monsters are weak or hard against your weapon types and spell schools, 25% either way. Point at one to see what it hits with and what it fears
+
 ## 6.5.0 (2026-12-16)
 - Magic schools: Fire, Ice, Storm, Poison, Necro, Demonic and Divine, 4 spells each (bolt, nova, zone or chain, summon). Learn them with the new Schools attribute (ranks 1, 4, 7, 10) or with scrolls
 - Spellbook page (T): put any known spell on keys 1 to 5, give a key back to its class spell or leave it empty. Staffs, wands and scepters carry 3 spells of one school on keys 6, 7, 8, 20% stronger

@@ -25,6 +25,11 @@ const BUFFS := [
 	["prot_t", "sp_divine_shield", "Aura of Protection", "A Paladin nearby cuts the damage you take by 10%", true],
 	["poison_t", "goo0", "Poison", "You lose life every second", false],
 	["slow_t", "ice0", "Slow", "You walk slower", false],
+	["hbl_t", "blood0", "Bleed", "A cut: you lose life every second", false],
+	["hbu_t", "fire0", "Burn", "Fire on you: you lose life every second", false],
+	["sun_t", "sp_shield_bash", "Broken", "A pierce broke your armor: it holds half", false],
+	["daz_t", "sp_earthquake", "Dazed", "A heavy blow: you attack 25% slower", false],
+	["wit_t", "grave", "Wither", "Necrotic: every heal on you is halved", false],
 	["doom_t", "reaper", "Doom", "Heal a lot before it ends, or die", false],
 ]
 var m: Node2D

@@ -214,7 +214,9 @@ static func cast(w, pid: String, id: String, staff: bool) -> bool:
 	cds(p)[id] = wait(w, p, id)
 	w._spawn_float(p["x"], p["y"] - 0.8, name_of(id).to_upper(), "gold")
 	w._healer = p
+	w._hit_el = school_of(id) # 6.6.0 monsters weak or hard against its school
 	_effect(w, pid, id, staff)
+	w._hit_el = ""
 	w._healer = {}
 	w.Spells._multicast(w)
 	w.stat_add(p, "school_casts", 1)
