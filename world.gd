@@ -4202,6 +4202,50 @@ func _near_any_player(x: float, y: float) -> bool:
 		if absf(players[pid]["x"] - x) < NET_RANGE and absf(players[pid]["y"] - y) < NET_RANGE: return true
 	return false
 
+# A monster on the wire, small enough for a Horde floor (5.18.3). Zero values stay home, spots and
+# timers are rounded, and the fixed part (kind, name, affixes, max life) only rides along for three
+# snapshots after a monster comes near or changes, plus every 10th snapshot. 4.6 KB became 1.6 KB.
+const NET_STATIC := ["k", "name", "affix", "affix2", "max_hp", "rk"]
+const NET_DEF := {"affix": "", "affix2": "", "flash": 0.0, "tele_t": 0.0, "chg_dx": 0.0, "chg_dy": 0.0, "burn_t": 0.0, "enr": false, "bk": -1, "rk": 0}
+var _st_sent := {} # host: enemy id -> [hash of its fixed part, snapshots it still rides along]
+var _st_rev := -1
+var _net_prev := {} # host: ids in the last snapshot
+var _e_static := {} # guest: enemy id -> its fixed part
+func _net_enemy(e: Dictionary, full: bool, now_ids: Dictionary) -> Dictionary:
+	var o := {}
+	for k in NET_ENEMY_KEYS:
+		if not e.has(k): continue
+		var v = e[k]
+		if NET_DEF.has(k) and v == NET_DEF[k]: continue
+		o[k] = snappedf(v, 0.01) if v is float else v
+	o["x"] = int(round(float(e["x"]) * 100.0)); o["y"] = int(round(float(e["y"]) * 100.0))
+	var id = e["id"]; now_ids[id] = true
+	var sh := hash([e.get("k"), e.get("name"), e.get("affix"), e.get("affix2"), e.get("max_hp"), e.get("rk")])
+	var st = _st_sent.get(id)
+	if st == null or int(st[0]) != sh or not _net_prev.has(id):
+		st = [sh, 3]; _st_sent[id] = st
+	if full or int(st[1]) > 0:
+		st[1] = maxi(0, int(st[1]) - 1); o["s"] = 1
+	else:
+		for k in NET_STATIC: o.erase(k)
+	return o
+
+## Guest: puts a monster from the wire back together. False when its fixed part never arrived.
+func _net_enemy_in(e: Dictionary) -> bool:
+	var id = e.get("id", -1)
+	if e.has("s"):
+		var st := {}
+		for k in NET_STATIC: st[k] = e.get(k, NET_DEF.get(k, 0))
+		_e_static[id] = st; e.erase("s")
+	elif _e_static.has(id):
+		e.merge(_e_static[id])
+	else:
+		return false
+	for k in NET_DEF:
+		if not e.has(k): e[k] = NET_DEF[k]
+	e["x"] = float(e["x"]) / 100.0; e["y"] = float(e["y"]) / 100.0
+	return true
+
 # Light network state: no map, only things near a hero. The map itself travels once per floor.
 var _bag_hash := {} # pid -> hash of the bag, gear and Eternal Talents last sent
 
@@ -4221,12 +4265,12 @@ func to_net(with_bags: bool) -> Dictionary:
 	for pid in players.keys(): seer = maxi(seer, gpow(players[pid], "Amulet"))
 	var all := (enemies.size() <= 12 and left <= 3) or enemies.size() <= seer
 	var es: Array = []
+	if _st_rev != map_rev: _st_rev = map_rev; _st_sent.clear(); _net_prev.clear()
+	var now_ids := {}
 	for e in enemies:
 		if not (all or e["k"] == "B" or _near_any_player(e["x"], e["y"])): continue
-		var o := {}
-		for k in NET_ENEMY_KEYS:
-			if e.has(k): o[k] = e[k]
-		es.append(o)
+		es.append(_net_enemy(e, with_bags, now_ids))
+	_net_prev = now_ids
 	var its: Array = []
 	for it in items:
 		if it["k"] == "C" or _near_any_player(it["x"], it["y"]): its.append(Loot.net_copy(it))
@@ -4245,9 +4289,12 @@ func apply_net(d: Dictionary) -> void:
 	players = ps
 	var old_e := {}
 	for e in enemies: old_e[e.get("id", -1)] = e
-	var ne: Array = d["e"]
-	for e in ne:
+	var ne: Array = []
+	for e in d["e"]:
+		if not _net_enemy_in(e): continue
 		if old_e.has(e.get("id", -2)): _glide_one(old_e[e["id"]], e)
+		ne.append(e)
+	d["e"] = ne
 	var np: Dictionary = d.get("pet", {})
 	_glide_from(pets, np)
 	enemies = d["e"]; items = d["i"]; projectiles = d["pr"]; slashes = d["sl"]; totems = d["tot"]
@@ -4258,7 +4305,7 @@ func apply_net(d: Dictionary) -> void:
 
 # Guest: the host sends 20 snapshots a second. Heroes, monsters and pets glide from where they are
 # drawn to each new spot over one snapshot instead of jumping, so the screen moves at the real frame rate.
-const GLIDE_S := 0.05
+var glide_s := 0.05 ## set by Net from the real gap between snapshots (10 or 20 a second)
 func _glide_from(old: Dictionary, nw: Dictionary) -> void:
 	for k in nw.keys():
 		if old.has(k) and old[k] is Dictionary and nw[k] is Dictionary: _glide_one(old[k], nw[k])
@@ -4269,7 +4316,7 @@ func _glide_one(o: Dictionary, n: Dictionary) -> void:
 	var tx := float(n["x"]); var ty := float(n["y"])
 	if absf(tx - ox) + absf(ty - oy) > 3.0: return # a portal or a dash across the room: jump there
 	n["tx"] = tx; n["ty"] = ty
-	n["gvx"] = (tx - ox) / GLIDE_S; n["gvy"] = (ty - oy) / GLIDE_S
+	n["gvx"] = (tx - ox) / glide_s; n["gvy"] = (ty - oy) / glide_s
 	n["x"] = ox; n["y"] = oy
 
 ## Guest, every drawn frame: moves the glide a step. True while something still moves.
@@ -4310,6 +4357,7 @@ func refresh_visibility() -> void:
 	_see_all()
 
 func from_dict(d: Dictionary) -> void:
+	_e_static.clear()
 	map_seed = int(d.get("seed", 1337))
 	mode = str(d.get("mode", "ENDLESS")) if MODES.has(str(d.get("mode", ""))) else "ENDLESS"
 	won = bool(d.get("won", false))

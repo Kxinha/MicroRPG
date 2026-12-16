@@ -2,6 +2,9 @@
 
 Full releases include platform downloads. Subsequent code updates can ship through the in-game menu.
 
+## 5.18.3 (2026-12-15)
+- Multiplayer holds up in rooms with hundreds of monsters. On a Horde floor each update for the friend was 7.7 KB, 20 times a second, and a 1 Mbit upload choked (1.6 updates a second, 343 ms lag). Monsters now travel in a compact form, 4.6 KB on average, huge fights go 10 times a second and the glide follows the real pace. Same test now holds 92 ms with steady updates
+
 ## 5.18.2 (2026-12-15)
 - VSync off really means no FPS cap now. High graphics used to stop at 60 FPS even with VSync off. With VSync on it follows your monitor, 144 Hz screens get 144. Low stays at 30 for weak PCs
 

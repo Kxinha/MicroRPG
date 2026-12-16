@@ -12,6 +12,7 @@ const Eternal := preload("res://eternal.gd")
 
 const DEFAULT_PORT := 7777
 const SYNC_INTERVAL := 0.05 # 20 Hz
+const BIG_SNAPSHOT := 4000 ## bytes: above this the host sends 10 snapshots a second
 # ENet drops a peer after about 5 s without answers. A VPN like ZeroTier or Radmin
 # changing its route goes quiet for longer than that, so the link now waits 15 to 45 s.
 const PEER_TIMEOUT_LIMIT := 32
@@ -29,12 +30,14 @@ var my_pid := "1"
 var active_slot := 1
 var _last_floor := 1
 var _sync_acc := 0.0
+var _sync_every := SYNC_INTERVAL ## a big snapshot (a Horde fight) goes 10 times a second so a slow upload keeps up
 var my_ranks := {} ## the Eternal Talents of this PC, set by main.gd before a run starts
 # Guest side
 var reconnecting := false ## the host went quiet for too long: trying to get back in
 var rejoin_left := 0.0
 var rejoin_tries := 0
 var last_rx := 0 ## msec when the host last sent the game
+var _live_rx := 0 ## msec of the last light snapshot, for the glide time
 var _rejoin_wait := 0.0
 var _join_ip := "127.0.0.1"
 var _join_port := DEFAULT_PORT
@@ -217,7 +220,7 @@ func _physics_process(dt: float) -> void:
 	state_updated.emit()
 	if multiplayer.multiplayer_peer != null:
 		_sync_acc += dt
-		if _sync_acc >= SYNC_INTERVAL:
+		if _sync_acc >= _sync_every:
 			_sync_acc = 0.0
 			_broadcast()
 
@@ -533,6 +536,7 @@ func _broadcast() -> void:
 	var all_pets: Dictionary = state["pet"]
 	state["pet"] = pets
 	var raw := _pack(state)
+	_sync_every = SYNC_INTERVAL * 2.0 if raw.size() > BIG_SNAPSHOT else SYNC_INTERVAL
 	for id in peers:
 		if not _greeted.has(id): continue
 		var pid := str(id)
@@ -564,7 +568,10 @@ func sync_state(raw: PackedByteArray, visible: PackedByteArray) -> void:
 	if own is Array and own.size() == 2:
 		data["i"].append_array(own[0])
 		if data["pet"].has(my_pid): data["pet"][my_pid]["c"] = own[1]
-	last_rx = Time.get_ticks_msec()
+	var now := Time.get_ticks_msec()
+	if _live_rx > 0: world.glide_s = lerpf(world.glide_s, clampf((now - _live_rx) / 1000.0, 0.03, 0.15), 0.2)
+	_live_rx = now
+	last_rx = now
 	world.apply_net(data)
 	_after_sync()
 
