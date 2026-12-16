@@ -2,6 +2,11 @@
 
 Full releases include platform downloads. Subsequent code updates can ship through the in-game menu.
 
+## 6.5.0 (2026-12-16)
+- Magic schools: Fire, Ice, Storm, Poison, Necro, Demonic and Divine, 4 spells each (bolt, nova, zone or chain, summon). Learn them with the new Schools attribute (ranks 1, 4, 7, 10) or with scrolls
+- Spellbook page (T): put any known spell on keys 1 to 5, give a key back to its class spell or leave it empty. Staffs, wands and scepters carry 3 spells of one school on keys 6, 7, 8, 20% stronger
+- Scrolls drop from bosses, elites and chests and the Market sells two; a scroll you already know stays on the floor for your friends
+
 ## 6.4.0 (2026-12-16)
 - Attributes: Strength, Combat Agility, Dexterity, Resilience, Precision, Agility and Intelligence, 35 sub skills of 10 ranks on the T screen
 - Spells can crit now, bolts can fire twice or pierce, evasion depends on armor, physical and magic resist, threat for tanks

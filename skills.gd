@@ -2,10 +2,13 @@ extends RefCounted
 # The screen of key T: the abilities and their ranks, and the attributes (6.4.0, were the talents).
 const Spells := preload("res://spells.gd")
 const Attrs := preload("res://attrs.gd")
+const Magic := preload("res://magic.gd")
 const W := 720.0
 const H := 520.0
 var m: Node2D
-var tab := 1 # 0 attributes, 1 abilities
+var tab := 1 # 0 attributes, 1 abilities, 2 spellbook (6.5.0)
+const TABS := [1, 0, 2] # the order of the tab buttons
+var book_sel := "fire_bolt" # the spell picked on the spellbook page
 var attr := 0 # the attribute shown on the attributes page
 var sub := 0 # its sub skill under the keys
 var _aug_hint := "" # what the Empower chip under the mouse does, shown on the bottom line
@@ -18,9 +21,16 @@ func open(me: Dictionary) -> void:
 
 func key(k: int, act := "") -> bool: # false closes it; act is the game action of the key
 	if k == KEY_ESCAPE: return false
-	if k in [KEY_TAB, KEY_LEFT, KEY_RIGHT]: tab = 1 - tab
+	if k in [KEY_TAB, KEY_RIGHT]: tab = TABS[(TABS.find(tab) + 1) % TABS.size()]
+	elif k == KEY_LEFT: tab = TABS[(TABS.find(tab) + TABS.size() - 1) % TABS.size()]
+	elif tab == 2:
+		var si: int = m.Controls.SLOTS.find(act)
+		if si >= 1 and si <= 5: _put(si - 1, Magic.ORDER.find(book_sel))
+		elif k in [KEY_UP, KEY_W, KEY_DOWN, KEY_S]:
+			var n := Magic.ORDER.find(book_sel) + (-4 if k in [KEY_UP, KEY_W] else 4)
+			book_sel = Magic.ORDER[posmod(n, Magic.ORDER.size())]
 	elif tab == 0:
-		if k >= KEY_1 and k <= KEY_7: _pick(k - KEY_1)
+		if k >= KEY_1 and k <= KEY_9 and k - KEY_1 < Attrs.LIST.size(): _pick(k - KEY_1)
 		elif k in [KEY_UP, KEY_W]: sub = maxi(0, sub - 1)
 		elif k in [KEY_DOWN, KEY_S]: sub = mini(Attrs.LIST[attr][4].size() - 1, sub + 1)
 		elif k in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE]: m.net.send_inv("attr", Attrs.code(str(Attrs.LIST[attr][4][sub][0])))
@@ -31,17 +41,23 @@ func key(k: int, act := "") -> bool: # false closes it; act is the game action o
 
 func draw(vs: Vector2, me: Dictionary) -> void:
 	var r := Rect2(vs * 0.5 - Vector2(W, H) * 0.5, Vector2(W, H))
-	m._panel(r, "ABILITIES" if tab == 1 else "ATTRIBUTES", m.UI_GOLD, 0.55)
+	m._panel(r, ["ATTRIBUTES", "ABILITIES", "SPELLBOOK"][tab], m.UI_GOLD, 0.55)
 	var ap: int = m.world.ab_points(me); var tp := int(me.get("tp", 0))
-	for i in 2:
-		var b := Rect2(r.end.x - 396 + i * 186, r.position.y + 9, 178, 30)
-		var t: int = [1, 0][i]; var n: int = [ap, tp][i]
+	for i in 3:
+		var b := Rect2(r.end.x - 498 + i * 164, r.position.y + 9, 156, 30)
+		var t: int = TABS[i]
 		m._btn(b, func(): tab = t, tab == t, m.UI_GOLD)
-		m._t(b.position + Vector2(12, 20), ["Abilities", "Attributes"][i], 14, m.UI_TEXT)
-		m._t(b.position + Vector2(0, 20), "%d point%s" % [n, "" if n == 1 else "s"], 12, m.UI_GOLD if n > 0 else m.UI_DIM, 166, 2)
+		m._t(b.position + Vector2(10, 20), ["Abilities", "Attributes", "Spellbook"][i], 14, m.UI_TEXT)
+		var note := "%d known" % Magic.known(me).size()
+		if i < 2:
+			var n: int = [ap, tp][i]
+			note = "%d point%s" % [n, "" if n == 1 else "s"]
+		m._t(b.position + Vector2(0, 20), note, 12, m.UI_GOLD if i < 2 and [ap, tp][i] > 0 else m.UI_DIM, 146, 2)
 	if tab == 1: _abilities(r, me, ap)
+	elif tab == 2: _book(r, me)
 	else: _talents(r, me, tp)
-	m._t(Vector2(r.position.x, r.end.y - 12), ("Click or the ability keys raise a rank" if tab == 1 else "1 to 7 attribute, Up Down and Enter, or click") + "   |   TAB changes page   |   %s or ESC closes" % m.ctl.name("skills"), 11, m.UI_DIM, W, 1)
+	var foot: String = ["1 to %d attribute, Up Down and Enter, or click" % Attrs.LIST.size(), "Click or the ability keys raise a rank", "Click a spell, then a key. Spell keys put it there too"][tab]
+	m._t(Vector2(r.position.x, r.end.y - 12), foot + "   |   TAB changes page   |   %s or ESC closes" % m.ctl.name("skills"), 11, m.UI_DIM, W, 1)
 
 func _abilities(r: Rect2, me: Dictionary, ap: int) -> void:
 	var w: World = m.world
@@ -103,16 +119,17 @@ func _pick(ai: int) -> void:
 
 func _talents(r: Rect2, me: Dictionary, pts: int) -> void:
 	var x := r.position.x + 18; var y := r.position.y + 50
+	var step := minf(56.0, 404.0 / Attrs.LIST.size()) # 6.5.0 an 8th: the schools
 	for ai in Attrs.LIST.size():
 		var a: Array = Attrs.LIST[ai]
-		var b := Rect2(x, y + ai * 56.0, 206, 52)
+		var b := Rect2(x, y + ai * step, 206, step - 4.0)
 		var col: Color = a[2]
 		m._btn(b, _pick.bind(ai), attr == ai, col)
-		m._key(b.position + Vector2(10, 8), str(ai + 1), 20)
-		m._t(b.position + Vector2(38, 22), str(a[1]), 15, col)
+		m._key(b.position + Vector2(10, 6), str(ai + 1), 20)
+		m._t(b.position + Vector2(38, 20), str(a[1]), 15, col)
 		var n := Attrs.points_in(me, ai)
-		m._t(b.position + Vector2(0, 22), str(n), 15, m.UI_TEXT if n > 0 else m.UI_DIM, 194, 2)
-		m._t(b.position + Vector2(38, 42), str(a[3]), 10, m.UI_DIM, 160)
+		m._t(b.position + Vector2(0, 20), str(n), 15, m.UI_TEXT if n > 0 else m.UI_DIM, 194, 2)
+		m._t(b.position + Vector2(38, step - 13.0), str(a[3]), 10, m.UI_DIM, 160)
 	var at: Array = Attrs.LIST[attr]
 	var subs: Array = at[4]
 	sub = clampi(sub, 0, subs.size() - 1)
@@ -137,3 +154,84 @@ func _talents(r: Rect2, me: Dictionary, pts: int) -> void:
 			var c := Attrs.cost(rk)
 			m._t(b.position + Vector2(0, 21), "+ %d" % c, 13, Color.WHITE if can else m.UI_DIM, rw - 10, 2)
 	m._t(Vector2(rx, r.end.y - 34), "A point per level, 3 per ascension. Ranks 5 to 8 cost 2, ranks 9 and 10 cost 3.", 10, m.UI_DIM, rw, 1)
+
+# ---------------------------------------------------------------- 6.5.0 the spellbook
+## Puts spell number v of Magic.ORDER (or Magic.CLASS_SPELL / Magic.EMPTY) on spell key i
+func _put(i: int, v: int) -> void:
+	if v < 0: return
+	m.net.send_inv("slot", i * 64 + v)
+
+func _pick_spell(id: String) -> void:
+	book_sel = id
+
+## Every school spell: the 7 schools in rows, known ones bright. On the right the one picked and the 5 keys
+func _book(r: Rect2, me: Dictionary) -> void:
+	var w: World = m.world
+	var x := r.position.x + 18; var y := r.position.y + 52
+	var sl := Magic.slots(me)
+	for si in Magic.SCHOOLS.size():
+		var sch: String = Magic.SCHOOLS[si]
+		var col: Color = Magic.SCHOOL_COL[sch]
+		var ry := y + si * 52.0
+		m._t(Vector2(x, ry + 20), str(Magic.SCHOOL_NAME[sch]), 14, col)
+		var rk := Attrs.rank(me, "s_" + sch)
+		m._t(Vector2(x, ry + 38), "rank %d" % rk if rk > 0 else "no ranks", 10, m.UI_TEXT if rk > 0 else m.UI_DIM)
+		var four: Array = Magic.ORDER.filter(func(id): return Magic.school_of(id) == sch)
+		for n in four.size():
+			var id: String = four[n]
+			var cr := Rect2(x + 84 + n * 52.0, ry, 48, 48)
+			var known := Magic.knows(me, id)
+			m._btn(cr, _pick_spell.bind(id), book_sel == id, col)
+			m._sprite(Magic.icon_of(id), cr.get_center(), 40.0, false, Color.WHITE if known else Color(0.22, 0.22, 0.26))
+			if not known: m._t(cr.position + Vector2(0, 44), "R%d" % Magic.LEARN_AT[n], 10, Color(col, 0.7), 44, 2)
+			var on_key := sl.find(id)
+			if on_key >= 0: m._key(cr.position + Vector2(2, 2), m.hud.key_of(on_key + 1), 18)
+	# the picked spell
+	var rx := x + 300.0; var rw := r.end.x - 18.0 - rx
+	var id := book_sel
+	var col: Color = Magic.SCHOOL_COL[Magic.school_of(id)]
+	var known := Magic.knows(me, id)
+	m._box(Rect2(rx, y, rw, 148), Color(0.05, 0.045, 0.06, 0.9), Color(col, 0.6), 6, 1)
+	m._sprite(Magic.icon_of(id), Vector2(rx + 34, y + 34), 52.0, false, Color.WHITE if known else Color(0.35, 0.35, 0.4))
+	m._t(Vector2(rx + 68, y + 24), Magic.name_of(id).to_upper(), 16, col)
+	m._t(Vector2(rx + 68, y + 44), Magic.info(w, me, id), 11, m.UI_TEXT, rw - 76)
+	m.draw_multiline_string(ThemeDB.fallback_font, Vector2(rx + 12, y + 82), Magic.words_of(id) + ".", HORIZONTAL_ALIGNMENT_LEFT, rw - 24, m.fs(12), 3, m.UI_TEXT)
+	var how := "KNOWN FOR GOOD" if known else "Learn it with a scroll, or %s rank %d in Attributes" % [Magic.SCHOOL_NAME[Magic.school_of(id)], Magic.LEARN_AT[int(Magic.SPELLS[id][2])]]
+	m._t(Vector2(rx + 12, y + 136), how, 11, m.UI_GREEN if known else m.UI_RED, rw - 24)
+	# the five keys
+	var ky := y + 162.0
+	m._t(Vector2(rx, ky + 12), "SPELL KEYS", 13, m.UI_GOLD)
+	m._t(Vector2(rx, ky + 12), "click a key to put %s there" % Magic.name_of(id) if known else "pick a known spell first", 10, m.UI_DIM, rw, 2)
+	var cls := str(me["cls"])
+	var kw := (rw - 4.0 * 6.0) / 5.0
+	for i in 5:
+		var kx := rx + i * (kw + 6.0)
+		var b := Rect2(kx, ky + 22, kw, 70)
+		var cur := str(sl[i])
+		var put := Magic.ORDER.find(id) if known else -1
+		m._btn(b, _put.bind(i, put), cur == id, col)
+		m._key(Vector2(b.get_center().x - 14, b.position.y + 4), m.hud.key_of(i + 1), 28)
+		if cur == "-": m._t(b.position + Vector2(0, 50), "EMPTY", 11, m.UI_DIM, kw, 1)
+		elif cur == "":
+			var ck: bool = w.ab_known(me, i + 1)
+			m._sprite(m.hud.icon_of(cls, i + 1), b.get_center() + Vector2(0, 8), 34.0, false, Color.WHITE if ck else Color(0.25, 0.25, 0.3))
+			m._t(b.position + Vector2(0, 66), "class", 9, m.UI_DIM, kw, 1)
+		else:
+			m._sprite(Magic.icon_of(cur), b.get_center() + Vector2(0, 8), 34.0)
+			m._t(b.position + Vector2(0, 66), Magic.name_of(cur), 9, Magic.SCHOOL_COL[Magic.school_of(cur)], kw, 1)
+		var cb := Rect2(kx, ky + 96, kw, 20); var eb := Rect2(kx, ky + 120, kw, 20)
+		m._btn(cb, _put.bind(i, Magic.CLASS_SPELL), cur == "", m.UI_LINE)
+		m._t(cb.position + Vector2(0, 14), "Class", 11, m.UI_TEXT if cur != "" else m.UI_DIM, kw, 1)
+		m._btn(eb, _put.bind(i, Magic.EMPTY), cur == "-", m.UI_LINE)
+		m._t(eb.position + Vector2(0, 14), "Empty", 11, m.UI_TEXT if cur != "-" else m.UI_DIM, kw, 1)
+	# the staff
+	var sy := ky + 156.0
+	var st := Magic.held_staff(me)
+	if st.is_empty():
+		m._t(Vector2(rx, sy + 12), "A Staff, Wand or Scepter in hand adds its 3 spells on %s, %s, %s, 20%% stronger." % [m.ctl.name("staff1"), m.ctl.name("staff2"), m.ctl.name("staff3")], 11, m.UI_DIM, rw)
+	else:
+		var names: PackedStringArray = []
+		for sid in Magic.staff_spells(st): names.append(Magic.name_of(str(sid)))
+		m._t(Vector2(rx, sy + 12), "YOUR %s  (%s, %s, %s)" % [str(st.get("wt", "Staff")).to_upper(), m.ctl.name("staff1"), m.ctl.name("staff2"), m.ctl.name("staff3")], 12, Magic.SCHOOL_COL.get(Magic.staff_school(st), m.UI_GOLD))
+		m._t(Vector2(rx, sy + 30), ", ".join(names), 11, m.UI_TEXT, rw)
+	m.draw_multiline_string(ThemeDB.fallback_font, Vector2(rx, sy + 56), "Scrolls drop from bosses, elites and chests, and the Market sells them. Read one and the spell is yours for good. Schools ranks teach at 1, 4, 7 and 10.", HORIZONTAL_ALIGNMENT_LEFT, rw, m.fs(10), 4, m.UI_DIM)

@@ -463,6 +463,10 @@ func _detail(r: Rect2, me: Dictionary) -> void:
 		else: y += 2.0
 		if worn and sel == 100 + Items.SLOTS.find("off"): # 6.3.0 what the off hand does
 			m.draw_multiline_string(ThemeDB.fallback_font, Vector2(x, y + 2), World.Dual.text(wl, me), HORIZONTAL_ALIGNMENT_LEFT, w, 11, 4, World.Dual.COL); y += 46.0
+		if World.Magic.is_staff(it): # 6.5.0 a staff carries 3 spells of one school
+			var nm: PackedStringArray = []
+			for sid in World.Magic.staff_spells(it): nm.append(World.Magic.name_of(str(sid)))
+			m.draw_multiline_string(ThemeDB.fallback_font, Vector2(x, y + 2), "Spells on %s %s %s: %s" % [m.ctl.name("staff1"), m.ctl.name("staff2"), m.ctl.name("staff3"), ", ".join(nm)], HORIZONTAL_ALIGNMENT_LEFT, w, 11, 3, World.Magic.SCHOOL_COL.get(World.Magic.staff_school(it), m.UI_BLUE)); y += 32.0
 	elif World.Arms.weight_of(kind) >= 0:
 		m._t(Vector2(x, y), World.Arms.WEIGHT_TEXT[World.Arms.weight_of(kind)], 11, Color(0.6, 0.85, 1.0), w); y += 17.0
 	var mods: Dictionary = it.get("mods", {})

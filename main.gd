@@ -592,6 +592,9 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 			_ping_here("foe")
 			return
 	var si := ["spell1", "spell2", "spell3", "spell4", "spell5"].find(act)
+	var sti := ["staff1", "staff2", "staff3"].find(act) # 6.5.0 the 3 spells of the held staff
+	if not world.is_safe and sti >= 0:
+		net.send_inv("spell", 5 + sti); return
 	if not world.is_safe and si >= 0:
 		net.send_inv("spell", si); return
 	if world.is_safe:
@@ -1090,6 +1093,9 @@ func _draw_frame() -> void:
 		if it["k"] == "MK":
 			_draw_market(it, c)
 			continue
+		if it["k"] == "SC": # 6.5.0 a spell scroll on the floor
+			_draw_scroll(it, c, font)
+			continue
 		if it["k"] == "C":
 			var glow := 12.0 + sin(world.time_s * 5.0) * 2.0
 			var mim: bool = it.get("mim", false)
@@ -1301,12 +1307,16 @@ func _draw_frame() -> void:
 			# Summoner skeleton: a green eyed ally that hops while moving and lunges on a hit
 			var hop := absf(sin(world.time_s * 9.0 + float(t["x"]) * 2.0 + float(t["y"]) * 2.0)) * 2.0 + (4.0 if float(t.get("hit_t", 0.0)) > 0.0 else 0.0)
 			var mk := str(t.get("mk", "skel"))
-			var msz: float = {"golem": 50.0, "demon": 88.0, "wolf": 34.0}.get(mk, 36.0)
+			var msz: float = {"golem": 50.0, "demon": 88.0, "wolf": 34.0, "fgolem": 50.0, "igolem": 50.0, "plague": 44.0, "dead": 42.0, "seraph": 44.0, "imp": 36.0, "sprite": 36.0}.get(mk, 36.0)
 			if mk == "demon" and t.get("merc", false): msz = 54.0 # the hired imp stays small
-			var mspr: String = {"archer": "A0", "golem": "m_golem", "demon": "m_demon", "wolf": "m_wolf"}.get(mk, "skel")
+			var mspr: String = {"archer": "A0", "golem": "m_golem", "demon": "m_demon", "wolf": "m_wolf", "fgolem": "T0", "igolem": "T0", "sprite": "e0", "plague": "c0", "dead": "m0", "imp": "E0", "seraph": "n0"}.get(mk, "skel")
 			if mk == "demon": _glow(tc, msz * 0.65 + sin(world.time_s * 5.0) * 5.0, Color(1.0, 0.4, 0.1, 0.4 * fade))
 			_shadow(tc + Vector2(0, msz * 0.3), msz * 0.25)
 			var mtint := Color(0.85, 1.0, 0.88, fade) if mk in ["skel", "archer", "golem"] else Color(1, 1, 1, fade)
+			var sch_c: Variant = {"fgolem": Color(1.0, 0.55, 0.3), "igolem": Color(0.6, 0.85, 1.0), "plague": Color(0.6, 1.0, 0.5), "dead": Color(0.75, 1.0, 0.85), "seraph": Color(1.0, 0.95, 0.75)}.get(mk, null)
+			if sch_c != null: # 6.5.0 school summons wear their school
+				mtint = Color(sch_c, fade)
+				_glow(tc, msz * 0.55, Color(sch_c, 0.35 * fade))
 			if t.get("merc", false): # a mercenary: warm gold, with its name
 				mtint = Color(World.Mercs.COL, fade)
 				_to(tc + Vector2(-60, -msz * 0.62), str(World.Mercs.KINDS.get(str(t.get("mn", "")), ["Mercenary"])[0]), 10, World.Mercs.COL, 120, 1)
@@ -2802,7 +2812,7 @@ func _draw_help(vs: Vector2, _font: Font) -> void:
 	var r := Rect2(vs * 0.5 - Vector2(330, 272), Vector2(660, 544))
 	_panel(r, "HELP")
 	var k := ctl.name
-	var keys := [[k.call("up") + k.call("left") + k.call("down") + k.call("right") if (k.call("up") + k.call("left") + k.call("down") + k.call("right")).length() == 4 else "MOVE", "Move"], ["CLICK", "Attack where the mouse points"], [k.call("skill"), "Class skill (or right click)"], [k.call("spell1") + " to " + k.call("spell5") if k.call("spell1") == "1" and k.call("spell5") == "5" else "SPELLS", "Spells, learned at levels 3, 6, 10, 16, 24"], [k.call("ult"), "Ultimate, when full"], [k.call("door"), "Open or close a door"], [k.call("dash"), "Tap to dash (crosses lava), hold to run"], ["WHEEL", "Zoom in or out"], [k.call("potion"), "Drink potion"], [k.call("skills"), "Abilities and attributes"], [k.call("inventory"), "Inventory and forge"], [k.call("map"), "Map"], [k.call("catalog"), "Item catalog"], [k.call("info"), "Stats and party"], ["OPTIONS", "Change every key in Options, Controls"], ["CTRL+KEY", "Raise that ability a rank"]]
+	var keys := [[k.call("up") + k.call("left") + k.call("down") + k.call("right") if (k.call("up") + k.call("left") + k.call("down") + k.call("right")).length() == 4 else "MOVE", "Move"], ["CLICK", "Attack where the mouse points"], [k.call("skill"), "Class skill (or right click)"], [k.call("spell1") + " to " + k.call("spell5") if k.call("spell1") == "1" and k.call("spell5") == "5" else "SPELLS", "Spells. A staff adds " + k.call("staff1") + ", " + k.call("staff2") + ", " + k.call("staff3")], [k.call("ult"), "Ultimate, when full"], [k.call("door"), "Open or close a door"], [k.call("dash"), "Tap to dash (crosses lava), hold to run"], ["WHEEL", "Zoom in or out"], [k.call("potion"), "Drink potion"], [k.call("skills"), "Abilities and attributes"], [k.call("inventory"), "Inventory and forge"], [k.call("map"), "Map"], [k.call("catalog"), "Item catalog"], [k.call("info"), "Stats and party"], ["OPTIONS", "Change every key in Options, Controls"], ["CTRL+KEY", "Raise that ability a rank"]]
 	for i in keys.size():
 		var p := r.position + Vector2(28 + (i % 2) * 310, 58 + int(i / 2) * 25)
 		_key(p, keys[i][0], 56)
@@ -3342,8 +3352,26 @@ func _draw_merc_post(it: Dictionary, c: Vector2, font: Font) -> void:
 	_icard = {"title": str(d[0]).to_upper(), "col": M.COL, "lines": lines, "key": "Hire"}
 
 ## A pedestal of the Market (6.1.0): the piece floats over it with its price; next to it, all about it
+## 6.5.0 a spell scroll on the floor: the spell's icon over a glow of its school, its name when near
+func _draw_scroll(it: Dictionary, c: Vector2, font: Font) -> void:
+	var Mg = World.Magic
+	var id := str(it.get("sp", ""))
+	var col: Color = Mg.SCHOOL_COL.get(Mg.school_of(id), Mg.SCROLL_COL)
+	var bob := sin(world.time_s * 3.0 + float(it["x"]) * 2.0) * 2.0
+	var me: Dictionary = world.players.get(net.my_pid, {})
+	var mine: bool = not me.is_empty() and Mg.knows(me, id)
+	draw_rect(Rect2(c.x - 2.0, c.y - 46.0, 4.0, 46.0), Color(col, 0.12 if mine else 0.3))
+	_glow(c - Vector2(0, 4), 20.0, Color(col, 0.25 if mine else 0.55))
+	_box(Rect2(c - Vector2(13, 17 - bob), Vector2(26, 26)), Color(0.93, 0.85, 0.62, 0.9), Color(0.45, 0.3, 0.12), 3, 2)
+	_sprite(Mg.icon_of(id), c - Vector2(0, 4 - bob), 22.0, false, Color(1, 1, 1, 0.6 if mine else 1.0))
+	if not me.is_empty() and Vector2(me["x"], me["y"]).distance_to(Vector2(it["x"], it["y"])) < 4.5:
+		var nm := Mg.name_of(id) + (" (known)" if mine else " Scroll")
+		draw_string_outline(font, c + Vector2(-90, -24), nm, HORIZONTAL_ALIGNMENT_CENTER, 180, 14, 4, Color.BLACK)
+		draw_string(font, c + Vector2(-90, -24), nm, HORIZONTAL_ALIGNMENT_CENTER, 180, 14, col)
+
 func _draw_market(it: Dictionary, c: Vector2) -> void:
 	var M = World.Market
+	if it.has("sp"): _draw_market_scroll(it, c); return
 	var ti := int(it.get("ti", 1)); var kind := str(it.get("ik", "ring"))
 	var col := _rarity_col(str(World.RARITIES[clampi(ti, 0, World.RARITIES.size() - 1)]))
 	var mine: bool = M.owns(it, net.my_pid)
@@ -3373,6 +3401,28 @@ func _draw_market(it: Dictionary, c: Vector2) -> void:
 		lines.append([_price(pr), UI_GOLD if rich else UI_RED])
 		lines.append(["Every hero buys their own copy", UI_DIM])
 	_icard = {"title": str(it.get("nm", "?")).to_upper(), "col": col, "lines": lines, "key": "" if mine else "Buy"}
+
+## 6.5.0 a scroll pedestal of the Market: the spell's icon, the price, its card when near
+func _draw_market_scroll(it: Dictionary, c: Vector2) -> void:
+	var M = World.Market; var Mg = World.Magic
+	var id := str(it["sp"])
+	var col: Color = Mg.SCHOOL_COL.get(Mg.school_of(id), Mg.SCROLL_COL)
+	var me: Dictionary = world.players.get(net.my_pid, {})
+	var mine: bool = M.owns(it, net.my_pid) or (not me.is_empty() and Mg.knows(me, id))
+	_shadow(c + Vector2(0, 12), 11.0)
+	_sprite("brazier", c + Vector2(0, 4), 34.0, false, Color(0.85, 0.85, 0.95) if not mine else Color(0.5, 0.5, 0.55))
+	var bob := sin(world.time_s * 2.5 + float(it["x"]) * 1.7) * 2.0
+	_glow(c - Vector2(0, 14), 18.0, Color(col, 0.18 if mine else 0.45))
+	_box(Rect2(c - Vector2(13, 28 - bob), Vector2(26, 26)), Color(0.93, 0.85, 0.62, 0.9), Color(0.45, 0.3, 0.12), 3, 2)
+	_sprite(Mg.icon_of(id), c - Vector2(0, 15 - bob), 22.0)
+	var pr := int(it.get("pr", 0))
+	var rich: bool = not me.is_empty() and int(me["gold"]) >= pr
+	_to(c + Vector2(-40, 26), "KNOWN" if mine else _short(pr) + "G", 12, UI_GREEN if mine else (UI_GOLD if rich else Color(UI_RED, 0.85)), 80, 1)
+	if me.is_empty() or M.near(world, me) != it: return
+	var lines: Array = [[Mg.words_of(id) + ".", UI_TEXT], [Mg.info(world, me, id), col], ["Reading it teaches the spell for good. Put it on a spell key in the Spellbook (%s)" % ctl.name("skills"), UI_DIM]]
+	if mine: lines.append(["You know this spell", UI_GREEN])
+	else: lines.append([_price(pr), UI_GOLD if rich else UI_RED])
+	_icard = {"title": (Mg.name_of(id) + " scroll").to_upper(), "col": col, "lines": lines, "key": "" if mine else "Buy"}
 
 ## The Gambler's golden idol; next to it, the price of the next wager
 func _draw_gambler(it: Dictionary, c: Vector2, font: Font) -> void:

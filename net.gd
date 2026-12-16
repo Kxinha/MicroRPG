@@ -416,6 +416,7 @@ func _apply_inv(pid: String, action: String, idx: int) -> void:
 		"junk": world.sell_junk(pid)
 		"sort": world.sort_inv(pid)
 		"ability": world.upgrade_ability(pid, idx)
+		"slot": world.set_spell_slot(pid, idx) # 6.5.0 spell key * 64 + Magic.ORDER index
 		"attr": world.spend_attr(pid, World.Attrs.from_code(idx)) # 6.4.0 attribute * 16 + sub skill
 		"aug": world.pick_aug(pid, idx) # an Empower: ability * 10 + choice
 		"upgrade": world.upgrade_item(pid, idx)

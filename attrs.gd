@@ -61,6 +61,16 @@ const LIST := [
 		["pspd", "Bolt Speed", 5.0, "+%s%% spell bolt speed"],
 		["mpierce", "Magic Pierce", 6.0, "%s%% chance for a spell bolt to pass through"],
 	]],
+	# 6.5.0 the magic schools (magic.gd), the other half of Intelligence: power, and spells at ranks 1, 4, 7, 10
+	["sch", "Schools", Color(0.95, 0.55, 0.85), "Intelligence: magic schools", [
+		["s_fire", "Fire School", 6.0, "+%s%% Fire spells. Teaches one at ranks 1, 4, 7, 10"],
+		["s_ice", "Ice School", 6.0, "+%s%% Ice spells. Teaches one at ranks 1, 4, 7, 10"],
+		["s_storm", "Storm School", 6.0, "+%s%% Storm spells. Teaches one at ranks 1, 4, 7, 10"],
+		["s_poison", "Poison School", 6.0, "+%s%% Poison spells. Teaches one at ranks 1, 4, 7, 10"],
+		["s_necro", "Necro School", 6.0, "+%s%% Necro spells. Teaches one at ranks 1, 4, 7, 10"],
+		["s_demon", "Demonic School", 6.0, "+%s%% Demonic spells. Teaches one at ranks 1, 4, 7, 10"],
+		["s_holy", "Divine School", 6.0, "+%s%% Divine spells. Teaches one at ranks 1, 4, 7, 10"],
+	]],
 ]
 
 ## A save from before 6.4.0 gets this flag once its old talents are turned into points

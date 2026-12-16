@@ -119,6 +119,7 @@ const Arms := preload("res://arms.gd") # slash, pierce and blunt, and the weight
 const Stamina := preload("res://stamina.gd") # the dash and running share one bar (6.2.0)
 const Dual := preload("res://dual.gd") # a melee weapon in the off hand swings too (6.3.0)
 const Attrs := preload("res://attrs.gd") # seven attributes with sub skills, in place of the talents (6.4.0)
+const Magic := preload("res://magic.gd") # magic schools, scrolls, staff spells, spell keys (6.5.0)
 const RARITIES := Items.RARITIES
 const TRIAL_CHARGE := 1.2 # seconds standing on the altar to start it
 const AFFIXES := ["Vampiric", "Swift", "Armored", "Berserk", "Arcane", "Relentless", "Molten", "Frozen", "Teleporter", "Splitter", "Shielded"]
@@ -1944,7 +1945,7 @@ func add_player(pid: String, pname: String = "", cls: String = "Warrior") -> voi
 		"atk": c["atk"], "def": c["def"], "spd": c["spd"], "crit": c["crit"], "ls": c["ls"], "vis": c["vis"],
 		"xp": 0, "lv": 1, "tp": 0, "pot": 2, "gold": 0, "kills": 0, "asc": 0, "relics": 0, "best_fl": 1,
 		"combo": 0, "combo_t": 0.0, "ult": 0,
-		"t_might": 0, "t_fort": 0, "t_arc": 0, "t_scout": 0, "at": {},
+		"t_might": 0, "t_fort": 0, "t_arc": 0, "t_scout": 0, "at": {}, "book": [], "sl": ["", "", "", "", ""],
 		"m_atk": 1, "m_def": 1, "m_exp": 1, "m_atk_xp": 0, "m_def_xp": 0, "m_exp_xp": 0,
 		"gear": _default_gear(cls),
 		"inv": [], "bag": BAG_START, "aeq": true, "sfl": false, "swp": false,
@@ -2077,6 +2078,7 @@ func tick(dt: float) -> void:
 							if o["id"] != e["id"]: Spells._hit(self, players[pr["pid"]], o, int(pr["boom_dmg"]), (Vector2(o["x"], o["y"]) - bc).normalized())
 						ei = mini(ei, enemies.size() - 1)
 						if ei < 0 or enemies[ei]["id"] != e["id"]: hit = true; break
+					if pr.has("el") and players.has(pr["pid"]): Magic.touch(self, players[pr["pid"]], e, str(pr["el"]), int(pr["dmg"])) # 6.5.0 school bolts
 					if players.has(pr["pid"]):
 						_gain_fury(players[pr["pid"]], float(pr.get("fury", 0.0)), 1 if pr.has("fury") else 0, bool(pr.get("crit", false)))
 						_minion_src = bool(pr.get("mn", false))
@@ -2143,6 +2145,7 @@ func tick(dt: float) -> void:
 		p["slow_t"] = maxf(0.0, float(p.get("slow_t", 0.0)) - dt)
 		p["taunt_t"] = maxf(0.0, float(p.get("taunt_t", 0.0)) - dt)
 		Spells.tick(p, dt, self, pid)
+		Magic.tick(p, dt)
 		if float(p.get("doom_t", 0.0)) > 0.0:
 			_tick_doom(p, dt)
 			if not p["alive"]: continue
@@ -2227,6 +2230,9 @@ func tick(dt: float) -> void:
 				if it.has("o"):
 					if Loot.take(self, p, pid, it): items.remove_at(ii)
 					continue
+				if it["k"] == "SC": # 6.5.0 a spell scroll: teaches whoever does not know it yet
+					if Magic.take_scroll(self, p, it): items.remove_at(ii)
+					continue
 				if it.has("gf"): # 6.2.0 a gift left by a hero: the first one to walk over it
 					if Loot.take_gift(self, p, pid, it): items.remove_at(ii)
 					continue
@@ -2239,6 +2245,7 @@ func tick(dt: float) -> void:
 				elif it.get("mim", false): _wake_mimic(it)
 				elif it["k"] == "C":
 					Bounties.on_chest(self, it)
+					Magic.maybe_scroll(self, Vector2(it["x"], it["y"]), 0.3 if it.get("sec", false) else 0.07)
 					p["gold"] += it["v"]; _spawn_float(p["x"], p["y"], "+%dG" % it["v"], "gold")
 					_drop_at = Vector2(it["x"], it["y"])
 					_try_gear_drop(p, "vault" if it.get("sec", false) else "chest")
@@ -2316,7 +2323,7 @@ func _tick_auras(dt: float) -> void:
 func _tick_totems(dt: float) -> void:
 	for i in range(totems.size() - 1, -1, -1):
 		var t: Dictionary = totems[i]
-		if not is_safe and not t.has("mhp"): t["t"] = float(t["t"]) - dt # summons rest in the sanctuaries
+		if not is_safe and (not t.has("mhp") or t.get("fade", false)): t["t"] = float(t["t"]) - dt # summons rest in the sanctuaries; school summons fade even for a Summoner (6.5.0)
 		t["cd"] = maxf(0.0, float(t["cd"]) - dt)
 		if t["t"] <= 0.0 or not players.has(t["pid"]) or (t.has("mhp") and int(t["hp"]) <= 0):
 			if t.has("mhp") and int(t["hp"]) <= 0: _spawn_float(t["x"], t["y"] - 0.4, "SLAIN", "err")
@@ -2431,7 +2438,8 @@ const SKEL_MAX := 6
 const SKEL_LIFE := 30.0
 ## Summoner minions never fade with time: they only have life (share of the summoner's max life).
 ## They mend in the sanctuaries; killing them costs the summoner a lot of mana to raise them again.
-const MINION_HP := {"skel": 0.45, "army": 0.35, "archer": 0.35, "golem": 1.3, "demon": 2.0}
+const MINION_HP := {"skel": 0.45, "army": 0.35, "archer": 0.35, "golem": 1.3, "demon": 2.0,
+	"fgolem": 1.0, "igolem": 1.2, "sprite": 0.4, "plague": 0.7, "dead": 0.8, "imp": 0.5, "seraph": 0.5} # 6.5.0 school summons
 ## The Summoner's demon (5.24.0): twice the life and damage it had, a bigger body, and it roars
 ## every few seconds so the monsters around leave the heroes and go for it
 const DEMON_ROAR_EVERY := 5.0
@@ -2473,6 +2481,14 @@ const MINIONS := {
 	"golem": {"spd": 2.6, "reach": 1.2, "cd": 1.4, "see": 6.0},
 	"wolf": {"spd": 6.2, "reach": 0.9, "cd": 0.5, "see": 7.0},
 	"demon": {"spd": 3.8, "reach": 1.5, "cd": 0.9, "see": 7.5},
+	# 6.5.0 the summons of the magic schools (magic.gd SUMMON_MK); Magic.touch puts their school on every blow
+	"fgolem": {"spd": 2.8, "reach": 1.2, "cd": 1.3, "see": 6.0, "sch": "fire"},
+	"igolem": {"spd": 2.6, "reach": 1.2, "cd": 1.4, "see": 6.0, "sch": "ice"},
+	"sprite": {"spd": 4.4, "reach": 5.5, "cd": 0.8, "see": 7.0, "sch": "storm"},
+	"plague": {"spd": 4.0, "reach": 0.95, "cd": 0.7, "see": 6.5, "sch": "poison"},
+	"dead": {"spd": 3.6, "reach": 1.0, "cd": 0.8, "see": 6.5, "sch": "necro"},
+	"imp": {"spd": 4.0, "reach": 5.0, "cd": 1.0, "see": 7.0, "sch": "demon"},
+	"seraph": {"spd": 4.2, "reach": 5.5, "cd": 0.9, "see": 7.0, "sch": "holy"},
 }
 func _demon_roar(t: Dictionary, dt: float) -> void:
 	if not t.has("did"): t["did"] = rng.randi() % 1000000 + 1
@@ -2537,10 +2553,16 @@ func _tick_skeleton(t: Dictionary, idx: int, dt: float) -> void:
 				match mk:
 					"archer":
 						projectiles.append({"x": t["x"], "y": t["y"], "vx": dir.x * 9.0, "vy": dir.y * 9.0, "dmg": int(t["dmg"]), "t": 1.0, "from_player": true, "mn": true, "pid": t["pid"], "col": "arc", "wt": "Bow"})
-					"golem": # crushes all around and stuns
-						slashes.append({"x": t["x"] + dir.x * 0.6, "y": t["y"] + dir.y * 0.6, "t": 0.3, "crit": true, "rad": 1.6})
+					"golem", "fgolem", "igolem": # crushes all around and stuns
+						var gs := str(md.get("sch", ""))
+						slashes.append({"x": t["x"] + dir.x * 0.6, "y": t["y"] + dir.y * 0.6, "t": 0.3, "crit": true, "rad": 1.6, "fire": gs == "fire", "ice": gs == "ice"})
 						for o in Spells._around(self, pos + dir * 0.6, 1.6):
-							Spells._stun(o, 0.6); Spells._hit(self, p, o, int(t["dmg"]), (Vector2(o["x"], o["y"]) - pos).normalized())
+							Spells._stun(o, 0.6 if gs != "ice" else 1.0, gs == "ice")
+							if gs != "": Magic.touch(self, p, o, gs, int(t["dmg"]))
+							Spells._hit(self, p, o, int(t["dmg"]), (Vector2(o["x"], o["y"]) - pos).normalized())
+					"sprite", "imp", "seraph": # 6.5.0 school summons that shoot their school
+						var gs := str(md["sch"])
+						projectiles.append({"x": t["x"], "y": t["y"], "vx": dir.x * 8.5, "vy": dir.y * 8.5, "dmg": int(t["dmg"]), "t": 1.0, "from_player": true, "mn": true, "pid": t["pid"], "col": Magic.BOLT_COL[gs], "el": gs, "crit": true})
 					"demon":
 						if bd > 1.3: # a fireball from afar
 							projectiles.append({"x": t["x"], "y": t["y"], "vx": dir.x * 7.5, "vy": dir.y * 7.5, "dmg": int(t["dmg"]), "t": 1.0, "from_player": true, "mn": true, "pid": t["pid"], "col": "fire", "crit": true})
@@ -2552,10 +2574,11 @@ func _tick_skeleton(t: Dictionary, idx: int, dt: float) -> void:
 						slashes.append({"x": e["x"], "y": e["y"], "t": 0.12, "crit": false, "rad": 0.5})
 						if e["k"] != "B" and not no_knockback(e): e["cd"] = maxf(float(e.get("cd", 0.0)), 0.45)
 						if mk == "wolf": Spells._slow(e, 1.2)
-						_hit_enemy(p, best, int(t["dmg"]), false, dir)
+						if md.has("sch"): Magic.touch(self, p, e, str(md["sch"]), int(t["dmg"])) # plague beast, dead knight
+						if best < enemies.size() and is_same(enemies[best], e): _hit_enemy(p, best, int(t["dmg"]), false, dir)
 			if mk != "demon" or bd < 1.5: return
 		goal = Vector2(e["x"], e["y"])
-		if mk == "archer" and bd < 3.0: goal = pos - to_e # keeps its distance
+		if mk in ["archer", "sprite", "imp", "seraph"] and bd < 3.0: goal = pos - to_e # keeps its distance
 	else:
 		goal = hero + Vector2.from_angle(float(idx) * 2.1 + 0.6) * 1.2
 		if not _can_stand(goal.x, goal.y): goal = hero
@@ -2728,7 +2751,19 @@ func _charge_ult(p: Dictionary, amount: int) -> void:
 
 func cast_spell(pid: String, i: int) -> bool:
 	if players.has(pid) and players[pid]["alive"] and not is_safe and Muts.silenced(self, players[pid]): return false
+	if not players.has(pid): return false
+	var p: Dictionary = players[pid]
+	if i >= 5 and i < 8: # 6.5.0 the staff keys
+		var ss := Magic.staff_spells(Magic.held_staff(p))
+		return i - 5 < ss.size() and Magic.cast(self, pid, str(ss[i - 5]), true)
+	var sl := Magic.slot(p, i)
+	if sl == "-": return false # an empty key
+	if sl != "": return Magic.cast(self, pid, sl, false) # a school spell on this key
 	return Spells.cast(self, pid, i)
+
+## 6.5.0 what a spell key holds: key * 64 + Magic.ORDER index, or Magic.CLASS_SPELL / Magic.EMPTY
+func set_spell_slot(pid: String, code: int) -> bool:
+	return players.has(pid) and Magic.set_slot(players[pid], code)
 
 func cast_ult(pid: String) -> bool:
 	if not players.has(pid): return false
@@ -3169,6 +3204,7 @@ func _award_enemy_kill(p: Dictionary, e: Dictionary) -> void:
 	var gx: float = e["x"]; var gy: float = e["y"]
 	_drop_at = Vector2(gx, gy)
 	_void_drops(p, e, is_b)
+	if not is_min: Magic.maybe_scroll(self, Vector2(gx, gy), 0.35 if is_b else (0.04 if is_el else 0.004)) # 6.5.0
 	p["kills"] += 1
 	_charge_ult(p, 30 if is_b else (2 if is_min else (12 if is_el else 7)))
 	if is_b: zones.clear() # no unfair hits after the fight
@@ -3290,6 +3326,7 @@ func make_item(slot: String, r_idx: int, cls: String = "Warrior", kind := "") ->
 	var st := Sets.roll(r_idx, floor_num, mode == "DAILY", rng)
 	if st != "": it["set"] = st
 	title_item(it)
+	if slot == "weapon" and Magic.is_staff(it): it["sps"] = Magic.staff_spells(it) # 6.5.0 three spells of a school
 	return it
 
 func _try_gear_drop(p: Dictionary, source: String) -> bool:
@@ -4924,6 +4961,11 @@ func _migrate_loaded_state() -> void:
 			if int(at[k]) > 0 and Attrs.find(str(k))[0] >= 0: clean[str(k)] = mini(Attrs.MAX, int(at[k]))
 		p["at"] = clean
 		Attrs.convert_old(self, p) # 6.4.0 the four talents become points for the attributes
+		p["book"] = Magic.book(p).filter(func(id): return Magic.SPELLS.has(str(id))) # 6.5.0
+		var sl := Magic.slots(p).duplicate()
+		for k in 5:
+			if not (str(sl[k]) in ["", "-"] or Magic.SPELLS.has(str(sl[k]))): sl[k] = ""
+		p["sl"] = sl
 		p["pot"] = int(p.get("pot", 1)); p["gold"] = int(p.get("gold", 0))
 		p["kills"] = int(p.get("kills", 0)); p["asc"] = int(p.get("asc", 0)); p["relics"] = int(p.get("relics", 0)); p["best_fl"] = int(p.get("best_fl", floor_num))
 		p["combo"] = int(p.get("combo", 0)); p["combo_t"] = float(p.get("combo_t", 0.0)); p["ult"] = int(p.get("ult", 0))

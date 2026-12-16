@@ -3,12 +3,13 @@ extends RefCounted
 # Four rows of five, one row per way of fighting, so nobody finds a row of things they cannot use:
 #   0 Blades and plate   two melee weapons, plate, a helm or a shield, one more melee piece
 #   1 Bows and leather   two ranged weapons, leather, a hood, a light off hand or short blade
-#   2 Staffs and robes   two staffs, wands or scepters, a robe, a hat, one more of them
+#   2 Staffs and robes   two staffs, wands or scepters, a robe or a hat, two spell scrolls (6.5.0)
 #   3 Jewels             a ring, an amulet, a talisman, a cloak and boots
 # Quality follows the floor (rolled like a goblin's prize, never Common), prices follow the floor and
 # the rarity and move up to 30% either way. Every hero buys their own copy of a pedestal, once: what one
 # friend buys stays there for the others.
 const Items := preload("res://items.gd")
+const Magic := preload("res://magic.gd")
 const FROM := 10
 const WIDTH := 16 ## columns of the hall, west of the sanctuary
 const REACH := 0.95
@@ -22,7 +23,7 @@ const MAGIC := ["Staff", "Wand", "Scepter"]
 const STOCK := [
 	[MELEE, MELEE, ["armor"], ["Helm", "Shield"], MELEE + ["armor", "Helm", "Shield"]],
 	[RANGED, RANGED, ["Leather"], ["Hood"], ["Buckler", "Shortsword", "Dagger", "Spear", "Throwing"]],
-	[MAGIC, MAGIC, ["Robe"], ["Hat"], MAGIC + ["Robe", "Hat"]],
+	[MAGIC, MAGIC, ["Robe", "Hat"], ["Scroll"], ["Scroll"]],
 	[["ring"], ["Amulet"], ["Talisman"], ["Cloak"], ["Boots"]],
 ]
 const PRICE_T := [1.0, 1.6, 2.8, 5.0, 9.0, 16.0, 28.0, 50.0]
@@ -45,6 +46,13 @@ static func build(w) -> void:
 			var pool: Array = (STOCK[r][c] as Array).filter(func(k): return not k in used)
 			if pool.is_empty(): pool = STOCK[r][c]
 			var kind := str(pool[w.rng.randi() % pool.size()])
+			if kind == "Scroll": # 6.5.0 a spell scroll: buying it teaches the spell
+				var sp: String = Magic.ORDER[w.rng.randi() % Magic.ORDER.size()]
+				while sp in used: sp = Magic.ORDER[w.rng.randi() % Magic.ORDER.size()]
+				used.append(sp)
+				w.items.append({"k": "MK", "x": 4 + c * 2 + 0.5, "y": rows[r] + 0.5, "ro": r, "ik": "Scroll", "ti": 2 + int(Magic.SPELLS[sp][2]), "sp": sp,
+					"nm": Magic.name_of(sp) + " Scroll", "pr": Magic.scroll_price(w, sp), "by": []})
+				continue
 			used.append(kind)
 			var ti: int = Items.pick(Items.odds("prize", w.floor_num), w.rng.randf())
 			var it: Dictionary = w.make_item(Items.slot_of(kind), ti, "Warrior", kind)
@@ -76,9 +84,17 @@ static func use(w, pid: String) -> bool:
 	if owns(ped, pid):
 		w.log_line = "You already bought this one"; return true
 	var cost := int(ped["pr"])
+	if ped.has("sp") and Magic.knows(p, str(ped["sp"])):
+		w.log_line = "You already know %s" % Magic.name_of(str(ped["sp"])); return true
 	if int(p["gold"]) < cost:
 		w._spawn_float(p["x"], p["y"] - 0.6, "NEED %dG" % cost, "err")
 		w.log_line = "Not enough gold, %dG needed" % cost
+		return true
+	if ped.has("sp"): # a scroll is read at once
+		p["gold"] = int(p["gold"]) - cost
+		(ped["by"] as Array).append(pid)
+		Magic.learn(w, p, str(ped["sp"]))
+		w.stat_add(p, "market", 1)
 		return true
 	var item: Dictionary = (ped["it"] as Dictionary).duplicate(true)
 	if str(w.gear_plan(p, item)[1]) in ["", "sell"]: # never bought only to be sold at once by a full bag

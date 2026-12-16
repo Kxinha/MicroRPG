@@ -3,6 +3,7 @@ extends RefCounted
 # main.gd owns the drawing kit (m). (No class_name: code packs mount after the engine has read its class list.)
 
 const Spells := preload("res://spells.gd")
+const Magic := preload("res://magic.gd")
 const Items := preload("res://items.gd")
 const Pylons := preload("res://pylons.gd")
 const Aspects := preload("res://aspects.gd")
@@ -181,11 +182,28 @@ func _cast(i: int) -> void:
 		_:
 			if not m.world.is_safe: m.net.send_inv("spell", i - 1)
 
+## 6.5.0 a school spell on a key or a staff key: its icon, wait and cost, no ranks
+func _school_slot(me: Dictionary, r: Rect2, id: String, key: String, act: Callable, staff: bool) -> void:
+	var w: World = m.world
+	var col: Color = Magic.SCHOOL_COL.get(Magic.school_of(id), m.UI_BLUE)
+	var cost := Magic.cost(w, me, id)
+	var hov := _slot(r, Magic.icon_of(id), key, Magic.left(me, id), Magic.wait(w, me, id), float(me["mp"]) >= cost, act, col, str(ceili(cost)))
+	m.draw_rect(Rect2(r.position + Vector2(3, r.size.y - 5.0), Vector2(r.size.x - 6.0, 2)), Color(col, 0.85)) # the school's stripe
+	if hov:
+		var lines: Array = [[Magic.words_of(id) + ".", m.UI_TEXT], [Magic.info(w, me, id), col]]
+		lines.append(["A spell of your staff, +20% while you hold it" if staff else "Change the spell keys in the Spellbook (%s)" % m.ctl.name("skills"), m.UI_DIM])
+		tip(Vector2(r.get_center().x, r.position.y - 28.0), Magic.name_of(id), lines, col)
+
+func _cast_staff(k: int) -> void:
+	if not m.world.is_safe: m.net.send_inv("spell", 5 + k)
+
 func draw(vs: Vector2, me: Dictionary) -> void:
 	var w: World = m.world
 	var cls := str(me["cls"])
 	var fury := w.uses_fury(me)
-	var total := STEP * 7.0 + 12.0 + 46.0 * 2.0
+	var sps: Array = Magic.staff_spells(Magic.held_staff(me)) # 6.5.0 a staff adds its 3 spells
+	var stx := 12.0 + sps.size() * 46.0 if not sps.is_empty() else 0.0
+	var total := STEP * 7.0 + 12.0 + 46.0 * 2.0 + stx
 	var x := roundf(vs.x * 0.5 - total * 0.5); var y := vs.y - 72.0
 	var gl := Vector2(x - 56.0, vs.y - 54.0); var gr := Vector2(x + total + 52.0, vs.y - 54.0)
 	# The plate behind everything
@@ -217,6 +235,16 @@ func draw(vs: Vector2, me: Dictionary) -> void:
 				_pie(r.get_center(), SLOT * 0.5 - 2.0, 1.0 - ur)
 				m._to(Vector2(r.position.x, r.get_center().y + 6), "%d%%" % int(ur * 100.0), 14, m.UI_TEXT, SLOT, 1)
 			if hov6: _ability_tip(me, i, r)
+		elif Magic.slot(me, i - 1) == "-": # 6.5.0 an empty spell key
+			m._btns.append([r, func(): pass])
+			m._box(r.grow(2), Color(0, 0, 0, 0.6), Color(0, 0, 0, 0), 7)
+			m._box(r, Color(0.06, 0.055, 0.07, 0.9), Color(0.3, 0.26, 0.2), 5, 2)
+			m._to(Vector2(r.position.x, r.get_center().y + 5), "EMPTY", 10, m.UI_DIM, SLOT, 1)
+			if _hov(r): tip(Vector2(r.get_center().x, r.position.y - 28.0), "Empty key", [["Put a spell here in the Spellbook (%s)" % m.ctl.name("skills"), m.UI_DIM]], m.UI_DIM)
+			continue
+		elif Magic.slot(me, i - 1) != "": # 6.5.0 a school spell on this key
+			_school_slot(me, r, Magic.slot(me, i - 1), key_of(i), _cast.bind(i), false)
+			continue
 		else:
 			var cost := cost_of(me, i)
 			ok = float(me["mp"]) >= cost
@@ -248,7 +276,7 @@ func draw(vs: Vector2, me: Dictionary) -> void:
 	var dash_full := w.dash_cd_full(me)
 	var St := World.Stamina
 	if _slot(Rect2(dx, y + 8, 42, 42), "sp_dash", m.ctl.name("dash"), float(me.get("dash_cd", 0.0)), dash_full, St.can_dash(me), func(): m.click_dash = true, Color(0.5, 0.85, 1.0)):
-		tip(Vector2(dx + 21, y), "Dash", [["A quick step that nothing can hurt. It also crosses lava.", m.UI_TEXT], ["Costs %d stamina. Hold %s to run." % [int(St.DASH_COST), m.ctl.name("dash")], St.COL]], Color(0.5, 0.85, 1.0))
+		tip(Vector2(dx + 21, y), "Dash", [["A quick step that nothing can hurt. It also crosses lava.", m.UI_TEXT], ["Costs %d stamina. Hold %s to run." % [int(St.dash_cost(me)), m.ctl.name("dash")], St.COL]], Color(0.5, 0.85, 1.0))
 	# 6.2.0 the stamina bar over dash and potion: only the dash and running use it
 	var sr := Rect2(dx, y - 1, 88, 7)
 	var sf := clampf(St.of(me) / St.max_of(me), 0.0, 1.0)
@@ -257,9 +285,13 @@ func draw(vs: Vector2, me: Dictionary) -> void:
 	m.draw_rect(Rect2(sr.position + Vector2(1, 1), Vector2((sr.size.x - 2) * sf, sr.size.y - 2)), scol)
 	m.draw_rect(Rect2(sr.position.x + 1 + (sr.size.x - 2) * St.DASH_COST / St.max_of(me), sr.position.y, 1, sr.size.y), Color(0, 0, 0, 0.8))
 	if Rect2(sr.position - Vector2(0, 4), sr.size + Vector2(0, 8)).has_point(m.get_local_mouse_position()):
-		tip(Vector2(dx + 44, y - 4), "Stamina %d / %d" % [int(St.of(me)), int(St.max_of(me))], [["The dash costs %d. Holding %s runs %d%% faster and drains it." % [int(St.DASH_COST), m.ctl.name("dash"), int(round((St.RUN_MULT - 1.0) * 100.0))], m.UI_TEXT], ["Attacks never use it. It refills a moment after you stop. Light armor refills it faster, heavy armor slower.", m.UI_DIM]], St.COL)
+		tip(Vector2(dx + 44, y - 4), "Stamina %d / %d" % [int(St.of(me)), int(St.max_of(me))], [["The dash costs %d. Holding %s runs %d%% faster and drains it." % [int(St.dash_cost(me)), m.ctl.name("dash"), int(round((St.RUN_MULT - 1.0) * 100.0))], m.UI_TEXT], ["Attacks never use it. It refills a moment after you stop. Light armor refills it faster, heavy armor slower.", m.UI_DIM]], St.COL)
 	if _slot(Rect2(dx + 46, y + 8, 42, 42), "sp_i_potion", m.ctl.name("potion"), 0.0, 1.0, int(me["pot"]) > 0, func(): m.click_pot = true, Color(0.95, 0.35, 0.4), "x%d" % int(me["pot"])):
 		tip(Vector2(dx + 67, y), "Potion", [["Heals 30% of your life and cures poison. You have %d." % int(me["pot"]), m.UI_TEXT]], m.UI_RED)
+	# 6.5.0 the held staff's 3 spells, after the potion
+	for k in sps.size():
+		var sr2 := Rect2(dx + 46.0 * 2.0 + 12.0 + k * 46.0, y + 8, 42, 42)
+		_school_slot(me, sr2, str(sps[k]), m.ctl.name("staff%d" % (k + 1)), _cast_staff.bind(k), true)
 	# Globes
 	var hr := float(me["hp"]) / maxf(1.0, float(me["max_hp"]))
 	if hr <= 0.3: m._glow(gl, 78.0, Color(1.0, 0.1, 0.1, 0.35 + sin(w.time_s * 8.0) * 0.2))
