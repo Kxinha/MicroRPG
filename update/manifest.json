@@ -1,16 +1,16 @@
 {
-  "version": "6.6.0",
+  "version": "6.7.0",
   "min_build": 2,
   "date": "2026-12-16",
   "notes": [
-    "Monsters strike with damage types: slash bleeds, pierce breaks your armor, blunt dazes, fire burns, ice chills, storm drains mana, poison poisons, necrotic halves your healing. A potion cures it all",
-    "Body armor and helmets roll Physical, Magic or Balanced resistance (robes lean magic, plate physical). TAB shows your total Physical and Magic Resist",
-    "Monsters are weak or hard against your weapon types and spell schools, 25% either way. Point at one to see what it hits with and what it fears"
+    "Multihit: a normal melee blow hits the nearest 3 enemies",
+    "New Strength skill Cleave: one more enemy per 2 ranks, up to 8",
+    "Abilities, ultimates and spells still hit every enemy; the bag shows how many foes a blow hits"
   ],
   "pack": {
-    "file": "MicroRPG-6.6.0.zip",
-    "sha256": "60200ee31e05bb69536379273bf1a33ad3099cbb02fe26de91da73985f244cd4",
-    "size": 3282720
+    "file": "MicroRPG-6.7.0.zip",
+    "sha256": "075be3927b708415f1df4b5371f47711201b558b912992903b841c1a80c29fde",
+    "size": 3283145
   },
   "release": {
     "version": "5.4.1",

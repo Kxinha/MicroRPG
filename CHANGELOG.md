@@ -2,6 +2,11 @@
 
 Full releases include platform downloads. Subsequent code updates can ship through the in-game menu.
 
+## 6.7.0 (2026-12-16)
+- Multihit: a normal melee blow hits the nearest 3 enemies
+- New Strength skill Cleave: one more enemy per 2 ranks, up to 8
+- Abilities, ultimates and spells still hit every enemy; the bag shows how many foes a blow hits
+
 ## 6.6.0 (2026-12-16)
 - Monsters strike with damage types: slash bleeds, pierce breaks your armor, blunt dazes, fire burns, ice chills, storm drains mana, poison poisons, necrotic halves your healing. A potion cures it all
 - Body armor and helmets roll Physical, Magic or Balanced resistance (robes lean magic, plate physical). TAB shows your total Physical and Magic Resist

@@ -458,6 +458,8 @@ func _detail(r: Rect2, me: Dictionary) -> void:
 		var reach_t := "" if wd["ranged"] else ", reach %.1f" % (float(wd["reach"]) + float(wd["rad"]) * 0.5)
 		m._t(Vector2(x, y), "%s%s%s" % ["Ranged" if wd["ranged"] else "Melee", ", two hands" if str(it["wt"]) in World.Arms.TWO_HANDED else "", reach_t], 11, m.UI_DIM, w); y += 14.0
 		m._t(Vector2(x, y), "x%.2f damage every %.2f s" % [wd["mult"], wd["cd"]], 11, m.UI_DIM, w); y += 14.0
+		if not wd["ranged"]: # 6.7.0 multihit
+			m._t(Vector2(x, y), "A blow hits the nearest %d foes" % World.Attrs.blow_targets(me), 11, m.UI_DIM, w); y += 14.0
 		var dtt: String = World.Arms.text(str(it["wt"]))
 		if dtt != "": m._t(Vector2(x, y), dtt + ": " + World.Arms.fx_text(str(it["wt"])), 11, Color(1.0, 0.62, 0.5), w); y += 17.0
 		else: y += 2.0
