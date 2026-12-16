@@ -52,6 +52,15 @@ ROWS = [
     ["item/potion/ruby_new", "item/gold/gold_pile_5", "dungeon/chest_2_closed"],
     # Essences of the six Void lords (voidrealm.gd LORDS), coloured like main.gd ESS_COL
     [U+"rune_demonic_1~c0c0d8", U+"rune_demonic_2~c060ff", U+"rune_demonic_3~ff8cc0", U+"rune_demonic_4~ffe670", U+"rune_demonic_5~f2f2ff", U+"rune_demonic_6~70ffe6"],
+    # Arsenal (6.0.0), items.gd ROW 36 to 43
+    [W+"battle_axe_1", W+"battle_axe_2", W+"battle_axe_4", W+"executioner_axe_2", W+"executioner_axe_5", W+"battle_axe_7", A+"urand_arga"],
+    [W+"mace_large_1", W+"mace_large_2", W+"mace_large_3", W+"war_hammer", W+"giant_spiked_club_3", A+"spwpn_wucad_mu", A+"spwpn_mace_of_variability"],
+    [W+"bardiche_2", W+"lucern_hammer", W+"glaive_1", W+"bardiche_4", W+"bardiche_5", W+"orcish_glaive", A+"urand_guard"],
+    [W+"halberd_1", W+"halberd_2", W+"glaive_2", W+"halberd_4", W+"halberd_5", W+"trishula", A+"spwpn_glaive_of_prune"],
+    [W+"mace_1", W+"mace_2", W+"mace_3", W+"mace_7", W+"morningstar_5", W+"eveningstar_6", A+"urand_brilliance"],
+    ["item/armor/hands/glove_1", "item/armor/hands/glove_2", "item/armor/hands/glove_3", "item/armor/hands/gauntlet_1", "item/armor/hands/glove_4_gauntlets", "item/armor/hands/glove_5", "item/armor/hands/glove_4_gauntlets~ffd040"],
+    [W+"short_sword_2", W+"orcish_short_sword", W+"elven_short_sword", W+"short_sword_5", W+"quickblade", W+"short_sword_7", W+"rapier_3"],
+    [R+"steel_tomahawk", "item/weapon/knife", W+"dagger_3", W+"dagger_6", R+"silver_tomahawk", A+"urand_knife_of_accuracy", A+"urand_spriggans_knife"],
 ]
 VOID_COL = 7 # column 8: the Ancient picture, swallowed by the Void (starlight teal and violet, glowing)
 def void_of(im):

@@ -1110,7 +1110,7 @@ func _draw_frame() -> void:
 		var anim := int(world.time_s * 12.0 + float(pr.get("n", 0)))
 		var pname := "flame%d" % (anim % 3)
 		if pwt in ["Bow", "Longbow"]: pname = "arrow%d" % dir8
-		elif pwt in ["Crossbow", "Dagger", "Spear"]: pname = "bolt%d" % dir8
+		elif pwt in ["Crossbow", "Dagger", "Spear", "Throwing"]: pname = "bolt%d" % dir8
 		elif pcol == "holy" or pwt == "Hammer": pname = "spirit%d" % (anim % 3)
 		elif pcol == "ice": pname = "ice%d" % dir8
 		elif pcol in ["heal", "spirit"]: pname = "spirit%d" % (anim % 3)

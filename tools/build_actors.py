@@ -157,6 +157,16 @@ for i, f in enumerate(["rune_demonic_4", "rune_demonic_2", "rune_lom_lobon_new",
         "rune_demonic_1", "rune_gehenna_new", "rune_vaults", "rune_slime", "rune_demonic_6"]): put("gem_%d" % i, "item/misc/runes/" + f)
 put("ev_rain", "item/gold/gold_pile_25"); put("ev_moon", "gui/spells/necromancy/vampiric_draining_new"); put("ev_horde", "gui/spells/summoning/summon_horrible_things")
 put("trophy", "item/misc/misc_crystal_new")
+# Arsenal (6.0.0): the eight new weapon kinds in the hand, after everything older so the cells keep their place
+HAND2 = {"Battleaxe": ["battleaxe", "battleaxe_2", "axe_double", "great_axe", "axe_executioner_new", "axe_blood", "artefact/axe_of_woe"],
+    "Maul": ["great_mace", "great_mace_2", "large_mace", "hammer_3", "rod_hammer", "artefact/mace_of_variability", "artefact/wucad_mu"],
+    "Poleaxe": ["pole_forked", "glaive", "glaive_2", "d_glaive", "glaive_3", "artefact/glaive_of_the_guard", "artefact/dire_lajatang"],
+    "Halberd": ["pike", "halberd", "lance", "lance_2", "glaive_three_2", "artefact/glaive_of_prune", "trident_elec"],
+    "Mace": ["mace", "mace_2", "mace_3", "morningstar_2", "eveningstar", "artefact/mace_of_brilliance", "mace_ruby"],
+    "Knuckles": ["../gloves/glove_brown", "../gloves/glove_short_gray", "../gloves/glove_gray", "../gloves/gauntlet_blue", "../gloves/glove_red", "../gloves/claws", "../gloves/glove_gold"],
+    "Shortsword": ["short_sword", "short_sword_2", "sword_thief", "sword_breaker", "sword_jag", "artefact/cutlass", "artefact/knife_of_accuracy"],
+    "Throwing": ["dart", "knife", "dagger_slant", "dagger_slant_2", "enchantress_dagger", "artefact/spriggans_knife", "artefact/arc_blade"]}
+for k, l in HAND2.items(): seq(k + "_", P + "hand_right/", l)
 
 def find(p):
     d, stem = os.path.split(os.path.join(SRC, p))
@@ -169,7 +179,7 @@ def find(p):
 # without an outline (the game draws one around the whole hero) and effects stay as they are.
 import numpy as np
 PX = 64
-DOLL = ("base_", "armor_", "leather_", "robe_", "body_", "helm_", "hood_", "hat_", "legs_", "boots_", "Cloak_", "head_", "cape_", "off_") + tuple(k + "_" for k in list(HAND) + list(OFF))
+DOLL = ("base_", "armor_", "leather_", "robe_", "body_", "helm_", "hood_", "hat_", "legs_", "boots_", "Cloak_", "head_", "cape_", "off_") + tuple(k + "_" for k in list(HAND) + list(OFF) + ["Battleaxe", "Maul", "Poleaxe", "Halberd", "Mace", "Knuckles", "Shortsword", "Throwing"])
 FLAT = ("blood", "goo", "arrow", "bolt", "ice", "arc", "flame", "spirit", "stone", "sp_", "spikes", "fire", "d_")
 def scale2x(a):
     h, w = a.shape[:2]

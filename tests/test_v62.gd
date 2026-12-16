@@ -97,7 +97,7 @@ func test_sets() -> void:
 	p["setb"] = ["wolf"]
 	_stand(w, _idol(w))
 	var epic := 0; var wolf := 0
-	for i in 150:
+	for i in 400: # 6.0.0: 150 was too few, one more roll per item moved the seed into a thin streak
 		p["gold"] = 1000000000; w.gambles = {}
 		w.use_door("1")
 	for d in _gear_drops(w):
