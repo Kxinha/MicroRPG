@@ -90,6 +90,8 @@ func act(a: String) -> void:
 		"all": m.net.send_sell_all(); sel = 0
 		"drop":
 			if sel < 100 and real(it) and not it.get("lk", false): m.net.send_inv("drop", sel)
+		"off":
+			if sel < 100 and real(it) and World.Dual.fits_off(m.world, it): m.net.send_inv("off", sel)
 		"gold": gold_open = not gold_open; gold_amt = ""
 		"gold_go":
 			var amt := mini(int(gold_amt), int(_me()["gold"]))
@@ -149,6 +151,7 @@ func key(k: int, shift: bool) -> bool: # false closes it
 		KEY_TAB: ess_sel = (ess_sel + 1) % VoidR.LORDS.size()
 		KEY_Q: act("aeq")
 		KEY_B, KEY_DELETE: act("drop")
+		KEY_H: act("off")
 		KEY_N: act("gold")
 		KEY_PAGEDOWN, KEY_BRACKETRIGHT: _page(page + 1)
 		KEY_PAGEUP, KEY_BRACKETLEFT: _page(page - 1)
@@ -191,10 +194,13 @@ func _move(dx: int, dy: int) -> void:
 func stats(p: Dictionary) -> Array:
 	var w: World = m.world
 	var wd: Dictionary = World.WEAPONS[w.weapon_type(p)]
-	var hit := float(p["atk"]) * float(wd["mult"]) + w.gear_stat(p, "atk") + int(p.get("m_atk", 1)) - 1
+	var hit := float(p["atk"]) * float(wd["mult"]) * World.Dual.main_mult(w, p) + w.gear_stat(p, "atk") + int(p.get("m_atk", 1)) - 1
 	var crit := minf(85.0, (float(p["crit"]) + w.gear_stat(p, "crit") * 0.015 + float(wd["crit"])) * 100.0 + w.gear_mod(p, "crit") + w.gpow(p, "Hood"))
-	var rate := (1.0 + w.ev(p, "aspd") / 100.0) / float(wd["cd"])
-	return [["Damage", hit, ""], ["Per second", hit * rate * (1.0 + crit * 0.0075), ""], ["Defense", float(int(p["def"]) + w.gear_stat(p, "def") + int(p.get("m_def", 1)) - 1), ""], ["Crit", crit, "%"],
+	var rate := (1.0 + w.ev(p, "aspd") / 100.0) / (float(wd["cd"]) * World.Dual.cd_mult(w, p))
+	var both := hit
+	if World.Dual.active(w, p): # 6.3.0 the off hand swings with every attack
+		both += float(p["atk"]) * World.Dual.off_mult(w, p) + int(World.Dual.off_weapon(p).get("v", 0)) * World.Dual.OFF_POWER + int(p.get("m_atk", 1)) - 1
+	return [["Damage", hit, ""], ["Per second", both * rate * (1.0 + crit * 0.0075), ""], ["Defense", float(int(p["def"]) + w.gear_stat(p, "def") + int(p.get("m_def", 1)) - 1), ""], ["Crit", crit, "%"],
 		["Life steal", float(p["ls"]) * 100.0 + w.gear_mod(p, "ls"), "%"], ["Speed", minf(World.SPD_GEAR_MAX + w.ev(p, "spdcap"), w.gear_mod(p, "spd") + w.gear_stat(p, "spd") + w.gpow(p, "Cloak")), "%"],
 		["Mana speed", minf(300.0, w.gear_stat(p, "mana") * 2.0) + w.gear_mod(p, "mana"), "%"], ["More damage", w.gear_mod(p, "dmg"), "%"], ["Less damage taken", minf(30.0, w.gear_mod(p, "dr")), "%"], ["Better loot", w.gear_mod(p, "luck"), "%"], ["More gold", w.gear_mod(p, "gold") + minf(100.0, w.gear_stat(p, "gold")), "%"], ["More XP", w.gear_mod(p, "xp") + minf(100.0, w.gear_stat(p, "xp")), "%"], ["Thorns", w.gear_mod(p, "thorns"), ""]]
 
@@ -455,6 +461,8 @@ func _detail(r: Rect2, me: Dictionary) -> void:
 		var dtt: String = World.Arms.text(str(it["wt"]))
 		if dtt != "": m._t(Vector2(x, y), dtt + ": " + World.Arms.fx_text(str(it["wt"])), 11, Color(1.0, 0.62, 0.5), w); y += 17.0
 		else: y += 2.0
+		if worn and sel == 100 + Items.SLOTS.find("off"): # 6.3.0 what the off hand does
+			m.draw_multiline_string(ThemeDB.fallback_font, Vector2(x, y + 2), World.Dual.text(wl, me), HORIZONTAL_ALIGNMENT_LEFT, w, 11, 4, World.Dual.COL); y += 46.0
 	elif World.Arms.weight_of(kind) >= 0:
 		m._t(Vector2(x, y), World.Arms.WEIGHT_TEXT[World.Arms.weight_of(kind)], 11, Color(0.6, 0.85, 1.0), w); y += 17.0
 	var mods: Dictionary = it.get("mods", {})
@@ -515,10 +523,13 @@ func _detail(r: Rect2, me: Dictionary) -> void:
 	elif worn and Items.STAT.has(kind) and not it.has("wt"):
 		m.draw_multiline_string(ThemeDB.fallback_font, Vector2(x, y + 6), str(Items.STAT_TEXT[Items.STAT[kind]]), HORIZONTAL_ALIGNMENT_LEFT, w, 13, 4, m.UI_DIM)
 	var by := r.end.y - 102.0
-	var can_off: bool = worn and str(it.get("slot", "")) != "weapon" and me["inv"].size() < World.bag_cap(me)
-	if not worn: _big(Rect2(x - 4, by - 46, w + 8, 38), "E", "Equip", "equip", -1, usable, m.UI_GREEN)
-	else: _big(Rect2(x - 4, by, w + 8, 38), "E", "Take off" if it.get("slot", "") != "weapon" else "In your hands", "equip", -1, can_off, m.UI_BLUE)
+	var can_off: bool = worn and sel != 100 and me["inv"].size() < World.bag_cap(me)
 	var hw := (w + 2) * 0.5
+	if not worn and World.Dual.fits_off(wl, it): # 6.3.0 a melee weapon: main hand or off hand
+		_big(Rect2(x - 4, by - 46, hw, 38), "E", "Equip", "equip", -1, usable, m.UI_GREEN)
+		_big(Rect2(x + hw + 2, by - 46, hw, 38), "H", "Off hand", "off", -1, usable, World.Dual.COL)
+	elif not worn: _big(Rect2(x - 4, by - 46, w + 8, 38), "E", "Equip", "equip", -1, usable, m.UI_GREEN)
+	else: _big(Rect2(x - 4, by, w + 8, 38), "E", "Take off" if sel != 100 else "In your hands", "equip", -1, can_off, m.UI_BLUE)
 	if not worn: # 6.2.0 Lock and Drop (for a friend) side by side, Sell under them
 		_big(Rect2(x - 4, by - 2, hw, 38), "L", "Unlock" if it.get("lk", false) else "Lock", "lock", -1, true, m.UI_GOLD)
 		_big(Rect2(x + hw + 2, by - 2, hw, 38), "B", "Drop", "drop", -1, not it.get("lk", false), World.Loot.GIFT_COL)

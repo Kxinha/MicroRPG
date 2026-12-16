@@ -2,6 +2,11 @@
 
 Full releases include platform downloads. Subsequent code updates can ship through the in-game menu.
 
+## 6.3.0 (2026-12-16)
+- Dual wield: any melee weapon of the bag can go in the off hand (the Off hand button, or H). Every attack then swings both weapons, two trails that cross, and waits for the slower of the two. Shields still go there too, the off hand holds one or the other
+- The off hand blow hits for 45% of its weapon, with its own slash, pierce or blunt effects, its own power and its own bonus stats. Two daggers, a sword and an axe, a mace and a short sword: any pair works, and the bag shows the damage per second of both
+- Two handed weapons (Claymore, Maul, Battle Axe, Poleaxe, Halberd, Spear, Scythe) can be held in one hand, but clumsy: 15% slower each and weaker blows. The Might talent takes that away, all of it at 20 ranks
+
 ## 6.2.0 (2026-12-16)
 - Stamina: a green bar over the dash and potion slots. Tap Dash to dash, it costs a third of the bar, so three dashes in a row and then a short breath. The dash cooldown went from 1.4 to 0.8 seconds
 - Hold Dash to run 30% faster. Running drains the bar, and an empty bar leaves you winded until it refills a little. You run only while not attacking, and attacks and spells never use stamina. Light armor refills it faster, heavy armor slower

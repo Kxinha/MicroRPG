@@ -117,6 +117,7 @@ const Muts := preload("res://mutators.gd") # the deadly mutators of floor 10 and
 const Market := preload("res://market.gd") # the hall of pedestals of the sanctuaries (6.1.0)
 const Arms := preload("res://arms.gd") # slash, pierce and blunt, and the weight of the armor (6.0.0)
 const Stamina := preload("res://stamina.gd") # the dash and running share one bar (6.2.0)
+const Dual := preload("res://dual.gd") # a melee weapon in the off hand swings too (6.3.0)
 const RARITIES := Items.RARITIES
 const TRIAL_CHARGE := 1.2 # seconds standing on the altar to start it
 const AFFIXES := ["Vampiric", "Swift", "Armored", "Berserk", "Arcane", "Relentless", "Molten", "Frozen", "Teleporter", "Splitter", "Shielded"]
@@ -2201,7 +2202,7 @@ func tick(dt: float) -> void:
 			p["atk_buf"] = 0.0
 			var wt := weapon_type(p)
 			var wd: Dictionary = WEAPONS[wt]
-			p["cd"] = float(wd["cd"]) / (FURY_HASTE if fury_full(p) else 1.0) / (1.0 + ev(p, "aspd") / 100.0) / (1.25 if float(p.get("haste_t", 0.0)) > 0.0 else 1.0) / (1.1 if float(p.get("wind_t", 0.0)) > 0.0 else 1.0)
+			p["cd"] = float(wd["cd"]) * Dual.cd_mult(self, p) / (FURY_HASTE if fury_full(p) else 1.0) / (1.0 + ev(p, "aspd") / 100.0) / (1.25 if float(p.get("haste_t", 0.0)) > 0.0 else 1.0) / (1.1 if float(p.get("wind_t", 0.0)) > 0.0 else 1.0)
 			if float(p.get("aim_d", 0.0)) <= 0.0: _aim_help(p, wd)
 			var eff_crit: float = minf(0.85, float(p["crit"]) + gear_stat(p, "crit") * 0.015 + float(wd["crit"]) + (gear_mod(p, "crit") + gpow(p, "Hood")) / 100.0)
 			var is_crit := rng.randf() < eff_crit
@@ -2225,26 +2226,12 @@ func tick(dt: float) -> void:
 					second["vx"] = cos(sa) * ps; second["vy"] = sin(sa) * ps; second.erase("n")
 					projectiles.append(second)
 			else:
-				var reach := float(wd["reach"])
-				# The blow stops at the first wall: it never lands on the other side
-				var hpt := Spells._reach(self, Vector2(p["x"], p["y"]), Vector2(p["fx"], p["fy"]).normalized(), reach)
-				var hx: float = hpt.x
-				var hy: float = hpt.y
-				_break_cracks(hx, hy, 0.5)
-				slashes.append({"x": hx, "y": hy, "t": 0.15, "crit": is_crit, "rad": float(wd["rad"]), "wt": wt, "ox": p["x"], "oy": p["y"], "pid": pid})
-				var landed := 0
-				var face := Vector2(p["fx"], p["fy"])
-				for ei in range(enemies.size() - 1, -1, -1):
-					var e: Dictionary = enemies[ei]
-					var ev := Vector2(e["x"] - p["x"], e["y"] - p["y"])
-					# the circle of the blow, or a wide swing in front of the hero, or someone on top of the hero
-					if not has_los(p["x"], p["y"], e["x"], e["y"]): continue # behind a wall or a closed door
-					var in_swing := ev.length() <= reach + float(wd["rad"]) * 0.75 and (ev.length() < 0.5 or face.dot(ev.normalized()) > 0.5)
-					if in_swing or Vector2(e["x"] - hx, e["y"] - hy).length() <= float(wd["rad"]):
-						landed += 1
-						_blow_wt = wt
-						_hit_enemy(p, ei, int(round(base_dmg)), is_crit, Vector2(p["fx"], p["fy"]) * (1.8 if wt in ["Hammer", "Maul"] else 1.0))
-						_blow_wt = ""
+				var landed := _melee_blow(p, pid, wt, wd, base_dmg * Dual.main_mult(self, p), is_crit, 0)
+				if Dual.active(self, p): # 6.3.0 the off hand swings the other way
+					var owt := str(Dual.off_weapon(p)["wt"])
+					_off_blow = true
+					landed += _melee_blow(p, pid, owt, WEAPONS[owt], float(p["atk"]) * Dual.off_mult(self, p) * ((1.75 + ev(p, "critd") / 100.0) if is_crit else 1.0), is_crit, 1)
+					_off_blow = false
 				_gain_fury(p, float(wd["cd"]), landed, is_crit)
 		p["atk_req"] = false
 
@@ -2854,12 +2841,40 @@ func _armor_life(p: Dictionary) -> void:
 	else: p["hp"] = mini(int(p["hp"]), int(p["max_hp"]))
 	p["arm_hp"] = want
 
+## One melee swing of a hero: the trail and every enemy it reaches. n 1 swings the other way (off hand)
+func _melee_blow(p: Dictionary, pid: String, wt: String, wd: Dictionary, dmg: float, is_crit: bool, n: int) -> int:
+	var reach := float(wd["reach"])
+	# The blow stops at the first wall: it never lands on the other side
+	var hpt := Spells._reach(self, Vector2(p["x"], p["y"]), Vector2(p["fx"], p["fy"]).normalized(), reach)
+	var hx: float = hpt.x
+	var hy: float = hpt.y
+	_break_cracks(hx, hy, 0.5)
+	var sl := {"x": hx, "y": hy, "t": 0.15, "crit": is_crit, "rad": float(wd["rad"]), "wt": wt, "ox": p["x"], "oy": p["y"], "pid": pid}
+	if n > 0: sl["n"] = n
+	slashes.append(sl)
+	var landed := 0
+	var face := Vector2(p["fx"], p["fy"])
+	for ei in range(enemies.size() - 1, -1, -1):
+		var e: Dictionary = enemies[ei]
+		var ev := Vector2(e["x"] - p["x"], e["y"] - p["y"])
+		# the circle of the blow, or a wide swing in front of the hero, or someone on top of the hero
+		if not has_los(p["x"], p["y"], e["x"], e["y"]): continue # behind a wall or a closed door
+		var in_swing := ev.length() <= reach + float(wd["rad"]) * 0.75 and (ev.length() < 0.5 or face.dot(ev.normalized()) > 0.5)
+		if in_swing or Vector2(e["x"] - hx, e["y"] - hy).length() <= float(wd["rad"]):
+			landed += 1
+			_blow_wt = wt
+			_hit_enemy(p, ei, int(round(dmg)), is_crit, Vector2(p["fx"], p["fy"]) * (1.8 if wt in ["Hammer", "Maul"] else 1.0))
+			_blow_wt = ""
+	return landed
+
+var _off_blow := false ## the blow _hit_enemy is landing comes from the off hand weapon (6.3.0)
 var _blow_wt := "" ## the weapon of the blow that _hit_enemy is landing, "" for spells, minions and the rest
 func _hit_enemy(p: Dictionary, ei: int, dmg: int, is_crit: bool, kb: Vector2) -> void:
 	var e: Dictionary = enemies[ei]
 	if is_crit and Curses.no_crit(self): # Iron: no blow is critical
 		is_crit = false; dmg = maxi(1, int(round(dmg / (1.75 + ev(p, "critd") / 100.0))))
-	var eff_dmg: int = dmg + gear_stat(p, "atk") + int(p["m_atk"]) - 1
+	var hand: Dictionary = Dual.off_weapon(p) if _off_blow else p["gear"]["weapon"]
+	var eff_dmg: int = dmg + (int(int(hand.get("v", 0)) * Dual.OFF_POWER * Curses.gear_mult(self)) if _off_blow else gear_stat(p, "atk")) + int(p["m_atk"]) - 1
 	var gdmg := gear_mod(p, "dmg") # Starstone gems
 	if gdmg > 0.0: eff_dmg = int(round(eff_dmg * (1.0 + gdmg / 100.0)))
 	if not dbg_power.is_empty() and dbg_power.has(_pid_of(p)): eff_dmg *= 1000
@@ -2870,8 +2885,8 @@ func _hit_enemy(p: Dictionary, ei: int, dmg: int, is_crit: bool, kb: Vector2) ->
 		envenom(e, p, 4.0, 1.0 * float(p.get("venom_m", 1.0)))
 	if Elites.has(e, "Armored"):
 		eff_dmg = max(1, int(eff_dmg * 0.7))
-	var wkind := Items.kind_of(p["gear"]["weapon"])
-	var pow_v := Items.item_power(p["gear"]["weapon"], wkind)
+	var wkind := Items.kind_of(hand)
+	var pow_v := Items.item_power(hand, wkind)
 	if pow_v > 0: eff_dmg = _weapon_power(p, e, wkind, pow_v, eff_dmg, is_crit)
 	if _blow_wt != "": eff_dmg = Arms.on_hit(self, p, e, _blow_wt, eff_dmg, is_crit) # slash, pierce, blunt
 	elif float(e.get("shred_t", 0.0)) > 0.0: eff_dmg = int(round(eff_dmg * (1.0 + float(e.get("shred_m", Arms.SHRED))))) # an open armor lets spells in too
@@ -3550,10 +3565,24 @@ func equip_inv_item(pid: String, idx: int) -> bool:
 		return false
 	var old: Dictionary = p["gear"].get(slot, _empty(slot))
 	p["gear"][slot] = it
-	old["slot"] = slot
+	old["slot"] = "weapon" if old.has("wt") else slot # a weapon taken out of the off hand stays a weapon
 	if str(old.get("name", "")) == "Empty": p["inv"].remove_at(idx) # an empty slot goes nowhere
 	else: p["inv"][idx] = old
-	pass
+	return true
+
+## 6.3.0 a melee weapon of the bag into the off hand (what it held goes to the bag)
+func equip_off(pid: String, idx: int) -> bool:
+	if not players.has(pid): return false
+	var p: Dictionary = players[pid]
+	if idx < 0 or idx >= p["inv"].size(): return false
+	var it: Dictionary = p["inv"][idx]
+	if not Dual.fits_off(self, it):
+		log_line = "Only melee weapons go in the off hand"; return false
+	var old: Dictionary = p["gear"].get("off", _empty("off"))
+	p["gear"]["off"] = it
+	if str(old.get("name", "")) == "Empty": p["inv"].remove_at(idx)
+	else: p["inv"][idx] = old
+	_spawn_float(p["x"], p["y"] - 0.5, "OFF HAND", "crit")
 	return true
 
 # ---------- The forge: pieces of the bag are 0 to 19, the worn ones 100 + their place in Items.SLOTS ----------

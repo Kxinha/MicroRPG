@@ -1780,6 +1780,7 @@ func _doll(cls: String, gear: Dictionary) -> Array:
 	if not wp.is_empty(): out.append("%s_%d" % [Items.kind_of(wp), Items.tier_of(wp)])
 	var off: Dictionary = g.call("off")
 	if int(off.get("v", 0)) > 0 and Items.kind_of(off) in ["Shield", "Buckler"]: out.append("%s_%d" % [Items.kind_of(off), Items.tier_of(off)])
+	elif off.has("wt") and str(off.get("slot", "")) == "weapon": out.append("~%s_%d" % [Items.kind_of(off), Items.tier_of(off)]) # 6.3.0 a weapon in the off hand: the same picture, mirrored
 	else: out.append("off_" + cls)
 	return out
 
@@ -1788,8 +1789,12 @@ func _draw_doll(cls: String, gear: Dictionary, c: Vector2, px: float, flip := fa
 	var o := px / 26.0 # a dark outline around the whole hero, then the layers
 	var oc := Color(0.05, 0.03, 0.07, 0.85 * mod.a)
 	for d in [Vector2(o, 0), Vector2(-o, 0), Vector2(0, o), Vector2(0, -o)]:
-		for n in layers: _sprite(n, c + d, px, flip, Color(0, 0, 0, oc.a))
-	for n in layers: _sprite(n, c, px, flip, mod)
+		for n in layers:
+			if n.begins_with("~"): _sprite(n.substr(1), c + d, px, not flip, Color(0, 0, 0, oc.a))
+			else: _sprite(n, c + d, px, flip, Color(0, 0, 0, oc.a))
+	for n in layers:
+		if n.begins_with("~"): _sprite(n.substr(1), c, px, not flip, mod)
+		else: _sprite(n, c, px, flip, mod)
 
 func _draw_swing(o: Vector2, tip: Vector2, sl: Dictionary) -> void:
 	var t := clampf(1.0 - float(sl["t"]) / 0.15, 0.0, 1.0) # 0 as it starts, 1 as it ends
