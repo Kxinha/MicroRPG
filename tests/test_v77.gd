@@ -53,11 +53,11 @@ func test_rows() -> void:
 		for k in rows[0].slice(0, 2): if not k in Market.MELEE: ok = false
 		for k in rows[1].slice(0, 2): if not k in Market.RANGED: ok = false
 		for k in rows[2].slice(0, 2): if not k in Market.MAGIC: ok = false
-		if not ("Robe" in rows[2] and "Leather" in rows[1] and "armor" in rows[0] and rows[3].size() == 5): ok = false
+		if not (("Robe" in rows[2] or "Hat" in rows[2]) and rows[2].count("Scroll") == 2 and "Leather" in rows[1] and "armor" in rows[0] and rows[3].size() == 5): ok = false
 		for r in rows:
 			var seen := {}
 			for k in r:
-				if seen.has(k): dup = true
+				if seen.has(k) and k != "Scroll": dup = true
 				seen[k] = true
 	_assert(ok, "rows hold melee, ranged, magic and jewels, each with its armor")
 	_assert(not dup, "no row offers the same kind twice")
@@ -76,8 +76,8 @@ func test_prices() -> void:
 	for it in _peds(deep): avg60 += float(it["pr"])
 	_assert(avg60 > avg10 * 2.0, "deeper markets cost more")
 	var v10 := 0; var v60 := 0
-	for it in _peds(w): v10 += int(it["it"]["v"])
-	for it in _peds(deep): v60 += int(it["it"]["v"])
+	for it in _peds(w): v10 += int(it["it"]["v"]) if it.has("it") else 0
+	for it in _peds(deep): v60 += int(it["it"]["v"]) if it.has("it") else 0
 	_assert(v60 > v10 * 2, "and sell stronger pieces (%d vs %d)" % [v10, v60])
 
 func test_buy() -> void:

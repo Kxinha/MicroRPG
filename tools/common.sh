@@ -41,7 +41,7 @@ run_tests() {
     mkdir -p "$data/godot"
     msg "tests (user data in $data)"
     XDG_DATA_HOME="$data" "$GODOT" --headless --path . --import >/dev/null 2>&1 || true
-    for t in tests/test_world.gd tests/test_v56.gd tests/test_v57.gd tests/test_v58.gd tests/test_v59.gd tests/test_v60.gd tests/test_v61.gd tests/test_v62.gd tests/test_v63.gd tests/test_v64.gd tests/test_v65.gd tests/test_v66.gd tests/test_v67.gd tests/test_v69.gd tests/test_v70.gd tests/test_updater.gd tests/test_net_version.gd tests/test_net_save.gd tests/test_net_floats.gd tests/test_v71.gd tests/test_v72.gd tests/test_v73.gd tests/test_v74.gd tests/test_v75.gd tests/test_v76.gd tests/test_v77.gd tests/test_v78.gd tests/test_v79.gd tests/test_v80.gd; do
+    for t in tests/test_world.gd tests/test_v56.gd tests/test_v57.gd tests/test_v58.gd tests/test_v59.gd tests/test_v60.gd tests/test_v61.gd tests/test_v62.gd tests/test_v63.gd tests/test_v64.gd tests/test_v65.gd tests/test_v66.gd tests/test_v67.gd tests/test_v69.gd tests/test_v70.gd tests/test_updater.gd tests/test_net_version.gd tests/test_net_save.gd tests/test_net_floats.gd tests/test_v71.gd tests/test_v72.gd tests/test_v73.gd tests/test_v74.gd tests/test_v75.gd tests/test_v76.gd tests/test_v77.gd tests/test_v78.gd tests/test_v79.gd tests/test_v80.gd tests/test_v81.gd; do
         local out
         out="$(XDG_DATA_HOME="$data" timeout 600 "$GODOT" --headless --path . --script "res://$t" 2>&1)" || true
         if printf '%s\n' "$out" | grep -qE 'Parse Error|Compile Error' || ! printf '%s\n' "$out" | grep -q '=== RESULT: 0 failures ==='; then

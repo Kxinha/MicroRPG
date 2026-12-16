@@ -43,7 +43,7 @@ func _foe(w: World) -> Dictionary:
 func test_points() -> void:
 	var w := _arena()
 	var p: Dictionary = w.players["1"]
-	_assert(Attrs.LIST.size() == 7, "seven attributes")
+	_assert(Attrs.LIST.size() == 8, "seven attributes and the schools")
 	var n := 0
 	for a in Attrs.LIST: n += a[4].size()
 	_assert(n >= 30, "%d sub skills" % n)

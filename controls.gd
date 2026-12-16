@@ -8,6 +8,7 @@ const ACTIONS := [
 	["spell4", "Spell 4", KEY_4], ["spell5", "Spell 5", KEY_5], ["door", "Open door", KEY_R], ["inventory", "Inventory", KEY_I],
 	["skills", "Abilities", KEY_T], ["map", "Map", KEY_M], ["catalog", "Item catalog", KEY_C], ["info", "Stats (hold)", KEY_TAB],
 	["help", "Help", KEY_H], ["call1", "Shout Follow me", KEY_F5], ["call2", "Shout Need Heal", KEY_F6], ["call3", "Shout Boss here", KEY_F7], ["ping", "Ping the map (or middle mouse)", KEY_G],
+	["staff1", "Staff spell 1", KEY_6], ["staff2", "Staff spell 2", KEY_7], ["staff3", "Staff spell 3", KEY_8],
 ]
 ## The ability slots of the action bar: class skill, spells 1 to 5, ultimate
 const SLOTS := ["skill", "spell1", "spell2", "spell3", "spell4", "spell5", "ult"]
@@ -100,7 +101,7 @@ func key(k: int) -> bool: # false goes back to Options
 		KEY_ESCAPE: note = ""; return false
 		KEY_UP: sel = posmod(sel - 1, ACTIONS.size())
 		KEY_DOWN: sel = posmod(sel + 1, ACTIONS.size())
-		KEY_LEFT, KEY_RIGHT: sel = (sel + 12) % 24 if ACTIONS.size() == 24 else sel
+		KEY_LEFT, KEY_RIGHT: sel = (sel + int((ACTIONS.size() + 1) / 2)) % ACTIONS.size()
 		KEY_ENTER, KEY_KP_ENTER: waiting = true; note = ""
 		KEY_BACKSPACE: reset(); m._save_settings(); note = "Default keys back"
 	return true
@@ -113,17 +114,18 @@ func draw(vs: Vector2) -> void:
 	var r := Rect2(vs * 0.5 - Vector2(330, 290), Vector2(660, 580))
 	m._panel(r, "CONTROLS")
 	var half := int((ACTIONS.size() + 1) / 2)
+	var step := 32.0 if half <= 13 else 30.0 # 6.5.0 the staff keys made the rows longer
 	for i in ACTIONS.size():
-		var b := Rect2(r.position.x + 18 + int(i / half) * 316.0, r.position.y + 48 + (i % half) * 32.0, 308, 29)
+		var b := Rect2(r.position.x + 18 + int(i / half) * 316.0, r.position.y + 48 + (i % half) * step, 308, step - 3.0)
 		var on: bool = i == sel and waiting
 		m._btn(b, _pick.bind(i), i == sel, m.UI_GOLD)
 		m._t(b.position + Vector2(12, 20), ACTIONS[i][1], 13, m.UI_TEXT)
 		var kt := "press a key" if on else name(ACTIONS[i][0])
 		var kw := maxf(46.0, 16.0 + kt.length() * 8.0)
-		var kr := Rect2(b.end.x - kw - 8, b.position.y + 4, kw, 21)
+		var kr := Rect2(b.end.x - kw - 8, b.position.y + (b.size.y - 21.0) * 0.5, kw, 21)
 		m._box(kr, Color(0.35, 0.22, 0.04) if on else Color(0.07, 0.06, 0.07), m.UI_GOLD if on or i == sel else Color(0.5, 0.4, 0.22), 4)
 		m._t(kr.position + Vector2(0, 15), kt, 11, Color.WHITE if on else m.UI_GOLD, kw, 1)
-	var y := r.position.y + 48 + half * 32.0 + 6
+	var y := r.position.y + 48 + half * step + 6
 	m._t(Vector2(r.position.x, y + 14), note if note != "" else "Left click attacks and right click casts the class skill too", 12, m.UI_GREEN if note != "" else m.UI_DIM, r.size.x, 1)
 	m._btn_text(Rect2(r.position.x + 18, r.end.y - 60, 308, 36), "BKSP", "Default keys", func(): reset(); m._save_settings(); note = "Default keys back", false, m.UI_GOLD)
 	m._btn_text(Rect2(r.position.x + 334, r.end.y - 60, 308, 36), "ESC", "Back", func(): waiting = false; m.screen = "OPTIONS", false, m.UI_RED)
