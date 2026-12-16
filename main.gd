@@ -187,7 +187,9 @@ func _apply_vsync() -> void:
 ## right after that tick, so a slow frame (up to 8 ticks) drew everything up to 8 times.
 var _want_draw := false
 func _process(dt: float) -> void:
-	if not net.is_host and screen == "PLAY" and world != null and world.glide(dt): _want_draw = true
+	if not net.is_host and screen == "PLAY" and world != null:
+		if world.glide(dt): _want_draw = true
+		if world.tick_floats(dt): _want_draw = true
 	if _want_draw and not has_meta("nodraw"):
 		_want_draw = false
 		queue_redraw()
@@ -1365,6 +1367,7 @@ func _draw_frame() -> void:
 		_circ(pc, float(pt["sz"]), pcol)
 	for fl in world.floats:
 		var c := off + Vector2(fl["x"] * TILE, fl["y"] * TILE)
+		if c.x < -120.0 or c.y < -30.0 or c.x > vs.x + 20.0 or c.y > vs.y + 30.0: continue # off screen
 		var col := Color(1.0, 0.9, 0.25) if fl["col"] == "crit" else (Color(0.35, 0.95, 0.55) if fl["col"] == "ok" else (Color(1.0, 0.35, 0.35) if fl["col"] == "err" else (Color(1.0, 0.85, 0.3) if fl["col"] == "gold" else Color.WHITE)))
 		var fsz := 19 + (4 if float(fl["t"]) > 0.68 else 0)
 		draw_string_outline(font, c, str(fl["txt"]), HORIZONTAL_ALIGNMENT_LEFT, -1, fsz, 4, Color(0, 0, 0, 0.8))

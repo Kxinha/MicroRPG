@@ -1,14 +1,14 @@
 {
-  "version": "5.20.0",
+  "version": "5.20.1",
   "min_build": 2,
   "date": "2026-12-15",
   "notes": [
-    "Return button at the top of the main menu (key E). It takes you straight back to where you were: your solo slot, the multiplayer save you host, or your friend's game, where it connects and the host hands your same hero back with no screens in between. It shows where it goes, like Slot 2, Rogue LV 41, floor 34"
+    "Multiplayer: big fights no longer choke the guest. Damage numbers travel once and only near heroes (were half the packet), the guest animates them smoothly, hero and projectile data compress better, so crowded fights stay at 20 updates a second"
   ],
   "pack": {
-    "file": "MicroRPG-5.20.0.zip",
-    "sha256": "1b3b3d0f86e3a2a132901a6716c20176d11a214d32c3ecfe9360737a10ef64b5",
-    "size": 3110157
+    "file": "MicroRPG-5.20.1.zip",
+    "sha256": "30ac3e7cb628046063ab2fa12a6d7959bf9842c03f7ca74b239ea48901b6151a",
+    "size": 3110807
   },
   "release": {
     "version": "5.4.1",
