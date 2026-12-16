@@ -2,6 +2,9 @@
 
 Full releases include platform downloads. Subsequent code updates can ship through the in-game menu.
 
+## 5.20.1 (2026-12-15)
+- Multiplayer: big fights no longer choke the guest. Damage numbers travel once and only near heroes (were half the packet), the guest animates them smoothly, hero and projectile data compress better, so crowded fights stay at 20 updates a second
+
 ## 5.20.0 (2026-12-15)
 - Return button at the top of the main menu (key E). It takes you straight back to where you were: your solo slot, the multiplayer save you host, or your friend's game, where it connects and the host hands your same hero back with no screens in between. It shows where it goes, like Slot 2, Rogue LV 41, floor 34
 

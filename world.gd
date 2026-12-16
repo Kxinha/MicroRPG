@@ -1943,9 +1943,7 @@ func tick(dt: float) -> void:
 	for i in range(slashes.size() - 1, -1, -1):
 		slashes[i]["t"] -= dt
 		if slashes[i]["t"] <= 0.0: slashes.remove_at(i)
-	for i in range(floats.size() - 1, -1, -1):
-		floats[i]["t"] -= dt; floats[i]["y"] -= 0.9 * dt
-		if floats[i]["t"] <= 0.0: floats.remove_at(i)
+	tick_floats(dt)
 
 	# Projectiles (player & enemy)
 	for i in range(projectiles.size() - 1, -1, -1):
@@ -4179,6 +4177,40 @@ func _spawn_float(x: float, y: float, txt: String, col: String) -> void:
 				ny = float(f["y"]) - 0.5; moved = true
 	floats.append({"x": x, "y": ny, "txt": txt, "col": col, "t": 0.8})
 
+## 5.20.1: timers and positions are full doubles that deflate badly (a hero had 70 of them).
+## Rounded to 1/128 they fit a 32 bit float exactly, so the packet sends 4 bytes and they compress.
+func _net_q(d: Dictionary) -> Dictionary:
+	for k in d.keys():
+		var v = d[k]
+		if v is float: d[k] = roundf(v * 128.0) / 128.0
+	return d
+
+## Floating numbers rise and fade. The host runs it in tick, a guest every drawn frame (5.20.1).
+func tick_floats(dt: float) -> bool:
+	for i in range(floats.size() - 1, -1, -1):
+		floats[i]["t"] -= dt; floats[i]["y"] -= 0.9 * dt
+		if floats[i]["t"] <= 0.0: floats.remove_at(i)
+	return not floats.is_empty()
+
+# 5.20.1: in a big fight the host had 250 live numbers and sent all of them in every snapshot,
+# the biggest part of the packet. Now each number goes only while it is new (a few snapshots, so
+# one lost packet does not lose it) and only near a hero, as a short array. The guest keeps it
+# and lets it rise and fade by itself.
+const NET_FLOAT_NEW := 0.3
+func _net_floats() -> Array:
+	var out: Array = []
+	for f in floats:
+		if float(f["t"]) < 0.8 - NET_FLOAT_NEW or not _near_any_player(f["x"], f["y"]): continue
+		out.append([int(f.get("n", 0)), roundi(float(f["x"]) * 100.0), roundi(float(f["y"]) * 100.0), f["txt"], f["col"], roundi(float(f["t"]) * 100.0)])
+	return out
+
+func _net_floats_in(arr: Array) -> void:
+	var known := {}
+	for f in floats: known[int(f.get("n", 0))] = true
+	for a in arr:
+		if a is Array and a.size() >= 6 and not known.has(int(a[0])):
+			floats.append({"n": int(a[0]), "x": a[1] / 100.0, "y": a[2] / 100.0, "txt": a[3], "col": a[4], "t": a[5] / 100.0})
+
 # Numbers every new effect, so the audio hears each one exactly once (the numbers travel to clients too)
 var _fx_n := 0
 func tag_fx() -> void:
@@ -4259,6 +4291,7 @@ func to_net(with_bags: bool) -> Dictionary:
 		var hb := hash([p.get("inv"), p.get("gear"), p.get("et")])
 		if not with_bags and int(_bag_hash.get(pid, 0)) == hb: p.erase("inv"); p.erase("et"); p.erase("gear")
 		_bag_hash[pid] = hb
+		_net_q(p)
 		ps[pid] = p
 	var left := enemies_left()
 	var seer := 0 # a Hunter's Eye shows the last enemies, so guests need them too
@@ -4274,8 +4307,8 @@ func to_net(with_bags: bool) -> Dictionary:
 	var its: Array = []
 	for it in items:
 		if it["k"] == "C" or _near_any_player(it["x"], it["y"]): its.append(Loot.net_copy(it))
-	return {"sd": map_seed, "pact": pact, "cur": curses, "cwn": curse_won, "bty": bounty, "gmb": gambles, "nem": nemesis, "pet": pets, "evt": Events.net_copy(event), "png": pings, "rev": map_rev, "t": snappedf(time_s, 0.01), "p": ps, "e": es, "i": its, "pr": projectiles, "sl": slashes,
-		"tot": totems, "tri": trial, "run": runes, "por": portals, "rea": reaper, "zn": zones, "flts": floats, "log": log_line, "left": left, "open": stairs_unlocked()}
+	return {"sd": map_seed, "pact": pact, "cur": curses, "cwn": curse_won, "bty": bounty, "gmb": gambles, "nem": nemesis, "pet": pets, "evt": Events.net_copy(event), "png": pings, "rev": map_rev, "t": snappedf(time_s, 0.01), "p": ps, "e": es, "i": its, "pr": projectiles.map(func(o): return _net_q(o.duplicate())), "sl": slashes,
+		"tot": totems, "tri": trial, "run": runes, "por": portals, "rea": reaper, "zn": zones, "flts": _net_floats(), "log": log_line, "left": left, "open": stairs_unlocked()}
 
 func apply_net(d: Dictionary) -> void:
 	if int(d.get("rev", -1)) != map_rev: return # its map has not arrived yet
@@ -4298,7 +4331,7 @@ func apply_net(d: Dictionary) -> void:
 	var np: Dictionary = d.get("pet", {})
 	_glide_from(pets, np)
 	enemies = d["e"]; items = d["i"]; projectiles = d["pr"]; slashes = d["sl"]; totems = d["tot"]
-	trial = d["tri"]; runes = d["run"]; portals = d["por"]; reaper = d["rea"]; zones = d["zn"]; floats = d["flts"]; log_line = d["log"]
+	trial = d["tri"]; runes = d["run"]; portals = d["por"]; reaper = d["rea"]; zones = d["zn"]; _net_floats_in(d["flts"]); log_line = d["log"]
 	net_left = int(d["left"]); net_open = bool(d["open"])
 	map_seed = int(d.get("sd", map_seed)); pets = np; event = d.get("evt", {}); pings = d.get("png", []); pact = d.get("pact", {}); curses = Curses.clean(d.get("cur", {})); curse_won = int(d.get("cwn", curse_won)); bounty = d.get("bty", {}); gambles = d.get("gmb", {}); nemesis = d.get("nem", {})
 	refresh_visibility()
