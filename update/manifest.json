@@ -1,14 +1,14 @@
 {
-  "version": "5.18.2",
+  "version": "5.18.3",
   "min_build": 2,
   "date": "2026-12-15",
   "notes": [
-    "VSync off really means no FPS cap now. High graphics used to stop at 60 FPS even with VSync off. With VSync on it follows your monitor, 144 Hz screens get 144. Low stays at 30 for weak PCs"
+    "Multiplayer holds up in rooms with hundreds of monsters. On a Horde floor each update for the friend was 7.7 KB, 20 times a second, and a 1 Mbit upload choked (1.6 updates a second, 343 ms lag). Monsters now travel in a compact form, 4.6 KB on average, huge fights go 10 times a second and the glide follows the real pace. Same test now holds 92 ms with steady updates"
   ],
   "pack": {
-    "file": "MicroRPG-5.18.2.zip",
-    "sha256": "d1d5110b64cb84f3d11e5c6f1a638e139357db2604e7ca384d99ded4997eaeab",
-    "size": 3107625
+    "file": "MicroRPG-5.18.3.zip",
+    "sha256": "8ed5ff912cbc89a9f3288fc97214f757464b3006051593cced43fcad2df6b51c",
+    "size": 3108592
   },
   "release": {
     "version": "5.4.1",
