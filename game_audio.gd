@@ -65,7 +65,7 @@ const MIX := {
 const SPELL_SFX := {
 	"Shield Bash": ["block", "thud"], "War Cry": ["gong", "swing_big"], "Leap Slam": ["boom", "rocks"],
 	"Poison Blade": ["draw", "bottle"], "Smoke Bomb": ["dash", "magic"], "Fan of Knives": ["blade", "swing"],
-	"Frost Nova": ["glass", "magic"], "Blink": ["magic"], "Chain Lightning": ["bolt", "magic"],
+	"Frost Nova": ["glass", "magic"], "Flame Wave": ["fire", "magic"], "Chain Lightning": ["bolt", "magic"],
 	"Judgment": ["holy", "thud"], "Consecrate": ["holy", "bell"], "Divine Shield": ["holy", "gong"],
 	"Snare Trap": ["click", "chain"], "Piercing Shot": ["bow", "blade"], "Rain of Arrows": ["bow", "swing"],
 	"Lightning Bolt": ["bolt", "cast"], "Healing Wave": ["holy", "drink"], "Earthquake": ["rocks", "boom"],

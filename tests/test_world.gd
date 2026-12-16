@@ -1270,11 +1270,12 @@ func test_spells() -> void:
 	for _k in 10: w.tick(0.05)
 	_assert(absf(float(w.enemies[0]["x"]) - ex) < 0.01, "A frozen enemy does not move")
 	m["fx"] = 1.0; m["fy"] = 0.0; var mx: float = m["x"]
-	w.cast_spell("1", 1)
-	_assert(float(m["x"]) > mx + 0.8 and w._can_stand(m["x"], m["y"]), "Blink moves forward onto free ground")
-	m["x"] = 8.0; m["fx"] = 1.0
-	w.cast_spell("1", 1)
-	_assert(float(m["x"]) < 9.0, "Blink never goes through a wall")
+	w.cast_spell("1", 1) # Flame Wave took the place of Blink in 5.24.0
+	var fl: Array = w.totems.filter(func(t): return t.get("kind", "") == "fire")
+	_assert(fl.size() == 4 and float(m["x"]) == mx, "Flame Wave lays four fires ahead and the Mage stays put")
+	var wall_ok := true
+	for f in fl: wall_ok = wall_ok and w._can_stand(f["x"], f["y"])
+	_assert(wall_ok, "Flame Wave never burns inside a wall")
 	w = World.new(); w.init_game(6); w.add_player("1", "S", "Summoner"); w.add_player("2", "C", "Cleric"); _walled(w)
 	var s: Dictionary = w.players["1"]; var c: Dictionary = w.players["2"]
 	for q in [s, c]: q["lv"] = 10; q["mp"] = 99.0; q["x"] = 3.5; q["y"] = 2.5; q["max_hp"] = 100; q["hp"] = 100; q["def"] = 0

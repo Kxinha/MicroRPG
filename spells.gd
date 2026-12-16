@@ -22,18 +22,18 @@ const LIST := {
 		["Avatar of War", 30, 50.0, "sp_avatar", "For 10 s you hit 30% harder and take half damage", 0.8],
 	],
 	"Rogue": [
-		["Poison Blade", 4, 9.0, "sp_poison_blade", "Your next 6 hits poison"],
-		["Smoke Bomb", 6, 15.0, "sp_smoke_bomb", "Vanish for 3 s, enemies lose you"],
-		["Fan of Knives", 7, 8.0, "sp_fan_of_knives", "Throws knives all around"],
+		["Poison Blade", 4, 9.0, "sp_poison_blade", "Your next 14 hits poison hard, two more per rank"],
+		["Smoke Bomb", 6, 13.0, "sp_smoke_bomb", "Vanish for 3 s and leave a poison cloud that eats enemies for 6 s"],
+		["Fan of Knives", 7, 7.0, "sp_fan_of_knives", "Throws 16 poisoned knives all around"],
 		["Shadow Dance", 16, 18.0, "sp_shadow_dance", "Jump from enemy to enemy, striking up to 5 of them", 0.0],
-		["Death Mark", 28, 40.0, "sp_death_mark", "One huge strike on the enemy in front of you", 0.6],
+		["Death Mark", 28, 30.0, "sp_death_mark", "A huge strike that makes the enemy bleed. If it dies, the mark bursts on all around", 0.5],
 	],
 	"Mage": [
 		["Frost Nova", 6, 9.0, "sp_frost_nova", "Freezes the enemies around you"],
-		["Blink", 4, 5.0, "sp_blink", "Teleport a few steps forward"],
-		["Chain Lightning", 9, 7.0, "sp_chain_lightning", "Lightning that jumps between enemies"],
-		["Meteor", 20, 16.0, "sp_meteor", "A meteor falls where you aim, burning a wide area", 1.0],
-		["Blizzard", 34, 40.0, "sp_blizzard", "A storm of ice for 7 s that hurts and freezes", 1.4],
+		["Flame Wave", 8, 8.0, "sp_flame_wave", "A wall of fire rolls out where you aim and keeps burning for 6 s"],
+		["Chain Lightning", 9, 6.0, "sp_chain_lightning", "Lightning that jumps between up to 7 enemies"],
+		["Meteor", 18, 14.0, "sp_meteor", "A meteor falls where you aim and leaves a crater that burns for 10 s", 0.7],
+		["Blizzard", 28, 30.0, "sp_blizzard", "A storm of ice for 7 s that hurts and freezes", 1.2],
 	],
 	"Paladin": [
 		["Judgment", 5, 6.0, "sp_judgment", "A holy hammer that flies forward and heals you and your friends"],
@@ -43,11 +43,11 @@ const LIST := {
 		["Last Stand", 30, 60.0, "sp_last_stand", "Friends near you heal 25% and take half damage for 8 s", 1.0],
 	],
 	"Ranger": [
-		["Snare Trap", 4, 7.0, "sp_snare_trap", "A hidden trap that hurts and holds the enemy"],
+		["Snare Trap", 4, 7.0, "sp_snare_trap", "A hidden trap that blows up, hurting and holding every enemy near it"],
 		["Piercing Shot", 5, 6.0, "sp_piercing_shot", "An arrow that goes through every enemy"],
-		["Rain of Arrows", 8, 10.0, "sp_rain_of_arrows", "Arrows fall on the place you aim at"],
-		["Explosive Arrow", 14, 12.0, "sp_explosive_arrow", "An arrow that explodes on the first enemy", 0.4],
-		["Call of the Wild", 30, 55.0, "sp_call_wild", "Two wolves fight by your side for 20 s", 1.0],
+		["Rain of Arrows", 8, 10.0, "sp_rain_of_arrows", "Arrows rain for 5 s on the place you aim at"],
+		["Explosive Arrow", 14, 10.0, "sp_explosive_arrow", "An arrow that explodes on the first enemy and sets the ground on fire for 5 s", 0.3],
+		["Call of the Wild", 30, 45.0, "sp_call_wild", "Three wolves fight by your side for 20 s", 1.0],
 	],
 	"Shaman": [
 		["Lightning Bolt", 4, 3.5, "sp_lightning_bolt", "A fast bolt that stuns"],
@@ -58,10 +58,10 @@ const LIST := {
 	],
 	"Summoner": [
 		["Raise Archer", 12, 8.0, "sp_raise_archer", "A skeleton archer shoots for you until it is slain (3 at most)"],
-		["Bone Shield", 6, 14.0, "sp_bone_shield", "Bones absorb damage for 10 s, half as many for friends nearby"],
+		["Bone Shield", 6, 14.0, "sp_bone_shield", "Bones absorb damage for 10 s and spin around you, cutting the enemies near. Half the bones for friends"],
 		["Soul Harvest", 9, 11.0, "sp_soul_harvest", "Drains life from every enemy near you, friends heal half of it"],
 		["Bone Golem", 30, 30.0, "sp_bone_golem", "A slow golem that crushes and stuns until it is slain", 1.0],
-		["Summon Demon", 44, 60.0, "sp_summon_demon", "A demon of fire fights for you until it is slain", 1.8],
+		["Summon Demon", 44, 60.0, "sp_summon_demon", "A huge demon of fire fights until slain and roars, so the monsters go for it instead of you", 1.8],
 	],
 	"Cleric": [
 		["Smite", 4, 3.5, "sp_smite", "A holy bolt that also heals the most hurt friend"],
@@ -80,11 +80,12 @@ static func known(p: Dictionary, i: int) -> bool:
 
 static func cost(w, p: Dictionary, i: int) -> float:
 	var cut: float = 1.0 - w.ev(p, "mpcost") / 100.0 # Eternal Talents: Spellweaver, Overflow
+	cut *= w.ab_c(p, i + 1) # rank and the Thrifty Empower
 	if w.uses_fury(p): return FURY_COST[i] * (1.0 - w.gpow(p, "Hat") / 100.0) * cut
 	return float(of(str(p["cls"]))[i][1]) * (1.0 - w.gpow(p, "Hat") / 100.0) * (1.0 + float(p.get("lv", 1)) * 0.02) * cut
 
 static func cooldown(w, p: Dictionary, i: int) -> float:
-	return float(of(str(p["cls"]))[i][2]) * (FURY_WAIT if w.uses_fury(p) else 1.0) * (1.0 - w.gpow(p, "Tome") / 100.0) * (1.0 - w.ev(p, "cdr") / 100.0) * w.ab_wait_of(w.ab_up(p, i + 1))
+	return float(of(str(p["cls"]))[i][2]) * (FURY_WAIT if w.uses_fury(p) else 1.0) * (1.0 - w.gpow(p, "Tome") / 100.0) * (1.0 - w.ev(p, "cdr") / 100.0) * w.ab_w(p, i + 1)
 
 ## Cooldowns left, one per spell
 static func cds(p: Dictionary) -> Array:
@@ -144,8 +145,9 @@ static func _effect(w, pid: String, i: int) -> void:
 	var p: Dictionary = w.players[pid]
 	var sp: Array = of(str(p["cls"]))[i]
 	var up: int = w.ab_up(p, i + 1) # the rank of this ability
-	var m: float = w.ab_pow_of(up); var area: float = w.ab_area_of(up); var long: float = w.ab_time_of(up); var more: int = w.ab_more_of(up)
-	var ha: float = w.heal_area(p, up); var hm: float = w.heal_pow(p, up) # healers reach farther and heal more with rank and rare off hands
+	var m: float = w.ab_m(p, i + 1); var area: float = w.ab_a(p, i + 1); var long: float = w.ab_t(p, i + 1); var more: int = w.ab_more_of(up)
+	# healers reach farther and heal more with rank and rare off hands, and with the Wide and Fierce Empowers
+	var ha: float = w.heal_area(p, up) * (1.0 + 0.3 * w.aug_n(p, i + 1, "wide")); var hm: float = w.heal_pow(p, up) * (1.0 + 0.3 * w.aug_n(p, i + 1, "fierce"))
 	var atk := int(p["atk"] * m * (FURY_POWER if w.uses_fury(p) else 1.0) * (1.0 + w.ev(p, "spell") / 100.0))
 	var at := Vector2(p["x"], p["y"]); var face := Vector2(p["fx"], p["fy"]).normalized()
 	if face.length_squared() < 0.5: face = Vector2.RIGHT
@@ -165,26 +167,36 @@ static func _effect(w, pid: String, i: int) -> void:
 			for e in _around(w, land, 2.1 * area): _slow(e, 2.5); _hit(w, p, e, int(atk * 2.4), (Vector2(e["x"], e["y"]) - land).normalized())
 			w._break_cracks(land.x, land.y, 1.2)
 		"Poison Blade":
-			p["venom"] = 6 + up; w._spawn_float(p["x"], p["y"] - 0.5, "VENOM", "ok")
+			p["venom"] = 14 + 2 * up; p["venom_m"] = m; w._spawn_float(p["x"], p["y"] - 0.5, "VENOM", "ok")
 		"Smoke Bomb":
 			p["hide_t"] = 3.0 * long; p["invuln"] = maxf(float(p["invuln"]), 0.5)
 			for e in w.enemies:
 				if str(e.get("ai", "")) != "boss": e["mem_t"] = 0.0; e["hunt_t"] = 0.0
 			w.slashes.append({"x": at.x, "y": at.y, "t": 0.45, "crit": false, "rad": 2.2})
+			var cloud := _ground(w, pid, at, "toxic", 6.0 * long, maxi(1, int(atk * 0.7)), 2.4 * area) # the smoke is poison
+			cloud["pm"] = m
 		"Fan of Knives":
-			for k in 12: _shot(w, pid, at, Vector2.from_angle(k * TAU / 12.0), 9.0, int(atk * 1.3), 0.7, "Dagger")
+			for k in 16:
+				var kn := _shot(w, pid, at, Vector2.from_angle(k * TAU / 16.0), 9.0, int(atk * 1.9), 0.7 * area, "Dagger")
+				kn["psn"] = m
 		"Frost Nova":
-			for e in _around(w, at, 3.0 * area): _stun(e, 2.5, true); _hit(w, p, e, atk, (Vector2(e["x"], e["y"]) - at).normalized())
+			for e in _around(w, at, 3.0 * area): _stun(e, 2.5, true); _hit(w, p, e, int(atk * 1.8), (Vector2(e["x"], e["y"]) - at).normalized())
 			w.slashes.append({"x": at.x, "y": at.y, "t": 0.35, "crit": false, "rad": 3.0, "ice": true})
-		"Blink":
-			var to := _reach(w, at, face, _aimed(p, 4.5))
-			w.slashes.append({"x": at.x, "y": at.y, "t": 0.25, "crit": false, "rad": 0.8})
-			p["x"] = to.x; p["y"] = to.y; p["invuln"] = maxf(float(p["invuln"]), 0.3)
-			w._spawn_float(to.x, to.y - 0.4, "BLINK", "ok")
+		"Flame Wave": # four patches of fire in a line up to the cursor, never through walls
+			var end := _reach(w, at, face, maxf(2.2, _aimed(p, 4.5, 5.5)))
+			var ln := maxf(1.2, at.distance_to(end)); var done := {}
+			for k in 4:
+				var spot := at + face * (0.9 + (ln - 0.9) * k / 3.0)
+				_ground(w, pid, spot, "fire", 6.0 * long, maxi(1, int(atk * 0.45)), 1.05 * area)
+				w.slashes.append({"x": spot.x, "y": spot.y, "t": 0.35, "crit": true, "rad": 1.0 * area, "fire": true})
+				for e in _around(w, spot, 1.05 * area):
+					if done.has(e["id"]): continue
+					done[e["id"]] = true; w.ignite(e, p, 4.0, 0.4 * m)
+					_hit(w, p, e, int(atk * 1.6), face)
 		"Chain Lightning":
 			var from := at; var done := {}
-			for jump in 5:
-				var best: Dictionary = {}; var bd := 6.5 if jump == 0 else 3.8
+			for jump in 7 + more:
+				var best: Dictionary = {}; var bd := 6.5 if jump == 0 else 3.8 * area
 				for e in w.enemies:
 					if done.has(e["id"]): continue
 					var d := from.distance_to(Vector2(e["x"], e["y"]))
@@ -194,7 +206,7 @@ static func _effect(w, pid: String, i: int) -> void:
 				var to := Vector2(best["x"], best["y"])
 				w.slashes.append({"x": to.x, "y": to.y, "t": 0.3, "crit": true, "rad": 0.7, "bx": from.x, "by": from.y})
 				_stun(best, 0.4)
-				_hit(w, p, best, int(atk * 2.2), (to - from).normalized())
+				_hit(w, p, best, int(atk * 2.6), (to - from).normalized())
 				from = to
 			if done.is_empty(): w._spawn_float(p["x"], p["y"] - 0.6, "NO TARGET", "dmg")
 		"Judgment":
@@ -210,12 +222,12 @@ static func _effect(w, pid: String, i: int) -> void:
 			var traps: Array = w.totems.filter(func(t): return t["pid"] == pid and t.get("kind", "") == "trap")
 			if traps.size() >= 3 + more: w.totems.erase(traps[0])
 			var tp := _reach(w, at, face, _aimed(p, 1.0, 3.0))
-			w.totems.append({"kind": "trap", "x": tp.x, "y": tp.y, "t": 25.0, "cd": 0.0, "pid": pid, "dmg": int(atk * 3.0)})
+			w.totems.append({"kind": "trap", "x": tp.x, "y": tp.y, "t": 25.0, "cd": 0.0, "pid": pid, "dmg": int(atk * 3.0), "r": 1.9 * area, "st": 2.2 * long})
 		"Piercing Shot":
-			_shot(w, pid, at, face, 12.0, int(atk * 2.6), 1.1, "Longbow", true)
+			_shot(w, pid, at, face, 12.0, int(atk * 3.2), 1.1, "Longbow", true)
 		"Rain of Arrows":
 			var spot := _reach(w, at, face, _aimed(p, 4.0, 6.5))
-			w.totems.append({"kind": "rain", "x": spot.x, "y": spot.y, "t": 3.0 * long, "cd": 0.0, "pid": pid, "dmg": maxi(1, int(atk * 0.9)), "r": 1.9 * area})
+			w.totems.append({"kind": "rain", "x": spot.x, "y": spot.y, "t": 5.0 * long, "cd": 0.0, "pid": pid, "dmg": maxi(1, int(atk * 1.3)), "r": 2.3 * area})
 		"Lightning Bolt":
 			var pr := _shot(w, pid, at, face, 11.0, int(atk * 1.8), 0.9, "")
 			pr["col"] = "arc"; pr["stun"] = 0.8
@@ -231,6 +243,8 @@ static func _effect(w, pid: String, i: int) -> void:
 			for q in _friends(w, at, 6.0 * area):
 				var bones := maxi(4, int(q["max_hp"] * (0.35 if q == p else 0.18) * m))
 				q["bone"] = maxi(int(q.get("bone", 0)), bones); q["bone_t"] = 10.0 * long
+			w.totems = w.totems.filter(func(t): return t["pid"] != pid or t.get("kind", "") != "bones") # one ring per hero
+			_ground(w, pid, at, "bones", 10.0 * long, maxi(1, int(atk * 0.7)), 1.9 * area)
 			w._spawn_float(p["x"], p["y"] - 0.5, "BONE SHIELD", "ok")
 		"Soul Harvest":
 			var got := 0
@@ -269,7 +283,7 @@ static func _effect(w, pid: String, i: int) -> void:
 				var to := Vector2(best["x"], best["y"])
 				var stand := _reach(w, to, (from - to).normalized(), 0.8)
 				w.slashes.append({"x": to.x, "y": to.y, "t": 0.25, "crit": true, "rad": 0.8, "bx": from.x, "by": from.y})
-				_hit(w, p, best, int(atk * 2.4), (to - from).normalized())
+				_hit(w, p, best, int(atk * 3.0), (to - from).normalized())
 				if w._can_stand(stand.x, stand.y): from = stand
 			p["x"] = from.x; p["y"] = from.y; p["invuln"] = maxf(float(p["invuln"]), 0.6)
 			if done.is_empty(): w._spawn_float(p["x"], p["y"] - 0.6, "NO TARGET", "dmg")
@@ -284,14 +298,23 @@ static func _effect(w, pid: String, i: int) -> void:
 			else:
 				w.slashes.append({"x": best["x"], "y": best["y"], "t": 0.5, "crit": true, "rad": 1.4, "bx": at.x, "by": at.y})
 				w._spawn_float(best["x"], best["y"] - 0.9, "DEATH MARK", "crit")
+				var bid = best["id"]; var bpos := Vector2(best["x"], best["y"])
 				_hit(w, p, best, int(atk * 9.0), face)
+				var alive := false
+				for e in w.enemies:
+					if e["id"] == bid: alive = true; w.envenom(e, p, 6.0 * long, 1.6 * m); break # it bleeds
+				if not alive: # the mark bursts
+					w.slashes.append({"x": bpos.x, "y": bpos.y, "t": 0.45, "crit": true, "rad": 2.6 * area})
+					w._spawn_float(bpos.x, bpos.y - 0.6, "MARK BURST", "crit")
+					for e in _around(w, bpos, 2.6 * area): w.envenom(e, p, 4.0, 0.8 * m); _hit(w, p, e, int(atk * 4.0), (Vector2(e["x"], e["y"]) - bpos).normalized())
 		"Meteor":
 			var spot := _reach(w, at, face, _aimed(p, 5.0, 6.5))
 			w.slashes.append({"x": spot.x, "y": spot.y, "t": 0.5, "crit": true, "rad": 2.6, "fire": true})
 			for e in _around(w, spot, 2.6 * area):
-				e["burn_t"] = 3.0
-				_hit(w, p, e, int(atk * 4.0), (Vector2(e["x"], e["y"]) - spot).normalized())
+				w.ignite(e, p, 3.0, 0.5 * m)
+				_hit(w, p, e, int(atk * 4.5), (Vector2(e["x"], e["y"]) - spot).normalized())
 			w._break_cracks(spot.x, spot.y, 1.6)
+			_ground(w, pid, spot, "fire", 10.0 * long, maxi(1, int(atk * 0.6)), 2.4 * area) # the crater burns
 		"Blizzard":
 			_ground(w, pid, _reach(w, at, face, _aimed(p, 3.0, 5.5)), "frost", 7.0 * long, maxi(1, int(atk * 0.9)), 3.2 * area)
 		"Lay on Hands":
@@ -312,9 +335,10 @@ static func _effect(w, pid: String, i: int) -> void:
 			w.slashes.append({"x": at.x, "y": at.y, "t": 0.45, "crit": false, "rad": 3.5, "heal": true})
 		"Explosive Arrow":
 			var pr := _shot(w, pid, at, face, 11.0, int(atk * 2.0), 1.1, "Longbow")
-			pr["boom"] = 2.0 * area; pr["boom_dmg"] = int(atk * 3.0)
+			pr["boom"] = 2.0 * area; pr["boom_dmg"] = int(atk * 3.6)
+			pr["boom_fire"] = [5.0 * long, maxi(1, int(atk * 0.5)), 1.7 * area] # the ground keeps burning
 		"Call of the Wild":
-			for k in 2 + more: _minion(w, pid, at + face.rotated(PI * 0.5 + k * TAU / (2 + more)) * 0.8, "wolf", 20.0 * long, maxi(3, int(atk * 1.2)), 2 + more)
+			for k in 3 + more: _minion(w, pid, at + face.rotated(PI * 0.5 + k * TAU / (3 + more)) * 0.8, "wolf", 20.0 * long, maxi(3, int(atk * 1.2)), 3 + more)
 			w._spawn_float(p["x"], p["y"] - 0.6, "PACK CALL", "ok")
 		"Chain Heal":
 			var from := at; var done := {}
@@ -339,7 +363,7 @@ static func _effect(w, pid: String, i: int) -> void:
 			_minion(w, pid, _reach(w, at, face, 1.0), "golem", 30.0 * long, maxi(4, int(atk * 1.8)), 1 + int(more > 1), m)
 			w._spawn_float(p["x"], p["y"] - 0.6, "BONE GOLEM", "ok")
 		"Summon Demon":
-			_minion(w, pid, _reach(w, at, face, 1.0), "demon", 20.0 * long, maxi(6, int(atk * 2.6)), 1 + int(more > 1), m)
+			_minion(w, pid, _reach(w, at, face, 1.0), "demon", 20.0 * long, maxi(12, int(atk * 5.2)), 1 + int(more > 1), m)
 			w.slashes.append({"x": at.x + face.x, "y": at.y + face.y, "t": 0.5, "crit": true, "rad": 1.8, "fire": true})
 			w._spawn_float(p["x"], p["y"] - 0.6, "DEMON SUMMONED", "crit")
 		"Holy Nova":
@@ -365,8 +389,10 @@ static func _minion(w, pid: String, at: Vector2, mk: String, life: float, dmg: i
 	w.totems.append(w.minion_body(w.players[pid], mk, pw, {"kind": "skel", "mk": mk, "x": at.x, "y": at.y, "t": life, "life": life, "cd": 0.4, "hit_t": 0.0, "pid": pid, "dmg": dmg}))
 	w.slashes.append({"x": at.x, "y": at.y, "t": 0.3, "crit": false, "rad": 0.9})
 
-static func _ground(w, pid: String, at: Vector2, kind: String, life: float, dmg: int, rad: float) -> void:
-	w.totems.append({"kind": kind, "x": at.x, "y": at.y, "t": life, "cd": 0.0, "pid": pid, "dmg": dmg, "r": rad})
+static func _ground(w, pid: String, at: Vector2, kind: String, life: float, dmg: int, rad: float) -> Dictionary:
+	var g := {"kind": kind, "x": at.x, "y": at.y, "t": life, "life": life, "cd": 0.0, "pid": pid, "dmg": dmg, "r": rad}
+	w.totems.append(g)
+	return g
 
 static func _around(w, c: Vector2, rad: float) -> Array:
 	var out: Array = []

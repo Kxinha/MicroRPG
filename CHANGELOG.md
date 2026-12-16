@@ -2,6 +2,15 @@
 
 Full releases include platform downloads. Subsequent code updates can ship through the in-game menu.
 
+## 5.24.0 (2026-12-16)
+- Damage classes overhaul. Rogue, Mage, Ranger and Summoner now leave burning ground and poison clouds behind, and burn and poison grow with your attack (they were a tiny flat number before)
+- Mage: Blink is gone, Flame Wave lays a line of fire that burns for 6 s. Meteor leaves a crater that burns for 10 s. Meteor Shower sets the ground on fire. Shatter now gives +50% and the Mage gets mana back much faster
+- Rogue: Smoke Bomb leaves a poison cloud, Fan of Knives throws 16 poisoned knives, Backstab gives +35% on poisoned enemies, Death Mark makes the target bleed and bursts on all around if it dies
+- Ranger: Snare Trap blows up and holds every enemy near, Rain of Arrows lasts 5 s, Explosive Arrow sets the ground on fire, Call of the Wild brings three wolves, Arrow Storm ends in a rain of arrows
+- Summoner: the demon is huge, has twice the life and twice the damage, and roars every 5 s so the monsters around attack it instead of you. Bone Shield bones also spin around you and cut enemies
+- Empowers: ranks 4, 7 and 10 of every ability let you pick Fierce (+30% damage), Wide (+30% area), Lasting (+40% time), Quick (25% less wait) or Thrifty (35% less cost), picking again stacks. A violet star on the action bar shows a pick waiting (T)
+- Every ability rank is stronger: +12% power, +5% area, +6% time, 3.5% less wait and now 3% less cost each
+
 ## 5.23.0 (2026-12-15)
 - Volume bars you drive with the mouse in Options and in the pause menu: click or drag the Music and Sounds bars, or turn the wheel over them, 5% a step. Left and right in Options also move 5%, the N and B keys still jump 20
 
