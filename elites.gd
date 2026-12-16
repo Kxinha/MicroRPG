@@ -16,7 +16,7 @@ const ORB_EVERY := 3.2
 const BLINK_EVERY := 6.0
 
 static func has(e: Dictionary, a: String) -> bool:
-	return str(e.get("affix", "")) == a or str(e.get("affix2", "")) == a or str(e.get("affix3", "")) == a
+	return str(e.get("affix", "")) == a or str(e.get("affix2", "")) == a or str(e.get("affix3", "")) == a or str(e.get("affix4", "")) == a
 
 ## Right after an elite is made
 static func on_spawn(w, e: Dictionary, lr: RandomNumberGenerator) -> void:
