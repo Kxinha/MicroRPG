@@ -1,14 +1,14 @@
 {
-  "version": "5.20.1",
+  "version": "5.20.2",
   "min_build": 2,
   "date": "2026-12-15",
   "notes": [
-    "Multiplayer: big fights no longer choke the guest. Damage numbers travel once and only near heroes (were half the packet), the guest animates them smoothly, hero and projectile data compress better, so crowded fights stay at 20 updates a second"
+    "Curses pay half: each curse now gives +75% gold and XP and +60% drops (was +150% and +120%), four curses +300% instead of +600%. Tribute unchanged"
   ],
   "pack": {
-    "file": "MicroRPG-5.20.1.zip",
-    "sha256": "30ac3e7cb628046063ab2fa12a6d7959bf9842c03f7ca74b239ea48901b6151a",
-    "size": 3110807
+    "file": "MicroRPG-5.20.2.zip",
+    "sha256": "20650e075885fadc82657ecca39e68ab21d7401c2570f2be7a78a0a51f682835",
+    "size": 3110846
   },
   "release": {
     "version": "5.4.1",

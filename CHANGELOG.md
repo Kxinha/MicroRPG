@@ -2,6 +2,9 @@
 
 Full releases include platform downloads. Subsequent code updates can ship through the in-game menu.
 
+## 5.20.2 (2026-12-15)
+- Curses pay half: each curse now gives +75% gold and XP and +60% drops (was +150% and +120%), four curses +300% instead of +600%. Tribute unchanged
+
 ## 5.20.1 (2026-12-15)
 - Multiplayer: big fights no longer choke the guest. Damage numbers travel once and only near heroes (were half the packet), the guest animates them smoothly, hero and projectile data compress better, so crowded fights stay at 20 updates a second
 
