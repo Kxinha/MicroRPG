@@ -316,6 +316,7 @@ func _exit_tree() -> void:
 func _unhandled_input(ev: InputEvent) -> void:
 	if screen == "ETERNAL" and not ev is InputEventKey:
 		et.input(ev); queue_redraw(); return
+	if _vol_input(ev): return
 	if ev is InputEventMouseMotion:
 		if ev.relative.length_squared() > 1.0: _mouse_t = 20.0
 		_hover_at(ev.position)
@@ -781,6 +782,59 @@ func _close_catalog() -> void:
 func _set_volume(which: String, dir := 0) -> void:
 	audio.change(which, dir); _save_settings()
 
+# ---------- 5.23.0 volume sliders: click or drag the bar, or turn the wheel over it, 5% a step ----------
+var _vol_tracks := {} ## "music" / "sound" -> the bar drawn this frame
+var _vol_drag := ""   ## the bar the mouse holds
+
+func _vol_input(ev: InputEvent) -> bool:
+	if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT:
+		if ev.pressed:
+			for k in _vol_tracks.keys():
+				if (_vol_tracks[k] as Rect2).grow_individual(8, 10, 8, 10).has_point(ev.position):
+					_vol_drag = k; _vol_at(k, ev.position.x); return true
+		elif _vol_drag != "":
+			if _vol_drag == "sound": audio.play("hit") # hear the new loudness
+			_vol_drag = ""; _save_settings(); queue_redraw(); return true
+	elif ev is InputEventMouseMotion and _vol_drag != "":
+		if ev.button_mask & MOUSE_BUTTON_MASK_LEFT: _vol_at(_vol_drag, ev.position.x)
+		else: _vol_drag = ""; _save_settings()
+		return true
+	elif ev is InputEventMouseButton and ev.pressed and ev.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+		for k in _vol_tracks.keys():
+			if (_vol_tracks[k] as Rect2).grow_individual(8, 10, 8, 10).has_point(ev.position):
+				var v: int = audio.music_vol if k == "music" else audio.sound_vol
+				audio.set_vol(k, v + (5 if ev.button_index == MOUSE_BUTTON_WHEEL_UP else -5))
+				if k == "sound": audio.play("hit")
+				_save_settings(); queue_redraw(); return true
+	return false
+
+func _vol_at(k: String, x: float) -> void:
+	var r: Rect2 = _vol_tracks[k]
+	audio.set_vol(k, int(round(clampf((x - r.position.x) / r.size.x, 0.0, 1.0) * 100.0)))
+	queue_redraw()
+
+## A volume bar inside a menu row: track, fill, notches every 25%, a knob and the value
+func _vol_slider(r: Rect2, k: String) -> void:
+	_vol_tracks[k] = r
+	var v: int = audio.music_vol if k == "music" else audio.sound_vol
+	var f := v / 100.0
+	var hot := _vol_drag == k or r.grow_individual(8, 10, 8, 10).has_point(get_local_mouse_position())
+	var mid := r.position.y + r.size.y * 0.5
+	var tr := Rect2(r.position.x, mid - 3, r.size.x, 6)
+	_box(tr, Color(0.02, 0.02, 0.03, 0.95), Color(0.3, 0.26, 0.2), 3, 1)
+	if f > 0.0: _box(Rect2(tr.position, Vector2(tr.size.x * f, tr.size.y)), UI_GOLD if hot else UI_BLUE, Color(0, 0, 0, 0), 3)
+	for q in [0.25, 0.5, 0.75]:
+		draw_rect(Rect2(tr.position.x + tr.size.x * q - 0.5, mid - 6, 1, 12), Color(1, 1, 1, 0.18))
+	var kc := Vector2(tr.position.x + tr.size.x * f, mid)
+	draw_circle(kc + Vector2(0, 1.5), 8.0 if hot else 7.0, Color(0, 0, 0, 0.6))
+	draw_circle(kc, 8.0 if hot else 7.0, Color(1, 0.9, 0.6) if hot else Color(0.85, 0.85, 0.9))
+	draw_circle(kc, 3.0, UI_GOLD if hot else UI_BLUE)
+
+func _vol_row(r: Rect2, k: String) -> void:
+	var v: int = audio.music_vol if k == "music" else audio.sound_vol
+	_vol_slider(Rect2(r.position.x + r.size.x * 0.38, r.position.y + r.size.y * 0.5 - 8, r.size.x * 0.44, 16), k)
+	_t(Vector2(r.position.x, r.position.y + r.size.y * 0.5 + 5), _vol_name(v), 12, UI_TEXT if v > 0 else UI_RED, r.size.x - 12, 2)
+
 func _vol_name(v: int) -> String:
 	return "%d%%" % v if v > 0 else "OFF"
 
@@ -888,7 +942,7 @@ func _draw_frame() -> void:
 	_update_cursor()
 	var vs := get_viewport_rect().size
 	var font := ThemeDB.fallback_font
-	_btns.clear()
+	_btns.clear(); _vol_tracks.clear()
 	# Hiding and showing the ground again every frame made Godot redraw the whole map each frame
 	if screen != "PLAY" and _ground.visible: _ground.visible = false
 
@@ -2525,8 +2579,10 @@ func _draw_options(vs: Vector2) -> void:
 	var opts := [["VSync", "ON" if vsync_on else "OFF"], ["Graphics", _gfx_name()], ["Controls", "change every key"], ["Music", _vol_name(audio.music_vol)], ["Sounds", _vol_name(audio.sound_vol)], ["Back", ""]]
 	for i in opts.size():
 		var cb := func(): opt_idx = i; _option(i)
-		_btn_text(Rect2(r.position.x + 30, r.position.y + 56 + i * 48 + (12 if i == 5 else 0), 360, 40), "ESC" if i == 5 else str(i + 1), opts[i][0], cb, i == opt_idx, UI_RED if i == 5 else UI_BLUE, opts[i][1])
-	_t(Vector2(r.position.x, r.end.y - 16), "Enter changes, left and right set the volume", 12, UI_DIM, 420, 1)
+		var br := Rect2(r.position.x + 30, r.position.y + 56 + i * 48 + (12 if i == 5 else 0), 360, 40)
+		_btn_text(br, "ESC" if i == 5 else str(i + 1), opts[i][0], cb, i == opt_idx, UI_RED if i == 5 else UI_BLUE, "" if i in [3, 4] else opts[i][1])
+		if i in [3, 4]: _vol_row(br, "music" if i == 3 else "sound")
+	_t(Vector2(r.position.x, r.end.y - 16), "Drag the bars or turn the wheel over them, 5% a step", 12, UI_DIM, 420, 1)
 
 func _victory_act(a: String) -> void:
 	match a:
@@ -2759,7 +2815,10 @@ func _draw_pause(vs: Vector2, _font: Font) -> void:
 	var r := Rect2(vs * 0.5 - Vector2(170, h * 0.5), Vector2(340, h))
 	_panel(r, "PAUSED" if net.is_offline() else "MENU (the game goes on)", UI_GOLD, 0.6)
 	for i in opts.size():
-		_btn_text(Rect2(r.position.x + 20, r.position.y + 48 + i * step, 300, step - 5.0), opts[i][0], opts[i][1], _pause_act.bind(opts[i][2]), false, UI_RED if opts[i][2] in ["menu", "restart", "quit"] else UI_BLUE, opts[i][3])
+		var br := Rect2(r.position.x + 20, r.position.y + 48 + i * step, 300, step - 5.0)
+		var vk := str(opts[i][2])
+		_btn_text(br, opts[i][0], opts[i][1], _pause_act.bind(vk), false, UI_RED if vk in ["menu", "restart", "quit"] else UI_BLUE, "" if vk in ["music", "sound"] else opts[i][3])
+		if vk in ["music", "sound"]: _vol_row(br, vk)
 
 func _retry() -> void:
 	if not net.is_offline(): return

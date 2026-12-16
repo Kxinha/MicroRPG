@@ -183,14 +183,19 @@ func _bus_volume(bus: String, v: int) -> void:
 	AudioServer.set_bus_volume_linear(i, pow(v / 100.0, 1.5))
 	AudioServer.set_bus_mute(i, v <= 0)
 
-## dir 0 = next step, wrapping after 100
+## dir 0 = next big step (20), wrapping after 100. Left and right move 5 at a time (5.23.0)
 func change(which: String, dir := 0) -> void:
 	var v: int = music_vol if which == "music" else sound_vol
-	v = (v + 20 if v < 100 else 0) if dir == 0 else clampi(v + dir * 20, 0, 100)
+	v = (0 if v >= 100 else mini(100, v + 20)) if dir == 0 else clampi(v + dir * 5, 0, 100)
+	set_vol(which, v)
+	if which != "music": play("hit")
+
+## The mouse slider sets a volume straight, in steps of 5
+func set_vol(which: String, v: int) -> void:
+	v = clampi(int(round(v / 5.0)) * 5, 0, 100)
 	if which == "music": music_vol = v
 	else: sound_vol = v
 	apply_volume()
-	if which != "music": play("hit")
 	for k in ["audio", "amb"]:
 		if _path_of(k) == "" and not _https.has(k): _retries[k] = 0.0
 
