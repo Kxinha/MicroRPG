@@ -36,8 +36,8 @@ const VOID_DARK := Color(0.05, 0.0, 0.1)
 const RED := Color(1.0, 0.22, 0.18)
 const REACH := 1.4
 ## While cursed, per curse held
-const GOLD_PER := 1.5
-const DROP_PER := 1.2
+const GOLD_PER := 0.75 ## 5.20.2: was 1.5, four curses paid +600%, too much
+const DROP_PER := 0.6 ## 5.20.2: was 1.2
 const LUCK_PER := 30.0
 const TRIBUTE_PIECES := 2 ## strong pieces per curse for every hero
 ## The Horde pays each monster this much, ten times as many of them still pay three times as much

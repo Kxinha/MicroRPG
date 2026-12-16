@@ -248,7 +248,7 @@ func test_rewards() -> void:
 	_assert(is_equal_approx(Curses.drop_mult(w), 1.0) and is_equal_approx(Curses.gold_mult(w), 1.0), "no curse, no bonus")
 	w.curses = {"iron": 1, "fury": 1}
 	_assert(Curses.heat(w) == 2, "two curses held")
-	_assert(is_equal_approx(Curses.gold_mult(w), 4.0) and is_equal_approx(Curses.drop_mult(w), 3.4), "two curses pay +300% gold and XP, +240% drops")
+	_assert(is_equal_approx(Curses.gold_mult(w), 2.5) and is_equal_approx(Curses.drop_mult(w), 2.2), "two curses pay +150% gold and XP, +120% drops")
 	w.curses = {"horde": 1}
 	_assert(Curses.gold_mult(w) < 1.0, "each monster of the Horde pays less, ten times as many of them")
 	w.curses = {"iron": 1, "fury": 1}
