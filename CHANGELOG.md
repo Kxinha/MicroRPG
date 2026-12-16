@@ -2,6 +2,12 @@
 
 Full releases include platform downloads. Subsequent code updates can ship through the in-game menu.
 
+## 5.25.0 (2026-12-16)
+- Crowded multiplayer floors no longer freeze. With the Horde and the Splitter every blow made a damage number that searched the whole screen for a free line, which froze the host for up to 1.7 seconds even on a fast PC. Blows on the same monster now add up into one growing number, and at most 160 numbers stay on screen
+- Monster gold of one hero that falls on a tile where that hero already has a pile joins that pile, same gold, picked up the same way. A Horde with the Splitter used to leave thousands of piles that every hero checked every tick and the host sent to every friend
+- Smaller packets for friends, shots travel only near a hero and carry only their look and sound. On the host spells find their monster at once and walls are read from a quick map, so big fights cost much less
+- If the host PC still cannot keep up, the fight runs a little slower for a moment instead of freezing. No rule or mechanic changed
+
 ## 5.24.0 (2026-12-16)
 - Damage classes overhaul. Rogue, Mage, Ranger and Summoner now leave burning ground and poison clouds behind, and burn and poison grow with your attack (they were a tiny flat number before)
 - Mage: Blink is gone, Flame Wave lays a line of fire that burns for 6 s. Meteor leaves a crater that burns for 10 s. Meteor Shower sets the ground on fire. Shatter now gives +50% and the Mage gets mana back much faster

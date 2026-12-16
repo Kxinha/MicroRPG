@@ -408,10 +408,11 @@ static func _friends(w, c: Vector2, rad: float) -> Array:
 	return out
 
 ## Hits one enemy found by id: the list shifts when one dies
+## 5.25.0: Array.find looks the monster up in native code (each id is unique, so only this very monster
+## matches). The old loop read every monster's id in script, for every hit of every area spell.
 static func _hit(w, p: Dictionary, e: Dictionary, dmg: int, kb: Vector2) -> void:
-	for k in w.enemies.size():
-		if w.enemies[k]["id"] == e["id"]:
-			w._hit_enemy(p, k, maxi(1, dmg), true, kb); return
+	var k: int = w.enemies.find(e)
+	if k >= 0: w._hit_enemy(p, k, maxi(1, dmg), true, kb)
 
 static func _stun(e: Dictionary, t: float, ice := false) -> void:
 	if str(e.get("ai", "")) == "boss": t *= 0.3

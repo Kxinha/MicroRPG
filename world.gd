@@ -637,7 +637,7 @@ func _asp_on_kill(p: Dictionary, e: Dictionary, gold: int) -> void:
 			if o["id"] == e["id"] or int(o["hp"]) <= 0 or Vector2(o["x"] - e["x"], o["y"] - e["y"]).length() > 2.0: continue
 			var h := hurt if o["k"] != "B" else mini(hurt, int(o["max_hp"]) / 20) # bosses only feel a scratch
 			o["hp"] -= h; o["flash"] = 0.14; o["chn"] = true
-			_spawn_float(o["x"], o["y"], "-%d" % h, "crit")
+			_spawn_float(o["x"], o["y"], "-%d" % h, "crit", int(o["id"]))
 		slashes.append({"x": e["x"], "y": e["y"], "t": 0.35, "crit": true, "rad": 2.0})
 
 ## A blow on a hero after its defense: barriers, stone, glass, friends' guardians, frost and thorns
@@ -668,7 +668,7 @@ func _asp_taken(p: Dictionary, dmg: int) -> int:
 		if not best.is_empty():
 			var back := maxi(1, dmg * tc / 100)
 			best["hp"] -= back; best["flash"] = 0.14
-			_spawn_float(best["x"], best["y"], "-%d THORN" % back, "dmg")
+			_spawn_float(best["x"], best["y"], "-%d THORN" % back, "dmg", int(best.get("id", -1)))
 	return dmg
 
 ## Echo: some casts cost nothing
@@ -695,7 +695,7 @@ func _tick_aspects(dt: float) -> void:
 		for e in enemies:
 			if int(e["hp"]) > 0 and Vector2(e["x"] - p["x"], e["y"] - p["y"]).length() <= 2.0:
 				e["hp"] -= hurt; e["burn_t"] = maxf(float(e.get("burn_t", 0.0)), 1.2)
-				_spawn_float(e["x"], e["y"], "-%d" % hurt, "crit")
+				_spawn_float(e["x"], e["y"], "-%d" % hurt, "crit", int(e["id"]))
 
 ## Name of a piece from its kind, rarity and aspect
 func title_item(it: Dictionary) -> void:
@@ -1033,7 +1033,7 @@ func gen_floor() -> void:
 	visible_map.resize(w * h)
 	enemies.clear()
 	Loot.floor_ends(self)
-	items.clear()
+	items.clear(); _gold_at.clear()
 	event = {}; pact = {}; bounty = {}; gambles = {}
 	pings.clear()
 	projectiles.clear()
@@ -2015,17 +2015,29 @@ func apply_ai_cmd(pid: String, cmd: String) -> void:
 		var p: Dictionary = players[pid]
 		set_input(pid, dx if has_dir else p["ix"], dy if has_dir else p["iy"], atk, pot, dash, skill)
 
+## Section timer of the tick for tests/bench_crowd.gd (microseconds per part), off in the game
+var prof_on := false
+var prof := {}
+var _pf_t := 0
+func _pf(n: String) -> void:
+	var now := Time.get_ticks_usec()
+	prof[n] = int(prof.get(n, 0)) + now - _pf_t
+	_pf_t = now
+
 func tick(dt: float) -> void:
+	if prof_on: _pf_t = Time.get_ticks_usec()
 	time_s += dt
 	Bounties.tick(self)
 	Curses.vote_tick(self)
 	Curses.tick(self, dt)
 	Muts.tick(self, dt)
+	if prof_on: _pf("curses")
 	_bodies = totems.filter(func(t): return t.has("mhp"))
 	for i in range(slashes.size() - 1, -1, -1):
 		slashes[i]["t"] -= dt
 		if slashes[i]["t"] <= 0.0: slashes.remove_at(i)
 	tick_floats(dt)
+	if prof_on: _pf("fx")
 
 	# Projectiles (player & enemy)
 	for i in range(projectiles.size() - 1, -1, -1):
@@ -2083,10 +2095,12 @@ func tick(dt: float) -> void:
 						_hurt_minion(t, int(pr["dmg"]), "A shot")
 						hit = true; break
 		if hit: projectiles.remove_at(i)
+	if prof_on: _pf("proj")
 
 	_minion_src = true
 	_tick_totems(dt)
 	_minion_src = false
+	if prof_on: _pf("totems")
 	_tick_auras(dt)
 	_tick_aspects(dt)
 	Pylons.tick(self, dt)
@@ -2101,6 +2115,7 @@ func tick(dt: float) -> void:
 	_tick_reaper(dt)
 	_tick_void(dt)
 	_tick_zones(dt)
+	if prof_on: _pf("misc")
 
 	# Players
 	for pid in players.keys():
@@ -2260,7 +2275,9 @@ func tick(dt: float) -> void:
 			if goal_floor() > 0 and floor_num >= goal_floor() and not won: _win_run()
 			return
 
+	if prof_on: _pf("players")
 	refresh_visibility()
+	if prof_on: _pf("vis")
 	_tick_enemies(dt)
 
 ## Support classes help whoever stands near, all the time
@@ -2420,10 +2437,13 @@ func _hurt_minion(t: Dictionary, raw: int, by: String) -> void:
 	var d := maxi(1, int(raw * 0.8))
 	t["hp"] = int(t["hp"]) - d
 	t["hit_t"] = 0.2
-	_spawn_float(t["x"], t["y"] - 0.3, "-%d" % d, "err")
+	if not t.has("fid"): _fid += 1; t["fid"] = _fid # a crowd beating one skeleton shows one growing number (5.25.0)
+	_spawn_float(t["x"], t["y"] - 0.3, "-%d" % d, "err", (1 << 41) + int(t["fid"]))
 	if int(t["hp"]) <= 0: pass
 
 var _bodies: Array = [] ## minions that can be hurt, refreshed every tick
+var _gold_at := {} ## host: "pid|x|y" -> that hero's gold pile on that tile (Loot.drop joins new gold into it)
+var _fid := 0 ## host: last number given to a minion so its damage numbers join like a monster's
 ## 0 a blow or spell, 1 burning ground or a cloud (charges the ultimate slowly), 2 ground left by an ultimate (charges nothing)
 var _ground_src := 0
 func _minion_in_reach(e: Dictionary, reach: float) -> Dictionary:
@@ -2780,9 +2800,7 @@ func _ult_strike(p: Dictionary, rad: float, mult: float, max_hits: int, need_los
 	found.sort_custom(func(a, b): return a[0] < b[0])
 	for f in found.slice(0, max_hits):
 		var e: Dictionary = f[1]
-		var ei := -1
-		for k in enemies.size():
-			if enemies[k]["id"] == e["id"]: ei = k; break
+		var ei := enemies.find(e)
 		if ei < 0: continue
 		slashes.append({"x": e["x"], "y": e["y"], "t": 0.3, "crit": true, "rad": 1.4})
 		_hit_enemy(p, ei, int(p["atk"] * mult), true, Vector2(e["x"] - p["x"], e["y"] - p["y"]).normalized())
@@ -2847,7 +2865,7 @@ func _hit_enemy(p: Dictionary, ei: int, dmg: int, is_crit: bool, kb: Vector2) ->
 	if eff_ls > 0.0 and p["hp"] < p["max_hp"] and not Curses.no_leech(self):
 		var steal := mini(ceili(eff_dmg * eff_ls * deep_heal()), maxi(2, int(p["max_hp"] * 0.06)))
 		p["hp"] = min(p["max_hp"], p["hp"] + steal)
-	_spawn_float(e["x"], e["y"], "-%d" % eff_dmg, "crit" if is_crit else "dmg")
+	_spawn_float(e["x"], e["y"], "-%d" % eff_dmg, "crit" if is_crit else "dmg", int(e["id"]))
 	if not _minion_src: _asp_procs(p, e, eff_dmg, is_crit)
 	if e["hp"] <= 0 and not Deep.cheats_death(self, e):
 		if ev(p, "onkill") > 0.0 and p["alive"]: p["hp"] = mini(int(p["max_hp"]), int(p["hp"]) + maxi(1, int(p["max_hp"] * ev(p, "onkill") / 100.0)))
@@ -2888,7 +2906,7 @@ func _class_passive(p: Dictionary, e: Dictionary, dmg: int) -> int:
 					var hurt := maxi(1, int(dmg * 0.6))
 					o["hp"] -= hurt; o["flash"] = 0.14 # the dead are swept at the start of the next enemy tick
 					slashes.append({"x": o["x"], "y": o["y"], "t": 0.25, "crit": true, "rad": 0.5, "bx": e["x"], "by": e["y"]})
-					_spawn_float(o["x"], o["y"], "-%d" % hurt, "dmg")
+					_spawn_float(o["x"], o["y"], "-%d" % hurt, "dmg", int(o["id"]))
 		"Cleric":
 			if n % 3 == 0:
 				var low: Dictionary = {}; var lr := 1.0
@@ -2920,7 +2938,7 @@ func _weapon_power(p: Dictionary, e: Dictionary, kind: String, v: int, dmg: int,
 				if o["id"] == e["id"] or int(o["hp"]) <= 0 or Vector2(o["x"] - e["x"], o["y"] - e["y"]).length() > 2.5: continue
 				var hurt := maxi(1, dmg * v / 100)
 				o["hp"] -= hurt; o["flash"] = 0.14 # the dead are swept at the start of the next enemy tick
-				_spawn_float(o["x"], o["y"], "-%d" % hurt, "dmg")
+				_spawn_float(o["x"], o["y"], "-%d" % hurt, "dmg", int(o["id"]))
 				break
 		"Greatsword":
 			if is_crit: return dmg + dmg * v / 100
@@ -3663,14 +3681,14 @@ func _tick_enemies(dt: float) -> void:
 				e["burn_tick"] = 0.0
 				var bd := maxi(2 + int(floor_num / 4), int(e.get("burn_d", 0)))
 				e["hp"] -= bd
-				_spawn_float(e["x"], e["y"], "-%d BRN" % bd, "crit")
+				_spawn_float(e["x"], e["y"], "-%d BRN" % bd, "crit", int(e["id"]))
 		if float(e.get("psn_t", 0.0)) > 0.0:
 			e["psn_t"] = maxf(0.0, float(e["psn_t"]) - dt)
 			e["psn_tick"] = float(e.get("psn_tick", 0.0)) + dt
 			if e["psn_tick"] >= 0.8:
 				e["psn_tick"] = 0.0
 				e["hp"] -= int(e.get("psn_d", 1))
-				_spawn_float(e["x"], e["y"], "-%d PSN" % int(e.get("psn_d", 1)), "ok")
+				_spawn_float(e["x"], e["y"], "-%d PSN" % int(e.get("psn_d", 1)), "ok", int(e["id"]))
 		if e.get("fled", false): # a new nemesis slips away to come back later
 			slashes.append({"x": e["x"], "y": e["y"], "t": 0.3, "crit": true, "rad": 0.9})
 			enemies.remove_at(i)
@@ -3694,6 +3712,7 @@ func _tick_enemies(dt: float) -> void:
 				enemies.remove_at(i)
 				_count_kill(e)
 				_check_floor_clear_bonus()
+	if prof_on: _pf("en_dot_death")
 	_tick_n += 1
 	var c_rate := Curses.attack_rate(self) # Haste: monsters ready their blows twice as fast
 	_dw_flush()
@@ -3864,6 +3883,7 @@ func _tick_enemies(dt: float) -> void:
 				e["pat_dx"] = cos(ang); e["pat_dy"] = sin(ang)
 			_move_enemy(e, Vector2(e["pat_dx"], e["pat_dy"]) * 0.45, dt)
 	_dw_flush()
+	if prof_on: _pf("en_ai")
 
 # ---------- Deep bosses test the team ----------
 # F30 Crush: a huge blow on one hero. A tank in its path takes it instead; walls and distance also break it.
@@ -3885,7 +3905,7 @@ func _depth01() -> float: # 0 at floor 30, 1 from floor 100 on
 func _true_damage(p: Dictionary, frac: float, src: String) -> void:
 	var dmg := maxi(1, int(p["max_hp"] * frac))
 	p["hp"] = int(p["hp"]) - dmg; p["flash"] = 0.16
-	_spawn_float(p["x"], p["y"], "-%d" % dmg, "err")
+	_spawn_float(p["x"], p["y"], "-%d" % dmg, "err", _float_src(p))
 	if p["hp"] <= 0 and (_dbg_save(p) or _eternal_save(p)): return
 	if p["hp"] <= 0:
 		p["hp"] = 0; p["alive"] = false
@@ -4266,18 +4286,20 @@ func _cast(out: PackedInt32Array, cx: int, cy: int, rad: int, row: int, start: f
 				_cast(out, cx, cy, rad, d + 1, start, l, o)
 				next = r
 
+## 5.25.0: the same walk as before, but it reads the wall mask (one byte a tile) instead of cutting a
+## one letter string out of the map at every step. A Horde floor asks this tens of thousands of times a second.
 func has_los(x0: float, y0: float, x1: float, y1: float) -> bool:
-	var diff := Vector2(x1 - x0, y1 - y0)
+	var diff := Vector2(x1 - x0, y1 - y0) # the same steps to the last bit: a Vector2, like before
 	var steps := int(ceil(diff.length() * 3.0))
 	if steps <= 1: return true
+	var m := _wall_mask()
+	var ex := int(floor(x1)); var ey := int(floor(y1))
 	for i in range(1, steps):
 		var t := float(i) / float(steps)
 		var cx := int(floor(x0 + diff.x * t))
 		var cy := int(floor(y0 + diff.y * t))
-		if cx == int(floor(x1)) and cy == int(floor(y1)): break
-		var ch := _tile(cx, cy)
-		if ch == "#" or ch == "+" or ch == "%":
-			return false
+		if cx == ex and cy == ey: break
+		if cx < 0 or cy < 0 or cx >= w or cy >= h or m[cy * w + cx] == 1: return false
 	return true
 
 func is_tile_visible(x: int, y: int) -> bool:
@@ -4348,14 +4370,14 @@ func _damage_player(p: Dictionary, raw: int, src: String) -> void:
 	p["m_def_xp"] = int(p.get("m_def_xp", 0)) + 1
 	if p["m_def_xp"] >= int(p["m_def"]) * 12:
 		p["m_def_xp"] = 0; p["m_def"] += 1
-	_spawn_float(p["x"], p["y"], "-%d" % dmg, "err")
+	_spawn_float(p["x"], p["y"], "-%d" % dmg, "err", _float_src(p))
 	pass
 	var thorns := int(gear_mod(p, "thorns")) + int(int(p["atk"]) * (ev(p, "thorn") + gear_mod(p, "thornp")) / 100.0)
 	if thorns > 0:
 		for ei in range(enemies.size() - 1, -1, -1):
 			if Vector2(enemies[ei]["x"] - p["x"], enemies[ei]["y"] - p["y"]).length() < 1.3:
 				enemies[ei]["hp"] -= thorns
-				_spawn_float(enemies[ei]["x"], enemies[ei]["y"], "-%d THORN" % thorns, "dmg")
+				_spawn_float(enemies[ei]["x"], enemies[ei]["y"], "-%d THORN" % thorns, "dmg", int(enemies[ei]["id"]))
 				break # killed enemies are cleaned up at the start of the next enemy tick
 	var px := gpow(p, "armor")
 	if p["hp"] <= 0 and px > 0 and int(p.get("phx", 0)) != floor_num:
@@ -4442,18 +4464,57 @@ func _activate_shrine(p: Dictionary) -> void:
 ## Callouts that only cluttered the screen: they are not shown at all
 const FLOAT_MUTE := ["OPEN", "CLOSED", "WARP", "TOTEM", "RISE", "TWICE", "+HP", "ECHO", "FURY FULL", "SPLIT", "BOOM", "PET BROUGHT IT", "HIRED", "BLINK", "REGROWS", "SLAIN", "VENOM", "BONE SHIELD", "HYMN", "SHIELDED"]
 
-func _spawn_float(x: float, y: float, txt: String, col: String) -> void:
+## 5.25.0: a Horde with the Splitter makes hundreds of numbers a second. Each new one used to walk the
+## whole list again and again looking for a free line, up to 1.7 ms a number: that froze the host.
+## Now a blow on the same monster within FLOAT_JOIN seconds adds to its fresh number ("-120" grows to
+## "-240" instead of a second number), only the numbers of the last 0.4 s can push a new one up and they
+## are read once, and at most FLOAT_CAP numbers stay on screen (a new damage number takes the place of
+## the oldest one). Words like LEVEL UP or +50G are never joined or pushed out.
+const FLOAT_JOIN := 0.2
+const FLOAT_CAP := 160
+## A hero's numbers join like a monster's: one id per hero name, far above any monster id
+func _float_src(p: Dictionary) -> int:
+	return (1 << 40) + (str(p.get("name", "")).hash() & 0xFFFFFF)
+func _spawn_float(x: float, y: float, txt: String, col: String, src := -1) -> void:
 	txt = txt.replace("!", "").replace("*", "").strip_edges()
 	if txt == "" or txt in FLOAT_MUTE: return
+	var amount := 0; var tail := ""
+	if src >= 0 and txt.begins_with("-"): # "-123", "-123 BRN", "-123 PSN"
+		var sp := txt.find(" ")
+		var digits := txt.substr(1, sp - 1) if sp > 0 else txt.substr(1)
+		if digits.is_valid_int():
+			amount = int(digits); tail = txt.substr(sp) if sp > 0 else ""
+	if amount > 0: # the numbers are in the order they were made, the newest last
+		for i in range(floats.size() - 1, -1, -1):
+			var f: Dictionary = floats[i]
+			if float(f["t"]) < 0.8 - FLOAT_JOIN: break
+			if int(f.get("src", -1)) == src and str(f.get("tail", "")) == tail and str(f["col"]) == col and absf(float(f["x"]) - x) < 1.0:
+				f["v"] = int(f["v"]) + amount
+				f["txt"] = "-%d%s" % [f["v"], tail]
+				return
 	# Stack new texts above recent ones at the same spot so they never overlap
 	var ny := y - 0.3
-	var moved := true
-	while moved:
-		moved = false
-		for f in floats:
-			if absf(float(f["x"]) - x) < 1.5 and absf(float(f["y"]) - ny) < 0.48 and float(f["t"]) > 0.4:
-				ny = float(f["y"]) - 0.5; moved = true
-	floats.append({"x": x, "y": ny, "txt": txt, "col": col, "t": 0.8})
+	var near := PackedFloat64Array()
+	for i in range(floats.size() - 1, -1, -1):
+		var f: Dictionary = floats[i]
+		if float(f["t"]) <= 0.4: break
+		if absf(float(f["x"]) - x) < 1.5: near.append(float(f["y"]))
+	if not near.is_empty():
+		near.sort()
+		for i in range(near.size() - 1, -1, -1): # from the lowest on screen up: one pass finds the free line
+			if near[i] < ny - 0.48: break
+			if absf(near[i] - ny) < 0.48: ny = near[i] - 0.5
+	var nf := {"x": x, "y": ny, "txt": txt, "col": col, "t": 0.8}
+	if amount > 0:
+		nf["v"] = amount; nf["src"] = src; nf["tail"] = tail
+		if floats.size() >= FLOAT_CAP: # only numbers count: words never take a number's place, nor lose theirs
+			var first := -1; var nums := 0
+			for i in floats.size():
+				if floats[i].has("v"):
+					nums += 1
+					if first < 0: first = i
+			if nums >= FLOAT_CAP: floats.remove_at(first)
+	floats.append(nf)
 
 ## 5.20.1: timers and positions are full doubles that deflate badly (a hero had 70 of them).
 ## Rounded to 1/128 they fit a 32 bit float exactly, so the packet sends 4 bytes and they compress.
@@ -4484,10 +4545,12 @@ func _net_floats() -> Array:
 
 func _net_floats_in(arr: Array) -> void:
 	var known := {}
-	for f in floats: known[int(f.get("n", 0))] = true
+	for f in floats: known[int(f.get("n", 0))] = f
 	for a in arr:
-		if a is Array and a.size() >= 6 and not known.has(int(a[0])):
-			floats.append({"n": int(a[0]), "x": a[1] / 100.0, "y": a[2] / 100.0, "txt": a[3], "col": a[4], "t": a[5] / 100.0})
+		if not (a is Array and a.size() >= 6): continue
+		var had = known.get(int(a[0]))
+		if had == null: floats.append({"n": int(a[0]), "x": a[1] / 100.0, "y": a[2] / 100.0, "txt": a[3], "col": a[4], "t": a[5] / 100.0})
+		else: had["txt"] = a[3] # 5.25.0: a number that grew on the host (more blows on the same monster)
 
 # Numbers every new effect, so the audio hears each one exactly once (the numbers travel to clients too)
 var _fx_n := 0
@@ -4556,6 +4619,20 @@ func _net_enemy_in(e: Dictionary) -> bool:
 	e["x"] = float(e["x"]) / 100.0; e["y"] = float(e["y"]) / 100.0
 	return true
 
+## 5.25.0: a shot on the wire carries only what a guest draws and hears (where it is, where it flies,
+## its look and sound) and only near a hero, like the monsters. A Horde fight with the Splitter had
+## 500 shots in the air, each one sent whole (damage, owner, pierce list...) to every friend.
+const NET_SHOT_KEYS := ["col", "wt", "n", "crit", "from_player"]
+func _net_shots() -> Array:
+	var out: Array = []
+	for o in projectiles:
+		if not _near_any_player(o["x"], o["y"]): continue
+		var s := {"x": o["x"], "y": o["y"], "vx": o["vx"], "vy": o["vy"]}
+		for k in NET_SHOT_KEYS:
+			if o.get(k): s[k] = o[k] # an empty look, no tag, false: the guest reads the same default
+		out.append(_net_q(s))
+	return out
+
 # Light network state: no map, only things near a hero. The map itself travels once per floor.
 var _bag_hash := {} # pid -> hash of the bag, gear and Eternal Talents last sent
 
@@ -4585,7 +4662,7 @@ func to_net(with_bags: bool) -> Dictionary:
 	var its: Array = []
 	for it in items:
 		if it["k"] == "C" or _near_any_player(it["x"], it["y"]): its.append(Loot.net_copy(it))
-	return {"sd": map_seed, "pact": pact, "cur": curses, "cwn": curse_won, "hw": hell_wish, "vw": void_wish, "cvt": curse_vote, "cvo": vote_out, "bty": bounty, "gmb": gambles, "nem": nemesis, "pet": pets, "evt": Events.net_copy(event), "png": pings, "rev": map_rev, "t": snappedf(time_s, 0.01), "p": ps, "e": es, "i": its, "pr": projectiles.map(func(o): return _net_q(o.duplicate())), "sl": slashes,
+	return {"sd": map_seed, "pact": pact, "cur": curses, "cwn": curse_won, "hw": hell_wish, "vw": void_wish, "cvt": curse_vote, "cvo": vote_out, "bty": bounty, "gmb": gambles, "nem": nemesis, "pet": pets, "evt": Events.net_copy(event), "png": pings, "rev": map_rev, "t": snappedf(time_s, 0.01), "p": ps, "e": es, "i": its, "pr": _net_shots(), "sl": slashes,
 		"tot": totems, "tri": trial, "run": runes, "por": portals, "rea": reaper, "zn": zones, "flts": _net_floats(), "log": log_line, "left": left, "open": stairs_unlocked()}
 
 func apply_net(d: Dictionary) -> void:
@@ -4687,7 +4764,7 @@ func from_dict(d: Dictionary) -> void:
 	visible_map.resize(w * h)
 	players = d.get("p", {})
 	enemies = d.get("e", [])
-	items = d.get("i", [])
+	items = d.get("i", []); _gold_at.clear()
 	pets = d.get("pet", {}) if d.get("pet") is Dictionary else {}
 	projectiles = d.get("pr", [])
 	slashes = d.get("sl", [])
@@ -4889,11 +4966,12 @@ func _try_door(x: int, y: int) -> void:
 			if _tile(x + n.x, y + n.y) in ["+", "/"]: return # never two doors in a row
 		_set_tile(x, y, "+")
 
-func _can_stand(x: float, y: float) -> bool:
-	for ox in [-P_RAD, P_RAD]:
-		for oy in [-P_RAD, P_RAD]:
-			if _solid(_tile(int(floor(x + ox)), int(floor(y + oy)))): return false
-	return true
+func _can_stand(x: float, y: float) -> bool: # the four corners of a body, read from the wall mask (5.25.0)
+	var x0 := int(floor(x - P_RAD)); var x1 := int(floor(x + P_RAD))
+	var y0 := int(floor(y - P_RAD)); var y1 := int(floor(y + P_RAD))
+	if x0 < 0 or y0 < 0 or x1 >= w or y1 >= h: return false
+	var m := _wall_mask()
+	return m[y0 * w + x0] == 0 and m[y1 * w + x0] == 0 and m[y0 * w + x1] == 0 and m[y1 * w + x1] == 0
 
 func _rand_floor_in(r: Rect2i) -> Vector2i:
 	for _t in 12:

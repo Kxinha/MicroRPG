@@ -1,6 +1,8 @@
 extends SceneTree
 # Host for tests/mp_horde.sh: a Horde floor (about 900 monsters), the bot host walks into crowds.
-var net: Net; var t := 0.0; var rep := 0.0; var hop := 0.0
+# CURSES=horde,splitter picks the curses, HOST_LV=20 makes every hero strong enough to cut through
+# (so the Splitter and the loot really pile up), HOST_BOTS=2 adds bot heroes on the host.
+var net: Net; var t := 0.0; var rep := 0.0; var hop := 0.0; var boosted := {}
 var port := int(OS.get_environment("SOAK_PORT"))
 var length := float(OS.get_environment("SOAK_TIME"))
 func _process(dt: float) -> bool:
@@ -12,12 +14,23 @@ func _process(dt: float) -> bool:
 		net.setup(World.new())
 		net.host(port, 4242, "Cleric", "ENDLESS", 0)
 		var w0 := net.world
-		w0.curses = {"horde": 1}; w0.floor_num = int(OS.get_environment("HF")); w0.gen_floor()
+		w0.curses = {}
+		for c in (OS.get_environment("CURSES") if OS.get_environment("CURSES") != "" else "horde").split(","): w0.curses[c] = 1
+		w0.floor_num = int(OS.get_environment("HF")); w0.gen_floor()
+		var cls := ["Rogue", "Ranger", "Summoner"]
+		for i in int(OS.get_environment("HOST_BOTS")): w0.add_player(str(901 + i), "Bot%d" % i, cls[i % 3])
 		print("HOST monsters %d" % w0.enemies.size())
 		return false
 	t += dt
 	var w := net.world
 	hop += dt
+	var lv := int(OS.get_environment("HOST_LV")) # strong heroes kill fast, so Splitter and loot really pile up
+	for pid in w.players.keys():
+		if lv <= 0 or boosted.has(pid): continue
+		boosted[pid] = true
+		var p: Dictionary = w.players[pid]
+		p["lv"] = lv; p["atk"] = int(p["atk"]) + lv * 2; p["max_hp"] = int(p["max_hp"]) + lv * 10
+		p["ab"] = [2, 2, 2, 2, 2, 2, 2]; w.dbg_god[pid] = true
 	for pid in w.players.keys():
 		var p: Dictionary = w.players[pid]; p["hp"] = p["max_hp"]; p["alive"] = true
 		if hop > 4.0 and not w.enemies.is_empty():

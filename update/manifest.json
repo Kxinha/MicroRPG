@@ -1,20 +1,17 @@
 {
-  "version": "5.24.0",
+  "version": "5.25.0",
   "min_build": 2,
   "date": "2026-12-16",
   "notes": [
-    "Damage classes overhaul. Rogue, Mage, Ranger and Summoner now leave burning ground and poison clouds behind, and burn and poison grow with your attack (they were a tiny flat number before)",
-    "Mage: Blink is gone, Flame Wave lays a line of fire that burns for 6 s. Meteor leaves a crater that burns for 10 s. Meteor Shower sets the ground on fire. Shatter now gives +50% and the Mage gets mana back much faster",
-    "Rogue: Smoke Bomb leaves a poison cloud, Fan of Knives throws 16 poisoned knives, Backstab gives +35% on poisoned enemies, Death Mark makes the target bleed and bursts on all around if it dies",
-    "Ranger: Snare Trap blows up and holds every enemy near, Rain of Arrows lasts 5 s, Explosive Arrow sets the ground on fire, Call of the Wild brings three wolves, Arrow Storm ends in a rain of arrows",
-    "Summoner: the demon is huge, has twice the life and twice the damage, and roars every 5 s so the monsters around attack it instead of you. Bone Shield bones also spin around you and cut enemies",
-    "Empowers: ranks 4, 7 and 10 of every ability let you pick Fierce (+30% damage), Wide (+30% area), Lasting (+40% time), Quick (25% less wait) or Thrifty (35% less cost), picking again stacks. A violet star on the action bar shows a pick waiting (T)",
-    "Every ability rank is stronger: +12% power, +5% area, +6% time, 3.5% less wait and now 3% less cost each"
+    "Crowded multiplayer floors no longer freeze. With the Horde and the Splitter every blow made a damage number that searched the whole screen for a free line, which froze the host for up to 1.7 seconds even on a fast PC. Blows on the same monster now add up into one growing number, and at most 160 numbers stay on screen",
+    "Monster gold of one hero that falls on a tile where that hero already has a pile joins that pile, same gold, picked up the same way. A Horde with the Splitter used to leave thousands of piles that every hero checked every tick and the host sent to every friend",
+    "Smaller packets for friends, shots travel only near a hero and carry only their look and sound. On the host spells find their monster at once and walls are read from a quick map, so big fights cost much less",
+    "If the host PC still cannot keep up, the fight runs a little slower for a moment instead of freezing. No rule or mechanic changed"
   ],
   "pack": {
-    "file": "MicroRPG-5.24.0.zip",
-    "sha256": "4a2e7475dafdd11fccc5cc1c9ae229b988e7643402673d83606e1b0f9f57dabf",
-    "size": 3120528
+    "file": "MicroRPG-5.25.0.zip",
+    "sha256": "df2a48168280ddea11eea5057d67d167ff8c3d43f82c335eeb90e46d9a619dfb",
+    "size": 3123045
   },
   "release": {
     "version": "5.4.1",

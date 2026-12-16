@@ -59,12 +59,24 @@ static func buy_pet(w, pid: String) -> bool:
 	return true
 
 ## A new drop on the floor for hero pid. kind "G" is a piece of gear (it), "M" a gem (g).
+## 5.25.0: monster gold of a hero that falls on a tile where that hero already has a pile joins the
+## pile. The same gold, still the hero's, still taken by walking over it; but the Horde with the Splitter
+## used to bury a floor under 8000 piles (one per hero per kill), each one checked by every hero every
+## tick and sent to every friend 20 times a second.
 static func drop(w, pid: String, pos: Vector2, d: Dictionary) -> void:
+	var key := ""
+	if str(d.get("k", "")) == "$":
+		key = "%s|%d|%d" % [pid, int(floor(pos.x)), int(floor(pos.y))]
+		var pile = w._gold_at.get(key)
+		if pile != null and w.items.find(pile) >= 0: # still on the floor (not taken, not in the pet's claws)
+			pile["v"] = int(pile["v"]) + int(d["v"])
+			return
 	var ang: float = w.rng.randf() * TAU
 	var at: Vector2 = pos + Vector2.from_angle(ang) * w.rng.randf_range(0.2, 0.7)
 	if not w._can_stand(at.x, at.y): at = pos
 	d["x"] = at.x; d["y"] = at.y; d["o"] = pid; d["t0"] = snappedf(w.time_s, 0.1)
 	w.items.append(d)
+	if key != "": w._gold_at[key] = d
 
 static func gear(w, pid: String, pos: Vector2, item: Dictionary, r_idx: int) -> void:
 	var d := {"k": "G", "ik": Items.kind_of(item), "ti": r_idx, "nm": str(item["name"]), "it": item, "sc": snappedf(w.item_score(item), 0.01)} # sc: the guest's arrow over better loot

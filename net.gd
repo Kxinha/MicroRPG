@@ -192,6 +192,21 @@ func is_offline() -> bool:
 	return multiplayer.multiplayer_peer == null
 
 var tick_us := 0; var tick_n := 0 # host world.tick cost, read by the bench
+
+## 5.25.0: a frame that ran late makes Godot run up to 8 world ticks in the next one to catch up. When one
+## tick costs most of a frame by itself (a giant Horde on a slower PC) that never ends: 8 ticks a frame,
+## a few frames a second, the host looks frozen and every friend with it. While ticks stay that heavy the
+## catch up stops at 2 ticks a frame, so the fight runs a little slower instead of the screen stopping.
+const STEP_CAP := 2
+var tick_ms := 0.0 ## host: moving average of the world tick
+func _step_cap(took_us: int) -> void:
+	tick_ms = lerpf(tick_ms, took_us / 1000.0, 0.05)
+	var budget := 1000.0 / Engine.physics_ticks_per_second
+	var cap := Engine.max_physics_steps_per_frame
+	if tick_ms > budget * 0.6: cap = STEP_CAP
+	elif tick_ms < budget * 0.4: cap = 8
+	if cap != Engine.max_physics_steps_per_frame: Engine.max_physics_steps_per_frame = cap
+
 func _physics_process(dt: float) -> void:
 	if not active or world == null: return
 	if not is_host:
@@ -206,7 +221,9 @@ func _physics_process(dt: float) -> void:
 			if now - int(_last_in[pid]) > STALE_MS: world.set_input(pid, 0.0, 0.0, false, false)
 	var t_tick := Time.get_ticks_usec()
 	world.tick(dt)
-	tick_us += Time.get_ticks_usec() - t_tick; tick_n += 1
+	var took := Time.get_ticks_usec() - t_tick
+	tick_us += took; tick_n += 1
+	_step_cap(took)
 	_hand_out_embers()
 	if world.floor_num != _last_floor:
 		_last_floor = world.floor_num
@@ -359,6 +376,7 @@ func stop_session() -> void:
 	mp_slot = 0
 	multiplayer.multiplayer_peer = null
 	active = false; paused = false; is_host = true; reconnecting = false; _live = false
+	tick_ms = 0.0; Engine.max_physics_steps_per_frame = 8
 
 func send_input(dx: float, dy: float, atk: bool, use_pot: bool, dash: bool = false, skill: bool = false, aim := Vector2.ZERO) -> void:
 	if not active or (paused and is_offline()): return

@@ -92,4 +92,4 @@ static func tick(w, dt: float) -> void:
 			var h := hurt if e["k"] != "B" else maxi(1, hurt / 2)
 			e["hp"] -= h; e["flash"] = 0.14
 			w.slashes.append({"x": e["x"], "y": e["y"], "t": 0.25, "crit": true, "rad": 0.5, "bx": p["x"], "by": p["y"]})
-			w._spawn_float(e["x"], e["y"], "-%d" % h, "crit")
+			w._spawn_float(e["x"], e["y"], "-%d" % h, "crit", int(e["id"]))
