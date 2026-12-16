@@ -406,6 +406,7 @@ func _apply_inv(pid: String, action: String, idx: int) -> void:
 		"ult": world.cast_ult(pid)
 		"spell": world.cast_spell(pid, idx)
 		"door": world.use_door(pid)
+		"vote": world.Curses.vote(world, pid, idx == 1) # the party vote on a sigil
 		"drill": world.drill_socket(pid, idx)
 		_:
 			if action.begins_with("gem_put:"): world.socket_gem(pid, idx, action.substr(8, 8))

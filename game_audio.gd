@@ -300,6 +300,24 @@ func play(n: String, db := 0.0, pitch := 1.0) -> void:
 			_start(v, n, s, db, pitch); return
 	_start(_ui_voices[randi() % _ui_voices.size()], n, s, db, pitch)
 
+## 5.21.0 a dark wish taken: a deep scream over a blow and a low gong, under two seconds. Played
+## straight, the ambience gaps of the scream must not swallow it
+func wish_scream(abyss: bool) -> void:
+	if sound_vol <= 0: return
+	var layers := [["x_scream", 9.0, 0.55 if abyss else 0.72], ["shade" if abyss else "roar", 0.0, 0.6], ["gong", -2.0, 0.42 if abyss else 0.55]]
+	for i in layers.size():
+		var n: String = layers[i][0]
+		if not _sfx.has(n) or (_sfx[n] as Array).is_empty(): continue
+		var l: Array = _sfx[n]
+		var v: Node = _ui_voices[(i + 1) % _ui_voices.size()]
+		for u in _ui_voices:
+			if not u.playing: v = u; break
+		_start(v, n, l[randi() % l.size()], float(layers[i][1]), float(layers[i][2]))
+		var tw := create_tween() # cut short: a scare, never a long wail
+		tw.tween_interval(1.25)
+		tw.tween_property(v, "volume_db", -50.0, 0.45)
+		tw.tween_callback(v.stop)
+
 ## A sound at a place of the dungeon
 func at(n: String, x: float, y: float, db := 0.0, pitch := 1.0) -> void:
 	var d := Vector2(x - float(_me.get("x", x)), y - float(_me.get("y", y)))

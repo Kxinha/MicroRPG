@@ -27,7 +27,7 @@ func _world(fl := 30, n := 1) -> World:
 	return w
 
 func _of(w: World, k: String) -> Array:
-	return w.items.filter(func(i): return i["k"] == k)
+	return w.items.filter(func(i): return i["k"] == k and not Curses.is_wish(str(i.get("ck", "")))) # 5.21.0 wishes: tests/test_v71.gd
 
 func _stand(w: World, it: Dictionary) -> void:
 	var p: Dictionary = w.players["1"]

@@ -24,7 +24,24 @@ const LIST := {
 	"sloth": ["Sigil of Sloth", "You move 55% slower and cannot dash", "anchor", "red"],
 	"ruin": ["Sigil of Ruin", "Your gear is worth only 30%", "broken", "red"],
 	"betrayal": ["Sigil of Betrayal", "Your pet, mercenaries and summons leave you, and the monsters gain 50% more life", "dagger", "red"],
+	# 5.21.0 the two dark wishes at the bottom of the sanctuary (Hard and Endless only), see WISH_KEYS
+	"deathwish": ["Death Wish", "Three bosses on every floor, their blows ignore your armor, dodge and block", "horns", "wish"],
+	"lifeless": ["Lifeless Void", "Three bosses on every floor, their blows ignore your armor, dodge and block", "abyss", "wish"],
 }
+## 5.21.0: the dark wishes. They stand apart at the bottom of every sanctuary of Hard and Endless and pay
+## no gold, XP, drops or Tribute. What they pay: each one taken adds WISH_STEP to the chance that a stretch
+## is Hell (from floor 51, Death Wish) or the Void (from floor 81, Lifeless Void), for the rest of the run,
+## and it stacks. Never past WISH_CAP, so it is never certain. Their pain lasts to the next sanctuary.
+const WISH_KEYS := ["deathwish", "lifeless"]
+const WISH_STEP := 0.10
+const WISH_CAP := 0.95
+const WISH_MODES := ["HARD", "ENDLESS"]
+const WISH_HELL := Color(1.0, 0.26, 0.1)
+const WISH_ABYSS := Color(0.66, 0.24, 1.0)
+const WISH_NOTE := "Only spell buffs, yours or a friend's, still shield you from them"
+const BOUND_PREFIX := "Deathbound " ## the bosses a wish brings, their blows ignore every defense
+## Multiplayer: binding any sigil asks the party first, the yes must outnumber the no
+const VOTE_T := 20.0
 const VOID_KEYS := ["tyrant", "horde", "iron", "fury", "chosen", "haste", "embers", "splitter", "vengeance", "brittle"]
 const RED_KEYS := ["famine", "gloom", "sloth", "ruin", "betrayal"]
 const KEYS := VOID_KEYS + RED_KEYS
@@ -80,13 +97,33 @@ static func has(w, key: String) -> bool:
 static func is_void(k: String) -> bool:
 	return LIST.has(k) and str(LIST[k][3]) == "void"
 
-## The colour of a sigil: the Void ones glow dark violet, the Red ones blood red
+static func is_wish(k: String) -> bool:
+	return k in WISH_KEYS
+
+## The colour of a sigil: the Void ones glow dark violet, the Red ones blood red, the wishes their own
 static func col(k: String) -> Color:
+	if k == "deathwish": return WISH_HELL
+	if k == "lifeless": return WISH_ABYSS
 	return COL if is_void(k) else RED
 
-## How many curses hold the party right now (0 to 5)
+## How many curses hold the party right now (0 to 5). The wishes do not count: they pay nothing
 static func heat(w) -> int:
-	return w.curses.size() if w.curses is Dictionary else 0
+	if not w.curses is Dictionary: return 0
+	var n := 0
+	for k in w.curses.keys():
+		if not str(k) in WISH_KEYS: n += 1
+	return n
+
+## A wish holds this stretch: three bosses that ignore defenses
+static func wish_on(w) -> bool:
+	return (has(w, "deathwish") or has(w, "lifeless")) and not w.is_safe
+
+## Chance of Hell / the Void per stretch with the wishes taken so far
+static func hell_chance(w, base: float) -> float:
+	return minf(WISH_CAP, base + int(w.hell_wish) * WISH_STEP) if int(w.hell_wish) > 0 else base
+
+static func void_chance(w, base: float) -> float:
+	return minf(WISH_CAP, base + int(w.void_wish) * WISH_STEP) if int(w.void_wish) > 0 else base
 
 ## The floor where the curses of this stretch lift: the next sanctuary
 static func until(w) -> int:
@@ -160,10 +197,12 @@ static func attack_rate(w) -> float:
 
 ## The Tyrant: how many bosses wait on this floor (0 = the floor decides)
 static func bosses(w) -> int:
-	return TYRANT_BOSSES if has(w, "tyrant") and not w.is_safe else 0
+	return TYRANT_BOSSES if (has(w, "tyrant") or has(w, "deathwish") or has(w, "lifeless")) and not w.is_safe else 0
 
 ## A new monster of a cursed floor
 static func on_spawn(w, e: Dictionary, boss: bool) -> void:
+	if boss and wish_on(w) and not e.get("dw", false):
+		e["dw"] = true; e["name"] = BOUND_PREFIX + str(e["name"])
 	if heat(w) <= 0 or w.is_safe: return
 	var hh := float(heat(w))
 	var life := (IRON_HP if has(w, "iron") else 1.0) * (TYRANT_HP if boss and has(w, "tyrant") else 1.0) * (1.0 + hh * HEAT_HP)
@@ -310,9 +349,14 @@ static func send_away(w) -> void:
 static func pets_away(w) -> bool:
 	return has(w, "betrayal") and not w.is_safe
 
-## Three Void sigils and two Red ones in the sanctuary, from the run's seed: Red, Void, Void, Void, Red
+## Three Void sigils and two Red ones in the sanctuary, from the run's seed: Red, Void, Void, Void, Red.
+## In Hard and Endless the two wishes stand apart in the bottom corners
 static func place(w) -> void:
 	if not w.is_safe or w.floor_num < FROM or w.mode == "DAILY": return
+	if w.mode in WISH_MODES:
+		var by := int(w.h) - 4
+		for i in WISH_KEYS.size():
+			w.items.append({"k": "K", "ck": WISH_KEYS[i], "x": (4 if i == 0 else int(w.w) - 4) + 0.5, "y": by + 0.5})
 	var lr := RandomNumberGenerator.new()
 	lr.seed = w.map_seed * 7919 + w.floor_num * 104729
 	var vp := _shuffled(VOID_KEYS, lr)
@@ -341,12 +385,64 @@ static func use(w, pid: String) -> bool:
 	if it.is_empty(): return false
 	var k := str(it.get("ck", ""))
 	if not LIST.has(k): return false
+	if not w.curse_vote.is_empty():
+		w.log_line = "The party is still voting on %s" % str(LIST.get(str(w.curse_vote.get("k", "")), ["a sigil"])[0])
+		return true
+	if w.players.size() > 1: # the party decides
+		w.curse_vote = {"k": k, "by": pid, "nm": str(p.get("name", "A hero")), "yes": [pid], "no": [], "end": float(w.time_s) + VOTE_T}
+		w.log_line = "%s wants to bind %s. Vote yes or no" % [str(p.get("name", "A hero")), str(LIST[k][0])]
+		_vote_check(w)
+		return true
+	bind(w, pid, it)
+	return true
+
+## The curse takes hold: the sigil goes, a wish raises its chance for the rest of the run
+static func bind(w, pid: String, it: Dictionary) -> void:
+	var k := str(it.get("ck", ""))
 	if not w.curses is Dictionary: w.curses = {}
 	w.curses[k] = 1
 	w.items.erase(it)
-	w.stat_add(p, "curses", 1)
+	if k == "deathwish": w.hell_wish = int(w.hell_wish) + 1
+	elif k == "lifeless": w.void_wish = int(w.void_wish) + 1
+	if w.players.has(pid): w.stat_add(w.players[pid], "curses", 1)
 	w.log_line = "" # every screen plays the CURSE BOUND banner (hud_fx.gd)
-	return true
+
+## A hero's vote (the one who asked already said yes). One vote each
+static func vote(w, pid: String, yes: bool) -> void:
+	var v: Dictionary = w.curse_vote
+	if v.is_empty() or not w.players.has(pid) or pid in v["yes"] or pid in v["no"]: return
+	(v["yes"] if yes else v["no"]).append(pid)
+	_vote_check(w)
+
+## Host, every tick: a vote ends when the answer can no longer change or its time is up
+static func vote_tick(w) -> void:
+	if w.curse_vote.is_empty(): return
+	if not w.is_safe: w.curse_vote = {}; return
+	_vote_check(w)
+
+static func _vote_check(w) -> void:
+	var v: Dictionary = w.curse_vote
+	var y := 0; var n := 0
+	for q in v["yes"]:
+		if w.players.has(q): y += 1
+	for q in v["no"]:
+		if w.players.has(q): n += 1
+	var left := maxi(0, w.players.size() - y - n)
+	var ok: bool
+	if y > n + left: ok = true # even if the rest say no, the yes wins
+	elif y + left <= n: ok = false # even if the rest say yes, it cannot pass
+	elif float(w.time_s) >= float(v["end"]): ok = y > n # time is up: the votes cast decide
+	else: return
+	var k := str(v["k"])
+	w.curse_vote = {}
+	w.vote_out = {"k": k, "ok": ok, "y": y, "n": n, "t": float(w.time_s)}
+	var it := {}
+	for o in w.items:
+		if o["k"] == "K" and str(o.get("ck", "")) == k: it = o; break
+	if ok and not it.is_empty():
+		bind(w, str(v["by"]), it)
+	else:
+		w.log_line = "The party refused %s, %d yes and %d no" % [str(LIST[k][0]), y, n]
 
 ## Soul Embers the Tribute pays every hero for n curses
 static func embers_for(n: int) -> int:
@@ -357,7 +453,9 @@ static func tribute(w) -> void:
 	var n := heat(w)
 	w.curse_q.clear()
 	_bring_back(w)
-	if n <= 0: return
+	if n <= 0: # only wishes, or nothing: they lift without pay
+		w.curses = {}
+		return
 	w.curse_won += n
 	var em := embers_for(n)
 	for pid in w.players.keys():

@@ -34,7 +34,7 @@ func _cursed(fl: int, sd: int, cur: Dictionary) -> World:
 	return w
 
 func _sigils(w: World) -> Array:
-	return w.items.filter(func(it): return it["k"] == "K")
+	return w.items.filter(func(it): return it["k"] == "K" and not str(it.get("ck", "")) in ["deathwish", "lifeless"]) # 5.21.0 wishes have their own test
 
 func _stand(w: World, it: Dictionary) -> void:
 	var p: Dictionary = w.players["1"]
@@ -182,7 +182,7 @@ func test_effects() -> void:
 	var d0 := wru.gear_stat(pru, "def"); var m0 := wru.gear_mod(pru, "dmg")
 	wru.curses = {"ruin": 1}
 	_assert(wru.gear_stat(pru, "def") <= d0 * 0.3 + 1 and d0 > 0, "Ruin: gear armor down to 30%% (%d to %d)" % [d0, wru.gear_stat(pru, "def")])
-	_assert(is_equal_approx(wru.gear_mod(pru, "dmg"), m0 * 0.3), "Ruin: gear bonuses down to 30% (%.1f to %.1f)" % [m0, wru.gear_mod(pru, "dmg")])
+	_assert(is_equal_approx(wru.gear_mod(pru, "dmg"), m0 * 0.3), "Ruin: gear bonuses down to 30%% (%.1f to %.1f)" % [m0, wru.gear_mod(pru, "dmg")])
 	# Betrayal
 	var wb := _world(25, 4040); var pb: Dictionary = wb.players["1"]
 	wb.totems.append({"kind": "skel", "x": pb["x"], "y": pb["y"], "t": 30.0, "cd": 9.0, "life": 30.0, "hit_t": 0.0, "pid": "1", "dmg": 5, "hp": 50, "mhp": 50})
@@ -199,7 +199,7 @@ func test_effects() -> void:
 	wbr.curses = {"brittle": 1}
 	var crits := 0
 	for i in 400: if Curses.blow(wbr, pbr, 10) == 80: crits += 1
-	_assert(crits > 100 and crits < 180, "Brittle Bones: 35% of the blows are crits for x8 (%d of 400)" % crits)
+	_assert(crits > 100 and crits < 180, "Brittle Bones: 35%% of the blows are crits for x8 (%d of 400)" % crits)
 	# Embers
 	var we := _world(25, 4040)
 	we.curses = {"embers": 1}
@@ -218,7 +218,7 @@ func test_effects() -> void:
 	# Splitter
 	var wsp := _world(23, 4040); wsp.curses = {"splitter": 1}; wsp.enemies.clear()
 	var e0 := _foe(wsp, 200); wsp.enemies.erase(e0); wsp._count_kill(e0)
-	_assert(wsp.enemies.size() == 2 and int(wsp.enemies[0]["max_hp"]) == 120, "Splitter: it splits in two, each with 60% of the life (%d)" % wsp.enemies.size())
+	_assert(wsp.enemies.size() == 2 and int(wsp.enemies[0]["max_hp"]) == 120, "Splitter: it splits in two, each with 60%% of the life (%d)" % wsp.enemies.size())
 	for c in wsp.enemies.duplicate():
 		c["hp"] = 0; wsp.enemies.erase(c); wsp._count_kill(c)
 	_assert(wsp.enemies.size() == 4, "and each half splits once more (%d)" % wsp.enemies.size())
