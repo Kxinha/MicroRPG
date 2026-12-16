@@ -402,6 +402,7 @@ func _apply_inv(pid: String, action: String, idx: int) -> void:
 		"reforge": world.reforge_item(pid, idx)
 		"lock": world.lock_item(pid, idx)
 		"aeq": world.toggle_auto_equip(pid)
+		"sfl", "swp": world.toggle_bag_rule(pid, action)
 		"unequip": world.unequip_item(pid, idx)
 		"ult": world.cast_ult(pid)
 		"spell": world.cast_spell(pid, idx)

@@ -158,6 +158,13 @@ static func bag_cap(p: Dictionary) -> int:
 	return clampi(int(p.get("bag", BAG_START)), BAG_START, BAG_MAX)
 static func auto_equip(p: Dictionary) -> bool:
 	return bool(p.get("aeq", true))
+## 5.22.0, what a full bag does with a new piece. Both off: the piece waits on the floor, "BAG FULL".
+## Sell when full sells the new piece. Swap the worst takes it when it beats the weakest piece of the
+## bag and sells that one instead. Locked pieces and pieces holding gems are never sold
+static func sell_full(p: Dictionary) -> bool:
+	return bool(p.get("sfl", false))
+static func swap_worst(p: Dictionary) -> bool:
+	return bool(p.get("swp", false))
 # One biome every ten floors, each with its tiles (main.gd), its music (game_audio.gd), its
 # natives (half of the enemies, once the floor is deep enough for them), its boss, the liquid
 # that fills its pools ("=") and how often a floor is dark. After floor 100 they come again.
@@ -1175,6 +1182,7 @@ func gen_floor() -> void:
 			p["alive"] = true
 			p["hp"] = max(1, int(p["max_hp"] / 2))
 		idx += 1
+	Loot.land_carried(self)
 	if is_safe: Curses.tribute(self)
 	var tn := 0
 	for t in totems:
@@ -1864,7 +1872,7 @@ func add_player(pid: String, pname: String = "", cls: String = "Warrior") -> voi
 		"t_might": 0, "t_fort": 0, "t_arc": 0, "t_scout": 0,
 		"m_atk": 1, "m_def": 1, "m_exp": 1, "m_atk_xp": 0, "m_def_xp": 0, "m_exp_xp": 0,
 		"gear": _default_gear(cls),
-		"inv": [], "bag": BAG_START, "aeq": true,
+		"inv": [], "bag": BAG_START, "aeq": true, "sfl": false, "swp": false,
 		"u_atk": 0, "u_hp": 0, "u_def": 0, "u_spd": 0, "alive": true
 	}
 	update_visibility()
@@ -3060,26 +3068,108 @@ func _try_gem_drop(p: Dictionary, source: String) -> void:
 	var at := _drop_at if _drop_at.is_finite() else Vector2(p["x"], p["y"])
 	Loot.gem(self, _pid_of(p), at, c)
 
-## A piece picked from the floor: worn at once when it is better, or into the bag
-func _give_gear(p: Dictionary, item: Dictionary, r_idx: int) -> void:
+## A piece for a hero: worn at once when it is better, or into the bag. False when a full bag
+## has no room for it (see sell_full and swap_worst): a piece from the floor then stays there, any
+## other piece (a reward) falls at the hero's feet, so nothing is ever lost or sold by surprise
+func _give_gear(p: Dictionary, item: Dictionary, r_idx: int, from_floor := false) -> bool:
+	var plan := gear_plan(p, item)
+	if str(plan[1]) == "":
+		bag_full(p)
+		if not from_floor: Loot.gear(self, _pid_of(p), Vector2(p["x"], p["y"]), item, r_idx)
+		return false
 	Sets.learn(p, item)
-	var slot := str(item["slot"])
-	var item_name := str(item["name"])
 	stat_max(p, "best_r", r_idx)
+	if plan[0]:
+		var slot := str(item["slot"])
+		var cur: Dictionary = p["gear"].get(slot, _empty(slot))
+		p["gear"][slot] = item
+		_spawn_float(p["x"], p["y"] - 0.5, "EQUIPPED", "crit")
+		if _worth_keeping(cur): _stow(p, cur, str(plan[1]))
+	else:
+		_stow(p, item, str(plan[1]))
+	return true
+
+## What taking this piece would do: [worn at once, where the piece left over goes]. The place is
+## "bag" a free cell, "swap" in place of the weakest piece (sold), "sell" sold at once, "" no room
+func gear_plan(p: Dictionary, item: Dictionary) -> Array:
+	var slot := str(item["slot"])
 	var cur: Dictionary = p["gear"].get(slot, _empty(slot))
 	# Weapons of another type play differently, so they wait in the bag. The rusty starter is dropped for any of the class.
-	var same_type: bool = slot != "weapon" or str(item.get("wt", "")) == weapon_type(p) or (int(cur.get("v", 0)) == 0 and str(item["wt"]) in CLASS_WEAPONS.get(p["cls"], []))
+	var same_type: bool = slot != "weapon" or str(item.get("wt", "")) == weapon_type(p) or (int(cur.get("v", 0)) == 0 and str(item.get("wt", "")) in CLASS_WEAPONS.get(p["cls"], []))
 	var mine := Items.can_use(Items.kind_of(item), str(p["cls"])) # never another class's gear
 	var cs := str(cur.get("set", "")) # never break a set bonus the hero has by itself
 	var keeps_set: bool = cs == "" or str(item.get("set", "")) == cs or Sets.worn(p, cs, Items.SLOTS) < 2
 	if auto_equip(p) and mine and same_type and keeps_set and not cur.get("lk", false) and not _has_gems(cur) and item_score(item) > item_score(cur):
-		p["gear"][slot] = item
-		_spawn_float(p["x"], p["y"] - 0.5, "EQUIPPED", "crit")
-		if r_idx < 4: pass
-		if int(cur.get("v", 0)) > 0 or not cur.get("mods", {}).is_empty():
-			_bag_or_sell(p, cur)
-	else:
-		_bag_or_sell(p, item)
+		return [true, bag_room(p, cur, true) if _worth_keeping(cur) else "bag"]
+	return [false, bag_room(p, item)]
+
+func _worth_keeping(it: Dictionary) -> bool:
+	return int(it.get("v", 0)) > 0 or not it.get("mods", {}).is_empty()
+
+## Where a piece fits in the bag ("bag", "swap", "sell" or "" when it does not). A piece taken off
+## to wear a better one is the weakest of all when it loses to the weakest of the bag: Swap sells it
+func bag_room(p: Dictionary, item: Dictionary, taken_off := false) -> String:
+	if p["inv"].size() < bag_cap(p): return "bag"
+	if swap_worst(p):
+		var wi := worst_idx(p)
+		if wi >= 0 and keep_score(p, item) > keep_score(p, p["inv"][wi]): return "swap"
+		if taken_off: return "sell"
+	if sell_full(p): return "sell"
+	return ""
+
+## The worth of a piece to its hero: a piece the class cannot use is worth nothing
+func keep_score(p: Dictionary, it: Dictionary) -> float:
+	if not Items.can_use(Items.kind_of(it), str(p["cls"])): return -1.0
+	return item_score(it)
+
+## The weakest piece of the bag that may be sold: never a locked one nor one holding gems. -1 when none
+func worst_idx(p: Dictionary) -> int:
+	var wi := -1; var lo := INF
+	for i in p["inv"].size():
+		var q: Dictionary = p["inv"][i]
+		if q.get("lk", false) or _has_gems(q): continue
+		var sc := keep_score(p, q)
+		if sc < lo: lo = sc; wi = i
+	return wi
+
+## The green arrow over loot: this piece beats the weakest piece of the bag (an empty bag too)
+func beats_worst(p: Dictionary, kind: String, score: float) -> bool:
+	if not Items.can_use(kind, str(p["cls"])): return false
+	if p["inv"].is_empty(): return true
+	var wi := worst_idx(p)
+	return wi >= 0 and score > keep_score(p, p["inv"][wi])
+
+## True when the hero (or its pet) can take this piece now
+func can_take_gear(p: Dictionary, item: Dictionary) -> bool:
+	return str(gear_plan(p, item)[1]) != ""
+
+var carried: Array = [] ## gear a full bag had no room for when the floor ended, it lands on the next one
+var _bf_t := {} ## when each hero last heard "BAG FULL", so standing on loot does not flood the screen
+func bag_full(p: Dictionary) -> void:
+	var pid := _pid_of(p)
+	if time_s - float(_bf_t.get(pid, -99.0)) < 1.5 and time_s >= float(_bf_t.get(pid, -99.0)): return
+	_bf_t[pid] = time_s
+	_spawn_float(p["x"], p["y"] - 0.6, "BAG FULL", "err")
+	log_line = "%s's bag is full. Inventory (I) has Sell when full and Swap the worst" % p["name"]
+
+func _stow(p: Dictionary, item: Dictionary, room: String) -> void:
+	match room:
+		"bag":
+			p["inv"].append(item)
+			_spawn_float(p["x"], p["y"] - 0.5, str(item["name"]), "ok")
+		"swap":
+			var wi := worst_idx(p)
+			var old: Dictionary = p["inv"][wi]
+			var g := sell_value(old)
+			p["gold"] += g
+			p["inv"][wi] = item
+			_spawn_float(p["x"], p["y"] - 0.5, str(item["name"]), "ok")
+			_spawn_float(p["x"], p["y"] - 1.0, "SWAP +%dG" % g, "gold")
+			log_line = "%s sold %s for %dG to make room" % [p["name"], old["name"], g]
+		_:
+			var g := sell_value(item)
+			p["gold"] += g
+			_spawn_float(p["x"], p["y"] - 0.5, "BAG FULL +%dG" % g, "gold")
 
 ## Gives a hero every piece of its loot lying on this floor (tests and the end of a run)
 func pick_up_all(pid: String) -> int:
@@ -3191,16 +3281,6 @@ func add_ping(pid: String, x: float, y: float, k: String) -> void:
 			if pings[i]["pid"] == pid: pings.remove_at(i); break
 	_fx_n += 1
 	pings.append({"x": snappedf(clampf(x, 0.0, w), 0.1), "y": snappedf(clampf(y, 0.0, h), 0.1), "k": k, "pid": pid, "t": 6.0, "n": _fx_n, "nm": str(players[pid]["name"])})
-
-func _bag_or_sell(p: Dictionary, item: Dictionary) -> void:
-	Sets.learn(p, item)
-	if p["inv"].size() < bag_cap(p):
-		p["inv"].append(item)
-		_spawn_float(p["x"], p["y"] - 0.5, str(item["name"]), "ok")
-	else:
-		var gold_v := sell_value(item)
-		p["gold"] += gold_v
-		_spawn_float(p["x"], p["y"] - 0.5, "BAG FULL +%dG" % gold_v, "gold")
 
 func sell_value(it: Dictionary) -> int:
 	return max(2, int(round(item_score(it) * 2.0 * (1.0 + RARITIES.find(str(it.get("r", "Common"))) * 0.5))))
@@ -3339,6 +3419,14 @@ func toggle_auto_equip(pid: String) -> bool:
 	var p: Dictionary = players[pid]
 	p["aeq"] = not auto_equip(p)
 	log_line = "Auto equip %s" % ("on" if p["aeq"] else "off")
+	return true
+
+## The two full bag switches of the inventory: "sfl" Sell when full, "swp" Swap the worst
+func toggle_bag_rule(pid: String, k: String) -> bool:
+	if not players.has(pid) or not k in ["sfl", "swp"]: return false
+	var p: Dictionary = players[pid]
+	p[k] = not bool(p.get(k, false))
+	log_line = "%s %s" % ["Sell when full" if k == "sfl" else "Swap the worst", "on" if p[k] else "off"]
 	return true
 
 ## A locked piece is never sold and never replaced by a drop
@@ -4496,6 +4584,7 @@ func _migrate_loaded_state() -> void:
 		if not p.has("bag"): # heroes from before the small bag keep room for what they carry
 			p["bag"] = clampi(ceili(p["inv"].size() / float(BAG_STEP)) * BAG_STEP, BAG_START, BAG_MAX)
 		p["aeq"] = bool(p.get("aeq", true))
+		p["sfl"] = bool(p.get("sfl", false)); p["swp"] = bool(p.get("swp", false))
 		if not p.has("gear") or typeof(p["gear"]) != TYPE_DICTIONARY:
 			p["gear"] = _default_gear(p["cls"])
 		var dg := _default_gear(p["cls"])

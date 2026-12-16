@@ -343,7 +343,7 @@ static func send_away(w) -> void:
 	for pid in w.pets.keys():
 		var pet: Dictionary = w.pets[pid]
 		if not (pet.get("c", {}) as Dictionary).is_empty() and w.players.has(pid):
-			w.Loot.give(w, w.players[pid], pet["c"]) # what it carried is not lost
+			if not w.Loot.give(w, w.players[pid], pet["c"]): w.Loot.put_back(w, pid, w.players[pid], pet["c"]) # what it carried is not lost
 	w.pets.clear()
 
 static func pets_away(w) -> bool:

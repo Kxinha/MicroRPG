@@ -2,6 +2,9 @@
 
 Full releases include platform downloads. Subsequent code updates can ship through the in-game menu.
 
+## 5.22.0 (2026-12-15)
+- Full bag rules in the Inventory, nothing is sold by surprise anymore. With both switches off a full bag leaves new loot on the floor and BAG FULL shows. Sell when full sells the new piece for gold. Swap the worst takes a piece that beats the weakest piece of the bag and sells that one, and with Auto a better piece is worn at once. Locked pieces and pieces with gems are never sold. The pet follows the same rules, and a Legendary it saves at the stairs lands at your feet on the next floor. Mouse over loot shows a green arrow when it beats the weakest piece of your bag
+
 ## 5.21.0 (2026-12-15)
 - Two dark wishes at the bottom corners of every Hard and Endless sanctuary from floor 10. Death Wish and Lifeless Void bring three Deathbound bosses to every floor until the next sanctuary, and their blows ignore armor, dodge and block, only spell buffs still shield you. They pay no gold or XP: each Death Wish adds 10% to the Hell chance per stretch from floor 51, each Lifeless Void adds 10% to the Void chance from floor 81, stacking for the whole run up to 95%, never certain. Binding one floods the screen red with a short scream. In multiplayer every curse and wish now goes to a party vote, Yes must outnumber No (Y and N keys)
 

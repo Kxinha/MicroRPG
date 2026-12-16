@@ -67,7 +67,7 @@ static func drop(w, pid: String, pos: Vector2, d: Dictionary) -> void:
 	w.items.append(d)
 
 static func gear(w, pid: String, pos: Vector2, item: Dictionary, r_idx: int) -> void:
-	var d := {"k": "G", "ik": Items.kind_of(item), "ti": r_idx, "nm": str(item["name"]), "it": item}
+	var d := {"k": "G", "ik": Items.kind_of(item), "ti": r_idx, "nm": str(item["name"]), "it": item, "sc": snappedf(w.item_score(item), 0.01)} # sc: the guest's arrow over better loot
 	if item.has("set"): d["st"] = 1 # a set piece: a green beam
 	drop(w, pid, pos, d)
 
@@ -77,10 +77,11 @@ static func gem(w, pid: String, pos: Vector2, c: String) -> void:
 ## Called for each hero in the pickup loop. True when the item was taken.
 static func take(w, p: Dictionary, pid: String, it: Dictionary) -> bool:
 	if str(it.get("o", "")) != pid: return false
-	give(w, p, it)
-	return true
+	return give(w, p, it, true)
 
-static func give(w, p: Dictionary, it: Dictionary) -> void:
+## False when a full bag had no room for a piece of gear (5.22.0): it was not taken, and the caller
+## keeps it (from_floor false makes the piece fall at the hero's feet instead)
+static func give(w, p: Dictionary, it: Dictionary, from_floor := true) -> bool:
 	if it["k"] == "$":
 		var value := int(it["v"])
 		p["gold"] += value
@@ -93,13 +94,20 @@ static func give(w, p: Dictionary, it: Dictionary) -> void:
 		w.log_line = "%s found a %s (%s)" % [p["name"], Gems.name_of(c), Gems.text(c)]
 		w.stat_add(p, "gems", 1)
 	elif it["k"] == "G":
-		w._give_gear(p, it["it"], int(it.get("ti", 0)))
+		return w._give_gear(p, it["it"], int(it.get("ti", 0)), from_floor)
 	elif it["k"] == "VE": # an Essence of a Void lord, for the Void forge
 		var li := int(it.get("e", 0))
 		if not p.get("ve") is Dictionary: p["ve"] = {}
 		p["ve"][str(li)] = int(p["ve"].get(str(li), 0)) + 1
 		w._spawn_float(p["x"], p["y"] - 0.5, "+1 %s" % w.VoidR.LORDS[li]["ess"].to_upper(), "crit")
 		w.stat_add(p, "essence", 1)
+	return true
+
+## A piece the bag had no room for falls back at the hero's feet, still the hero's
+static func put_back(w, pid: String, p: Dictionary, it: Dictionary) -> void:
+	var d := it.duplicate()
+	d["x"] = float(p["x"]); d["y"] = float(p["y"]); d["o"] = pid; d["t0"] = snappedf(w.time_s, 0.1)
+	w.items.append(d)
 
 ## The guest can draw a gear drop from its icon and name.
 static func net_copy(it: Dictionary) -> Dictionary:
@@ -125,9 +133,9 @@ static func tick_pets(w, dt: float) -> void:
 		var carry: Dictionary = pet["c"]
 		if not carry.is_empty():
 			if at.distance_to(Vector2(p["x"], p["y"])) < 0.7:
-				give(w, p, carry)
+				if give(w, p, carry): w.stat_add(p, "pet", 1)
+				else: put_back(w, pid, p, carry) # the bag filled up on the way
 				pet["c"] = {}
-				w.stat_add(p, "pet", 1)
 			goal = Vector2(p["x"], p["y"])
 		elif p["alive"]:
 			var best := -1; var bd := PET_R
@@ -135,6 +143,7 @@ static func tick_pets(w, dt: float) -> void:
 				var it: Dictionary = w.items[i]
 				if str(it.get("o", "")) != pid: continue
 				if w.time_s - float(it.get("t0", 0.0)) < 1.2 and w.time_s >= float(it.get("t0", 0.0)): continue # let the hero see it fall first
+				if it["k"] == "G" and it.has("it") and not w.can_take_gear(p, it["it"]): continue # no room: it stays, like for the hero
 				var dd := Vector2(it["x"], it["y"]).distance_to(Vector2(p["x"], p["y"]))
 				if dd < bd: bd = dd; best = i
 			if best >= 0:
@@ -152,15 +161,24 @@ static func tick_pets(w, dt: float) -> void:
 	for pid in w.pets.keys():
 		if not w.players.has(pid): w.pets.erase(pid)
 
-## The stairs: the pet saves the best pieces left on the floor, and what it carried
+## The stairs: the pet saves the best pieces left on the floor, and what it carried. What a full bag
+## has no room for comes along and falls at the hero's feet on the next floor (land_carried)
 static func floor_ends(w) -> void:
+	w.carried = []
 	for it in w.items:
 		if not it["k"] in ["G", "M", "VE"]: continue
 		var pid := str(it.get("o", ""))
 		if not w.players.has(pid): continue
 		if it["k"] in ["M", "VE"] or (int(it.get("ti", 0)) >= PET_RESCUE and has_pet(w.players[pid])):
-			give(w, w.players[pid], it)
+			if not give(w, w.players[pid], it) and it["k"] == "G": w.carried.append(it)
 	for pid in w.pets.keys():
 		var pet: Dictionary = w.pets[pid]
-		if not pet["c"].is_empty() and w.players.has(pid): give(w, w.players[pid], pet["c"])
+		if not pet["c"].is_empty() and w.players.has(pid):
+			if not give(w, w.players[pid], pet["c"]) and pet["c"]["k"] == "G": w.carried.append(pet["c"])
 		pet["c"] = {}
+
+static func land_carried(w) -> void:
+	for it in w.carried:
+		var pid := str(it.get("o", ""))
+		if w.players.has(pid): put_back(w, pid, w.players[pid], it)
+	w.carried = []
