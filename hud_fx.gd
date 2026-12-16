@@ -151,6 +151,17 @@ func glyph(kind: String, c: Vector2, s: float, col: Color) -> void:
 			m.draw_line(c + Vector2(-0.42, -0.06) * s, c + Vector2(0.42, -0.06) * s, col, lw)
 			m.draw_line(c + Vector2(0, -0.06) * s, c + Vector2(0, 0.5) * s, col, lw * 1.2)
 			m.draw_circle(c + Vector2(0, 0.62) * s, s * 0.14, col)
+		"horns": # Death Wish: a horned skull
+			m.draw_colored_polygon(_pts(c, s, [Vector2(-0.42, -0.36), Vector2(-0.98, -0.98), Vector2(-0.74, -0.3), Vector2(-0.56, -0.14)]), col)
+			m.draw_colored_polygon(_pts(c, s, [Vector2(0.42, -0.36), Vector2(0.98, -0.98), Vector2(0.74, -0.3), Vector2(0.56, -0.14)]), col)
+			glyph("skull", c + Vector2(0, 0.12) * s, s * 0.82, col)
+		"abyss": # Lifeless Void: a ring around nothing, pulled inward
+			m.draw_circle(c, s * 0.8, col)
+			m.draw_circle(c, s * 0.6, dk)
+			for i in 3:
+				var a0 := i * TAU / 3.0
+				m.draw_arc(c, s * (0.28 + 0.1 * i), a0, a0 + 2.3, 10, col, maxf(1.0, lw * 0.7))
+			m.draw_circle(c, s * 0.12, col.lerp(Color.WHITE, 0.5))
 		"cross":
 			m.draw_rect(Rect2(c + Vector2(-0.2, -0.66) * s, Vector2(0.4, 1.32) * s), col)
 			m.draw_rect(Rect2(c + Vector2(-0.66, -0.2) * s, Vector2(1.32, 0.4) * s), col)
@@ -188,6 +199,14 @@ func entries(me: Dictionary) -> Array:
 			["Reach floor %d alive for the Tribute" % Curses.until(w), m.UI_GOLD]]
 		if k == "horde": cl.insert(1, ["Each monster pays a third", m.UI_DIM])
 		out.append([Curses.LIST[k][2], Curses.col(k), "", ("Void curse  " if Curses.is_void(k) else "Curse  ") + short_name(k), cl, 0.5 + 0.5 * sin(w.time_s * 2.4), k])
+	for k in Curses.WISH_KEYS: # the wishes: their pain while it holds, their chance for the whole run
+		var on := Curses.has(w, k)
+		var cnt := int(w.hell_wish) if k == "deathwish" else int(w.void_wish)
+		if cnt <= 0 and not on: continue
+		var wl: Array = []
+		if on: wl.append([str(Curses.LIST[k][1]), m.UI_RED]); wl.append([Curses.WISH_NOTE, m.UI_DIM]); wl.append(["Until floor %d" % Curses.until(w), m.UI_DIM])
+		wl.append_array(wish_lines(k, 0))
+		out.append([Curses.LIST[k][2], Curses.col(k), "%d%%" % roundi(cnt * Curses.WISH_STEP * 100.0), "Dark wish  " + short_name(k) + (" x%d" % cnt if cnt > 1 else ""), wl, (0.5 + 0.5 * sin(w.time_s * 3.1)) if on else 0.0, k if on else ""])
 	if w.mutator != "":
 		if World.Muts.is_deadly(w.mutator): # deadly mutators of floor 10+, Pandemonium shows its two
 			var ml: Array = [[str(World.MUTATORS.get(w.mutator, "")), m.UI_TEXT]] if w.mutator != "Pandemonium" else []
@@ -247,6 +266,19 @@ func entries(me: Dictionary) -> Array:
 			out.append(["hourglass", m.UI_RED, "%ds" % rl, "The Reaper", [["Comes in %d s" % rl, m.UI_RED], ["Clear the floor and go down before it", m.UI_DIM]], 0.4 if rl < 20 else 0.0, ""])
 	return out
 
+## What a wish pays: its chance now, and with `more` taken on top
+func wish_lines(k: String, more: int) -> Array:
+	var w = m.world
+	var hell := k == "deathwish"
+	var cnt := (int(w.hell_wish) if hell else int(w.void_wish)) + more
+	var base: float = float(World.MODES.get(w.mode, World.MODES["ENDLESS"])["hell"]) if hell else World.VOID_CHANCE
+	var ch := minf(Curses.WISH_CAP, base + cnt * Curses.WISH_STEP) if cnt > 0 else base
+	var place := "Hell" if hell else "the Void"
+	var from: int = World.HELL_FROM if hell else World.VOID_FROM
+	return [["%s%s comes %d%% more often, taken %d time%s" % ["With this one " if more > 0 else "", place if more > 0 else _cap(place), roundi(cnt * Curses.WISH_STEP * 100.0), cnt, "" if cnt == 1 else "s"], m.UI_GOLD],
+		["%s per stretch from floor %d: %d%%, never certain" % [_cap(place), from, roundi(ch * 100.0)], m.UI_GOLD],
+		["No gold, XP, drops or Tribute", m.UI_DIM]]
+
 static func _cap(s: String) -> String:
 	return s.left(1).to_upper() + s.substr(1) if s != "" else s
 
@@ -292,8 +324,12 @@ func watch() -> void:
 		for o in _anims: t0 = maxf(t0, float(o["t0"]) + BOUND_T * 0.7)
 		_anims.append({"k": k, "t0": t0, "at": at})
 		m.shake_t = maxf(m.shake_t, 0.3)
+		if Curses.is_wish(k): # a dark wish: a short scream, the screen bleeds red
+			m.shake_t = maxf(m.shake_t, 0.55)
+			if m.audio != null and m.audio.has_method("wish_scream"): m.audio.wish_scream(k == "lifeless")
 	if cur.is_empty() and not _seen.is_empty() and w.is_safe:
-		_lift_t = now + 2.8; _lift_n = _seen.size() # after the floor banner of the sanctuary
+		_lift_t = now + 2.8 # after the floor banner of the sanctuary
+		_lift_n = _seen.keys().filter(func(q): return not Curses.is_wish(str(q))).size()
 	_seen = cur.duplicate()
 	var keep: Array = []
 	for a in _anims:
@@ -332,7 +368,9 @@ func draw_screen(vs: Vector2) -> void:
 		var k: String = a["k"]
 		var ac := Curses.col(k)
 		var vd := Curses.is_void(k)
-		if t < 0.5: m.draw_rect(Rect2(Vector2.ZERO, vs), (Color(0.03, 0.0, 0.08, 0.5) if vd else Color(0.5, 0.03, 0.03, 0.25)) * Color(1, 1, 1, 1.0 - t / 0.5))
+		var wish := Curses.is_wish(k)
+		if wish: _bleed(vs, t)
+		elif t < 0.5: m.draw_rect(Rect2(Vector2.ZERO, vs), (Color(0.03, 0.0, 0.08, 0.5) if vd else Color(0.5, 0.03, 0.03, 0.25)) * Color(1, 1, 1, 1.0 - t / 0.5))
 		var from: Vector2 = (m._cam_offset() + Vector2(a["at"]) * m.TILE + Vector2(0, -16)) * m.zoom
 		var to: Vector2 = _slots.get(k, Vector2(vs.x * 0.5, 70))
 		if t < FLY_AT: # the glyph rises out of the sigil, big
@@ -358,10 +396,14 @@ func draw_screen(vs: Vector2) -> void:
 			m.draw_rect(Rect2(Vector2(0, y - 36), Vector2(vs.x, 2)), Color(ac, 0.8 * ba))
 			m.draw_rect(Rect2(Vector2(0, y + 32), Vector2(vs.x, 2)), Color(ac, 0.8 * ba))
 			var tf: Font = m.title_font if m.title_font != null else ThemeDB.fallback_font
-			var title := ("VOID CURSE BOUND  " if vd else "CURSE BOUND  ") + short_name(k).to_upper()
+			var title := ("DARK WISH  " if wish else ("VOID CURSE BOUND  " if vd else "CURSE BOUND  ")) + short_name(k).to_upper()
 			m.draw_string_outline(tf, Vector2(0, y), title, HORIZONTAL_ALIGNMENT_CENTER, vs.x, 28, 6, Color(0, 0, 0, ba))
 			m.draw_string(tf, Vector2(0, y), title, HORIZONTAL_ALIGNMENT_CENTER, vs.x, 28, Color(ac.lerp(Color.WHITE, 0.45), ba))
-			m._to(Vector2(0, y + 23), "%s until floor %d" % [str(Curses.LIST[k][1]), Curses.until(w)], 14, Color(1.0, 0.78, 0.78, ba), vs.x, 1)
+			if wish:
+				var cnt := int(w.hell_wish) if k == "deathwish" else int(w.void_wish)
+				m._to(Vector2(0, y + 23), "%s now comes %d%% more often. Deathbound bosses until floor %d" % ["Hell" if k == "deathwish" else "The Void", roundi(cnt * Curses.WISH_STEP * 100.0), Curses.until(w)], 14, Color(1.0, 0.7, 0.66, ba), vs.x, 1)
+			else:
+				m._to(Vector2(0, y + 23), "%s until floor %d" % [str(Curses.LIST[k][1]), Curses.until(w)], 14, Color(1.0, 0.78, 0.78, ba), vs.x, 1)
 	var lt := now - _lift_t
 	if lt >= 0.0 and lt < 3.0:
 		var la := clampf(minf(lt * 4.0, (3.0 - lt) * 2.0), 0.0, 1.0)
@@ -372,4 +414,74 @@ func draw_screen(vs: Vector2) -> void:
 		var tf2: Font = m.title_font if m.title_font != null else ThemeDB.fallback_font
 		m.draw_string_outline(tf2, Vector2(0, y), "THE CURSES LIFT", HORIZONTAL_ALIGNMENT_CENTER, vs.x, 28, 6, Color(0, 0, 0, la))
 		m.draw_string(tf2, Vector2(0, y), "THE CURSES LIFT", HORIZONTAL_ALIGNMENT_CENTER, vs.x, 28, Color(1.0, 0.85, 0.4, la))
-		m._to(Vector2(0, y + 23), "Tribute paid for %d curse%s" % [_lift_n, "" if _lift_n == 1 else "s"], 14, Color(1.0, 0.92, 0.7, la), vs.x, 1)
+		m._to(Vector2(0, y + 23), ("Tribute paid for %d curse%s" % [_lift_n, "" if _lift_n == 1 else "s"]) if _lift_n > 0 else "The dark wishes fade. They pay no Tribute", 14, Color(1.0, 0.92, 0.7, la), vs.x, 1)
+
+## A dark wish taken: the whole screen floods red, the edges stay bloody a moment, two heartbeats
+func _bleed(vs: Vector2, t: float) -> void:
+	if t > 1.6: return
+	var a := 1.0 - t / 1.6
+	m.draw_rect(Rect2(Vector2.ZERO, vs), Color(0.55, 0.0, 0.02, 0.55 * a * a))
+	var beat := maxf(0.0, 1.0 - absf(t - 0.12) * 7.0) + maxf(0.0, 1.0 - absf(t - 0.5) * 7.0) * 0.7
+	var edge := 0.5 * a + 0.35 * beat
+	for i in 10: # a thick bloody frame that thins toward the middle
+		var d := (i + 1) * minf(vs.x, vs.y) * 0.018
+		var c := Color(0.35, 0.0, 0.0, edge * (1.0 - i / 10.0) * 0.32)
+		m.draw_rect(Rect2(0, 0, vs.x, d), c); m.draw_rect(Rect2(0, vs.y - d, vs.x, d), c)
+		m.draw_rect(Rect2(0, 0, d, vs.y), c); m.draw_rect(Rect2(vs.x - d, 0, d, vs.y), c)
+
+# ---------- the party vote (multiplayer) ----------
+## A sigil waits for the party: what it is, who asked, the votes, Yes and No for whoever has not voted.
+## Then a moment of the result when the party said no (a yes plays the CURSE BOUND banner)
+func draw_vote(vs: Vector2) -> void:
+	var w = m.world
+	var v: Dictionary = w.curse_vote if w.curse_vote is Dictionary else {}
+	if v.is_empty():
+		var vo: Dictionary = w.vote_out if w.vote_out is Dictionary else {}
+		var age := float(w.time_s) - float(vo.get("t", -99.0))
+		if vo.is_empty() or vo.get("ok", false) or age < 0.0 or age > 3.0 or not Curses.LIST.has(str(vo.get("k", ""))): return
+		var la := clampf(minf(age * 4.0, (3.0 - age) * 2.0), 0.0, 1.0)
+		var y0 := vs.y * 0.3
+		m.draw_rect(Rect2(Vector2(0, y0 - 26), Vector2(vs.x, 50)), Color(0.04, 0.04, 0.06, 0.6 * la))
+		m._to(Vector2(0, y0), "THE PARTY REFUSED %s" % short_name(str(vo["k"])).to_upper(), 22, Color(0.75, 0.9, 1.0, la), vs.x, 1)
+		m._to(Vector2(0, y0 + 18), "%d yes, %d no" % [int(vo.get("y", 0)), int(vo.get("n", 0))], 13, Color(0.8, 0.8, 0.85, la), vs.x, 1)
+		return
+	var k := str(v.get("k", ""))
+	if not Curses.LIST.has(k): return
+	var col := Curses.col(k)
+	var me: String = m.net.my_pid
+	var yes: Array = v.get("yes", []); var no: Array = v.get("no", [])
+	var voted: bool = me in yes or me in no
+	var pw := minf(560.0, vs.x - 40.0)
+	var lines: Array = [[str(Curses.LIST[k][1]), m.UI_RED]]
+	if Curses.is_wish(k): lines.append([Curses.WISH_NOTE, m.UI_DIM]); lines.append(wish_lines(k, 1)[1])
+	var lh := float(m.fs(13) + 4)
+	var nls: Array = []
+	var th := 0.0
+	for l in lines:
+		var nl := clampi(ceili(m.tw(str(l[0]), 13) / (pw - 40.0)), 1, 3)
+		nls.append(nl); th += nl * lh
+	var ph := 80.0 + th + 76.0
+	var r := Rect2(vs.x * 0.5 - pw * 0.5, vs.y * 0.18, pw, ph)
+	var pulse := 0.5 + 0.5 * sin(_now() * 4.0)
+	m._glow(r.get_center(), pw * 0.55, Color(col, 0.12 + 0.06 * pulse))
+	m._box(r, Color(0.04, 0.02, 0.06, 0.94), col, 8, 2)
+	glyph(str(Curses.LIST[k][2]), r.position + Vector2(36, 38), 16.0, col.lerp(Color.WHITE, 0.3))
+	var tf: Font = m.title_font if m.title_font != null else ThemeDB.fallback_font
+	m.draw_string(tf, r.position + Vector2(66, 34), "BIND %s?" % short_name(k).to_upper(), HORIZONTAL_ALIGNMENT_LEFT, pw - 80, 22, col.lerp(Color.WHITE, 0.35))
+	m._t(r.position + Vector2(66, 56), "%s wants it. Yes must outnumber no" % str(v.get("nm", "A hero")), 13, m.UI_DIM, pw - 80)
+	var ly := r.position.y + 86
+	for i in lines.size():
+		m.draw_multiline_string(ThemeDB.fallback_font, Vector2(r.position.x + 20, ly), str(lines[i][0]), HORIZONTAL_ALIGNMENT_LEFT, pw - 40, m.fs(13), 3, lines[i][1])
+		ly += int(nls[i]) * lh
+	var left := maxf(0.0, float(v.get("end", 0.0)) - float(w.time_s))
+	var bar := Rect2(r.position.x + 20, r.end.y - 62, pw - 40, 5)
+	m.draw_rect(bar, Color(1, 1, 1, 0.1))
+	m.draw_rect(Rect2(bar.position, Vector2(bar.size.x * left / Curses.VOTE_T, bar.size.y)), Color(col, 0.8))
+	m._t(Vector2(r.position.x + 20, r.end.y - 68), "Yes %d   No %d   of %d heroes" % [yes.size(), no.size(), w.players.size()], 13, m.UI_TEXT, 300)
+	m._t(Vector2(r.end.x - 120, r.end.y - 68), "%d s" % ceili(left), 13, m.UI_DIM, 100, 2)
+	if voted:
+		m._t(Vector2(r.position.x, r.end.y - 22), "You voted %s. Waiting for the party" % ("yes" if me in yes else "no"), 14, m.UI_DIM, pw, 1)
+	else:
+		var bw := (pw - 60) * 0.5
+		m._btn_text(Rect2(r.position.x + 20, r.end.y - 48, bw, 34), "Y", "Yes, bind it", func(): m.net.send_inv("vote", 1), false, m.UI_RED)
+		m._btn_text(Rect2(r.position.x + 40 + bw, r.end.y - 48, bw, 34), "N", "No", func(): m.net.send_inv("vote", 0), false, m.UI_GREEN)

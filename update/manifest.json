@@ -1,14 +1,14 @@
 {
-  "version": "5.20.2",
+  "version": "5.21.0",
   "min_build": 2,
   "date": "2026-12-15",
   "notes": [
-    "Curses pay half: each curse now gives +75% gold and XP and +60% drops (was +150% and +120%), four curses +300% instead of +600%. Tribute unchanged"
+    "Two dark wishes at the bottom corners of every Hard and Endless sanctuary from floor 10. Death Wish and Lifeless Void bring three Deathbound bosses to every floor until the next sanctuary, and their blows ignore armor, dodge and block, only spell buffs still shield you. They pay no gold or XP: each Death Wish adds 10% to the Hell chance per stretch from floor 51, each Lifeless Void adds 10% to the Void chance from floor 81, stacking for the whole run up to 95%, never certain. Binding one floods the screen red with a short scream. In multiplayer every curse and wish now goes to a party vote, Yes must outnumber No (Y and N keys)"
   ],
   "pack": {
-    "file": "MicroRPG-5.20.2.zip",
-    "sha256": "20650e075885fadc82657ecca39e68ab21d7401c2570f2be7a78a0a51f682835",
-    "size": 3110846
+    "file": "MicroRPG-5.21.0.zip",
+    "sha256": "e90af7bf2808ca977c43741cc33a4f77ac7340782587b53586494cfdd2554e46",
+    "size": 3116606
   },
   "release": {
     "version": "5.4.1",

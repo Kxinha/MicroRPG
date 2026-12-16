@@ -512,6 +512,10 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 			KEY_Q: _victory_act("quit"); return
 			KEY_ESCAPE, KEY_ENTER, KEY_SPACE: _victory_act("stay"); return
 	var act := ctl.action_of(ev.keycode)
+	if act == "" and ev.keycode in [KEY_Y, KEY_N] and not pause_open and world.curse_vote is Dictionary and not world.curse_vote.is_empty():
+		var vt: Dictionary = world.curse_vote
+		if not (net.my_pid in vt.get("yes", []) or net.my_pid in vt.get("no", [])):
+			net.send_inv("vote", 1 if ev.keycode == KEY_Y else 0); queue_redraw(); return
 	if act == "skills" and not pause_open and not inv_open and not map_open:
 		if talent_open: talent_open = false
 		else: open_skills()
@@ -1387,6 +1391,7 @@ func _draw_frame() -> void:
 	_pt("bars_radar")
 	_draw_hud(vs)
 	fx.draw_screen(vs)
+	fx.draw_vote(vs)
 	_pt("hud")
 	if debug_on and status_msg.begins_with("DEBUG"):
 		var dw := ThemeDB.fallback_font.get_string_size(status_msg, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 24.0
@@ -3075,6 +3080,7 @@ func essence_icon(p: Vector2, px: float, li: int, on: CanvasItem = null) -> void
 func _draw_sigil(it: Dictionary, c: Vector2, font: Font) -> void:
 	var k := str(it.get("ck", ""))
 	if not Curses.LIST.has(k): return
+	if Curses.is_wish(k): _draw_wish(it, c, k); return
 	var t := world.time_s; var sd := float(it["x"])
 	var vd := Curses.is_void(k)
 	var col := Curses.col(k)
@@ -3111,7 +3117,7 @@ func _draw_sigil(it: Dictionary, c: Vector2, font: Font) -> void:
 		fx.glyph(str(Curses.LIST[k][2]), gp, 14.0, col.lerp(Color.WHITE, 0.4))
 	_to(c + Vector2(-80, 40), HudFx.short_name(k), 15, col.lerp(Color.WHITE, 0.45), 160, 1)
 	var me: Dictionary = world.players.get(net.my_pid, {})
-	if me.is_empty() or Curses.near(world, me) != it: return
+	if me.is_empty() or Curses.near(world, me) != it or not world.curse_vote.is_empty(): return # the vote panel tells it
 	var n := Curses.heat(world) + 1
 	var lines: Array = [[str(Curses.LIST[k][1]), UI_RED], ["Holds until floor %d, the next sanctuary" % Curses.until(world), UI_DIM],
 		["Curses stack: with %d held every monster has +%d%% life and +%d%% damage" % [n, int(n * Curses.HEAT_HP * 100), int(n * Curses.HEAT_ATK * 100)], UI_RED],
@@ -3120,6 +3126,53 @@ func _draw_sigil(it: Dictionary, c: Vector2, font: Font) -> void:
 	if k == "horde": lines.append(["Each monster pays a third, there are ten times as many", UI_DIM])
 	var em := Curses.embers_for(n)
 	if em > Curses.embers_for(n - 1): lines.append(["Curse number %d: %d Soul Ember%s on the Tribute" % [n, em, "" if em == 1 else "s"], UI_VIOLET])
+	if world.players.size() > 1: lines.append(["The party votes first, yes must outnumber no", UI_VIOLET])
+	_icard = {"title": str(Curses.LIST[k][0]).to_upper(), "col": col.lerp(Color.WHITE, 0.3), "lines": lines, "key": "Bind"}
+
+## 5.21.0 the dark wishes at the bottom of the sanctuary: Death Wish a pit of living flesh with a horned
+## skull over it, Lifeless Void a hole that swallows the light around it
+func _draw_wish(it: Dictionary, c: Vector2, k: String) -> void:
+	var t := world.time_s; var sd := float(it["x"])
+	var hell := k == "deathwish"
+	var col := Curses.col(k)
+	var pit := PackedVector2Array()
+	for i in 33:
+		var a := i * TAU / 32.0
+		var wob := (1.0 + 0.06 * sin(a * 5.0 + t * 2.6)) if hell else 1.0
+		pit.append(c + Vector2(cos(a) * 32.0 * wob, sin(a) * 13.0 * wob + 14.0))
+	_glow(c + Vector2(0, 14), 58.0 + sin(t * 2.0 + sd) * 6.0, Color(col, 0.28) if hell else Color(0, 0, 0, 0.8))
+	draw_colored_polygon(pit, Color(0.3, 0.02, 0.02, 0.95) if hell else Color(0.0, 0.0, 0.0, 0.97))
+	draw_polyline(pit, Color(col, 0.9), 2.5)
+	if hell: # flesh that breathes, and blood that wells up
+		for i in 7:
+			var a := i * TAU / 7.0 + sd
+			var lp := c + Vector2(cos(a) * 18.0, sin(a) * 6.0 + 14.0)
+			_circ(lp, 4.0 + 2.0 * sin(t * 3.0 + i * 1.7), Color(0.62, 0.08, 0.1, 0.9))
+			_circ(lp + Vector2(-1, -1), 1.6, Color(1.0, 0.5, 0.45, 0.6))
+		for i in 6: # embers
+			var ph := fmod(t * 0.6 + i / 6.0 + sd * 0.11, 1.0)
+			_circ(c + Vector2(sin(i * 2.1 + t) * 22.0, 10.0 - ph * 60.0), 2.6 * (1.0 - ph) + 0.6, Color(1.0, 0.45 + 0.3 * ph, 0.1, 1.0 - ph))
+	else: # arcs spiralling in, motes falling into nothing
+		for i in 4:
+			var a := t * 1.8 + i * TAU / 4.0
+			draw_arc(c + Vector2(0, 14), 24.0 - fmod(t * 6.0 + i * 5.0, 16.0), a, a + 1.6, 8, Color(col, 0.7), 2.0)
+		for i in 8:
+			var ph := fmod(t * 0.45 + i / 8.0 + sd * 0.07, 1.0)
+			var a := i * TAU / 8.0 + t * 0.6
+			_circ(c + Vector2(cos(a) * 46.0 * (1.0 - ph), sin(a) * 20.0 * (1.0 - ph) + 14.0), 2.4 * (1.0 - ph) + 0.5, Color(col.lerp(Color.WHITE, 0.3), 1.0 - ph))
+	var gp := c + Vector2(0, -20.0 + sin(t * 1.8 + sd) * 4.0)
+	_glow(gp, 40.0 + sin(t * 3.4 + sd) * 6.0, Color(col, 0.55))
+	_glow(gp, 18.0, Color(0, 0, 0, 0.55))
+	fx.glyph(str(Curses.LIST[k][2]), gp, 16.0, col.lerp(Color.WHITE, 0.35))
+	_to(c + Vector2(-80, 44), HudFx.short_name(k), 15, col.lerp(Color.WHITE, 0.45), 160, 1)
+	var cnt := int(world.hell_wish) if hell else int(world.void_wish)
+	if cnt > 0: _to(c + Vector2(-80, 60), "taken %d" % cnt, 11, Color(col.lerp(Color.WHITE, 0.4), 0.8), 160, 1)
+	var me: Dictionary = world.players.get(net.my_pid, {})
+	if me.is_empty() or Curses.near(world, me) != it or not world.curse_vote.is_empty(): return
+	var lines: Array = [[str(Curses.LIST[k][1]), UI_RED], [Curses.WISH_NOTE, UI_DIM], ["Holds until floor %d, the next sanctuary" % Curses.until(world), UI_DIM]]
+	lines.append_array(fx.wish_lines(k, 1))
+	lines.append(["Every sanctuary of Hard and Endless offers it again, and it stacks", UI_DIM])
+	if world.players.size() > 1: lines.append(["The party votes first, yes must outnumber no", UI_VIOLET])
 	_icard = {"title": str(Curses.LIST[k][0]).to_upper(), "col": col.lerp(Color.WHITE, 0.3), "lines": lines, "key": "Bind"}
 
 ## The perch of the Bat Familiar: bought once, it follows the hero for the rest of the run

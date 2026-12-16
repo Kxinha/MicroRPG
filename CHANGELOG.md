@@ -2,6 +2,9 @@
 
 Full releases include platform downloads. Subsequent code updates can ship through the in-game menu.
 
+## 5.21.0 (2026-12-15)
+- Two dark wishes at the bottom corners of every Hard and Endless sanctuary from floor 10. Death Wish and Lifeless Void bring three Deathbound bosses to every floor until the next sanctuary, and their blows ignore armor, dodge and block, only spell buffs still shield you. They pay no gold or XP: each Death Wish adds 10% to the Hell chance per stretch from floor 51, each Lifeless Void adds 10% to the Void chance from floor 81, stacking for the whole run up to 95%, never certain. Binding one floods the screen red with a short scream. In multiplayer every curse and wish now goes to a party vote, Yes must outnumber No (Y and N keys)
+
 ## 5.20.2 (2026-12-15)
 - Curses pay half: each curse now gives +75% gold and XP and +60% drops (was +150% and +120%), four curses +300% instead of +600%. Tribute unchanged
 

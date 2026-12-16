@@ -267,6 +267,10 @@ var nemesis := {} # the nemesis of the run, nemesis.gd: {k, nm, af, lv, due, vic
 var gambles := {} # wagers of each hero at the Gambler of this sanctuary: {pid: count}
 var curses := {} # curses of this stretch, curses.gd: {key: 1}, lifted in the next sanctuary
 var curse_won := 0 # curses the party lived through this run
+var hell_wish := 0 # 5.21.0 Death Wish taken this run: each one +10% Hell per stretch from floor 51
+var void_wish := 0 # 5.21.0 Lifeless Void taken this run: each one +10% Void per stretch from floor 81
+var curse_vote := {} # multiplayer: a sigil the party is voting on (curses.gd)
+var vote_out := {} # the last vote's result, shown a moment on every screen
 var curse_q: Array = [] # the Horde: slain monsters waiting to rise again, host only, curses.gd
 var betrayed: Array = [] # mercenaries Betrayal sent away until the curses lift
 var pings: Array = [] # map marks of the party: [{x, y, k, pid, t, n}]
@@ -361,7 +365,7 @@ func init_game(seed_val: int = 1337, run_mode := "ENDLESS") -> void:
 	mode = run_mode if MODES.has(run_mode) else "ENDLESS"
 	daily_day = ""; daily_ranked = false
 	won = false; ember_out.clear()
-	curses = {}; nemesis = {}; curse_won = 0; curse_q = []; betrayed = []
+	curses = {}; nemesis = {}; curse_won = 0; curse_q = []; betrayed = []; hell_wish = 0; void_wish = 0; curse_vote = {}; vote_out = {}
 	map_seed = seed_val
 	floor_num = 1
 	time_s = 0.0
@@ -393,7 +397,7 @@ func is_hell(fl: int) -> bool:
 	if mode == "TRIAL" and fl > 59: return false
 	var lr := RandomNumberGenerator.new()
 	lr.seed = map_seed * 131 + int((fl - 1) / 10) * 7919
-	return lr.randf() < float(MODES[mode]["hell"]) and not is_void(fl)
+	return lr.randf() < Curses.hell_chance(self, float(MODES[mode]["hell"])) and not is_void(fl)
 
 ## The Void takes a stretch with its own roll, 1% in every mode from floor 81 (none in the Daily,
 ## a Trial never gets that deep). When both roll, the Void wins.
@@ -401,7 +405,7 @@ func is_void(fl: int) -> bool:
 	if fl < VOID_FROM or is_safe_floor(fl) or mode == "DAILY" or mode == "TRIAL": return false
 	var lr := RandomNumberGenerator.new()
 	lr.seed = map_seed * 263 + int((fl - 1) / 10) * 104723
-	return lr.randf() < VOID_CHANCE
+	return lr.randf() < Curses.void_chance(self, VOID_CHANCE)
 
 ## Hell or the Void: the cursed stretches that keep their own monsters and pay the best loot
 func cursed_stretch() -> bool:
@@ -1937,6 +1941,7 @@ func apply_ai_cmd(pid: String, cmd: String) -> void:
 func tick(dt: float) -> void:
 	time_s += dt
 	Bounties.tick(self)
+	Curses.vote_tick(self)
 	Curses.tick(self, dt)
 	Muts.tick(self, dt)
 	_bodies = totems.filter(func(t): return t.has("mhp"))
@@ -1989,6 +1994,7 @@ func tick(dt: float) -> void:
 			for pid in players.keys():
 				var p: Dictionary = players[pid]
 				if p["alive"] and Vector2(p["x"] - pr["x"], p["y"] - pr["y"]).length() < 0.45:
+					_pierce = pr.get("dw", false)
 					_damage_player(p, pr["dmg"], "Projectile")
 					hit = true; break
 			if not hit:
@@ -3440,7 +3446,9 @@ func _tick_enemies(dt: float) -> void:
 				_check_floor_clear_bonus()
 	_tick_n += 1
 	var c_rate := Curses.attack_rate(self) # Haste: monsters ready their blows twice as fast
+	_dw_flush()
 	for e in enemies:
+		_dw_flush(); _dw_e = e.get("dw", false) # what the last one shot or cast keeps its mark
 		if (_tick_n + int(e["id"])) % 12 == 0: _update_sleep(e)
 		if e.get("zz", false): continue
 		# Failsafe: a non-ghost enemy pushed into a wall is moved back to the nearest floor tile
@@ -3486,6 +3494,7 @@ func _tick_enemies(dt: float) -> void:
 			for pid in players.keys():
 				var p: Dictionary = players[pid]
 				if p["alive"] and Vector2(p["x"] - e["x"], p["y"] - e["y"]).length() < 0.75:
+					_pierce = e.get("dw", false)
 					_damage_player(p, int(e["atk"]) + 1, str(e["name"]) + " Charge")
 					e["chg_t"] = 0.0; break
 			continue
@@ -3531,6 +3540,7 @@ func _tick_enemies(dt: float) -> void:
 
 			if dist < 0.8 and e["cd"] <= 0.0:
 				e["cd"] = 0.95
+				_pierce = e.get("dw", false)
 				_damage_player(p, Elites.melee_atk(e), str(e["name"]))
 				Elites.on_melee(self, e, p)
 				Muts.on_enemy_melee(self, e) # Bloodmoon
@@ -3602,6 +3612,7 @@ func _tick_enemies(dt: float) -> void:
 				var ang := rng.randf() * TAU
 				e["pat_dx"] = cos(ang); e["pat_dy"] = sin(ang)
 			_move_enemy(e, Vector2(e["pat_dx"], e["pat_dy"]) * 0.45, dt)
+	_dw_flush()
 
 # ---------- Deep bosses test the team ----------
 # F30 Crush: a huge blow on one hero. A tank in its path takes it instead; walls and distance also break it.
@@ -3826,6 +3837,7 @@ func _tick_zones(dt: float) -> void:
 			var p: Dictionary = players[pid]
 			if not p["alive"] or p["invuln"] > 0.0: continue
 			if Vector2(p["x"] - z["x"], p["y"] - z["y"]).length() <= float(z["rad"]):
+				_pierce = z.get("dw", false)
 				_damage_player(p, int(z["dmg"]), "Boss attack")
 				if z.get("slow", false): p["slow_t"] = 2.0
 
@@ -4025,19 +4037,33 @@ func is_tile_explored(x: int, y: int) -> bool:
 	if x < 0 or y < 0 or x >= w or y >= h: return false
 	return explored[y * w + x] == 1
 
+## 5.21.0: set right before _damage_player when the blow comes from a Deathbound boss (a dark wish):
+## it skips armor, dodge, block, the tank's guard and every gear or talent defense. Spell buffs
+## (Bone Shield, Avatar of War, holy circles, the Paladin's aura, Guardian Angel) still protect.
+var _pierce := false
+## Enemy shots and boss circles made while a Deathbound boss acts carry its mark (see _tick_enemies)
+var _dw_e := false; var _dw_pr := 0; var _dw_zn := 0
+func _dw_flush() -> void:
+	if _dw_e:
+		for i in range(mini(_dw_pr, projectiles.size()), projectiles.size()): projectiles[i]["dw"] = true
+		for i in range(mini(_dw_zn, zones.size()), zones.size()): zones[i]["dw"] = true
+	_dw_e = false; _dw_pr = projectiles.size(); _dw_zn = zones.size()
+
 func _damage_player(p: Dictionary, raw: int, src: String) -> void:
+	var pierce := _pierce; _pierce = false
 	if p["invuln"] > 0.0: return
 	var foe := src != "Spike Trap"
 	if foe: raw = Curses.blow(self, p, raw) # Brittle Bones
-	if rng.randi() % 100 < gpow(p, "Leather") or randf() * 100.0 < ev(p, "dodge"):
+	if not pierce and (rng.randi() % 100 < gpow(p, "Leather") or randf() * 100.0 < ev(p, "dodge")):
 		p["invuln"] = 0.2; _spawn_float(p["x"], p["y"], "DODGE", "ok"); return
-	var total_def: int = int(p["def"]) + gear_stat(p, "def") + int(p["m_def"]) - 1
-	var dmg: int = maxi(1, maxi(raw - total_def, ceili(raw * chip_damage())))
-	if is_tank(p): dmg = maxi(1, int(dmg * 0.65)) # tanks shrug off a third of every hit
-	if float(p["hp"]) < float(p["max_hp"]) * 0.3: dmg = maxi(1, dmg - dmg * gpow(p, "Helm") / 100)
-	if rng.randi() % 100 < gpow(p, "Shield"):
-		dmg = 1; _spawn_float(p["x"], p["y"] - 0.4, "BLOCK", "ok")
-	var shield := gpow(p, "Robe")
+	var total_def: int = 0 if pierce else int(p["def"]) + gear_stat(p, "def") + int(p["m_def"]) - 1
+	var dmg: int = maxi(1, raw if pierce else maxi(raw - total_def, ceili(raw * chip_damage())))
+	if not pierce:
+		if is_tank(p): dmg = maxi(1, int(dmg * 0.65)) # tanks shrug off a third of every hit
+		if float(p["hp"]) < float(p["max_hp"]) * 0.3: dmg = maxi(1, dmg - dmg * gpow(p, "Helm") / 100)
+		if rng.randi() % 100 < gpow(p, "Shield"):
+			dmg = 1; _spawn_float(p["x"], p["y"] - 0.4, "BLOCK", "ok")
+	var shield := 0 if pierce else gpow(p, "Robe")
 	if shield > 0 and not uses_fury(p):
 		var paid := mini(dmg * shield / 100, int(p["mp"]))
 		dmg -= paid; p["mp"] = float(p["mp"]) - paid
@@ -4055,13 +4081,14 @@ func _damage_player(p: Dictionary, raw: int, src: String) -> void:
 	if float(p.get("guard_t", 0.0)) > 0.0: dmg = maxi(1, dmg / 2) # Avatar of War, Last Stand
 	if float(p.get("ward_t", 0.0)) > 0.0: dmg = maxi(1, int(dmg * 0.8)) # holy circles, Aegis
 	if float(p.get("prot_t", 0.0)) > 0.0: dmg = maxi(1, int(dmg * 0.9)) # Paladin's aura
-	if ev(p, "dr") > 0.0: dmg = maxi(1, int(round(dmg * (1.0 - ev(p, "dr") / 100.0))))
-	var gdr := minf(30.0, gear_mod(p, "dr")) # Obsidian gems
-	if gdr > 0.0: dmg = maxi(1, int(round(dmg * (1.0 - gdr / 100.0))))
-	dmg = _asp_taken(p, dmg)
+	if not pierce:
+		if ev(p, "dr") > 0.0: dmg = maxi(1, int(round(dmg * (1.0 - ev(p, "dr") / 100.0))))
+		var gdr := minf(30.0, gear_mod(p, "dr")) # Obsidian gems
+		if gdr > 0.0: dmg = maxi(1, int(round(dmg * (1.0 - gdr / 100.0))))
+		dmg = _asp_taken(p, dmg)
 	if dmg <= 0:
 		p["invuln"] = 0.2; return
-	if ev(p, "maxhit") > 0.0: dmg = mini(dmg, maxi(1, int(int(p["max_hp"]) * ev(p, "maxhit") / 100.0))) # Unbreakable
+	if not pierce and ev(p, "maxhit") > 0.0: dmg = mini(dmg, maxi(1, int(int(p["max_hp"]) * ev(p, "maxhit") / 100.0))) # Unbreakable
 	p["hp"] -= dmg; p["flash"] = 0.16; p["invuln"] = 0.30
 	if foe: Curses.bleed(self, p, dmg) # Fury
 	if p["hp"] <= 0 and float(p.get("angel_t", 0.0)) > 0.0:
@@ -4223,7 +4250,7 @@ func to_dict() -> Dictionary:
 		"seed": map_seed, "fl": floor_num, "w": w, "h": h, "safe": is_safe,
 		"rev": map_rev, "nk": need_kills, "fk": floor_kills, "t": snappedf(time_s, 0.01), "g": Array(grid), "exp": Array(explored),
 		"p": players, "e": enemies, "i": items, "pr": projectiles, "sl": slashes, "tot": totems, "mut": mutator, "mx": mut_x, "lay": layout, "tri": trial, "run": runes, "por": portals, "rea": reaper, "zn": zones, "flts": floats,
-		"st": [stairs.x, stairs.y], "log": log_line, "mode": mode, "won": won, "evt": event, "pact": pact, "cur": curses, "cv": 2, "cwn": curse_won, "bty": bounty, "gmb": gambles, "nem": nemesis, "day": daily_day, "drk": daily_ranked, "pet": pets
+		"st": [stairs.x, stairs.y], "log": log_line, "mode": mode, "won": won, "evt": event, "pact": pact, "cur": curses, "cv": 2, "cwn": curse_won, "hw": hell_wish, "vw": void_wish, "bty": bounty, "gmb": gambles, "nem": nemesis, "day": daily_day, "drk": daily_ranked, "pet": pets
 	}
 
 const NET_ENEMY_KEYS := ["id", "k", "name", "affix", "affix2", "shd", "x", "y", "hp", "max_hp", "state", "flash", "tele_t", "chg_dx", "chg_dy", "burn_t", "fuse", "face_x", "face_y", "enr", "bk", "cr_t", "cr_id", "mim", "stun_t", "ice", "psn_t", "rk", "wanted", "nem", "stk"]
@@ -4307,7 +4334,7 @@ func to_net(with_bags: bool) -> Dictionary:
 	var its: Array = []
 	for it in items:
 		if it["k"] == "C" or _near_any_player(it["x"], it["y"]): its.append(Loot.net_copy(it))
-	return {"sd": map_seed, "pact": pact, "cur": curses, "cwn": curse_won, "bty": bounty, "gmb": gambles, "nem": nemesis, "pet": pets, "evt": Events.net_copy(event), "png": pings, "rev": map_rev, "t": snappedf(time_s, 0.01), "p": ps, "e": es, "i": its, "pr": projectiles.map(func(o): return _net_q(o.duplicate())), "sl": slashes,
+	return {"sd": map_seed, "pact": pact, "cur": curses, "cwn": curse_won, "hw": hell_wish, "vw": void_wish, "cvt": curse_vote, "cvo": vote_out, "bty": bounty, "gmb": gambles, "nem": nemesis, "pet": pets, "evt": Events.net_copy(event), "png": pings, "rev": map_rev, "t": snappedf(time_s, 0.01), "p": ps, "e": es, "i": its, "pr": projectiles.map(func(o): return _net_q(o.duplicate())), "sl": slashes,
 		"tot": totems, "tri": trial, "run": runes, "por": portals, "rea": reaper, "zn": zones, "flts": _net_floats(), "log": log_line, "left": left, "open": stairs_unlocked()}
 
 func apply_net(d: Dictionary) -> void:
@@ -4333,7 +4360,7 @@ func apply_net(d: Dictionary) -> void:
 	enemies = d["e"]; items = d["i"]; projectiles = d["pr"]; slashes = d["sl"]; totems = d["tot"]
 	trial = d["tri"]; runes = d["run"]; portals = d["por"]; reaper = d["rea"]; zones = d["zn"]; _net_floats_in(d["flts"]); log_line = d["log"]
 	net_left = int(d["left"]); net_open = bool(d["open"])
-	map_seed = int(d.get("sd", map_seed)); pets = np; event = d.get("evt", {}); pings = d.get("png", []); pact = d.get("pact", {}); curses = Curses.clean(d.get("cur", {})); curse_won = int(d.get("cwn", curse_won)); bounty = d.get("bty", {}); gambles = d.get("gmb", {}); nemesis = d.get("nem", {})
+	map_seed = int(d.get("sd", map_seed)); pets = np; event = d.get("evt", {}); pings = d.get("png", []); pact = d.get("pact", {}); curses = Curses.clean(d.get("cur", {})); curse_won = int(d.get("cwn", curse_won)); hell_wish = int(d.get("hw", hell_wish)); void_wish = int(d.get("vw", void_wish)); curse_vote = d.get("cvt", {}); vote_out = d.get("cvo", {}); bounty = d.get("bty", {}); gambles = d.get("gmb", {}); nemesis = d.get("nem", {})
 	refresh_visibility()
 
 # Guest: the host sends 20 snapshots a second. Heroes, monsters and pets glide from where they are
@@ -4425,6 +4452,7 @@ func from_dict(d: Dictionary) -> void:
 	pact = d.get("pact", {}) if d.get("pact", {}) is Dictionary else {}
 	curses = Curses.clean(d.get("cur", {})) if int(d.get("cv", 0)) >= 2 else {}
 	curse_won = int(d.get("cwn", 0))
+	hell_wish = int(d.get("hw", 0)); void_wish = int(d.get("vw", 0)); curse_vote = {}; vote_out = {}
 	bounty = d.get("bty", {}) if d.get("bty", {}) is Dictionary else {}
 	gambles = d.get("gmb", {}) if d.get("gmb", {}) is Dictionary else {}
 	nemesis = d.get("nem", {}) if d.get("nem", {}) is Dictionary else {}
