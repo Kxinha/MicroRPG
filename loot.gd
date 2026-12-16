@@ -30,7 +30,7 @@ static func pet_cost(w) -> int:
 static func place_perch(w) -> void:
 	if not w.is_safe or w.floor_num < PET_FROM: return
 	if w.players.values().all(func(q): return has_pet(q)): return
-	var cx := int(w.w / 2) + 6; var cy := int(w.h / 2) # the other side of the shop from the Gambler
+	var cx: int = w.sanct_cx() + 6; var cy := int(w.h / 2) # the other side of the shop from the Gambler
 	for d in 5:
 		for c in [Vector2i(cx + d, cy), Vector2i(cx, cy + d), Vector2i(cx, cy - d)]:
 			if w._tile(c.x, c.y) == "." and Vector2(c.x + 0.5, c.y + 0.5).distance_to(w.stairs) > 1.5:

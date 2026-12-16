@@ -1083,6 +1083,9 @@ func _draw_frame() -> void:
 		if it["k"] == "PT":
 			_draw_pet_perch(it, c, font)
 			continue
+		if it["k"] == "MK":
+			_draw_market(it, c)
+			continue
 		if it["k"] == "C":
 			var glow := 12.0 + sin(world.time_s * 5.0) * 2.0
 			var mim: bool = it.get("mim", false)
@@ -3319,6 +3322,39 @@ func _draw_merc_post(it: Dictionary, c: Vector2, font: Font) -> void:
 		["Fights at your side until floor %d" % M.until_of(world.floor_num), UI_GREEN]]
 	if has: lines.append(["Your current mercenary leaves", UI_DIM])
 	_icard = {"title": str(d[0]).to_upper(), "col": M.COL, "lines": lines, "key": "Hire"}
+
+## A pedestal of the Market (6.1.0): the piece floats over it with its price; next to it, all about it
+func _draw_market(it: Dictionary, c: Vector2) -> void:
+	var M = World.Market
+	var ti := int(it.get("ti", 1)); var kind := str(it.get("ik", "ring"))
+	var col := _rarity_col(str(World.RARITIES[clampi(ti, 0, World.RARITIES.size() - 1)]))
+	var mine: bool = M.owns(it, net.my_pid)
+	_shadow(c + Vector2(0, 12), 11.0)
+	_sprite("brazier", c + Vector2(0, 4), 34.0, false, Color(0.85, 0.85, 0.95) if not mine else Color(0.5, 0.5, 0.55))
+	var bob := sin(world.time_s * 2.5 + float(it["x"]) * 1.7) * 2.0
+	_glow(c - Vector2(0, 14), 15.0 + ti * 1.5, Color(col, 0.18 if mine else 0.42))
+	cat.icon(c - Vector2(13, 28 - bob), 26.0, kind, ti)
+	var me: Dictionary = world.players.get(net.my_pid, {})
+	var pr := int(it.get("pr", 0))
+	var rich: bool = not me.is_empty() and int(me["gold"]) >= pr
+	_to(c + Vector2(-40, 26), "OWNED" if mine else _short(pr) + "G", 12, UI_GREEN if mine else (UI_GOLD if rich else Color(UI_RED, 0.85)), 80, 1)
+	if me.is_empty() or M.near(world, me) != it: return
+	var full: Dictionary = it.get("it", {})
+	var lines: Array = [["%s %s  +%d %s" % [World.RARITIES[ti], Items.kind_name(kind), int(full.get("v", 0)), "damage" if Items.slot_of(kind) == "weapon" else str(Items.STAT.get(kind, ""))], col]]
+	if World.WEAPONS.has(kind):
+		var dtt: String = World.Arms.text(kind)
+		lines.append([("Ranged" if World.WEAPONS[kind]["ranged"] else "Melee") + (", two hands" if kind in World.Arms.TWO_HANDED else "") + ("" if dtt == "" else ", " + dtt), UI_TEXT])
+	elif World.Arms.weight_of(kind) >= 0: lines.append([World.Arms.WEIGHT_TEXT[World.Arms.weight_of(kind)], Color(0.6, 0.85, 1.0)])
+	var pw := Items.power_text(kind, ti)
+	if pw != "": lines.append([str(Items.POWERS[kind][0]) + ": " + pw, UI_GOLD])
+	if full.has("set"): lines.append([World.Sets.name_of(str(full["set"])) + " set piece", World.Sets.COL])
+	var worn: Dictionary = me["gear"].get(Items.slot_of(kind), {})
+	if float(it.get("sc", 0.0)) > world.item_score(worn) + 0.01: lines.append(["Better than what you wear", UI_GREEN])
+	if mine: lines.append(["You bought your copy", UI_DIM])
+	else:
+		lines.append([_price(pr), UI_GOLD if rich else UI_RED])
+		lines.append(["Every hero buys their own copy", UI_DIM])
+	_icard = {"title": str(it.get("nm", "?")).to_upper(), "col": col, "lines": lines, "key": "" if mine else "Buy"}
 
 ## The Gambler's golden idol; next to it, the price of the next wager
 func _draw_gambler(it: Dictionary, c: Vector2, font: Font) -> void:

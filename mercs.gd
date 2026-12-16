@@ -19,7 +19,7 @@ const ORDER := ["guard", "archer", "imp"]
 
 static func place(w) -> void:
 	if not w.is_safe or w.floor_num < FROM or w.players.size() != 1: return
-	var cx := int(w.w / 2); var y := int(w.h) - 4
+	var cx: int = w.sanct_cx(); var y := int(w.h) - 4
 	for i in ORDER.size():
 		var c := Vector2i(cx + (i - 1) * 4, y)
 		for d in 3: # the room is open floor, but never on the stairs

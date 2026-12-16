@@ -40,7 +40,7 @@ func test_place() -> void:
 		var dw := _wish(w, "deathwish"); var lv := _wish(w, "lifeless")
 		_assert(not dw.is_empty() and not lv.is_empty(), "%s sanctuary offers both wishes" % mode)
 		if dw.is_empty() or lv.is_empty(): continue
-		_assert(float(dw["y"]) > w.h * 0.6 and float(lv["y"]) > w.h * 0.6 and float(dw["x"]) < w.w * 0.3 and float(lv["x"]) > w.w * 0.7, "%s wishes stand in the bottom corners (%.1f,%.1f) (%.1f,%.1f)" % [mode, dw["x"], dw["y"], lv["x"], lv["y"]])
+		_assert(float(dw["y"]) > w.h * 0.6 and float(lv["y"]) > w.h * 0.6 and float(dw["x"]) < w.mkt_w + (w.w - w.mkt_w) * 0.3 and float(lv["x"]) > w.mkt_w + (w.w - w.mkt_w) * 0.7, "%s wishes stand in the bottom corners (%.1f,%.1f) (%.1f,%.1f)" % [mode, dw["x"], dw["y"], lv["x"], lv["y"]])
 		_assert(w._tile(int(dw["x"]), int(dw["y"])) == "." and w._tile(int(lv["x"]), int(lv["y"])) == ".", "%s wishes stand on open floor" % mode)
 		var sig := w.items.filter(func(it): return it["k"] == "K" and not Curses.is_wish(str(it["ck"])))
 		_assert(sig.size() == 5, "%s still five normal sigils" % mode)
