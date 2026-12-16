@@ -89,11 +89,11 @@ const WEIGHT := {"Robe": 0, "Hat": 0, "Leather": 1, "Hood": 1, "armor": 2, "Helm
 const WEIGHT_NAME := ["Light", "Medium", "Heavy"]
 ## What a full set of one weight gives: dodge %, life %, damage taken less %, speed %, dash wait %
 const WEIGHT_FX := [
-	{"dodge": 7.0, "hp": 0.0, "dr": 0.0, "spd": 5.0, "dash": -10.0},
-	{"dodge": 3.0, "hp": 6.0, "dr": 3.0, "spd": 0.0, "dash": 0.0},
-	{"dodge": 0.0, "hp": 14.0, "dr": 8.0, "spd": -6.0, "dash": 15.0},
+	{"dodge": 7.0, "hp": 0.0, "dr": 0.0, "spd": 5.0, "dash": -10.0, "st": 20.0},
+	{"dodge": 3.0, "hp": 6.0, "dr": 3.0, "spd": 0.0, "dash": 0.0, "st": 0.0},
+	{"dodge": 0.0, "hp": 14.0, "dr": 8.0, "spd": -6.0, "dash": 15.0, "st": -20.0},
 ]
-const WEIGHT_TEXT := ["Light: dodge, speed, faster dash", "Medium: some life, dodge, armor", "Heavy: more life and armor, slower"]
+const WEIGHT_TEXT := ["Light: dodge, speed, dash, stamina", "Medium: some life, dodge, armor", "Heavy: more life and armor, slower"]
 
 static func weight_of(kind: String) -> int:
 	return int(WEIGHT.get(kind, -1))

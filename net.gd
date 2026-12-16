@@ -378,13 +378,13 @@ func stop_session() -> void:
 	active = false; paused = false; is_host = true; reconnecting = false; _live = false
 	tick_ms = 0.0; Engine.max_physics_steps_per_frame = 8
 
-func send_input(dx: float, dy: float, atk: bool, use_pot: bool, dash: bool = false, skill: bool = false, aim := Vector2.ZERO) -> void:
+func send_input(dx: float, dy: float, atk: bool, use_pot: bool, dash: bool = false, skill: bool = false, aim := Vector2.ZERO, run := false) -> void:
 	if not active or (paused and is_offline()): return
 	if is_host:
-		world.set_input(my_pid, dx, dy, atk, use_pot, dash, skill, aim)
+		world.set_input(my_pid, dx, dy, atk, use_pot, dash, skill, aim, run)
 	elif online():
 		_sent_in = Time.get_ticks_msec()
-		req_input.rpc_id(1, dx, dy, atk, use_pot, dash, skill, aim)
+		req_input.rpc_id(1, dx, dy, atk, use_pot, dash, skill, aim, run)
 
 func send_buy(slot: int) -> void:
 	if not active: return
@@ -433,6 +433,8 @@ func _apply_inv(pid: String, action: String, idx: int) -> void:
 			elif action.begins_with("gem_out:"): world.unsocket_gem(pid, idx, int(action.substr(8, 2)))
 			elif action.begins_with("fuse:"): world.fuse_gems(pid, action.substr(5, 8))
 			elif action == "asp_x": world.extract_aspect(pid, idx)
+			elif action == "drop": World.Loot.gift_gear(world, pid, idx)
+			elif action == "gold": World.Loot.gift_gold(world, pid, idx)
 			elif action.begins_with("asp_i:"): world.imprint_aspect(pid, idx, action.substr(6, 16))
 			elif action.begins_with("set_a:"): world.attune_set(pid, idx, action.substr(6, 16))
 			elif action.begins_with("void:"): world.void_infuse(pid, idx, int(action.substr(5, 2)))
@@ -469,12 +471,12 @@ func _apply_callout(pid: String, msg: String) -> void:
 	world._spawn_float(p["x"], p["y"] - 0.5, msg, "ok")
 
 @rpc("any_peer", "unreliable_ordered")
-func req_input(dx: float, dy: float, atk: bool, use_pot: bool, dash: bool, skill: bool, aim: Vector2) -> void:
+func req_input(dx: float, dy: float, atk: bool, use_pot: bool, dash: bool, skill: bool, aim: Vector2, run: bool) -> void:
 	if not is_host: return
 	var pid := str(multiplayer.get_remote_sender_id())
 	if _last_in.has(pid): _last_in[pid] = Time.get_ticks_msec()
 	if not aim.is_finite(): aim = Vector2.ZERO
-	world.set_input(pid, dx, dy, atk, use_pot, dash, skill, aim.limit_length(40.0))
+	world.set_input(pid, dx, dy, atk, use_pot, dash, skill, aim.limit_length(40.0), run)
 
 @rpc("any_peer", "reliable")
 func req_buy(slot: int) -> void:

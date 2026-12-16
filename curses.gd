@@ -21,7 +21,7 @@ const LIST := {
 	"brittle": ["Sigil of Brittle Bones", "Monsters land critical hits 35% of the time, for eight times the damage", "crack", "void"],
 	"famine": ["Sigil of Famine", "Potions do nothing, life never regenerates and life steal is gone", "flask", "red"],
 	"gloom": ["Sigil of Gloom", "Every floor is dark, you see one tile and the map is gone", "eye", "red"],
-	"sloth": ["Sigil of Sloth", "You move 55% slower and cannot dash", "anchor", "red"],
+	"sloth": ["Sigil of Sloth", "You move 55% slower and cannot dash or run", "anchor", "red"],
 	"ruin": ["Sigil of Ruin", "Your gear is worth only 30%", "broken", "red"],
 	"betrayal": ["Sigil of Betrayal", "Your pet, mercenaries and summons leave you, and the monsters gain 50% more life", "dagger", "red"],
 	# 5.21.0 the two dark wishes at the bottom of the sanctuary (Hard and Endless only), see WISH_KEYS

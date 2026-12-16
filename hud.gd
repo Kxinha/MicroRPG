@@ -245,9 +245,19 @@ func draw(vs: Vector2, me: Dictionary) -> void:
 			if _hov(pr): _ability_tip(me, i, r)
 	# Dash and potion
 	var dx := x + STEP * 7.0 + 12.0
-	var dash_full := 1.4 * (1.0 - w.gpow(me, "Boots") / 100.0) * (1.0 - w.ev(me, "dash") / 100.0)
-	if _slot(Rect2(dx, y + 8, 42, 42), "sp_dash", m.ctl.name("dash"), float(me.get("dash_cd", 0.0)), dash_full, true, func(): m.click_dash = true, Color(0.5, 0.85, 1.0)):
-		tip(Vector2(dx + 21, y), "Dash", [["A quick step that nothing can hurt. It also crosses lava.", m.UI_TEXT]], Color(0.5, 0.85, 1.0))
+	var dash_full := w.dash_cd_full(me)
+	var St := World.Stamina
+	if _slot(Rect2(dx, y + 8, 42, 42), "sp_dash", m.ctl.name("dash"), float(me.get("dash_cd", 0.0)), dash_full, St.can_dash(me), func(): m.click_dash = true, Color(0.5, 0.85, 1.0)):
+		tip(Vector2(dx + 21, y), "Dash", [["A quick step that nothing can hurt. It also crosses lava.", m.UI_TEXT], ["Costs %d stamina. Hold %s to run." % [int(St.DASH_COST), m.ctl.name("dash")], St.COL]], Color(0.5, 0.85, 1.0))
+	# 6.2.0 the stamina bar over dash and potion: only the dash and running use it
+	var sr := Rect2(dx, y - 1, 88, 7)
+	var sf := clampf(St.of(me) / St.max_of(me), 0.0, 1.0)
+	m.draw_rect(sr, Color(0, 0, 0, 0.7))
+	var scol: Color = Color(0.9, 0.35, 0.25) if bool(me.get("winded", false)) else (St.COL if St.can_dash(me) else St.COL.darkened(0.45))
+	m.draw_rect(Rect2(sr.position + Vector2(1, 1), Vector2((sr.size.x - 2) * sf, sr.size.y - 2)), scol)
+	m.draw_rect(Rect2(sr.position.x + 1 + (sr.size.x - 2) * St.DASH_COST / St.max_of(me), sr.position.y, 1, sr.size.y), Color(0, 0, 0, 0.8))
+	if Rect2(sr.position - Vector2(0, 4), sr.size + Vector2(0, 8)).has_point(m.get_local_mouse_position()):
+		tip(Vector2(dx + 44, y - 4), "Stamina %d / %d" % [int(St.of(me)), int(St.max_of(me))], [["The dash costs %d. Holding %s runs %d%% faster and drains it." % [int(St.DASH_COST), m.ctl.name("dash"), int(round((St.RUN_MULT - 1.0) * 100.0))], m.UI_TEXT], ["Attacks never use it. It refills a moment after you stop. Light armor refills it faster, heavy armor slower.", m.UI_DIM]], St.COL)
 	if _slot(Rect2(dx + 46, y + 8, 42, 42), "sp_i_potion", m.ctl.name("potion"), 0.0, 1.0, int(me["pot"]) > 0, func(): m.click_pot = true, Color(0.95, 0.35, 0.4), "x%d" % int(me["pot"])):
 		tip(Vector2(dx + 67, y), "Potion", [["Heals 30% of your life and cures poison. You have %d." % int(me["pot"]), m.UI_TEXT]], m.UI_RED)
 	# Globes

@@ -121,6 +121,57 @@ static func put_back(w, pid: String, p: Dictionary, it: Dictionary) -> void:
 	d["x"] = float(p["x"]); d["y"] = float(p["y"]); d["o"] = pid; d["t0"] = snappedf(w.time_s, 0.1)
 	w.items.append(d)
 
+# ---------- 6.2.0 Gifts: gear and gold put on the floor for a friend ----------
+# A gift belongs to nobody ("gf" is who left it): every hero sees it and the first one to walk over
+# it takes it. The one who left it can take it back after GIFT_BACK seconds. A gift still on the floor
+# when the party takes the stairs goes back to whoever left it.
+const GIFT_BACK := 3.0
+const GIFT_COL := Color(0.55, 0.95, 0.75)
+
+static func _gift_spot(w, p: Dictionary) -> Vector2:
+	var at := Vector2(p["x"], p["y"]) + Vector2(p["fx"], p["fy"]).normalized() * 0.7
+	return at if w._can_stand(at.x, at.y) else Vector2(p["x"], p["y"])
+
+## A piece of the bag on the floor. Locked pieces stay in the bag.
+static func gift_gear(w, pid: String, idx: int) -> bool:
+	if not w.players.has(pid): return false
+	var p: Dictionary = w.players[pid]
+	if idx < 0 or idx >= p["inv"].size(): return false
+	var item: Dictionary = p["inv"][idx]
+	if item.get("lk", false):
+		w.log_line = "%s is locked, unlock it to drop it" % item["name"]; return false
+	p["inv"].remove_at(idx)
+	var at := _gift_spot(w, p)
+	var d := {"k": "G", "ik": Items.kind_of(item), "ti": maxi(0, w.RARITIES.find(str(item["r"]))), "nm": str(item["name"]), "it": item,
+		"sc": snappedf(w.item_score(item), 0.01), "gf": pid, "gn": str(p["name"]), "x": at.x, "y": at.y, "t0": snappedf(w.time_s, 0.1)}
+	if item.has("set"): d["st"] = 1
+	w.items.append(d)
+	w._spawn_float(p["x"], p["y"] - 0.6, "DROPPED", "gold")
+	return true
+
+## An amount of gold on the floor, any amount up to what the hero has
+static func gift_gold(w, pid: String, amount: int) -> int:
+	if not w.players.has(pid): return 0
+	var p: Dictionary = w.players[pid]
+	amount = mini(amount, int(p["gold"]))
+	if amount <= 0: return 0
+	p["gold"] = int(p["gold"]) - amount
+	var at := _gift_spot(w, p)
+	w.items.append({"k": "$", "v": amount, "gf": pid, "gn": str(p["name"]), "x": at.x, "y": at.y, "t0": snappedf(w.time_s, 0.1)})
+	w._spawn_float(p["x"], p["y"] - 0.6, "-%dG" % amount, "gold")
+	return amount
+
+## The pickup loop. True when taken.
+static func take_gift(w, p: Dictionary, pid: String, it: Dictionary) -> bool:
+	var back := str(it["gf"]) == pid
+	if back and w.time_s - float(it.get("t0", 0.0)) < GIFT_BACK and w.time_s >= float(it.get("t0", 0.0)): return false
+	if not give(w, p, it, true): return false
+	if not back:
+		w.log_line = "%s took the gift of %s" % [p["name"], it.get("gn", "a friend")]
+		w._spawn_float(p["x"], p["y"] - 0.9, "GIFT", "ok")
+		w.stat_add(p, "gifts", 1)
+	return true
+
 ## The guest can draw a gear drop from its icon and name.
 static func net_copy(it: Dictionary) -> Dictionary:
 	if it["k"] != "G": return it
@@ -178,6 +229,11 @@ static func tick_pets(w, dt: float) -> void:
 static func floor_ends(w) -> void:
 	w.carried = []
 	for it in w.items:
+		if it.has("gf"): # a gift nobody took goes back to whoever left it
+			var gp := str(it["gf"])
+			if w.players.has(gp) and not give(w, w.players[gp], it) and it["k"] == "G":
+				var back: Dictionary = it.duplicate(); back.erase("gf"); back["o"] = gp; w.carried.append(back)
+			continue
 		if not it["k"] in ["G", "M", "VE"]: continue
 		var pid := str(it.get("o", ""))
 		if not w.players.has(pid): continue
