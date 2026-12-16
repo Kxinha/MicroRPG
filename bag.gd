@@ -397,7 +397,14 @@ func _detail(r: Rect2, me: Dictionary) -> void:
 	y += 18.0
 	if it.has("wt"):
 		var wd: Dictionary = World.WEAPONS[it["wt"]]
-		m._t(Vector2(x, y), "%s, x%.2f every %.2f s" % ["Ranged" if wd["ranged"] else "Melee", wd["mult"], wd["cd"]], 11, m.UI_DIM, w); y += 17.0
+		var reach_t := "" if wd["ranged"] else ", reach %.1f" % (float(wd["reach"]) + float(wd["rad"]) * 0.5)
+		m._t(Vector2(x, y), "%s%s%s" % ["Ranged" if wd["ranged"] else "Melee", ", two hands" if str(it["wt"]) in World.Arms.TWO_HANDED else "", reach_t], 11, m.UI_DIM, w); y += 14.0
+		m._t(Vector2(x, y), "x%.2f damage every %.2f s" % [wd["mult"], wd["cd"]], 11, m.UI_DIM, w); y += 14.0
+		var dtt: String = World.Arms.text(str(it["wt"]))
+		if dtt != "": m._t(Vector2(x, y), dtt + ": " + World.Arms.fx_text(str(it["wt"])), 11, Color(1.0, 0.62, 0.5), w); y += 17.0
+		else: y += 2.0
+	elif World.Arms.weight_of(kind) >= 0:
+		m._t(Vector2(x, y), World.Arms.WEIGHT_TEXT[World.Arms.weight_of(kind)], 11, Color(0.6, 0.85, 1.0), w); y += 17.0
 	var mods: Dictionary = it.get("mods", {})
 	var two := mods.size() > 2 # many stats: two columns
 	var mi := 0

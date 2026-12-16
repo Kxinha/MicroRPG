@@ -114,6 +114,7 @@ const Bounties := preload("res://bounties.gd") # optional floor contracts that p
 const Sets := preload("res://sets.gd") # set items: 2, 4 and 6 worn pieces wake bonuses
 const Elites := preload("res://elites.gd") # what the elite affixes do
 const Muts := preload("res://mutators.gd") # the deadly mutators of floor 10 and deeper
+const Arms := preload("res://arms.gd") # slash, pierce and blunt, and the weight of the armor (6.0.0)
 const RARITIES := Items.RARITIES
 const TRIAL_CHARGE := 1.2 # seconds standing on the altar to start it
 const AFFIXES := ["Vampiric", "Swift", "Armored", "Berserk", "Arcane", "Relentless", "Molten", "Frozen", "Teleporter", "Splitter", "Shielded"]
@@ -125,7 +126,7 @@ func no_knockback(e: Dictionary) -> bool:
 const WEAPONS := {
 	"Sword":    {"cd": 0.42, "reach": 0.85, "rad": 1.05, "mult": 1.00, "ranged": false, "crit": 0.00},
 	"Axe":      {"cd": 0.60, "reach": 0.80, "rad": 1.45, "mult": 1.35, "ranged": false, "crit": 0.00},
-	"Spear":    {"cd": 0.50, "reach": 1.35, "rad": 0.90, "mult": 1.10, "ranged": false, "crit": 0.03},
+	"Spear":    {"cd": 0.52, "reach": 1.65, "rad": 0.85, "mult": 1.12, "ranged": false, "crit": 0.03},
 	"Dagger":   {"cd": 0.26, "reach": 0.70, "rad": 0.85, "mult": 0.70, "ranged": false, "crit": 0.12},
 	"Hammer":   {"cd": 0.75, "reach": 0.85, "rad": 1.30, "mult": 1.65, "ranged": false, "crit": 0.00},
 	"Bow":      {"cd": 0.45, "ranged": true, "pspd": 7.5, "mult": 1.00, "crit": 0.04, "life": 1.3},
@@ -138,17 +139,26 @@ const WEAPONS := {
 	"Longbow":  {"cd": 0.60, "ranged": true, "pspd": 9.5, "mult": 1.35, "crit": 0.08, "life": 1.5},
 	"Club":     {"cd": 0.55, "reach": 0.85, "rad": 1.20, "mult": 1.25, "ranged": false, "crit": 0.00},
 	"Scythe":   {"cd": 0.58, "reach": 1.20, "rad": 1.35, "mult": 1.20, "ranged": false, "crit": 0.02},
-	"Scepter":  {"cd": 0.50, "ranged": true, "pspd": 6.0, "mult": 1.10, "crit": 0.00, "life": 1.3}
+	"Scepter":  {"cd": 0.50, "ranged": true, "pspd": 6.0, "mult": 1.10, "crit": 0.00, "life": 1.3},
+	# Arsenal (6.0.0): long reach is slow, short reach is fast; damage per second stays close
+	"Battleaxe": {"cd": 0.74, "reach": 0.95, "rad": 1.55, "mult": 1.62, "ranged": false, "crit": 0.00},
+	"Maul":     {"cd": 0.98, "reach": 0.95, "rad": 1.45, "mult": 2.15, "ranged": false, "crit": 0.00},
+	"Poleaxe":  {"cd": 0.80, "reach": 1.50, "rad": 1.20, "mult": 1.62, "ranged": false, "crit": 0.02},
+	"Halberd":  {"cd": 0.84, "reach": 1.80, "rad": 1.10, "mult": 1.62, "ranged": false, "crit": 0.02},
+	"Mace":     {"cd": 0.56, "reach": 0.85, "rad": 1.15, "mult": 1.30, "ranged": false, "crit": 0.00},
+	"Knuckles": {"cd": 0.22, "reach": 0.55, "rad": 0.75, "mult": 0.56, "ranged": false, "crit": 0.06},
+	"Shortsword": {"cd": 0.32, "reach": 0.72, "rad": 0.92, "mult": 0.80, "ranged": false, "crit": 0.06},
+	"Throwing": {"cd": 0.30, "ranged": true, "pspd": 9.0, "mult": 0.66, "crit": 0.08, "life": 0.9}
 }
 const CLASS_WEAPONS := {
-	"Warrior": ["Sword", "Axe", "Hammer", "Spear", "Greatsword"],
-	"Rogue":   ["Dagger", "Sword", "Spear", "Katana"],
+	"Warrior": ["Sword", "Axe", "Hammer", "Spear", "Greatsword", "Battleaxe", "Maul", "Poleaxe", "Halberd"],
+	"Rogue":   ["Dagger", "Sword", "Spear", "Katana", "Shortsword", "Knuckles", "Throwing"],
 	"Mage":    ["Staff", "Wand"],
-	"Paladin": ["Hammer", "Sword", "Axe", "Flail"],
-	"Ranger":  ["Bow", "Crossbow", "Spear", "Longbow"],
-	"Shaman":  ["Staff", "Hammer", "Spear", "Club"],
+	"Paladin": ["Hammer", "Sword", "Axe", "Flail", "Mace", "Maul", "Poleaxe"],
+	"Ranger":  ["Bow", "Crossbow", "Spear", "Longbow", "Shortsword", "Throwing"],
+	"Shaman":  ["Staff", "Hammer", "Spear", "Club", "Mace", "Knuckles"],
 	"Summoner": ["Staff", "Dagger", "Spear", "Scythe"],
-	"Cleric":  ["Staff", "Hammer", "Scepter"]
+	"Cleric":  ["Staff", "Hammer", "Scepter", "Mace"]
 }
 # Bonus stats rolled on Rare+ gear (values are percent, thorns is flat)
 ## How much faster than its start each class may ever get (shop, talents, relics). Tanks barely move faster.
@@ -2068,8 +2078,9 @@ func tick(dt: float) -> void:
 					if players.has(pr["pid"]):
 						_gain_fury(players[pr["pid"]], float(pr.get("fury", 0.0)), 1 if pr.has("fury") else 0, bool(pr.get("crit", false)))
 						_minion_src = bool(pr.get("mn", false))
+						if pr.has("fury") and not _minion_src: _blow_wt = str(pr.get("wt", ""))
 						_hit_enemy(players[pr["pid"]], ei, pr["dmg"], bool(pr.get("crit", false)), Vector2(pr["vx"], pr["vy"]).normalized())
-						_minion_src = false
+						_minion_src = false; _blow_wt = ""
 					if pr.get("pierce", false): continue
 					hit = true; break
 			if not hit and pr.get("col", "") == "heal":
@@ -2150,9 +2161,10 @@ func tick(dt: float) -> void:
 		if enemies.is_empty() and mutator != "Cursed" and biome_idx() != VOID and not Curses.no_regen(self) and float(p.get("poison_t", 0.0)) <= 0.0 and p["hp"] < p["max_hp"] and int(time_s * 2.0) != int((time_s - dt) * 2.0):
 			p["hp"] = min(p["max_hp"], int(p["hp"]) + 1)
 
+		_armor_life(p)
 		if p["dash_req"] and Curses.no_dash(self): p["dash_req"] = false # Sloth
 		if p["dash_req"] and p["dash_cd"] <= 0.0:
-			p["dash_cd"] = 1.4 * (1.0 - gpow(p, "Boots") / 100.0) * (1.0 - ev(p, "dash") / 100.0); p["dash_t"] = 0.16; p["invuln"] = 0.22 + ev(p, "phase")
+			p["dash_cd"] = 1.4 * (1.0 - gpow(p, "Boots") / 100.0) * (1.0 - ev(p, "dash") / 100.0) * (1.0 + Arms.fx(p, "dash") / 100.0); p["dash_t"] = 0.16; p["invuln"] = 0.22 + ev(p, "phase")
 			var go := Vector2(p["ix"], p["iy"]) # the dash follows the feet, not the mouse
 			if go.length_squared() < 0.01: go = Vector2(p["fx"], p["fy"])
 			p["ddx"] = go.normalized().x; p["ddy"] = go.normalized().y
@@ -2165,7 +2177,7 @@ func tick(dt: float) -> void:
 		var move_x: float = p.get("ddx", p["fx"]) if p["dash_t"] > 0.0 else p["ix"]
 		var move_y: float = p.get("ddy", p["fy"]) if p["dash_t"] > 0.0 else p["iy"]
 		var slow_mult := 0.6 if float(p.get("slow_t", 0.0)) > 0.0 else 1.0
-		var spd: float = minf(float(p["spd"]), spd_cap(p)) * (1.0 + minf(SPD_GEAR_MAX + ev(p, "spdcap"), gear_mod(p, "spd") + gear_stat(p, "spd") + gpow(p, "Cloak")) / 100.0) * (2.5 if p["dash_t"] > 0.0 else slow_mult) * (0.45 if float(p.get("chan_t", 0.0)) > 0.0 else 1.0) * (1.1 if float(p.get("haste_t", 0.0)) > 0.0 else 1.0) * Curses.speed_mult(self)
+		var spd: float = minf(float(p["spd"]), spd_cap(p)) * (1.0 + minf(SPD_GEAR_MAX + ev(p, "spdcap"), gear_mod(p, "spd") + gear_stat(p, "spd") + gpow(p, "Cloak")) / 100.0) * (2.5 if p["dash_t"] > 0.0 else slow_mult) * (0.45 if float(p.get("chan_t", 0.0)) > 0.0 else 1.0) * (1.1 if float(p.get("haste_t", 0.0)) > 0.0 else 1.0) * Curses.speed_mult(self) * (1.0 + Arms.fx(p, "spd") / 100.0)
 		_move_player_smooth(p, move_x * spd * dt, move_y * spd * dt)
 		if p["dash_t"] > 0.0: _break_cracks(p["x"] + move_x * 0.4, p["y"] + move_y * 0.4, 0.35)
 
@@ -2186,6 +2198,12 @@ func tick(dt: float) -> void:
 					"vx": p["fx"] * ps, "vy": p["fy"] * ps, "dmg": int(round(base_dmg)), "t": float(wd["life"]),
 					"from_player": true, "pid": pid, "col": "heal" if p["cls"] == "Cleric" else "arc", "crit": is_crit, "wt": wt, "fury": float(wd["cd"])
 				})
+				if wt == "Throwing" and gpow(p, "Throwing") > 0 and rng.randi() % 100 < gpow(p, "Throwing"):
+					for side in [-0.22, 0.22]:
+						var knife: Dictionary = projectiles[-1].duplicate()
+						var ka: float = Vector2(p["fx"], p["fy"]).angle() + float(side)
+						knife["vx"] = cos(ka) * ps; knife["vy"] = sin(ka) * ps; knife.erase("fury")
+						projectiles.append(knife)
 				if gpow(p, "Quiver") > 0 and rng.randi() % 100 < gpow(p, "Quiver"):
 					var second: Dictionary = projectiles[-1].duplicate()
 					var sa := Vector2(p["fx"], p["fy"]).angle() + 0.18
@@ -2209,7 +2227,9 @@ func tick(dt: float) -> void:
 					var in_swing := ev.length() <= reach + float(wd["rad"]) * 0.75 and (ev.length() < 0.5 or face.dot(ev.normalized()) > 0.5)
 					if in_swing or Vector2(e["x"] - hx, e["y"] - hy).length() <= float(wd["rad"]):
 						landed += 1
-						_hit_enemy(p, ei, int(round(base_dmg)), is_crit, Vector2(p["fx"], p["fy"]) * (1.8 if wt == "Hammer" else 1.0))
+						_blow_wt = wt
+						_hit_enemy(p, ei, int(round(base_dmg)), is_crit, Vector2(p["fx"], p["fy"]) * (1.8 if wt in ["Hammer", "Maul"] else 1.0))
+						_blow_wt = ""
 				_gain_fury(p, float(wd["cd"]), landed, is_crit)
 		p["atk_req"] = false
 
@@ -2805,6 +2825,18 @@ func _ult_strike(p: Dictionary, rad: float, mult: float, max_hits: int, need_los
 		slashes.append({"x": e["x"], "y": e["y"], "t": 0.3, "crit": true, "rad": 1.4})
 		_hit_enemy(p, ei, int(p["atk"] * mult), true, Vector2(e["x"] - p["x"], e["y"] - p["y"]).normalized())
 
+## Heavy and medium armor give life (Arms WEIGHT_FX). Kept in "arm_hp" so a change of armor moves max life
+## by the difference, like the Eternal Talents do.
+func _armor_life(p: Dictionary) -> void:
+	var had := int(p.get("arm_hp", 0))
+	var want := int(round((int(p["max_hp"]) - had) * Arms.fx(p, "hp") / 100.0))
+	if want == had: return
+	p["max_hp"] = maxi(1, int(p["max_hp"]) + want - had)
+	if p["alive"]: p["hp"] = clampi(int(p["hp"]) + maxi(0, want - had), 1, int(p["max_hp"]))
+	else: p["hp"] = mini(int(p["hp"]), int(p["max_hp"]))
+	p["arm_hp"] = want
+
+var _blow_wt := "" ## the weapon of the blow that _hit_enemy is landing, "" for spells, minions and the rest
 func _hit_enemy(p: Dictionary, ei: int, dmg: int, is_crit: bool, kb: Vector2) -> void:
 	var e: Dictionary = enemies[ei]
 	if is_crit and Curses.no_crit(self): # Iron: no blow is critical
@@ -2823,6 +2855,8 @@ func _hit_enemy(p: Dictionary, ei: int, dmg: int, is_crit: bool, kb: Vector2) ->
 	var wkind := Items.kind_of(p["gear"]["weapon"])
 	var pow_v := Items.item_power(p["gear"]["weapon"], wkind)
 	if pow_v > 0: eff_dmg = _weapon_power(p, e, wkind, pow_v, eff_dmg, is_crit)
+	if _blow_wt != "": eff_dmg = Arms.on_hit(self, p, e, _blow_wt, eff_dmg, is_crit) # slash, pierce, blunt
+	elif float(e.get("shred_t", 0.0)) > 0.0: eff_dmg = int(round(eff_dmg * (1.0 + float(e.get("shred_m", Arms.SHRED))))) # an open armor lets spells in too
 	_healer = p
 	eff_dmg = _class_passive(p, e, eff_dmg)
 	_healer = {}
@@ -2961,6 +2995,25 @@ func _weapon_power(p: Dictionary, e: Dictionary, kind: String, v: int, dmg: int,
 				var qr := float(q["hp"]) / maxf(1.0, float(q["max_hp"]))
 				if q["alive"] and qr < lr and Vector2(q["x"] - p["x"], q["y"] - p["y"]).length() < 6.0: low = q; lr = qr
 			if not low.is_empty(): low["hp"] = mini(int(low["max_hp"]), int(low["hp"]) + maxi(1, int(low["max_hp"]) * v / 100))
+		"Maul":
+			if rng.randi() % 100 < v:
+				_spawn_float(e["x"], e["y"] - 0.5, "QUAKE", "crit")
+				slashes.append({"x": e["x"], "y": e["y"], "t": 0.3, "crit": true, "rad": 1.6})
+				for o in enemies:
+					if o["k"] != "B" and Vector2(o["x"] - e["x"], o["y"] - e["y"]).length() < 1.8: o["stun_t"] = maxf(float(o.get("stun_t", 0.0)), 0.9)
+		"Poleaxe":
+			if Elites.has(e, "Armored") or int(e.get("shd", 0)) > 0 or float(e.get("stun_t", 0.0)) > 0.0 or e["k"] == "N": return dmg + dmg * v / 100
+		"Halberd":
+			if Vector2(e["x"] - p["x"], e["y"] - p["y"]).length() >= 1.4: return dmg + dmg * v / 100
+		"Mace":
+			if rng.randi() % 100 < v: Arms.shred(e, 0.25, 4.0)
+		"Knuckles":
+			p["combo"] = (int(p.get("combo", 0)) + 1) % 5
+			if int(p["combo"]) == 0: return dmg + dmg * v / 100
+		"Shortsword":
+			for o in enemies:
+				if o["id"] != e["id"] and Vector2(o["x"] - e["x"], o["y"] - e["y"]).length() < 2.0: return dmg
+			return dmg + dmg * v / 100
 		"Scythe":
 			var bones := 0
 			for t in totems:
@@ -3181,10 +3234,13 @@ func _award_boss_relic(p: Dictionary) -> void:
 	else:
 		p["spd"] = minf(spd_cap(p), float(p["spd"]) + 0.1); _spawn_float(p["x"], p["y"] - 0.6, "WIND FEATHER +SPEED", "crit")
 
+const OPEN_FIND := 0.25
 func make_item(slot: String, r_idx: int, cls: String = "Warrior", kind := "") -> Dictionary:
 	var rar: String = RARITIES[r_idx]
 	if kind == "":
 		var pool: Array = CLASS_WEAPONS.get(cls, ["Sword"]) if slot == "weapon" else Items.kinds_for(slot, cls)
+		# 6.0.0: weapons, armor, helmets and shields are open to every class. A fourth of the finds look past your own gear
+		if slot in Items.OPEN_SLOTS and rng.randf() < OPEN_FIND: pool = Items.open_kinds(slot)
 		if pool.is_empty(): pool = Items.kinds_for(slot, "")
 		kind = str(pool[rng.randi() % pool.size()])
 	var val := maxi(1, int(round(Items.base_value(floor_num, r_idx) * float(Items.SLOT_SCALE.get(slot, 1.0)))))
@@ -3689,6 +3745,7 @@ func _tick_enemies(dt: float) -> void:
 				e["psn_tick"] = 0.0
 				e["hp"] -= int(e.get("psn_d", 1))
 				_spawn_float(e["x"], e["y"], "-%d PSN" % int(e.get("psn_d", 1)), "ok", int(e["id"]))
+		Arms.tick_bleed(self, e, dt)
 		if e.get("fled", false): # a new nemesis slips away to come back later
 			slashes.append({"x": e["x"], "y": e["y"], "t": 0.3, "crit": true, "rad": 0.9})
 			enemies.remove_at(i)
@@ -4327,7 +4384,7 @@ func _damage_player(p: Dictionary, raw: int, src: String) -> void:
 	if p["invuln"] > 0.0: return
 	var foe := src != "Spike Trap"
 	if foe: raw = Curses.blow(self, p, raw) # Brittle Bones
-	if not pierce and (rng.randi() % 100 < gpow(p, "Leather") or randf() * 100.0 < ev(p, "dodge")):
+	if not pierce and (rng.randi() % 100 < gpow(p, "Leather") or randf() * 100.0 < ev(p, "dodge") + Arms.fx(p, "dodge")):
 		p["invuln"] = 0.2; _spawn_float(p["x"], p["y"], "DODGE", "ok"); return
 	var total_def: int = 0 if pierce else int(p["def"]) + gear_stat(p, "def") + int(p["m_def"]) - 1
 	var dmg: int = maxi(1, raw if pierce else maxi(raw - total_def, ceili(raw * chip_damage())))
@@ -4356,6 +4413,8 @@ func _damage_player(p: Dictionary, raw: int, src: String) -> void:
 	if float(p.get("prot_t", 0.0)) > 0.0: dmg = maxi(1, int(dmg * 0.9)) # Paladin's aura
 	if not pierce:
 		if ev(p, "dr") > 0.0: dmg = maxi(1, int(round(dmg * (1.0 - ev(p, "dr") / 100.0))))
+		var wdr := Arms.fx(p, "dr") # heavy armor
+		if wdr > 0.0: dmg = maxi(1, int(round(dmg * (1.0 - wdr / 100.0))))
 		var gdr := minf(30.0, gear_mod(p, "dr")) # Obsidian gems
 		if gdr > 0.0: dmg = maxi(1, int(round(dmg * (1.0 - gdr / 100.0))))
 		dmg = _asp_taken(p, dmg)

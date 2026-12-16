@@ -2,6 +2,13 @@
 
 Full releases include platform downloads. Subsequent code updates can ship through the in-game menu.
 
+## 6.0.0 (2026-12-16)
+- Arsenal: eight new weapons. Battle Axe, Maul, Poleaxe, Halberd, Mace, Knuckles, Short Sword and Throwing Knives, each with its own reach and speed: long weapons reach far and swing slow, short ones hit very fast. The Sword is now called Longsword, the Bow Light Bow and the Greatsword Claymore
+- Every weapon cuts, pierces or crushes. Slash makes enemies bleed, Pierce opens their armor so they take 15% more damage from everyone (spells too), Blunt slows them and sometimes stuns (bosses only slow). The inventory shows the types of every weapon
+- Any class can now use any weapon, body armor, helmet and shield. A mage in plate with a halberd is fine. Your class still finds its own gear more often, and pieces made for one class (Quiver, Tome, Spirit Rune, Phylactery, Holy Relic) stay with it
+- Armor weight: Robe and Hat are Light (dodge, speed, faster dash), Leather and Hood are Medium (some life, dodge and armor), Plate and Helm are Heavy (much more life, 8% less damage taken, slower). The body counts two thirds, the head one third
+- New Legendary powers for the new weapons: Rend, Earthshaker, Sunder, Sweep, Crushing, Combo, Duelist and Fan
+
 ## 5.25.0 (2026-12-16)
 - Crowded multiplayer floors no longer freeze. With the Horde and the Splitter every blow made a damage number that searched the whole screen for a free line, which froze the host for up to 1.7 seconds even on a fast PC. Blows on the same monster now add up into one growing number, and at most 160 numbers stay on screen
 - Monster gold of one hero that falls on a tile where that hero already has a pile joins that pile, same gold, picked up the same way. A Horde with the Splitter used to leave thousands of piles that every hero checked every tick and the host sent to every friend

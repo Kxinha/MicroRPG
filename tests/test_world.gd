@@ -1163,7 +1163,7 @@ func test_growth_and_rarity() -> void:
 		if not wk in Items.KINDS: good = false
 	for c in World.CLASSES:
 		for wk in World.WEAPONS:
-			if (wk in World.CLASS_WEAPONS[c]) != Items.can_use(wk, c): good = false
+			if (wk in World.CLASS_WEAPONS[c]) != Items.favors(wk, c): good = false
 		for s in Items.SLOTS:
 			if s != "weapon" and Items.kinds_for(s, c).is_empty(): good = false
 	_assert(good and Items.KINDS.size() >= 34, "The catalog covers every kind of gear (%d items)" % (Items.KINDS.size() * 7))

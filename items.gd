@@ -9,12 +9,14 @@ const ESSENCE_ROW := 35 ## the six Essences of the Void lords, in items.png
 const KINDS := ["Sword", "Axe", "Spear", "Dagger", "Hammer", "Bow", "Crossbow", "Staff",
 	"Greatsword", "Katana", "Wand", "Flail", "Longbow", "Club", "Scythe", "Scepter",
 	"armor", "Leather", "Robe", "Helm", "Hood", "Hat", "Boots", "Cloak",
-	"ring", "Amulet", "Talisman", "Shield", "Buckler", "Quiver", "Tome", "Fetish", "Phylactery", "Relic"]
-const GROUPS := [["Weapons", 0, 8], ["Class weapons", 8, 16], ["Armor", 16, 24], ["Jewels, off hand", 24, 34]]
+	"ring", "Amulet", "Talisman", "Shield", "Buckler", "Quiver", "Tome", "Fetish", "Phylactery", "Relic",
+	"Battleaxe", "Maul", "Poleaxe", "Halberd", "Mace", "Knuckles", "Shortsword", "Throwing"]
+const GROUPS := [["Weapons", 0, 8], ["Class weapons", 8, 16], ["Armor", 16, 24], ["Jewels, off hand", 24, 34], ["Arsenal", 34, 42]]
 const ROW := {"Sword": 0, "Axe": 1, "Spear": 2, "Dagger": 3, "Hammer": 4, "Bow": 5, "Crossbow": 6, "Staff": 7, "armor": 8, "ring": 9,
 	"Leather": 10, "Robe": 11, "Helm": 12, "Hood": 13, "Hat": 14, "Boots": 15, "Amulet": 16, "Talisman": 17, "Greatsword": 18, "Katana": 19,
 	"Wand": 20, "Flail": 21, "Longbow": 22, "Club": 23, "Scythe": 24, "Scepter": 25, "Buckler": 26, "Cloak": 27, "Tome": 28, "Shield": 29,
-	"Quiver": 30, "Fetish": 31, "Phylactery": 32, "Relic": 33}
+	"Quiver": 30, "Fetish": 31, "Phylactery": 32, "Relic": 33,
+	"Battleaxe": 36, "Maul": 37, "Poleaxe": 38, "Halberd": 39, "Mace": 40, "Knuckles": 41, "Shortsword": 42, "Throwing": 43}
 const MISC_ROW := 34 # potion, gold, chest
 # Every slot a hero wears, and how much of the floor value a piece of that slot gets
 const SLOTS := ["weapon", "armor", "head", "off", "ring", "neck", "back", "feet"]
@@ -37,8 +39,15 @@ const USERS := {"Sword": ["Warrior", "Rogue", "Paladin"], "Axe": ["Warrior", "Pa
 	"Longbow": ["Ranger"], "Club": ["Shaman"], "Scythe": ["Summoner"], "Scepter": ["Cleric"],
 	"armor": ["Warrior", "Paladin"], "Leather": ["Rogue", "Ranger", "Shaman"], "Robe": ["Mage", "Summoner", "Cleric"],
 	"Helm": ["Warrior", "Paladin"], "Hood": ["Rogue", "Ranger", "Shaman"], "Hat": ["Mage", "Summoner", "Cleric"],
-	"Shield": ["Warrior", "Paladin"], "Buckler": ["Rogue"], "Quiver": ["Ranger"], "Tome": ["Mage"], "Fetish": ["Shaman"], "Phylactery": ["Summoner"], "Relic": ["Cleric"]}
-const KIND_NAME := {"armor": "Plate", "ring": "Ring", "Club": "War Club", "Fetish": "Spirit Rune", "Relic": "Holy Relic"}
+	"Shield": ["Warrior", "Paladin"], "Buckler": ["Rogue"], "Quiver": ["Ranger"], "Tome": ["Mage"], "Fetish": ["Shaman"], "Phylactery": ["Summoner"], "Relic": ["Cleric"],
+	"Battleaxe": ["Warrior"], "Maul": ["Warrior", "Paladin"], "Poleaxe": ["Warrior", "Paladin"], "Halberd": ["Warrior"], "Mace": ["Paladin", "Shaman", "Cleric"],
+	"Knuckles": ["Rogue", "Shaman"], "Shortsword": ["Rogue", "Ranger"], "Throwing": ["Rogue", "Ranger"]}
+const KIND_NAME := {"armor": "Plate", "ring": "Ring", "Club": "War Club", "Fetish": "Spirit Rune", "Relic": "Holy Relic",
+	"Sword": "Longsword", "Bow": "Light Bow", "Greatsword": "Claymore", "Battleaxe": "Battle Axe", "Shortsword": "Short Sword", "Throwing": "Throwing Knives"}
+## Every class may wear these (6.0.0). USERS of them only says who finds them more often.
+## Off hand pieces that feed a class mechanic (Quiver, Tome, Fetish, Phylactery, Relic) stay with their class.
+const OPEN_SLOTS := ["weapon", "armor", "head"]
+const OPEN_KINDS := ["Shield", "Buckler"]
 # Rows as KINDS, columns as RARITIES. tools/build_items.py holds the icons.
 const NAMES := {
 	"Sword": ["Worn Sword", "Soldier's Sword", "Blue Falchion", "Royal Claymore", "Ashen Oath", "Starfall Edge", "Dawn of the First King", "Edge of the Last Second"],
@@ -74,7 +83,15 @@ const NAMES := {
 	"Tome": ["Dusty Tome", "Leather Grimoire", "Tome of Tides", "Tome of Stars", "Book of the Dead", "Prismatic Codex", "Golden Codex", "Book of Unwritten Names"],
 	"Fetish": ["River Stone", "Etched Rune", "Swamp Rune", "Elven Rune", "Tomb Rune", "Rune of Fire", "Rune of the Wilds", "Rune of the Hollow Choir"],
 	"Phylactery": ["Finger Bone", "Cursed Rune", "Skull Lantern", "Void Rune", "Blood Rune", "Lich Orb", "Phantom Mirror", "Phylactery of the Unmade"],
-	"Relic": ["Empty Phial", "Phial of Light", "Old Lamp", "Sacred Lamp", "Wishing Lamp", "Crystal of Grace", "Orb of Saints", "Lantern of the Last Star"]
+	"Relic": ["Empty Phial", "Phial of Light", "Old Lamp", "Sacred Lamp", "Wishing Lamp", "Crystal of Grace", "Orb of Saints", "Lantern of the Last Star"],
+	"Battleaxe": ["Notched Battle Axe", "Soldier's Battle Axe", "Twin Moon Axe", "Warlord's Cleaver", "Gorefeast", "Wrath of the Hills", "Axe of the Sunken Throne", "Axe That Splits the Hour"],
+	"Maul": ["Stone Maul", "Iron Maul", "Siege Maul", "Thunder Maul", "Gravebell", "Mountainfall", "Fist of the Old Titan", "Maul of the Quiet Collapse"],
+	"Poleaxe": ["Rusty Poleaxe", "Guard's Poleaxe", "Lucerne Hammer", "Knight's Poleaxe", "Crowsbeak", "Bastion Breaker", "Oath of the Iron Gate", "Poleaxe of Folded Walls"],
+	"Halberd": ["Pike Hook", "Halberd", "Glaive", "Royal Halberd", "Widow's Reach", "Dragonwatch", "Halberd of the Long Night", "Halberd That Reaches Yesterday"],
+	"Mace": ["Wooden Mace", "Flanged Mace", "Iron Mace", "Templar Mace", "Bonebreaker", "Morning Sun", "Mace of the First Dawn", "Mace of the Hollow Star"],
+	"Knuckles": ["Cloth Wraps", "Leather Gloves", "Iron Knuckles", "Spiked Gauntlets", "Fists of Ember", "Tiger Claws", "Hands of the Mountain", "Grip of the Empty Hand"],
+	"Shortsword": ["Rusty Gladius", "Gladius", "Elven Short Sword", "Duelist's Blade", "Quickblade", "Whisper", "Fang of the Old King", "Blade Between Seconds"],
+	"Throwing": ["Rusty Knives", "Throwing Knives", "Balanced Knives", "Silver Knives", "Wasp Stingers", "Starfall Darts", "Fangs of the Night Wind", "Knives That Never Land"]
 }
 # Powers: the numbers are for the last rarities, most kinds from Legendary on (3 numbers)
 const FIRST_POWER := 4
@@ -112,7 +129,15 @@ const POWERS := {
 	"Tome": ["Spellweave", "The skill is ready %d%% sooner", [20, 30, 45]],
 	"Fetish": ["Ancestors", "Totems last %d%% longer", [30, 50, 80]],
 	"Phylactery": ["Bone Lord", "Skeletons hit %d%% harder", [30, 50, 80]],
-	"Relic": ["Sanctuary", "Mass Heal heals %d%% more", [25, 40, 60]]
+	"Relic": ["Sanctuary", "Mass Heal heals %d%% more", [25, 40, 60]],
+	"Battleaxe": ["Rend", "%d%% of hits open a deep wound that bleeds three times as hard", [30, 45, 65]],
+	"Maul": ["Earthshaker", "%d%% of hits shake the ground and stun every enemy around", [12, 18, 26]],
+	"Poleaxe": ["Sunder", "+%d%% damage to armored, shielded and stunned enemies", [35, 55, 85]],
+	"Halberd": ["Sweep", "+%d%% damage to enemies at the far end of your reach", [30, 45, 70]],
+	"Mace": ["Crushing", "%d%% of hits crush the armor: the enemy takes 25%% more damage for 4 s", [25, 40, 60]],
+	"Knuckles": ["Combo", "Every 5th hit deals %d%% more damage", [100, 160, 250]],
+	"Shortsword": ["Duelist", "+%d%% damage when no other enemy is near your target", [30, 45, 70]],
+	"Throwing": ["Fan", "%d%% of throws send two more knives", [20, 30, 45]]
 }
 # No luck at all finds these before the floor below
 const FIRST_FLOOR := [1, 1, 1, 3, 10, 25, 45, 51]
@@ -138,17 +163,33 @@ static func slot_of(kind: String) -> String:
 static func kind_name(kind: String) -> String:
 	return str(KIND_NAME.get(kind, kind))
 
+static func is_open(kind: String) -> bool:
+	return slot_of(kind) in OPEN_SLOTS or kind in OPEN_KINDS
+
 static func can_use(kind: String, cls: String) -> bool:
+	return not USERS.has(kind) or cls in USERS[kind] or is_open(kind)
+
+## Found more often by its USERS, the open kinds by everyone else too
+static func favors(kind: String, cls: String) -> bool:
 	return not USERS.has(kind) or cls in USERS[kind]
 
 static func users_text(kind: String) -> String:
-	return "Every class" if not USERS.has(kind) else ", ".join(USERS[kind])
+	if not USERS.has(kind): return "Every class"
+	if is_open(kind): return "Every class, found most by " + ", ".join(USERS[kind])
+	return ", ".join(USERS[kind])
 
-# The kinds of a slot that a class can find
+# The kinds of a slot that a class finds most (its own); "" = all of them
 static func kinds_for(slot: String, cls: String) -> Array:
 	var out := []
 	for k in KINDS:
-		if slot_of(k) == slot and can_use(k, cls): out.append(k)
+		if slot_of(k) == slot and (cls == "" or favors(k, cls)): out.append(k)
+	return out
+
+# The kinds of a slot a class may find when luck looks past its own gear
+static func open_kinds(slot: String) -> Array:
+	var out := []
+	for k in KINDS:
+		if slot_of(k) == slot and is_open(k): out.append(k)
 	return out
 
 static func group_of(idx: int) -> int:
