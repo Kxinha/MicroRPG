@@ -5,6 +5,7 @@ const W := 720.0
 const H := 520.0
 var m: Node2D
 var tab := 1 # 0 talents, 1 abilities
+var _aug_hint := "" # what the Empower chip under the mouse does, shown on the bottom line
 
 func _init(main: Node2D) -> void:
 	m = main
@@ -51,9 +52,14 @@ func _abilities(r: Rect2, me: Dictionary, ap: int) -> void:
 		m._key(b.position + Vector2(58, 6), m.hud.key_of(i), maxf(22.0, 10.0 + m.hud.key_of(i).length() * 7.0))
 		m._t(b.position + Vector2(maxf(86.0, 74.0 + m.hud.key_of(i).length() * 7.0), 21), w.ab_name(me, i), 15, m.UI_TEXT if known else m.UI_DIM)
 		if not known: m._t(b.position + Vector2(0, 20), "learned at level %d" % Spells.LEVELS[i - 1], 12, m.UI_RED, b.size.x - 12, 2)
-		m._t(b.position + Vector2(58, 36), m.hud.text_of(cls, i), 11, m.UI_DIM, 392)
+		var pend := w.aug_pending(me, i) if known else 0
+		if pend <= 0: m._t(b.position + Vector2(58, 36), m.hud.text_of(cls, i), 11, m.UI_DIM, 392)
 		if not known: continue
-		m._t(b.position + Vector2(58, 48), ("Now " + m.hud.rank_text(up)) if up > 0 else "Each rank: +8% power, +3% area, +5% time, 2% less wait", 10, m.UI_GREEN if up > 0 else Color(m.UI_DIM, 0.7), 392)
+		var tag: String = m.hud.aug_text(me, i)
+		if pend > 0: tag = (tag + "   " if tag != "" else "") + "PICK AN EMPOWER"
+		if tag != "": m._t(b.position + Vector2(58, 21), tag, 11, World.AUG_COL, 392, 2)
+		if pend > 0: _aug_chips(b, me, i)
+		else: m._t(b.position + Vector2(58, 48), ("Now " + m.hud.rank_text(up)) if up > 0 else "Each rank: +12% power, +5% area, +6% time, -3.5% wait, -3% cost", 10, m.UI_GREEN if up > 0 else Color(m.UI_DIM, 0.7), 392)
 		# ten ranks
 		for k in 10:
 			var pr := Rect2(b.position + Vector2(458 + k * 11, 13), Vector2(9, 11))
@@ -70,7 +76,20 @@ func _abilities(r: Rect2, me: Dictionary, ap: int) -> void:
 	var ps: Array = World.PASSIVES[cls]
 	m._t(Vector2(x, y + 10), "Always on   %s: %s" % [ps[0], ps[1]], 11, m.CLS_COL.get(cls, m.UI_BLUE), W - 36.0, 1)
 	if World.AURAS.has(cls): m._t(Vector2(x, y + 25), "Aura   %s: %s" % [World.AURAS[cls][0], World.AURAS[cls][1]], 11, m.UI_GREEN, W - 36.0, 1)
-	m._t(Vector2(x, y + 40), "Every level gives an ability point. Ranks 6 to 10 cost two. Ranks 5 and 10 also raise the limit of minions and totems.", 11, m.UI_DIM, W - 36.0, 1)
+	if _aug_hint != "": m._t(Vector2(x, y + 40), _aug_hint, 12, World.AUG_COL, W - 36.0, 1)
+	else: m._t(Vector2(x, y + 40), "A point per level, ranks 6 to 10 cost two. Ranks 4, 7, 10: pick an Empower. Ranks 5, 10: one more minion.", 11, m.UI_DIM, W - 36.0, 1)
+	_aug_hint = ""
+
+## The Empower pick of a row: one chip per choice, clicked after the row button so the chip wins
+func _aug_chips(b: Rect2, me: Dictionary, i: int) -> void:
+	var w: World = m.world
+	var ch: Array = w.aug_choices(i)
+	for c in ch.size():
+		var cr := Rect2(b.position + Vector2(58 + c * 79.0, 29), Vector2(75, 20))
+		var hov: bool = m._btn(cr, m.net.send_inv.bind("aug", i * 10 + c), false, World.AUG_COL)
+		m._box(cr, Color(0, 0, 0, 0), World.AUG_COL, 5, 1)
+		m._t(cr.position + Vector2(0, 14), str(World.AUGS[ch[c]][0]), 11, Color.WHITE, cr.size.x, 1)
+		if hov: _aug_hint = str(World.AUGS[ch[c]][0]) + ": " + str(World.AUGS[ch[c]][1]) + ". Picking it again later stacks it."
 
 func _talents(r: Rect2, me: Dictionary, _pts: int) -> void:
 	var rows := [["Might", "t_might", "+1 attack and +2% crit", m.UI_RED, "sp_b_rage"], ["Fortitude", "t_fort", "+5 life and +1 defense", m.UI_GREEN, "sp_b_ward"], ["Arcana", "t_arc", "+3 mana or fury gain, +5% life steal every 5", m.UI_BLUE, "sp_chain_lightning"], ["Scouting", "t_scout", "+speed, +5% XP and gold, +sight every 5", m.UI_GOLD, "sp_b_haste"]]

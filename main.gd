@@ -1294,9 +1294,10 @@ func _draw_frame() -> void:
 			# Summoner skeleton: a green eyed ally that hops while moving and lunges on a hit
 			var hop := absf(sin(world.time_s * 9.0 + float(t["x"]) * 2.0 + float(t["y"]) * 2.0)) * 2.0 + (4.0 if float(t.get("hit_t", 0.0)) > 0.0 else 0.0)
 			var mk := str(t.get("mk", "skel"))
-			var msz: float = {"golem": 50.0, "demon": 54.0, "wolf": 34.0}.get(mk, 36.0)
+			var msz: float = {"golem": 50.0, "demon": 88.0, "wolf": 34.0}.get(mk, 36.0)
+			if mk == "demon" and t.get("merc", false): msz = 54.0 # the hired imp stays small
 			var mspr: String = {"archer": "A0", "golem": "m_golem", "demon": "m_demon", "wolf": "m_wolf"}.get(mk, "skel")
-			if mk == "demon": _glow(tc, 34.0 + sin(world.time_s * 5.0) * 4.0, Color(1.0, 0.4, 0.1, 0.35 * fade))
+			if mk == "demon": _glow(tc, msz * 0.65 + sin(world.time_s * 5.0) * 5.0, Color(1.0, 0.4, 0.1, 0.4 * fade))
 			_shadow(tc + Vector2(0, msz * 0.3), msz * 0.25)
 			var mtint := Color(0.85, 1.0, 0.88, fade) if mk in ["skel", "archer", "golem"] else Color(1, 1, 1, fade)
 			if t.get("merc", false): # a mercenary: warm gold, with its name
@@ -1341,6 +1342,34 @@ func _draw_frame() -> void:
 				_glow(tc - Vector2(0, 8), 26.0 + sin(world.time_s * 9.0) * 4.0, Color(0.6, 0.5, 1.0, 0.45 * fade))
 				_sprite("totem", tc - Vector2(0, 4), 42.0, false, Color(0.8, 0.8, 1.0, fade))
 				draw_arc(tc, float(t.get("r", 5.0)) * TILE, 0.0, TAU, 48, Color(0.6, 0.5, 1.0, 0.3 * fade), 1.5)
+				continue
+			"fire": # burning ground: Flame Wave, Meteor craters, Explosive Arrow
+				var gr := float(t.get("r", 1.0)) * TILE
+				var gf := clampf(float(t["t"]) / 1.0, 0.0, 1.0)
+				_circ(tc, gr, Color(0.9, 0.25, 0.05, 0.22 * gf))
+				_glow(tc, gr * 0.9, Color(1.0, 0.45, 0.1, 0.35 * gf))
+				draw_arc(tc, gr, 0.0, TAU, 32, Color(1.0, 0.5, 0.15, 0.6 * gf), 2.0)
+				var nf := clampi(int(gr / 14.0), 2, 7)
+				for k in nf:
+					var fa := k * TAU / nf + float(t["x"]) * 3.1
+					var fr := gr * (0.25 + 0.55 * fmod(k * 0.618 + float(t["y"]), 1.0))
+					_sprite("flame%d" % ((k + int(world.time_s * 8.0)) % 3), tc + Vector2(cos(fa), sin(fa)) * fr - Vector2(0, 6), 26.0 + 6.0 * sin(world.time_s * 9.0 + k), false, Color(1, 1, 1, 0.9 * gf))
+				continue
+			"toxic": # Smoke Bomb's poison cloud
+				var cr2 := float(t.get("r", 2.4)) * TILE
+				var cf := clampf(float(t["t"]) / 1.0, 0.0, 1.0)
+				_circ(tc, cr2, Color(0.35, 0.75, 0.15, 0.2 * cf))
+				for k in 5:
+					var ca := world.time_s * 0.6 + k * TAU / 5.0
+					_circ(tc + Vector2(cos(ca), sin(ca * 1.3)) * cr2 * 0.5, cr2 * 0.45, Color(0.45, 0.85, 0.2, 0.12 * cf))
+				draw_arc(tc, cr2, 0.0, TAU, 36, Color(0.55, 1.0, 0.3, 0.45 * cf), 2.0)
+				continue
+			"bones": # Bone Shield: bones spin around the Summoner
+				var br := float(t.get("r", 1.9)) * TILE
+				for k in 4:
+					var ba2 := world.time_s * 6.0 + k * TAU / 4.0
+					_sprite("d_bone", tc + Vector2(cos(ba2), sin(ba2)) * br * 0.8, 24.0, false, Color(0.95, 0.95, 0.85, 0.9))
+				draw_arc(tc, br, 0.0, TAU, 28, Color(0.9, 0.95, 1.0, 0.3), 1.5)
 				continue
 			"rain":
 				draw_arc(tc, float(t.get("r", 1.9)) * TILE, 0.0, TAU, 32, Color(1.0, 0.8, 0.4, 0.5 * fade), 2.0)

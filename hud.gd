@@ -120,14 +120,14 @@ func text_of(cls: String, i: int) -> String:
 	return ULT_TEXT.get(cls, "") if i == 6 else str(Spells.of(cls)[i - 1][4])
 
 const SKILL_TEXT := {
-	"Warrior": "Spin and cut everyone around, then taunt them to you", "Rogue": "Dash through the shadows with a deadly stab",
+	"Warrior": "Spin and cut everyone around, then taunt them to you", "Rogue": "Dash through the shadows with a deadly stab that poisons",
 	"Mage": "Arcane bolts fly in every direction, one more per rank", "Paladin": "Heal yourself and your friends, take no damage for a moment",
 	"Ranger": "Three arrows at once, five from rank 5", "Shaman": "A totem that shoots, heals friends and makes them hit 15% harder",
 	"Summoner": "Raise a skeleton that fights until it is slain, 6 at most", "Cleric": "Heal every friend nearby, now and for 4 more seconds"}
 const ULT_TEXT := {
-	"Warrior": "Split the earth and crush everyone near", "Rogue": "Strike the 6 closest enemies, even behind walls",
-	"Mage": "Meteors fall on the 8 closest enemies", "Paladin": "Raise the fallen, heal 60% and shield the whole party",
-	"Ranger": "Arrows fly in every direction", "Shaman": "Four spirit totems rise around you",
+	"Warrior": "Split the earth and crush everyone near", "Rogue": "Strike the 10 closest enemies, even behind walls, and poison all around",
+	"Mage": "Meteors fall on the 8 closest enemies and leave burning ground", "Paladin": "Raise the fallen, heal 60% and shield the whole party",
+	"Ranger": "Arrows fly in every direction, then rain around you for 6 s", "Shaman": "Four spirit totems rise around you",
 	"Summoner": "Six more skeletons rise and fight until slain, nothing else is lost", "Cleric": "Raise the fallen, heal everyone fully, Rage and Renew for all"}
 
 func tip(at: Vector2, title: String, lines: Array, col: Color, below := false) -> void:
@@ -152,15 +152,23 @@ func _draw_tip(vs: Vector2) -> void:
 		m.draw_multiline_string(f, Vector2(p.x + 12, y + 12), str(_tip["lines"][i][0]), HORIZONTAL_ALIGNMENT_LEFT, w - 24.0, 14, -1, _tip["lines"][i][1])
 		y += hs[i] + 3.0
 
+## The Empowers an ability has, like "Fierce x2, Quick"
+func aug_text(me: Dictionary, i: int) -> String:
+	var w: World = m.world; var out: PackedStringArray = []
+	for k in World.AUG_KEYS:
+		var n := w.aug_n(me, i, k)
+		if n > 0: out.append(str(World.AUGS[k][0]) + (" x%d" % n if n > 1 else ""))
+	return ", ".join(out)
+
 ## What the rank of an ability gives now
 func rank_text(up: int) -> String:
 	if up <= 0: return "+0% power"
-	return "+%d%% power, +%d%% area, +%d%% time, %d%% less wait" % [roundi((World.ab_pow_of(up) - 1.0) * 100.0), roundi((World.ab_area_of(up) - 1.0) * 100.0), roundi((World.ab_time_of(up) - 1.0) * 100.0), roundi((1.0 - World.ab_wait_of(up)) * 100.0)]
+	return "+%d%% power, +%d%% area, +%d%% time, %d%% less wait, %d%% less cost" % [roundi((World.ab_pow_of(up) - 1.0) * 100.0), roundi((World.ab_area_of(up) - 1.0) * 100.0), roundi((World.ab_time_of(up) - 1.0) * 100.0), roundi((1.0 - World.ab_wait_of(up)) * 100.0), roundi((1.0 - World.ab_cost_of(up)) * 100.0)]
 
 func skill_wait(me: Dictionary, i: int) -> float:
 	var w: World = m.world
 	if i >= 1 and i <= 5: return Spells.cooldown(w, me, i - 1)
-	return 2.8 * World.ab_wait_of(w.ab_up(me, 0)) * (1.0 - w.gpow(me, "Tome") / 100.0) * (1.0 - w.ev(me, "cdr") / 100.0)
+	return w.skill_wait(me)
 
 func cost_of(me: Dictionary, i: int) -> float:
 	if i == 6: return 0.0
@@ -222,6 +230,12 @@ func draw(vs: Vector2, me: Dictionary) -> void:
 				m._to(Vector2(r.position.x, r.get_center().y + 16), str(Spells.LEVELS[i - 1]), 14, m.UI_DIM, SLOT, 1)
 		# rank pips on the left edge
 		for k in up: m.draw_rect(Rect2(r.position + Vector2(3, SLOT - 14.0 - k * 4.0), Vector2(5, 3)), m.UI_GOLD)
+		if known and w.aug_pending(me, i) > 0: # an Empower waits: a violet star on the corner
+			var sc := r.position + Vector2(SLOT - 9.0, 9.0)
+			m._glow(sc, 14.0 + sin(w.time_s * 6.0) * 3.0, Color(World.AUG_COL, 0.7))
+			var pts := PackedVector2Array()
+			for k in 10: pts.append(sc + Vector2.from_angle(-PI * 0.5 + k * PI / 5.0) * (7.0 if k % 2 == 0 else 3.0))
+			m.draw_colored_polygon(pts, World.AUG_COL)
 		if free > 0 and w.ab_can(me, i): # a point to spend here
 			var pr := Rect2(r.get_center().x - 10, y - 24, 20, 18)
 			m._btns.append([pr, m.net.send_inv.bind("ability", i)])
@@ -259,6 +273,9 @@ func _ability_tip(me: Dictionary, i: int, r: Rect2) -> void:
 		if i == 6: lines.append(["Charges as you hit and kill", m.UI_DIM])
 		else: lines.append(["%d %s, every %.1f s" % [ceili(cost_of(me, i)), "fury" if w.uses_fury(me) else "mana", skill_wait(me, i)], m.UI_DIM])
 		lines.append(["Rank %d of 10   %s" % [up + 1, rank_text(up)], m.UI_GOLD])
+		if not w.augs_of(me, i).is_empty(): lines.append(["Empowers: " + aug_text(me, i), World.AUG_COL])
+		if w.aug_pending(me, i) > 0: lines.append(["EMPOWER READY: pick one in the %s screen" % m.ctl.name("skills"), World.AUG_COL])
+		elif up < World.AB_MAX: lines.append(["Ranks 4, 7 and 10 each let you pick an Empower", m.UI_DIM])
 		if w.ab_can(me, i): lines.append(["Click + or press Ctrl+%s to raise it" % key_of(i), m.UI_GREEN])
 	tip(Vector2(r.get_center().x, r.position.y - 28.0), w.ab_name(me, i), lines, m.CLS_COL.get(cls, m.UI_BLUE))
 

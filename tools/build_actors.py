@@ -95,7 +95,7 @@ put("sp_poison_blade", "gui/spells/poison/poison_brand")
 put("sp_smoke_bomb", "gui/abilities/evoke_fog")
 put("sp_fan_of_knives", "gui/spells/enchantment/sure_blade")
 put("sp_frost_nova", "gui/spells/ice/ozocubus_refrigeration")
-put("sp_blink", "gui/spells/translocation/blink")
+put("sp_flame_wave", "gui/spells/fire/flame_tongue")  # was Blink until 5.24.0
 put("sp_chain_lightning", "gui/spells/air/chain_lightning")
 put("sp_judgment", "gui/spells/earth/maxwells_silver_hammer")
 put("sp_consecrate", "gui/invocations/tso_bless_weapon")
