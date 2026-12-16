@@ -2,6 +2,9 @@
 
 Full releases include platform downloads. Subsequent code updates can ship through the in-game menu.
 
+## 5.20.0 (2026-12-15)
+- Return button at the top of the main menu (key E). It takes you straight back to where you were: your solo slot, the multiplayer save you host, or your friend's game, where it connects and the host hands your same hero back with no screens in between. It shows where it goes, like Slot 2, Rogue LV 41, floor 34
+
 ## 5.19.0 (2026-12-15)
 - Curses got brutal and they stack. Every curse you hold gives every monster of the stretch +60% life and +40% damage, so five curses mean x4 life and x3 damage before the sigils themselves
 - Tyrant: three bosses with x15 life and x25 damage. Iron: x15 life, no crits, stuns and slows last half. Fury: x9 damage and twice the bleed. Chosen: every monster is an elite with four affixes and twice the life. Haste: x2.5. Embers: 35% of your life in a wider blast. Splitter: splits three times, halves keep 60% life and 90% damage. Vengeance: +100% per death up to x20. Brittle Bones: 35% crits for x8. Horde: the slain rise after 8 seconds, 50% stronger
