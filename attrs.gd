@@ -214,8 +214,10 @@ static func dodge(p: Dictionary, ws: Array) -> float:
 
 ## Damage a hero takes: magic is a bolt, a blast or a boss spell, the rest is physical
 const MAGIC_SRC := ["Projectile", "Ember Imp blast", "Boss attack"]
+## 6.6.0 the damage types that are magic (foes.gd MAGIC); the physical ones are slash, pierce, blunt
+const MAGIC_TYPES := ["fire", "ice", "storm", "poison", "necro", "holy"]
 static func taken(p: Dictionary, dmg: int, src: String) -> int:
-	var c := cut(p, "rmag" if src in MAGIC_SRC else "rphys")
+	var c := cut(p, "rmag" if src in MAGIC_SRC or src in MAGIC_TYPES else "rphys")
 	return dmg if c >= 1.0 else maxi(1, int(round(dmg * c)))
 
 ## Extra chance of a damage type effect (Dexterity), in 0..1

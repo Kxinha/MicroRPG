@@ -120,6 +120,7 @@ const Stamina := preload("res://stamina.gd") # the dash and running share one ba
 const Dual := preload("res://dual.gd") # a melee weapon in the off hand swings too (6.3.0)
 const Attrs := preload("res://attrs.gd") # seven attributes with sub skills, in place of the talents (6.4.0)
 const Magic := preload("res://magic.gd") # magic schools, scrolls, staff spells, spell keys (6.5.0)
+const Foes := preload("res://foes.gd") # damage types of the monsters, their effects, armor resistances (6.6.0)
 const RARITIES := Items.RARITIES
 const TRIAL_CHARGE := 1.2 # seconds standing on the altar to start it
 const AFFIXES := ["Vampiric", "Swift", "Armored", "Berserk", "Arcane", "Relentless", "Molten", "Frozen", "Teleporter", "Splitter", "Shielded"]
@@ -1779,7 +1780,7 @@ func _soothe(q: Dictionary, amount: int) -> void:
 
 var _healer: Dictionary = {} # who is healing right now, for the Eternal bonus "care"
 func _heal_hero(q: Dictionary, amount: int) -> void:
-	amount = int(amount * (1.0 + (ev(q, "heal") + (ev(_healer, "care") if not _healer.is_empty() else 0.0)) / 100.0))
+	amount = int(amount * (1.0 + (ev(q, "heal") + (ev(_healer, "care") if not _healer.is_empty() else 0.0)) / 100.0) * Foes.heal_mult(q)) # withered: half (6.6.0)
 	if q["alive"]: _soothe(q, amount)
 	if not q["alive"] or int(q["hp"]) >= int(q["max_hp"]): return
 	q["hp"] = mini(int(q["max_hp"]), int(q["hp"]) + amount)
@@ -2001,6 +2002,7 @@ func set_input(pid: String, dx: float, dy: float, atk: bool, use_pot: bool, dash
 		p["hp"] = min(p["max_hp"], p["hp"] + heal)
 		_soothe(p, heal)
 		p["poison_t"] = 0.0; p["slow_t"] = 0.0
+		Foes.cure(p) # bleeding, burning and the rest too (6.6.0)
 		_spawn_float(p["x"], p["y"], "+%d" % heal, "ok")
 		pass
 		if asp(p, "elixir") > 0: p["elx_t"] = 8.0
@@ -2083,7 +2085,9 @@ func tick(dt: float) -> void:
 						_gain_fury(players[pr["pid"]], float(pr.get("fury", 0.0)), 1 if pr.has("fury") else 0, bool(pr.get("crit", false)))
 						_minion_src = bool(pr.get("mn", false))
 						if pr.has("fury") and not _minion_src: _blow_wt = str(pr.get("wt", ""))
+						_hit_el = str(pr.get("el", "")) if not _minion_src else ""
 						_hit_enemy(players[pr["pid"]], ei, pr["dmg"], bool(pr.get("crit", false)), Vector2(pr["vx"], pr["vy"]).normalized())
+						_hit_el = ""
 						_minion_src = false; _blow_wt = ""
 					if pr.get("pierce", false): continue
 					hit = true; break
@@ -2102,6 +2106,7 @@ func tick(dt: float) -> void:
 				var p: Dictionary = players[pid]
 				if p["alive"] and Vector2(p["x"] - pr["x"], p["y"] - pr["y"]).length() < 0.45:
 					_pierce = pr.get("dw", false)
+					_dmg_type = Foes.shot_type(pr)
 					_damage_player(p, pr["dmg"], "Projectile")
 					hit = true; break
 			if not hit:
@@ -2157,8 +2162,11 @@ func tick(dt: float) -> void:
 			p["poison_tick"] = float(p.get("poison_tick", 0.0)) + dt
 			if p["poison_tick"] >= 1.0:
 				p["poison_tick"] = 0.0
-				p["hp"] = max(1, int(p["hp"]) - 1)
-				_spawn_float(p["x"], p["y"], "-1 PSN", "err")
+				var pd := maxi(1, int(p.get("psn_d", 1))) # 6.6.0 a poison monster's hit poisons by its size
+				p["hp"] = max(1, int(p["hp"]) - pd)
+				_spawn_float(p["x"], p["y"], "-%d PSN" % pd, "err")
+			if p["poison_t"] <= 0.0: p["psn_d"] = 1
+		Foes.tick(self, p, dt)
 		if not uses_fury(p) and not Muts.no_mana(self): p["mp"] = minf(float(p["max_mp"]), float(p["mp"]) + (1.2 + float(p["max_mp"]) * 0.012) * dt * float(MANA_FLOW.get(str(p["cls"]), 1.0)) * (1.0 + minf(300.0, gear_stat(p, "mana") * 2.0) / 100.0) * (1.0 + (ev(p, "mana") + gear_mod(p, "mana")) / 100.0))
 		if (ev(p, "regen") > 0.0 or Attrs.rank(p, "regen") > 0) and mutator != "Cursed" and biome_idx() != VOID and not Curses.no_regen(self) and p["hp"] < p["max_hp"]: # Regrowth, Lifebloom
 			p["rg"] = float(p.get("rg", 0.0)) + float(p["max_hp"]) * (ev(p, "regen") / 1000.0 + Attrs.val(p, "regen") / 100.0) * dt * deep_heal()
@@ -2191,7 +2199,7 @@ func tick(dt: float) -> void:
 			p["atk_buf"] = 0.0
 			var wt := weapon_type(p)
 			var wd: Dictionary = WEAPONS[wt]
-			p["cd"] = float(wd["cd"]) * Dual.cd_mult(self, p) / Attrs.speed_mult(p, bool(wd["ranged"])) / (FURY_HASTE if fury_full(p) else 1.0) / (1.0 + ev(p, "aspd") / 100.0) / (1.25 if float(p.get("haste_t", 0.0)) > 0.0 else 1.0) / (1.1 if float(p.get("wind_t", 0.0)) > 0.0 else 1.0)
+			p["cd"] = float(wd["cd"]) * Foes.atk_wait(p) * Dual.cd_mult(self, p) / Attrs.speed_mult(p, bool(wd["ranged"])) / (FURY_HASTE if fury_full(p) else 1.0) / (1.0 + ev(p, "aspd") / 100.0) / (1.25 if float(p.get("haste_t", 0.0)) > 0.0 else 1.0) / (1.1 if float(p.get("wind_t", 0.0)) > 0.0 else 1.0)
 			if float(p.get("aim_d", 0.0)) <= 0.0: _aim_help(p, wd)
 			var eff_crit: float = minf(0.85, float(p["crit"]) + gear_stat(p, "crit") * 0.015 + float(wd["crit"]) + (gear_mod(p, "crit") + gpow(p, "Hood") + Attrs.val(p, "crit")) / 100.0)
 			var is_crit := rng.randf() < eff_crit
@@ -2965,14 +2973,20 @@ func _hit_enemy(p: Dictionary, ei: int, dmg: int, is_crit: bool, kb: Vector2) ->
 
 ## 6.4.0 the attributes on a hit: Strength on attacks, Intelligence and Precision on spells,
 ## Dexterity's poison and fire edges on attacks. Returns the damage.
+## 6.6.0 a monster weak against the hit says so now and then
+func _weak_mult(e: Dictionary, m: float) -> float:
+	if m > 1.01 and rng.randf() < 0.06: _spawn_float(e["x"], e["y"] - 0.7, "WEAK", "gold")
+	elif m < 0.99 and rng.randf() < 0.06: _spawn_float(e["x"], e["y"] - 0.7, "RESISTS", "err")
+	return m
+
 func _attr_hit(p: Dictionary, e: Dictionary, dmg: int) -> int:
 	if _blow_wt != "": # a basic attack, melee or ranged
 		var ranged := bool(WEAPONS.get(_blow_wt, {}).get("ranged", false))
-		var m := Attrs.attack_mult(self, p, ranged)
+		var m := Attrs.attack_mult(self, p, ranged) * _weak_mult(e, Foes.hit_mult(e, _blow_wt, ""))
 		if Attrs.rank(p, "poison") > 0 and rng.randf() * 100.0 < Attrs.val(p, "poison"): envenom(e, p, 4.0, 0.5)
 		if Attrs.rank(p, "elem") > 0 and rng.randf() * 100.0 < Attrs.val(p, "elem"): ignite(e, p, 3.0, 0.3)
 		return dmg if m == 1.0 else maxi(1, int(round(dmg * m)))
-	var sm := Attrs.mult(p, "mdmg") # spells, abilities and what they leave on the ground
+	var sm := Attrs.mult(p, "mdmg") * (_weak_mult(e, Foes.vs(e, _hit_el)) if _hit_el != "" else 1.0) # spells, abilities and what they leave on the ground
 	if _ground_src == 0 and Attrs.rank(p, "crit") > 0 and not Curses.no_crit(self) and rng.randf() < Attrs.spell_crit(p):
 		sm *= crit_mult(p) - 0.25 # spells crit for 1.5x, Critical Damage adds on top
 		_spawn_float(e["x"], e["y"] - 0.5, "CRIT", "crit")
@@ -3327,6 +3341,7 @@ func make_item(slot: String, r_idx: int, cls: String = "Warrior", kind := "") ->
 	if st != "": it["set"] = st
 	title_item(it)
 	if slot == "weapon" and Magic.is_staff(it): it["sps"] = Magic.staff_spells(it) # 6.5.0 three spells of a school
+	if Foes.has_res(it): it["rs"] = Foes.res_kind(it) # 6.6.0 physical, magic or balanced resistance
 	return it
 
 func _try_gear_drop(p: Dictionary, source: String) -> bool:
@@ -3860,7 +3875,7 @@ func _tick_enemies(dt: float) -> void:
 	var c_rate := Curses.attack_rate(self) # Haste: monsters ready their blows twice as fast
 	_dw_flush()
 	for e in enemies:
-		_dw_flush(); _dw_e = e.get("dw", false) # what the last one shot or cast keeps its mark
+		_dw_flush(); _dw_e = e.get("dw", false); _dt_e = Foes.of(e) # what the last one shot or cast keeps its mark
 		if (_tick_n + int(e["id"])) % 12 == 0: _update_sleep(e)
 		if e.get("zz", false): continue
 		# Failsafe: a non-ghost enemy pushed into a wall is moved back to the nearest floor tile
@@ -3907,6 +3922,7 @@ func _tick_enemies(dt: float) -> void:
 				var p: Dictionary = players[pid]
 				if p["alive"] and Vector2(p["x"] - e["x"], p["y"] - e["y"]).length() < 0.75:
 					_pierce = e.get("dw", false)
+					_dmg_type = Foes.of(e); _dmg_odds = Foes.chance(e)
 					_damage_player(p, int(e["atk"]) + 1, str(e["name"]) + " Charge")
 					e["chg_t"] = 0.0; break
 			continue
@@ -3954,6 +3970,7 @@ func _tick_enemies(dt: float) -> void:
 			if dist < 0.8 and e["cd"] <= 0.0:
 				e["cd"] = 0.95
 				_pierce = e.get("dw", false)
+				_dmg_type = Foes.of(e); _dmg_odds = Foes.chance(e)
 				_damage_player(p, Elites.melee_atk(e), str(e["name"]))
 				Elites.on_melee(self, e, p)
 				Muts.on_enemy_melee(self, e) # Bloodmoon
@@ -4252,6 +4269,7 @@ func _tick_zones(dt: float) -> void:
 			if not p["alive"] or p["invuln"] > 0.0: continue
 			if Vector2(p["x"] - z["x"], p["y"] - z["y"]).length() <= float(z["rad"]):
 				_pierce = z.get("dw", false)
+				_dmg_type = str(z.get("dt", "ice" if z.get("slow", false) else "necro")); _dmg_odds = Foes.CHANCE * 1.5
 				_damage_player(p, int(z["dmg"]), "Boss attack")
 				if z.get("slow", false): p["slow_t"] = 2.0
 
@@ -4459,20 +4477,31 @@ func is_tile_explored(x: int, y: int) -> bool:
 var _pierce := false
 ## Enemy shots and boss circles made while a Deathbound boss acts carry its mark (see _tick_enemies)
 var _dw_e := false; var _dw_pr := 0; var _dw_zn := 0
+var _dt_e := "" ## 6.6.0 the damage type of the monster acting now: its shots and zones carry it
+var _dmg_type := "" ## the type of the blow _damage_player is landing ("" = from its source)
+var _dmg_odds := -1.0 ## the chance of its effect (-1 = Foes.CHANCE)
+var _hit_el := "" ## the school of the spell _hit_enemy is landing (monsters weak or hard against it)
 func _dw_flush() -> void:
 	if _dw_e:
 		for i in range(mini(_dw_pr, projectiles.size()), projectiles.size()): projectiles[i]["dw"] = true
 		for i in range(mini(_dw_zn, zones.size()), zones.size()): zones[i]["dw"] = true
-	_dw_e = false; _dw_pr = projectiles.size(); _dw_zn = zones.size()
+	if _dt_e != "": # 6.6.0 what a monster shot or cast is of its type
+		for i in range(mini(_dw_pr, projectiles.size()), projectiles.size()):
+			if not projectiles[i].get("from_player", false) and not projectiles[i].has("dt"): projectiles[i]["dt"] = _dt_e
+		for i in range(mini(_dw_zn, zones.size()), zones.size()):
+			if not zones[i].has("dt"): zones[i]["dt"] = _dt_e
+	_dw_e = false; _dt_e = ""; _dw_pr = projectiles.size(); _dw_zn = zones.size()
 
 func _damage_player(p: Dictionary, raw: int, src: String) -> void:
 	var pierce := _pierce; _pierce = false
+	var dtype := _dmg_type if _dmg_type != "" else Foes.src_type(src); _dmg_type = ""
+	var odds := _dmg_odds if _dmg_odds >= 0.0 else Foes.CHANCE; _dmg_odds = -1.0
 	if p["invuln"] > 0.0: return
 	var foe := src != "Spike Trap"
 	if foe: raw = Curses.blow(self, p, raw) # Brittle Bones
 	if not pierce and (rng.randi() % 100 < gpow(p, "Leather") or randf() * 100.0 < ev(p, "dodge") + Arms.fx(p, "dodge") + Attrs.dodge(p, Arms.weights(p))):
 		p["invuln"] = 0.2; _spawn_float(p["x"], p["y"], "DODGE", "ok"); return
-	var total_def: int = 0 if pierce else int(p["def"]) + gear_stat(p, "def") + int(p["m_def"]) - 1
+	var total_def: int = 0 if pierce else int((int(p["def"]) + gear_stat(p, "def") + int(p["m_def"]) - 1) * Foes.def_mult(p)) # an armor broken by a pierce holds half
 	var dmg: int = maxi(1, raw if pierce else maxi(raw - total_def, ceili(raw * chip_damage())))
 	if not pierce:
 		if is_tank(p): dmg = maxi(1, int(dmg * 0.65)) # tanks shrug off a third of every hit
@@ -4504,7 +4533,8 @@ func _damage_player(p: Dictionary, raw: int, src: String) -> void:
 		var gdr := minf(30.0, gear_mod(p, "dr")) # Obsidian gems
 		if gdr > 0.0: dmg = maxi(1, int(round(dmg * (1.0 - gdr / 100.0))))
 		dmg = _asp_taken(p, dmg)
-		dmg = Attrs.taken(p, dmg, src) # Physical and Magic Resist
+		dmg = Attrs.taken(p, dmg, dtype) # Physical and Magic Resist
+		dmg = Foes.gear_cut(p, dtype, dmg) # and what the armor rolled (6.6.0)
 	if dmg <= 0:
 		p["invuln"] = 0.2; return
 	if not pierce and ev(p, "maxhit") > 0.0: dmg = mini(dmg, maxi(1, int(int(p["max_hp"]) * ev(p, "maxhit") / 100.0))) # Unbreakable
@@ -4517,7 +4547,7 @@ func _damage_player(p: Dictionary, raw: int, src: String) -> void:
 	if p["m_def_xp"] >= int(p["m_def"]) * 12:
 		p["m_def_xp"] = 0; p["m_def"] += 1
 	_spawn_float(p["x"], p["y"], "-%d" % dmg, "err", _float_src(p))
-	pass
+	if foe: Foes.afflict(self, p, dtype, dmg, odds) # 6.6.0 bleeding, burning, chilled...
 	var thorns := int(gear_mod(p, "thorns")) + int(int(p["atk"]) * (ev(p, "thorn") + gear_mod(p, "thornp")) / 100.0)
 	if thorns > 0:
 		for ei in range(enemies.size() - 1, -1, -1):

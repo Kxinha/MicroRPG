@@ -1,16 +1,16 @@
 {
-  "version": "6.5.0",
+  "version": "6.6.0",
   "min_build": 2,
   "date": "2026-12-16",
   "notes": [
-    "Magic schools: Fire, Ice, Storm, Poison, Necro, Demonic and Divine, 4 spells each (bolt, nova, zone or chain, summon). Learn them with the new Schools attribute (ranks 1, 4, 7, 10) or with scrolls",
-    "Spellbook page (T): put any known spell on keys 1 to 5, give a key back to its class spell or leave it empty. Staffs, wands and scepters carry 3 spells of one school on keys 6, 7, 8, 20% stronger",
-    "Scrolls drop from bosses, elites and chests and the Market sells two; a scroll you already know stays on the floor for your friends"
+    "Monsters strike with damage types: slash bleeds, pierce breaks your armor, blunt dazes, fire burns, ice chills, storm drains mana, poison poisons, necrotic halves your healing. A potion cures it all",
+    "Body armor and helmets roll Physical, Magic or Balanced resistance (robes lean magic, plate physical). TAB shows your total Physical and Magic Resist",
+    "Monsters are weak or hard against your weapon types and spell schools, 25% either way. Point at one to see what it hits with and what it fears"
   ],
   "pack": {
-    "file": "MicroRPG-6.5.0.zip",
-    "sha256": "f2b747326b0d75a61c361d16ad9835dd3a719acb9bce8ff4819231677534a3b7",
-    "size": 3276624
+    "file": "MicroRPG-6.6.0.zip",
+    "sha256": "60200ee31e05bb69536379273bf1a33ad3099cbb02fe26de91da73985f244cd4",
+    "size": 3282720
   },
   "release": {
     "version": "5.4.1",

@@ -469,6 +469,8 @@ func _detail(r: Rect2, me: Dictionary) -> void:
 			m.draw_multiline_string(ThemeDB.fallback_font, Vector2(x, y + 2), "Spells on %s %s %s: %s" % [m.ctl.name("staff1"), m.ctl.name("staff2"), m.ctl.name("staff3"), ", ".join(nm)], HORIZONTAL_ALIGNMENT_LEFT, w, 11, 3, World.Magic.SCHOOL_COL.get(World.Magic.staff_school(it), m.UI_BLUE)); y += 32.0
 	elif World.Arms.weight_of(kind) >= 0:
 		m._t(Vector2(x, y), World.Arms.WEIGHT_TEXT[World.Arms.weight_of(kind)], 11, Color(0.6, 0.85, 1.0), w); y += 17.0
+		var rt := World.Foes.res_text(it) # 6.6.0 physical, magic or balanced
+		if rt != "": m._t(Vector2(x, y), rt, 11, Color(0.75, 0.7, 1.0) if World.Foes.res_kind(it) == "m" else Color(0.9, 0.85, 0.65), w); y += 15.0
 	var mods: Dictionary = it.get("mods", {})
 	var two := mods.size() > 2 # many stats: two columns
 	var mi := 0

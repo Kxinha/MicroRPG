@@ -1210,6 +1210,8 @@ func _draw_frame() -> void:
 			draw_arc(Vector2.ZERO, sz * 0.62, 0.0, TAU, 28, Color(1.0, 0.3, 0.2, 0.9), 3.0)
 			draw_set_transform(Vector2.ZERO, 0.0, Vector2(zoom, zoom))
 			if not is_b: _to(c + Vector2(-90, -sz * 0.5 - 14), str(e["name"]), 13, Color(1.0, 0.82, 0.72), 180, 1)
+			var ft := World.Foes.of(e) # 6.6.0 its damage type, and what it fears
+			_to(c + Vector2(-110, -sz * 0.5 - (30 if not is_b else 14)), _type_words(e), 11, World.Foes.COL.get(ft, UI_TEXT), 220, 1)
 		_seen_enemies[int(e["id"])] = [float(e["x"]), float(e["y"]), ecol, str(e["k"])]
 		var mod := Color.WHITE
 		if float(e.get("flash", 0.0)) > 0.0: mod = Color(3, 3, 3)
@@ -2906,6 +2908,21 @@ func _next_trophy() -> String:
 		if m > world.floor_num: return str(m)
 	return "none"
 
+## 6.6.0 a monster's damage type and what hurts it more or less, like "Fire hits, weak to Ice"
+func _type_words(e: Dictionary) -> String:
+	var F = World.Foes
+	var t: String = F.of(e)
+	var out := "%s hits" % F.NAME[t]
+	var wk: Array = F.WEAK.get(t, []).map(func(k): return F.NAME[k])
+	if not wk.is_empty(): out += ", weak to " + " and ".join(PackedStringArray(wk))
+	return out
+
+## 6.6.0 what physical or magic blows lose: the armor's resistance with Resilience on top
+func _res_total(me: Dictionary, magic: bool) -> int:
+	var g: Array = World.Foes.gear_res(me)
+	var keep: float = (1.0 - float(g[1 if magic else 0]) / 100.0) * World.Attrs.cut(me, "rmag" if magic else "rphys")
+	return int(round((1.0 - keep) * 100.0))
+
 func _draw_tab_panel(vs: Vector2, _font: Font) -> void:
 	var r := Rect2(vs.x * 0.5 - 300, 84, 600, 196 + world.players.size() * 30)
 	_panel(r, "FLOOR %d   %s" % [world.floor_num, world.biome_name()])
@@ -2914,7 +2931,7 @@ func _draw_tab_panel(vs: Vector2, _font: Font) -> void:
 	_t(Vector2(x, y), "Map %d x %d    Enemies left %d    Sanctuary on floor %d    Next trophy floor %s" % [world.w, world.h, world.enemies_left(), (int(world.floor_num / 10) + 1) * 10, _next_trophy()], 12, UI_DIM)
 	if world.players.has(net.my_pid):
 		var me: Dictionary = world.players[net.my_pid]
-		var tiles := [["ATTACK", _short(int(me["atk"]))], ["DEFENSE", _short(int(me["def"]))], ["SPEED", "%.1f" % me["spd"]], ["CRIT", "%d%%" % int(float(me["crit"]) * 100)], ["SIGHT", str(int(me["vis"]))], ["XP", "%d%%" % int(100.0 * float(me["xp"]) / maxf(1.0, world.xp_for_next(me["lv"])))], ["RELICS", str(int(me.get("relics", 0)))], ["TROPHY", str(me.get("ms", []).size())]]
+		var tiles := [["ATTACK", _short(int(me["atk"]))], ["DEFENSE", _short(int(me["def"]))], ["SPEED", "%.1f" % me["spd"]], ["CRIT", "%d%%" % int(float(me["crit"]) * 100)], ["PHYS RES", "%d%%" % _res_total(me, false)], ["MAGIC RES", "%d%%" % _res_total(me, true)], ["XP", "%d%%" % int(100.0 * float(me["xp"]) / maxf(1.0, world.xp_for_next(me["lv"])))], ["TROPHY", str(me.get("ms", []).size())]]
 		for i in tiles.size():
 			var b := Rect2(x + i * 72, y + 12, 66, 44)
 			_box(b, UI_CARD, UI_LINE)
@@ -3107,7 +3124,7 @@ func _draw_boss_bar(vs: Vector2, font: Font) -> void:
 		draw_rect(Rect2(pos, Vector2(bw, 12)), Color(0.25, 0.05, 0.08))
 		draw_rect(Rect2(pos, Vector2(bw * ratio, 12)), Color(1.0, 0.2, 0.2) if e.get("enr", false) else Color(0.8, 0.2, 0.55))
 		draw_line(pos + Vector2(bw * 0.5, 0), pos + Vector2(bw * 0.5, 12), Color(1, 1, 1, 0.5), 1.0)
-		draw_string(font, pos + Vector2(4, 28), "%s%s  %s/%s" % [e["name"], "  Enraged" if e.get("enr", false) else "", _short(int(e["hp"])), _short(int(e["max_hp"]))], HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(1.0, 0.85, 0.85))
+		draw_string(font, pos + Vector2(4, 28), "%s%s  %s/%s   %s" % [e["name"], "  Enraged" if e.get("enr", false) else "", _short(int(e["hp"])), _short(int(e["max_hp"])), _type_words(e)], HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(1.0, 0.85, 0.85))
 		var btag := World.Elites.boss_tag(e)
 		if btag != "": draw_string(font, pos + Vector2(4, 28), btag.to_upper(), HORIZONTAL_ALIGNMENT_RIGHT, bw - 8, 14, Color(1.0, 0.8, 0.25))
 
@@ -3391,6 +3408,7 @@ func _draw_market(it: Dictionary, c: Vector2) -> void:
 		var dtt: String = World.Arms.text(kind)
 		lines.append([("Ranged" if World.WEAPONS[kind]["ranged"] else "Melee") + (", two hands" if kind in World.Arms.TWO_HANDED else "") + ("" if dtt == "" else ", " + dtt), UI_TEXT])
 	elif World.Arms.weight_of(kind) >= 0: lines.append([World.Arms.WEIGHT_TEXT[World.Arms.weight_of(kind)], Color(0.6, 0.85, 1.0)])
+	if World.Foes.res_text(full) != "": lines.append([World.Foes.res_text(full), Color(0.8, 0.78, 1.0)])
 	var pw := Items.power_text(kind, ti)
 	if pw != "": lines.append([str(Items.POWERS[kind][0]) + ": " + pw, UI_GOLD])
 	if full.has("set"): lines.append([World.Sets.name_of(str(full["set"])) + " set piece", World.Sets.COL])
