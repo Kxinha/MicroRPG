@@ -2881,19 +2881,31 @@ func _melee_blow(p: Dictionary, pid: String, wt: String, wd: Dictionary, dmg: fl
 	var sl := {"x": hx, "y": hy, "t": 0.15, "crit": is_crit, "rad": float(wd["rad"]), "wt": wt, "ox": p["x"], "oy": p["y"], "pid": pid}
 	if n > 0: sl["n"] = n
 	slashes.append(sl)
-	var landed := 0
 	var face := Vector2(p["fx"], p["fy"])
-	for ei in range(enemies.size() - 1, -1, -1):
+	var near: Array = [] # [distance, index] of every enemy the swing reaches
+	for ei in enemies.size():
 		var e: Dictionary = enemies[ei]
 		var ev := Vector2(e["x"] - p["x"], e["y"] - p["y"])
 		# the circle of the blow, or a wide swing in front of the hero, or someone on top of the hero
 		if not has_los(p["x"], p["y"], e["x"], e["y"]): continue # behind a wall or a closed door
 		var in_swing := ev.length() <= reach + float(wd["rad"]) * 0.75 and (ev.length() < 0.5 or face.dot(ev.normalized()) > 0.5)
 		if in_swing or Vector2(e["x"] - hx, e["y"] - hy).length() <= float(wd["rad"]):
-			landed += 1
-			_blow_wt = wt
-			_hit_enemy(p, ei, int(round(dmg)), is_crit, Vector2(p["fx"], p["fy"]) * (1.8 if wt in ["Hammer", "Maul"] else 1.0))
-			_blow_wt = ""
+			near.append([ev.length(), ei])
+	# 6.7.0 multihit: only the nearest few take the blow (3, one more per 2 ranks of Cleave)
+	near.sort_custom(func(a, b): return a[0] < b[0])
+	near.resize(mini(near.size(), Attrs.blow_targets(p)))
+	var picked: Array = []
+	for c in near: picked.append(enemies[int(c[1])])
+	# hit from the highest index down so a death does not move the ones still waiting
+	near.sort_custom(func(a, b): return a[1] > b[1])
+	var landed := 0
+	for c in near:
+		var ei := int(c[1])
+		if ei >= enemies.size() or not picked.any(func(x): return is_same(x, enemies[ei])): continue
+		landed += 1
+		_blow_wt = wt
+		_hit_enemy(p, ei, int(round(dmg)), is_crit, Vector2(p["fx"], p["fy"]) * (1.8 if wt in ["Hammer", "Maul"] else 1.0))
+		_blow_wt = ""
 	return landed
 
 var _off_blow := false ## the blow _hit_enemy is landing comes from the off hand weapon (6.3.0)

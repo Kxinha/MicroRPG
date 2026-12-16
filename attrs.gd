@@ -21,6 +21,7 @@ const LIST := [
 		["bleedx", "Bleed Power", 8.0, "+%s%% bleeding damage"],
 		["impact", "Impact", 7.0, "+%s%% longer slow and stun from blunt blows"],
 		["apen", "Armor Break", 6.0, "+%s%% stronger opened armor (pierce)"],
+		["cleave", "Cleave", 0.5, "+%s enemies per melee blow, whole ones count (base 3)"],
 	]],
 	["cag", "Combat Agility", Color(1.0, 0.62, 0.25), "Speed of the hands", [
 		["mspd", "Melee Speed", 2.5, "+%s%% melee attack speed"],
@@ -72,6 +73,12 @@ const LIST := [
 		["s_holy", "Divine School", 6.0, "+%s%% Divine spells. Teaches one at ranks 1, 4, 7, 10"],
 	]],
 ]
+
+## 6.7.0 multihit: a basic melee blow lands on the nearest BLOW_TARGETS enemies, one more per 2 ranks of Cleave.
+## Class abilities, ultimates, spells and burning ground have no limit.
+const BLOW_TARGETS := 3
+static func blow_targets(p: Dictionary) -> int:
+	return BLOW_TARGETS + rank(p, "cleave") / 2
 
 ## A save from before 6.4.0 gets this flag once its old talents are turned into points
 const CONVERTED := "at_v"
