@@ -2,6 +2,9 @@
 
 Full releases include platform downloads. Subsequent code updates can ship through the in-game menu.
 
+## 5.23.0 (2026-12-15)
+- Volume bars you drive with the mouse in Options and in the pause menu: click or drag the Music and Sounds bars, or turn the wheel over them, 5% a step. Left and right in Options also move 5%, the N and B keys still jump 20
+
 ## 5.22.0 (2026-12-15)
 - Full bag rules in the Inventory, nothing is sold by surprise anymore. With both switches off a full bag leaves new loot on the floor and BAG FULL shows. Sell when full sells the new piece for gold. Swap the worst takes a piece that beats the weakest piece of the bag and sells that one, and with Auto a better piece is worn at once. Locked pieces and pieces with gems are never sold. The pet follows the same rules, and a Legendary it saves at the stairs lands at your feet on the next floor. Mouse over loot shows a green arrow when it beats the weakest piece of your bag
 
