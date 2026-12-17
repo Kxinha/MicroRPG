@@ -20,6 +20,7 @@ void World::init_game(uint64_t seed, const std::string& cls, int start_floor) {
     hero.def = c->def;
     hero.spd = c->spd;
     hero.crit = c->crit;
+    hero.ls = c->ls;
     hero.vis = c->vis;
     gen_floor();
 }
@@ -286,6 +287,7 @@ void World::spawn_enemy(V2i ep, bool boss) {
     e.k = k;
     e.ai = d->ai;
     e.spd = d->spd;
+    e.nokb = d->nokb || d->ai == Ai::Tank; // port: no_knockback (Relentless elites come later)
     e.elite = elite;
     e.name = elite ? "Elite " + std::string(d->name) : std::string(d->name);
     if (boss) {
@@ -439,7 +441,7 @@ void World::gen_floor() {
         }
         place_braziers();
         need_kills = (int)std::ceil(enemies.size() * kill_quota(floor_num));
-        log_line = biome_name() + " F" + std::to_string(floor_num) + (dark ? " - It is dark" : " - Search the rooms");
+        log_line = biome_name() + " F" + std::to_string(floor_num) + (dark ? " - It is dark" : " - Search the rooms") + ", reach LV " + std::to_string(req_level_for_next());
     }
 
     spawn = spawn_c;

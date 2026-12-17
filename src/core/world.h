@@ -18,9 +18,13 @@ struct Hero {
     float fx = 1, fy = 0;        // facing
     int hp = 1, max_hp = 1;
     int atk = 1, def = 0;
-    float spd = 3.5f, crit = 0.1f;
+    float spd = 3.5f, crit = 0.1f, ls = 0;  // ls = life steal share of damage dealt
     int vis = 5;
     int pot = 2, gold = 0, kills = 0, xp = 0, lv = 1;
+    int tp = 0;                  // points to spend (talents come later)
+    int combo = 0;               // kills in a row, up to 5: +10% XP each
+    float combo_t = 0;           // the combo ends when this runs out
+    int relics = 0, boss_kills = 0;
     float cd = 0;                // weapon cooldown
     float invuln = 0;            // short time without damage after a hit
     float flash = 0;
@@ -42,6 +46,7 @@ struct Enemy {
     bool boss = false;
     bool elite = false;
     bool asleep = true;
+    bool nokb = false;           // knockback does not move it
     int boss_kind = -1;
 };
 
@@ -120,6 +125,13 @@ struct World {
     float boss_life() const;
     float boss_might() const;
     float chip_damage() const;
+    float deep_heal() const;
+    float early01(int fl) const;
+    float early_loot(int fl) const;
+    int xp_for_next(int lv) const;
+    int req_level_for_next() const;
+    int potion_heal() const;
+    void grant_xp(int amount);
 
 private:
     // floor_gen.cpp
@@ -143,7 +155,9 @@ private:
     // world.cpp
     void move_body(float& x, float& y, float dx, float dy);
     void hero_attack();
-    void hit_enemy(Enemy& e, int dmg, bool crit);
+    void hit_enemy(Enemy& e, int dmg, bool crit, V2 kb);
+    void award_kill(const Enemy& e);
+    void award_boss_relic();
     void damage_hero(int raw, const std::string& src);
     void tick_enemies();
     void build_flow();
