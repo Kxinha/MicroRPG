@@ -1,0 +1,451 @@
+// Floor generation, ported from world.gd gen_floor() and its helpers.
+// Not ported yet (see PROGRESS.md): Hell, Void, sanctuary market, mutators, runes, portals,
+// secret vaults, trial altar, pylons, pacts, bounties, nemesis, events, mimics, treasure goblin.
+#include <algorithm>
+#include <cmath>
+#include "world.h"
+
+void World::init_game(uint64_t seed, const std::string& cls, int start_floor) {
+    map_seed = seed;
+    floor_num = std::max(1, start_floor);
+    time_s = 0;
+    tick_n = 0;
+    const ClassDef* c = class_def(cls);
+    if (!c) c = class_def("Warrior");
+    hero = Hero{};
+    hero.cls = std::string(c->name);
+    hero.weapon = std::string(c->weapon);
+    hero.hp = hero.max_hp = c->hp;
+    hero.atk = c->atk;
+    hero.def = c->def;
+    hero.spd = c->spd;
+    hero.crit = c->crit;
+    hero.vis = c->vis;
+    gen_floor();
+}
+
+void World::next_floor() {
+    floor_num++;
+    gen_floor();
+}
+
+int World::biome_idx() const { return ((floor_num - 1) / 10) % ROTATION; }
+
+std::string World::biome_name() const {
+    int tier = 1 + (floor_num - 1) / 100;
+    std::string t = tier > 1 ? "T" + std::to_string(tier) + " " : "";
+    if (is_safe) return t + "Sanctuary";
+    return t + std::string(biome_def(biome_idx()).name);
+}
+
+static V2i small_size(int fl) { return {22 + round_i(fl * 0.4), 16 + round_i(fl * 0.28)}; }
+
+V2i World::floor_size(int fl) const {
+    if (is_safe_floor(fl)) return {24, 14};
+    if (fl <= 50) return small_size(fl);
+    double g = std::pow(std::clamp((double)fl, 1.0, 100.0), 0.75);
+    if (fl > 100) g += 1.1 * (std::sqrt(fl - 95.0) - std::sqrt(5.0));
+    V2i big{std::min(320, 27 + (int)(g * 3.1)), std::min(220, 20 + (int)(g * 2.1))};
+    if (fl >= 100) return big;
+    float t = (float)(fl - 50) / 50.0f;
+    V2i sm = small_size(50);
+    return {round_i(lerpf((float)sm.x, (float)big.x, t)), round_i(lerpf((float)sm.y, (float)big.y, t))};
+}
+
+int World::room_count(int fl) const {
+    V2i sz = floor_size(fl);
+    return std::max(4, round_i(2.0 + sz.x * sz.y / 190.0));
+}
+
+float World::room_enemies(int fl) const {
+    float base = 1.0f + 1.3f * (1.0f - std::exp(-(float)(fl - 1) / 30.0f));
+    float packed = 2.5f + (float)std::min(fl, 50) * 0.08f;
+    return base + packed * clampf((float)(100 - fl) / 50.0f, 0.0f, 1.0f);
+}
+
+float World::kill_quota(int fl) const { return clampf(1.0f - (float)(fl - 20) * 0.005f, 0.55f, 1.0f); }
+
+void World::carve_room(const Rect& r) {
+    for (int y = r.y; y < r.ey(); y++)
+        for (int x = r.x; x < r.ex(); x++) map.set(x, y, tile::FLOOR);
+}
+
+void World::carve_corridor(V2i a, V2i b) {
+    int x = a.x;
+    while (x != b.x) { map.set(x, a.y, tile::FLOOR); x += sign_i(b.x - x); }
+    int y = a.y;
+    while (y != b.y) { map.set(b.x, y, tile::FLOOR); y += sign_i(b.y - y); }
+    map.set(b.x, b.y, tile::FLOOR);
+}
+
+Rect World::nearest_room(const Rect& r) const {
+    V2i c = r.center();
+    Rect best = rooms[0];
+    for (const Rect& o : rooms)
+        if (o.center().dist2(c) < best.center().dist2(c)) best = o;
+    return best;
+}
+
+// Some corridors are two tiles wide, so the floor feels less like a maze of pipes
+void World::widen() {
+    std::vector<V2i> add;
+    for (int y = 2; y < map.h - 2; y++) {
+        for (int x = 2; x < map.w - 2; x++) {
+            if (map.at(x, y) != '.') continue;
+            if (((x / 9) * 7 + (y / 9) * 13 + (long long)map_seed + floor_num) % 2 == 0) continue;
+            if (map.at(x - 1, y) == '#' && map.at(x + 1, y) == '#' && map.at(x, y - 1) == '.' && map.at(x, y + 1) == '.')
+                add.push_back({x + 1, y});
+            else if (map.at(x, y - 1) == '#' && map.at(x, y + 1) == '#' && map.at(x - 1, y) == '.' && map.at(x + 1, y) == '.')
+                add.push_back({x, y + 1});
+        }
+    }
+    for (V2i q : add) map.set(q.x, q.y, tile::FLOOR);
+}
+
+void World::try_door(int x, int y) {
+    if (map.at(x, y) != '.') return;
+    bool h_walls = map.at(x - 1, y) == '#' && map.at(x + 1, y) == '#';
+    bool v_walls = map.at(x, y - 1) == '#' && map.at(x, y + 1) == '#';
+    if (h_walls == v_walls) return;
+    const V2i n4[4] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+    for (V2i n : n4) {
+        char c = map.at(x + n.x, y + n.y);
+        if (c == tile::DOOR || c == tile::DOOR_OPEN) return; // never two doors in a row
+    }
+    map.set(x, y, tile::DOOR);
+}
+
+void World::place_doors() {
+    for (const Rect& r : rooms) {
+        for (int x = r.x; x < r.ex(); x++) { try_door(x, r.y - 1); try_door(x, r.ey()); }
+        for (int y = r.y; y < r.ey(); y++) { try_door(r.x - 1, y); try_door(r.ex(), y); }
+    }
+}
+
+// Own generator, so choosing a layout never shifts the other random rolls of the floor
+std::string World::pick_layout() const {
+    if (floor_num < 3 || is_boss_floor(floor_num)) return "";
+    Rng lr(map_seed * 31 + (uint64_t)floor_num * 7919);
+    float roll = lr.randf();
+    if (floor_num >= 60 && roll > 0.80f) return "Catacombs";
+    return roll < 0.30f ? "Cavern" : (roll < 0.45f ? "Pillar Hall" : "");
+}
+
+bool World::pick_dark() const {
+    if (is_safe || floor_num < 3 || is_boss_floor(floor_num)) return false;
+    if (floor_num == 3) return true;
+    Rng lr(map_seed * 43 + (uint64_t)floor_num * 32452843);
+    return lr.randf() < biome_def(biome_idx()).dark;
+}
+
+// A rock needs open floor on all 8 sides: it can never close a path
+void World::try_rock(int x, int y) {
+    for (int oy = -1; oy <= 1; oy++)
+        for (int ox = -1; ox <= 1; ox++)
+            if (map.at(x + ox, y + oy) != '.') return;
+    for (const Rect& r : rooms)
+        if (r.center().dist({x, y}) < 1.5f) return;
+    map.set(x, y, tile::WALL);
+}
+
+void World::carve_catacombs(Rng& lr) {
+    const V2i dirs[4] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
+    for (const Rect& r : rooms) {
+        for (int k = 0; k < 2; k++) {
+            V2i q = r.center();
+            V2i d = dirs[lr.below(4)];
+            int dug = 0;
+            int steps = 40 + std::min(60, floor_num / 20);
+            for (int s = 0; s < steps; s++) {
+                if (lr.randf() < 0.25f) d = dirs[lr.below(4)];
+                V2i n{q.x + d.x, q.y + d.y};
+                if (n.x < 2 || n.y < 2 || n.x > map.w - 3 || n.y > map.h - 3) { d = dirs[lr.below(4)]; continue; }
+                q = n;
+                if (map.at(q.x, q.y) == '#') { map.set(q.x, q.y, '.'); dug++; }
+            }
+            if (dug >= 12 && map.at(q.x, q.y) == '.' && lr.randf() < 0.35f)
+                items.push_back({'C', q.x + 0.5f, q.y + 0.5f, 15 + floor_num * 4});
+        }
+    }
+}
+
+// Layouts only dig extra floor (so everything stays connected) and then add lone rocks
+void World::carve_layout() {
+    Rng lr(map_seed * 37 + (uint64_t)floor_num * 104729);
+    if (layout == "Pillar Hall") {
+        Rect box = rooms[0];
+        for (const Rect& r : rooms) box = box.merge(r);
+        for (int y = box.y; y < box.ey(); y++)
+            for (int x = box.x; x < box.ex(); x++)
+                if (map.at(x, y) == '#') map.set(x, y, '.');
+        for (int y = box.y + 2; y < box.ey() - 2; y += 4)
+            for (int x = box.x + 2; x < box.ex() - 2; x += 4) try_rock(x, y);
+        return;
+    }
+    if (layout == "Catacombs") { carve_catacombs(lr); return; }
+    const V2i dirs[4] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
+    for (const Rect& r : rooms) {
+        for (int k = 0; k < 5; k++) { // short random walks chew the walls into cave shapes
+            V2i q = r.center();
+            for (int s = 0; s < 26; s++) {
+                V2i d = dirs[lr.below(4)];
+                q.x = std::clamp(q.x + d.x, 1, map.w - 2);
+                q.y = std::clamp(q.y + d.y, 1, map.h - 2);
+                if (map.at(q.x, q.y) == '#') map.set(q.x, q.y, '.');
+                if (q.x + 1 <= map.w - 2 && map.at(q.x + 1, q.y) == '#') map.set(q.x + 1, q.y, '.');
+            }
+        }
+        for (int k = 0; k < 3; k++) {
+            int rx = lr.range(r.x, r.ex() - 1);
+            int ry = lr.range(r.y, r.ey() - 1);
+            try_rock(rx, ry);
+        }
+    }
+}
+
+void World::place_braziers() {
+    if (!dark) return;
+    Rng lr(map_seed * 53 + (uint64_t)floor_num * 49979687);
+    for (size_t i = 1; i < rooms.size(); i++) {
+        if (lr.randf() < 0.3f) continue;
+        for (int t = 0; t < 8; t++) {
+            int qx = lr.range(rooms[i].x, rooms[i].ex() - 1);
+            int qy = lr.range(rooms[i].y, rooms[i].ey() - 1);
+            if (map.at(qx, qy) == '.' && V2i{qx, qy} != rooms[i].center()) { map.set(qx, qy, tile::BRAZIER); break; }
+        }
+    }
+}
+
+V2i World::rand_floor_in(const Rect& r) {
+    for (int t = 0; t < 12; t++) {
+        int qx = rng.range(r.x, r.ex() - 1);
+        int qy = rng.range(r.y, r.ey() - 1);
+        if (map.at(qx, qy) == '.') return {qx, qy};
+    }
+    return r.center();
+}
+
+V2i World::find_free_near(V2i c, int offset) const {
+    for (int r = 0; r < 5; r++)
+        for (int dy = -r; dy <= r; dy++)
+            for (int dx = -r; dx <= r; dx++) {
+                if (std::max(std::abs(dx), std::abs(dy)) != r) continue;
+                if (!map.solid(c.x + dx, c.y + dy)) {
+                    if (offset == 0) return {c.x + dx, c.y + dy};
+                    offset--;
+                }
+            }
+    return c;
+}
+
+std::vector<char> World::enemy_pool() const {
+    int fl = floor_num;
+    std::vector<char> pool{'S', 'G'};
+    const std::pair<int, char> unlock[] = {{2, 'A'}, {3, 'O'}, {4, 'W'}, {5, 'K'}, {6, 'H'}, {7, 'V'}, {8, 'R'},
+                                           {9, 'T'}, {12, 'L'}, {15, 'D'}, {18, 'X'}, {22, 'Z'}, {6, 'E'}, {8, 'J'}, {14, 'N'}};
+    for (auto [f, k] : unlock) if (fl >= f) pool.push_back(k);
+    if (fl > 150) {
+        std::erase_if(pool, [](char k) { return k == 'S' || k == 'G' || k == 'A' || k == 'O'; });
+    }
+    // Half of the enemies are natives of the biome
+    std::vector<char> home;
+    for (char k : biome_def(biome_idx()).natives)
+        if (std::find(pool.begin(), pool.end(), k) != pool.end()) home.push_back(k);
+    size_t n = pool.size();
+    for (size_t i = 0; i < n; i++)
+        if (!home.empty()) pool.push_back(home[i % home.size()]);
+    return pool;
+}
+
+void World::spawn_enemy(V2i ep, bool boss) {
+    int fl = floor_num;
+    char k = 'B';
+    if (!boss) {
+        std::vector<char> pool = enemy_pool();
+        k = pool[(size_t)rng.below((int)pool.size())];
+    }
+    const EnemyDef* d = enemy_def(k);
+    float scale = hp_scale();
+    float grow = 1.0f + 0.65f * clampf((float)(fl - 1) / 24.0f, 0.0f, 1.0f);
+    float elite_odds = fl <= 100 ? std::min(0.45f, (fl - 3) * 0.009f) : std::min(0.75f, 0.45f + (fl - 100) * 0.0005f);
+    bool elite = !boss && fl >= 8 && rng.randf() < elite_odds;
+    int hp = round_i((d->hp + fl * 2.5) * scale * grow * (elite ? 1.8 : 1.0));
+    int atk = round_i(deep_atk((float)d->atk, 1.1f, 0.025f) * (elite ? 1.35f : 1.0f));
+    hp = round_i(hp * depth_hp());
+    atk = round_i(atk * depth_atk());
+    if (fl < 20) { // many monsters on the first floors, but soft ones
+        float soft = clampf((float)(fl - 1) / 20.0f, 0.0f, 1.0f);
+        atk = std::max(1, round_i(atk * (0.6f + 0.4f * soft)));
+        if (!boss) hp = std::max(1, round_i(hp * (0.65f + 0.35f * soft)));
+    }
+    // Bosses are measured against a plain enemy of their floor; nothing else has more than half their life
+    float boss_hp = (9.0f + fl * 2.5f) * scale * grow * boss_life() * depth_hp();
+    if (!boss) hp = std::min(hp, (int)(boss_hp * 0.5f));
+    Enemy e;
+    e.id = next_eid++;
+    e.k = k;
+    e.ai = d->ai;
+    e.spd = d->spd;
+    e.elite = elite;
+    e.name = elite ? "Elite " + std::string(d->name) : std::string(d->name);
+    if (boss) {
+        hp = (int)boss_hp;
+        atk = round_i(atk * boss_might());
+        e.boss = true;
+        e.boss_kind = biome_idx();
+        e.name = std::string(boss_def(e.boss_kind).name);
+        if (fl % 25 == 0) { e.name = "Ancient " + e.name; hp = (int)(hp * 1.25f); atk = round_i(atk * 1.1f); }
+    }
+    e.hp = e.max_hp = std::max(1, hp);
+    e.atk = std::max(1, atk);
+    e.x = e.hx = ep.x + 0.5f;
+    e.y = e.hy = ep.y + 0.5f;
+    enemies.push_back(e);
+}
+
+void World::gen_floor() {
+    is_safe = is_safe_floor(floor_num);
+    V2i fsz = floor_size(floor_num);
+    int w = fsz.x, h = fsz.y;
+    map.reset(w, h, tile::WALL);
+    rng.seed(map_seed + (uint64_t)floor_num * 997);
+    enemies.clear();
+    items.clear();
+    slashes.clear();
+    floats.clear();
+    rooms.clear();
+    flow.clear();
+    flow_from = {-1, -1};
+    need_kills = 999999;
+    floor_kills = 0;
+    layout = "";
+    dark = false;
+
+    V2i spawn_c{3, h / 2};
+    V2i st{w - 3, h / 2};
+
+    if (is_safe) {
+        carve_room({2, 2, w - 4, h - 4});
+        rooms.push_back({2, 2, w - 4, h - 4});
+        map.set(st.x, st.y, tile::STAIRS);
+        hero.hp = hero.max_hp;
+        hero.alive = true;
+        log_line = "Sanctuary. Life restored";
+    } else {
+        int max_rooms = room_count(floor_num);
+        float hall = clampf((float)(floor_num - 8) * 0.015f, 0.0f, 0.3f); // chance of a large hall
+        for (int i = 0; i < max_rooms * 8; i++) {
+            int rw_max = rng.randf() < hall ? 15 : std::min(11, 8 + floor_num / 5);
+            int rw = rng.range(5, rw_max);
+            int rh_max = rng.randf() < hall ? 11 : std::min(8, 6 + floor_num / 8);
+            int rh = rng.range(4, rh_max);
+            int rx = rng.range(1, w - rw - 2);
+            int ry = rng.range(1, h - rh - 2);
+            Rect r{rx, ry, rw, rh};
+            bool ok = true;
+            for (const Rect& o : rooms)
+                if (r.grow(1).intersects(o)) { ok = false; break; }
+            if (ok) {
+                carve_room(r);
+                if (!rooms.empty()) carve_corridor(nearest_room(r).center(), r.center());
+                rooms.push_back(r);
+            }
+            if ((int)rooms.size() >= max_rooms) break;
+        }
+        if (rooms.empty()) {
+            Rect fb{2, 2, w - 4, h - 4};
+            carve_room(fb);
+            rooms.push_back(fb);
+        }
+        bool lord_floor = is_boss_floor(floor_num);
+        if (rooms.size() > 2) { // the stairs go to the room farthest from the start
+            size_t far = 1;
+            for (size_t i = 1; i < rooms.size(); i++)
+                if (rooms[i].center().dist2(rooms[0].center()) > rooms[far].center().dist2(rooms[0].center())) far = i;
+            Rect fr = rooms[far];
+            rooms.erase(rooms.begin() + (long)far);
+            rooms.push_back(fr);
+        }
+        if (lord_floor && rooms.size() > 1) { // boss arena: the last room grows into a bigger hall
+            Rect big = rooms.back().grow(2).intersection({1, 1, w - 2, h - 2});
+            carve_room(big);
+            rooms.back() = big;
+        }
+        for (size_t l = 0; l < rooms.size() / 3; l++) { // extra loops so the map is not a single line
+            Rect a = rooms[(size_t)rng.below((int)rooms.size())];
+            Rect b = rooms[(size_t)rng.below((int)rooms.size())];
+            if (a.center().dist(b.center()) > 40.0f) continue;
+            if (a != b) carve_corridor(a.center(), b.center());
+        }
+        widen();
+
+        spawn_c = rooms[0].center();
+        st = rooms.back().center();
+        map.set(st.x, st.y, tile::STAIRS);
+        dark = pick_dark();
+        layout = pick_layout();
+        if (layout.empty()) place_doors();
+        else carve_layout();
+
+        // Room shapes: pillars and pools (never on room centers, never blocking)
+        bool pools = !biome_def(biome_idx()).liquid.empty();
+        for (size_t i = 1; i < rooms.size(); i++) {
+            const Rect& r = rooms[i];
+            V2i c = r.center();
+            float roll_s = rng.randf();
+            if (layout.empty() && roll_s < 0.25f && r.w >= 5 && r.h >= 5 && !(lord_floor && i == rooms.size() - 1)) {
+                for (int py = r.y + 1; py < r.ey() - 1; py += 2)
+                    for (int px = r.x + 1; px < r.ex() - 1; px += 2)
+                        if (V2i{px, py}.dist(c) >= 1.5f && map.at(px, py) == '.') map.set(px, py, tile::WALL);
+            } else if (pools && roll_s < 0.6f && r.w >= 4 && r.h >= 4) {
+                int lx = rng.range(r.x, r.ex() - 3);
+                int ly = rng.range(r.y, r.ey() - 2);
+                for (int oy = 0; oy < 2; oy++)
+                    for (int ox = 0; ox < 3; ox++) {
+                        V2i q{lx + ox, ly + oy};
+                        if (q.dist(c) >= 1.5f && map.at(q.x, q.y) == '.') map.set(q.x, q.y, tile::POOL);
+                    }
+            }
+        }
+
+        for (size_t i = 1; i < rooms.size(); i++) {
+            const Rect& r = rooms[i];
+            int count = (int)(room_enemies(floor_num) + rng.randf()) + r.area() / 60;
+            int lords = (lord_floor && i == rooms.size() - 1) ? std::min(3, 1 + floor_num / 100) : 0;
+            for (int c = 0; c < std::max(count, lords); c++) {
+                V2i ep = rand_floor_in(r);
+                if (ep != st || c < lords) spawn_enemy(ep, c < lords);
+            }
+            if (rng.randf() < 0.55f) {
+                V2i ip = rand_floor_in(r);
+                if (ip != st) {
+                    float roll = rng.randf();
+                    if (roll < 0.12f) items.push_back({'C', ip.x + 0.5f, ip.y + 0.5f, 10 + floor_num * 4});
+                    else if (roll < 0.46f) items.push_back({'!', ip.x + 0.5f, ip.y + 0.5f, 8});
+                    else items.push_back({'$', ip.x + 0.5f, ip.y + 0.5f, 4 + floor_num * 3});
+                }
+            }
+            if (floor_num >= 2 && rng.randf() < 0.45f) {
+                V2i tp = rand_floor_in(r);
+                if (tp != st && map.at(tp.x, tp.y) == '.') map.set(tp.x, tp.y, tile::TRAP);
+            }
+            if (i == 1 && rng.randf() < 0.55f) {
+                V2i sp = r.center();
+                if (sp != st && map.at(sp.x, sp.y) == '.') map.set(sp.x, sp.y, tile::SHRINE);
+            } else if (i == 2 && rng.randf() < 0.5f) {
+                V2i mp = r.center();
+                if (mp != st && map.at(mp.x, mp.y) == '.') map.set(mp.x, mp.y, tile::SPRING);
+            }
+        }
+        place_braziers();
+        need_kills = (int)std::ceil(enemies.size() * kill_quota(floor_num));
+        log_line = biome_name() + " F" + std::to_string(floor_num) + (dark ? " - It is dark" : " - Search the rooms");
+    }
+
+    spawn = spawn_c;
+    stairs = st;
+    V2i pos = find_free_near(spawn_c, 0);
+    hero.x = pos.x + 0.5f;
+    hero.y = pos.y + 0.5f;
+    if (!hero.alive) { hero.alive = true; hero.hp = std::max(1, hero.max_hp / 2); }
+}
