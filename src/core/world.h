@@ -2,85 +2,68 @@
 // without a window, so tests and the headless simulation use exactly the same code as the game.
 #pragma once
 #include <array>
+#include <cstdint>
+#include <map>
 #include <string>
 #include <vector>
+#include "attrs.h"
+#include "daily.h"
 #include "data.h"
+#include "entities.h"
+#include "eternal.h"
+#include "forge.h"
 #include "items.h"
+#include "magic.h"
 #include "geom.h"
 #include "map.h"
 #include "rng.h"
 
-constexpr float P_RAD = 0.26f;   // radius of a body, in tiles
-constexpr float TICK_DT = 1.0f / 60.0f;
-
-struct Hero {
-    std::string cls = "Warrior";
-    std::array<Gear, SLOT_N> gear{};  // what the hero wears, by Slot
-    std::vector<Gear> inv;          // the bag
-    int bag = 10;                   // bag size (BAG_START 10, up to 50 bought later)
-    bool auto_equip = true;         // aeq: better pieces of the same weapon type go on at once
-    bool sell_full = false;         // sfl: a full bag sells the new piece
-    bool swap_worst = false;        // swp: a full bag sells its weakest piece for a better one
-    float x = 0, y = 0;
-    float fx = 1, fy = 0;        // facing
-    int hp = 1, max_hp = 1;
-    int atk = 1, def = 0;
-    float spd = 3.5f, crit = 0.1f, ls = 0;  // ls = life steal share of damage dealt
-    int vis = 5;
-    int pot = 2, gold = 0, kills = 0, xp = 0, lv = 1;
-    int tp = 0;                  // points to spend (talents come later)
-    int combo = 0;               // kills in a row, up to 5: +10% XP each
-    float combo_t = 0;           // the combo ends when this runs out
-    int relics = 0, boss_kills = 0;
-    float cd = 0;                // weapon cooldown
-    float invuln = 0;            // short time without damage after a hit
-    float flash = 0;
-    bool alive = true;
-};
-
-struct Enemy {
-    int id = 0;
-    char k = 'S';
-    std::string name;
-    Ai ai = Ai::Chase;
-    float x = 0, y = 0;
-    float hx = 0, hy = 0;        // home, where it was born
-    int hp = 1, max_hp = 1, atk = 1;
-    float spd = 1;
-    float cd = 0.5f;
-    float flash = 0;
-    float hunt_t = 0;            // keeps hunting this long after losing sight
-    bool boss = false;
-    bool elite = false;
-    bool asleep = true;
-    bool nokb = false;           // knockback does not move it
-    int boss_kind = -1;
-};
-
-struct Item {
-    char k = '$';                // '$' gold, '!' potion, 'C' chest, 'G' gear
-    float x = 0, y = 0;
-    int v = 0;
-    bool sec = false;            // a hidden chest (vault odds)
-    Gear gear{};                 // the piece, when k is 'G'
-};
-
-struct Slash { float x, y, rad, t; bool crit; };
-
-struct Float { float x, y, t; std::string text; int kind; }; // kind 0 hit, 1 crit, 2 heal, 3 hurt, 4 info
-
-struct Input {
-    float dx = 0, dy = 0;        // wanted movement, any length up to 1
-    float aim_x = 0, aim_y = 0;  // where the attack goes (0,0 = keep facing)
-    bool attack = false;
-    bool potion = false;
-    bool door = false;
-};
+// spells.cpp: names and levels for the HUD
+const char* spell_name(const std::string& cls, int i);
+int spell_level(int i);
+const char* spell_icon(const std::string& cls, int i); // actors.png cell of the spell
+const char* spell_text(const std::string& cls, int i); // what it does, for the tips
+const char* ult_name(const std::string& cls); // ultimate.cpp
+bool enemy_has_affix(const Enemy& e, const char* a); // elites.cpp
+std::string enemy_affix_tag(const Enemy& e);
+int elites_melee_atk(const Enemy& e);
+bool is_deadly_mutator(const std::string& m); // mutators.cpp
+bool is_elder_floor(int fl); // deep.cpp
+int elder_boss_kind(int fl);
+float deep_share(int fl);
+const char* void_essence_name(int idx);
+int void_lord_of_minion(char k);
 
 struct World {
     uint64_t map_seed = 1337;
+    std::string mode = "ENDLESS"; // "TRIAL" (50), "HARD" (100), "ENDLESS" (0), "DAILY" (30)
+    bool won = false;             // goal floor reached: run complete
+    bool daily_ranked = false;    // first Daily run of the day
+    int ember_out = 0;            // Soul Embers earned in this run waiting to be claimed by main.cpp
+    int gambles = 0;              // wagers made in the current sanctuary (gamble.gd)
+    bool hell_pot = false;        // drank a potion during the current Hell stretch (for Teetotaler)
+    std::vector<std::string> curses; // active curse sigil keys (curses.gd)
+    int curse_won = 0;            // total curses survived in this run
+    int hell_wish = 0, void_wish = 0; // Death Wish / Lifeless Void stacks
+    std::vector<CurseRise> curse_q;   // Horde respawn queue
+    std::vector<Minion> betrayed;     // mercenaries sent away by Betrayal
+    std::string pact;             // active floor pact key (pacts.gd), "" = none
+    int mkt_w = 0;                // sanctuary market hall width (16 on sanctuaries F10+)
+    Bounty bounty{};              // floor bounty contract (bounties.gd)
+    Nemesis nemesis{};            // active run nemesis (nemesis.gd)
+    FloorEvent event{};           // rare floor event (events.gd)
+    TrialAltar trial{};           // Trial Altar (world.gd)
+    std::vector<PartyHero> party; // LAN co-op guest heroes (up to 5 guests + 1 host = 6)
+    CurseVote curse_vote{};       // multiplayer curse sigil vote
+    EternalBonuses et{};          // permanent Eternal Talents bonuses of this PC
     int floor_num = 1;
     std::string layout;          // "", "Cavern", "Pillar Hall", "Catacombs"
+    std::string mutator;         // floor mutator (mutators.cpp), "" = none
+    std::string mut_sub[2];      // Pandemonium's two deadly mutators
+    float col_t0 = 0, col_r0 = 0, col_dur = 0; // Collapse ring state
+    bool mut_paid = false;       // No Retreat chest paid
+    Reaper reaper;               // floor 30+ or Doom Clock
+    float void_t = 18.0f;        // Void dark pulse timer
     bool dark = false;
     bool is_safe = false;
     Map map;
@@ -89,6 +72,13 @@ struct World {
     std::vector<Enemy> enemies;
     std::vector<Item> items;
     std::vector<Slash> slashes;
+    std::vector<Shot> shots;
+    std::vector<Zone> zones;
+    std::vector<Ground> grounds;
+    std::vector<Minion> minions;
+    std::vector<Rune> runes;
+    std::vector<Portal> portals;
+    int ground_src = 0;          // 0 a blow or spell, 1 burning ground or a cloud, 2 ground left by an ultimate
     std::vector<Float> floats;
     std::vector<Rect> rooms;     // kept for tests and the debug view
     V2i spawn{3, 8};
@@ -97,16 +87,23 @@ struct World {
     long tick_n = 0;
     float time_s = 0;
     int next_eid = 1;
+    uint32_t fx_seq = 0;         // monotonic tag for audio/UI watchers
     std::string log_line = "Welcome to MicroRPG 7.0";
+    void tag_fx();               // port: world.gd tag_fx
 
-    // flow field toward the hero, rebuilt when the hero changes tile
+    // flow field toward the hero, rebuilt when the hero changes tile (at most every 0.3 s)
     std::vector<int> flow;
     V2i flow_from{-1, -1};
+    float flow_time = -99;
 
     // --- run and floors (floor_gen.cpp) ---
-    void init_game(uint64_t seed, const std::string& cls = "Warrior", int start_floor = 1);
+    void init_game(uint64_t seed, const std::string& cls = "Warrior", int start_floor = 1, const std::string& run_mode = "ENDLESS");
     void gen_floor();
     void next_floor();
+    int goal_floor() const;
+    std::string mode_name() const;
+    int mode_pay() const;
+    void set_eternal(const EternalBonuses& b);
     V2i floor_size(int fl) const;
     int room_count(int fl) const;
     float room_enemies(int fl) const;
@@ -141,6 +138,249 @@ struct World {
     int req_level_for_next() const;
     int potion_heal() const;
     void grant_xp(int amount);
+    void damage_hero(int raw, const std::string& src); // every hit the hero takes goes through here
+    void spawn_minion(char k, float x, float y);
+    void spawn_treasure_goblin(V2i ep);
+
+    // --- bosses (boss.cpp) ---
+    float depth01() const;
+    void true_damage(float frac, const std::string& src);
+    void soothe(int amount);
+
+    // --- dash, stamina, mana, fury and the class skill (skills.cpp) ---
+    bool uses_fury() const;
+    bool fury_full() const;
+    void refill();                         // mana classes get their bar back (new floor, level up)
+    void gain_fury(float secs, int n, bool crit);
+    float skill_cost() const;
+    float skill_wait() const;
+    float dash_cd_full() const;
+    float tick_stamina(bool running);      // returns the speed multiplier
+    void try_dash(V2 feet);
+    void cast_class_skill();
+    void envenom(Enemy& e, float secs, float mult);
+
+    // --- school spells & scrolls (magic.cpp) ---
+    bool knows_school_spell(const std::string& id) const;
+    bool learn_school_spell(const std::string& id);
+    bool set_spell_slot(int code);
+    float school_spell_cd(const std::string& id) const;
+    float school_spell_cost(const std::string& id) const;
+    float school_spell_wait(const std::string& id) const;
+    float school_spell_power(const std::string& id, bool staff) const;
+    bool cast_school_spell(const std::string& id, bool staff);
+    void magic_touch(Enemy& e, int sch, int dmg);
+    void tick_magic();
+    void drop_scroll(V2 at, const std::string& id = "");
+    void maybe_scroll(V2 at, float chance);
+
+    // --- spells on keys 1 to 5 (spells.cpp) ---
+    bool spell_known(int i) const;
+    float spell_cost(int i) const;
+    float spell_wait(int i) const;
+    bool cast_spell(int i);
+    void spell_effect(int i);
+    void tick_spells();          // cooldowns, channel, buffs, auras, healing over time
+    void tick_grounds();
+    void heal_hero(int amount);
+    void stun_enemy(Enemy& e, float t);
+    V2 reach(V2 from, V2 dir, float dist) const;
+    float aimed(float dist, float far = 0) const;
+    Ground& add_ground(GroundKind k, V2 at, float life, int dmg, float r);
+
+    // --- ability ranks, Empowers, taunt (talents.cpp) ---
+    int ab_up(int i) const;
+    int ab_points() const;
+    bool ab_known(int i) const;
+    bool ab_can(int i) const;
+    bool upgrade_ability(int i);
+    std::string ab_name(int i) const;
+    int aug_n(int i, int key) const;
+    int aug_count(int i) const;
+    int aug_pending(int i) const;
+    bool aug_any() const;
+    bool pick_aug(int code);
+    float ab_m(int i) const;     // power
+    float ab_a(int i) const;     // area
+    float ab_t(int i) const;     // time
+    float ab_w(int i) const;     // wait
+    float ab_c(int i) const;     // cost
+    bool is_support() const;
+    int heal_tier() const;
+    float heal_area(int up) const;
+    float heal_pow(int up) const;
+    float taunt_reach(int up) const;
+    int taunt_area(int up, float dur);
+
+    // --- elites (elites.cpp) ---
+    void elites_on_spawn(Enemy& e);
+    void elites_on_boss(Enemy& e);
+    int elites_absorb(Enemy& e, int dmg);
+    void elites_on_melee(Enemy& e);
+    void elites_tick(Enemy& e, V2 dir, float dist);
+    void elites_on_death(const Enemy& e);
+
+    // --- forge, gems, aspects, sets (forge.cpp) ---
+    Gear* item_at(int idx);           // idx < 100 bag, 100 + slot worn
+    bool pay_gold(int cost);
+    void roll_one_mod(Gear& g);
+    bool upgrade_item(int idx);
+    bool reforge_item(int idx);
+    bool infuse_void(int idx, int ess);
+    bool socket_gem(int idx, const std::string& code);
+    bool unsocket_gem(int idx, int sock);
+    bool drill_socket(int idx);
+    bool fuse_gems(const std::string& code);
+    bool extract_aspect(int bag_idx);
+    bool imprint_aspect(int idx, const std::string& key);
+    void learn_set(const Gear& g);
+    int set_worn(const std::string& key) const;
+    bool attune_set(int idx, const std::string& key);
+    int gear_extra_mod(const std::string& stat) const;
+    int asp(const std::string& key) const;
+    void try_gem_drop(Source src);
+
+    // --- deep, hell, void (deep.cpp) ---
+    bool is_hell(int fl) const;
+    bool is_void(int fl) const;
+    bool cursed_stretch() const;
+    bool is_hell_end(int fl) const;
+    bool is_void_end(int fl) const;
+    float biome_hp() const;
+    float biome_atk() const;
+    float biome_pay() const;
+    char deep_pick(int fl);
+    void deep_scale_enemy(Enemy& e);
+    bool deep_cheats_death(Enemy& e);
+    void deep_pull(Enemy& e);
+    void deep_act(Enemy& e, V2 dir, float dist);
+    void void_boss_special(Enemy& e, const std::string& sp, V2 dir);
+    void tick_void_pulse();
+    void void_on_kill(const Enemy& e);
+
+    // --- events: runes, portals, mimics, milestones (events.cpp) ---
+    int runes_left() const;
+    bool rune_at(int x, int y) const;
+    void place_runes();
+    void wake_rune(int i);
+    void light_rune(int i);
+    void tick_runes();
+    void place_portals();
+    void tick_portals();
+    void place_mimics();
+    void wake_mimic(const Item& it);
+    void check_milestone();
+    void roll_floor_event();
+    void tick_floor_event();
+    void event_on_kill(const Enemy& e);
+    bool use_ghost_merchant();
+    void place_secrets();
+    void place_trial();
+    int trial_waves() const;
+    void tick_trial();
+    void finish_trial();
+
+    // --- multiplayer party, gifts & curse vote (party.cpp) ---
+    int party_join(int pid, const std::string& name, const std::string& cls);
+    void party_leave(int pid);
+    void party_input(int pid, const Input& in);
+    void party_sync_floor();
+    bool party_tank_intercept() const;
+    int drop_gift_gold(int amount);
+    bool drop_gift_gear(int inv_idx);
+    bool curse_vote_start(const std::string& key);
+    bool curse_vote_cast(bool yes);
+
+    // --- bat familiar pet (pet.cpp) ---
+    int pet_cost() const;
+    void place_pet_perch();
+    const Item* pet_perch_near() const;
+    bool buy_pet();
+    void tick_pet();
+    void pet_rescue_floor();
+
+    // --- arsenal, dual wield, elemental damage & resistances (arms.cpp) ---
+    int arms_on_hit(Enemy& e, const std::string& wt, int dmg, bool crit);
+    void arms_bleed(Enemy& e, float secs, float mult);
+    void arms_tick_bleed(Enemy& e);
+    float armor_weight_fx(const char* key) const;
+    bool dual_active() const;
+    float dual_cd_mult() const;
+    float dual_main_mult() const;
+    float dual_off_mult() const;
+    bool equip_offhand(int inv_idx);
+    void foe_afflict_hero(const std::string& t, int dmg, float odds);
+    void foe_tick_hero();
+    void foe_cure_hero();
+    int foe_gear_cut(const std::string& t, int dmg) const;
+
+    // --- mutators & reaper (mutators.cpp) ---
+    bool has_mut(const char* k) const;
+    std::string mutator_desc() const;
+    void roll_mutator();
+    void mut_on_spawn(Enemy& e);
+    void mut_after_spawn();
+    float collapse_radius() const;
+    bool hunter_hidden(const Enemy& e) const;
+    void true_damage_hero(float frac, const std::string& src);
+    void mut_tick(bool moved);
+    void mut_on_enemy_melee(Enemy& e);
+    void mut_on_player_hit(int dmg);
+    void mut_on_kill(const Enemy& e);
+    bool mut_silenced();
+    float mut_xp_mult() const;
+    float mut_gold_mult() const;
+
+    // --- attributes (attrs.cpp) ---
+    int attr_rank(int sub) const;
+    float attr_val(int sub) const;
+    float attr_mult(int sub) const;
+    float attr_cut(int sub) const;
+    int attr_points_in(int group) const;
+    bool attr_can(int sub) const;
+    void armor_life();
+    bool spend_attr(int sub);
+    int blow_targets() const;
+    float attr_attack_mult(bool ranged) const;
+    float attr_speed_mult(bool ranged) const;
+    float attr_dodge() const;
+    int attr_taken(int dmg, bool magic) const;
+    float attr_threat() const;
+    float dash_cost() const;
+
+    // --- fog of war and sight (sight.cpp) ---
+    std::vector<uint8_t> explored, visible; // one byte per tile
+    std::vector<V2i> lit;                    // lit braziers, they light the dark around them
+    std::string vis_key;                     // what the last sight was made for
+    int vis_rev = 0;                         // grows each time the sight changes
+    void find_lit();
+    void refresh_visibility();               // cheap: only looks again when the hero tile or the map changed
+    void update_visibility();
+    void see_from(int cx, int cy, int rad);
+    void cast_light(int cx, int cy, int rad, int row, float start, float end, const int o[4]);
+    bool is_visible(int x, int y) const;
+    bool is_explored(int x, int y) const;
+
+    // --- the tile under the hero (tiles.cpp) ---
+    std::string liquid() const;
+    void activate_shrine();
+    void tile_effects();
+
+    // --- minions of the hero (minions.cpp) ---
+    void raise_minion(const std::string& mk, V2 at, float life, int dmg, int most, float m = 1);
+    void plant_totem(float m = 1, float lng = 1, int more = 0, float ha = 1, float hm = 1);
+    void tick_minions();
+    bool minion_blocks(Enemy& e, float hd); // a hurtable minion in reach takes the blow
+    bool chase_demon(Enemy& e);
+    void hurt_minion(Minion& t, int raw);
+
+    // --- class passives and the ultimate (ultimate.cpp) ---
+    int class_passive(Enemy& e, int dmg);
+    void charge_ult(int amount);
+    bool cast_ult();
+    void ult_strike(float rad, float mult, int max_hits, bool need_los);
+    void add_zone(V2 pos, float rad, float t, int dmg, bool slow = false);
+    void tick_zones();
 
     // --- gear (gear.cpp) ---
     std::string weapon_type() const;      // kind of the worn weapon
@@ -152,7 +392,113 @@ struct World {
     bool try_gear_drop(Source src, V2 at);  // rolls the drop chance first
     void roll_gear_drop(Source src, V2 at); // always drops a piece
     bool give_gear(const Gear& g);        // equip or bag; false when there was no room
+    void gear_plan(const Gear& g, bool& equip, std::string& room) const;
+    bool gear_fits(const Gear& g) const;  // give_gear would take it
     std::string bag_room(const Gear& g, bool taken_off) const;
+
+    // --- item powers (powers.cpp) ---
+    int gpow(std::string_view kind) const; // power of the worn piece of that kind, 0 without one
+    int dot_power() const;
+    void ignite(Enemy& e, float secs, float mult);
+    int weapon_power(Enemy& e, const std::string& kind, int v, int dmg, bool crit);
+
+    // --- curses (curses.cpp) ---
+    bool curse_has(const std::string& k) const;
+    int curse_heat() const;
+    bool curse_wish_on() const;
+    float curse_gold_mult() const;
+    float curse_xp_mult() const;
+    float curse_drop_mult() const;
+    float curse_luck() const;
+    bool curse_no_potions() const;
+    bool curse_no_regen() const;
+    bool curse_no_leech() const;
+    bool curse_no_dash() const;
+    bool curse_no_crit() const;
+    bool curse_no_map() const;
+    float curse_speed_mult() const;
+    float curse_gear_mult() const;
+    float curse_attack_rate() const;
+    int curse_bosses() const;
+    void place_curses();
+    const Item* curse_near() const;
+    bool use_curse();
+    void curse_tribute();
+    void curse_on_spawn(Enemy& e, bool boss);
+    void curse_on_death(const Enemy& e);
+    void curse_tick();
+    int curse_blow(int raw);
+    void curse_bleed(int dmg);
+
+    // --- pylons & pacts (pylons_pacts.cpp) ---
+    std::string pylon_active() const;
+    float pylon_dmg_bonus() const;
+    float pylon_drop_mult() const;
+    float pylon_gold_mult() const;
+    float pylon_guard() const;
+    bool pylon_free_cast() const;
+    void place_pylons();
+    void activate_pylon(const Item& it);
+    void tick_pylons();
+    float pact_drop_mult() const;
+    float pact_gold_mult() const;
+    float pact_xp_mult() const;
+    float pact_hurt_mult() const;
+    bool pact_no_potions() const;
+    void place_pact();
+    const Item* pact_near() const;
+    bool use_pact();
+    void pact_on_kill(const Enemy& e);
+    void pact_on_stairs();
+
+    // --- bounties & nemesis (bounties_nemesis.cpp) ---
+    bool bounty_active() const;
+    void place_bounty();
+    void bounty_on_kill(const Enemy& e);
+    void bounty_on_potion();
+    void bounty_on_chest(const Item& it);
+    void bounty_tick();
+    void bounty_on_stairs();
+    std::string bounty_text() const;
+    void nemesis_on_down(const std::string& src);
+    void place_nemesis();
+    void nemesis_on_kill(const Enemy& e);
+
+    // --- run stats, gambler, mercenaries & market (sanctuary.cpp) ---
+    int sanct_cx() const;
+    void build_market();
+    const Item* market_near() const;
+    bool use_market();
+    int stat(const std::string& k) const;
+    void stat_add(const std::string& k, int n = 1);
+    void stat_max(const std::string& k, int v);
+    void place_gambler();
+    const Item* gambler_near() const;
+    int gambler_cost() const;
+    bool use_gambler();
+    void place_mercs();
+    const Item* merc_near() const;
+    int merc_cost() const;
+    static int merc_until(int fl);
+    bool use_merc();
+    void expire_mercs();
+    void refresh_mercs();
+
+    // --- sanctuary shop and the bag (shop.cpp) ---
+    float spd_cap() const;
+    bool spd_full() const;
+    int shop_cost(int slot) const;        // 1 +2 ATK, 2 +6 life, 3 +1 DEF, 4 speed + sight, 5 potion, 6 bag +5
+    bool buy_upgrade(int slot);
+    bool ascend();                        // shop slot 7: F100+ Endless ascension
+    int sell_inv_item(int idx);
+    int sell_junk();
+    bool equip_inv_item(int idx);
+    void sort_inv();
+    int sell_all_inv();
+    bool unequip_item(int slot);
+    bool lock_item(int idx);           // idx < 100 bag, 100 + slot worn
+    void toggle_auto_equip();
+    void toggle_bag_rule(bool sell);   // true Sell when full, false Swap the worst
 
 private:
     // floor_gen.cpp
@@ -179,8 +525,23 @@ private:
     void hit_enemy(Enemy& e, int dmg, bool crit, V2 kb);
     void award_kill(const Enemy& e);
     void award_boss_relic();
-    void damage_hero(int raw, const std::string& src);
     void tick_enemies();
+    void tick_shots();
+    void enemy_ai(Enemy& e);
+    void move_enemy(Enemy& e, V2 dir, float dt);
+    V2 path_dir(const Enemy& e);
+    V2 walk_dir(Enemy& e, V2 dir);
+    bool sees_hero(const Enemy& e) const;
+    void alert_pack(const Enemy& e);
+    void boss_phase(Enemy& e, V2 dir);
+    void boss_mech(Enemy& e);
+    void boss_zones(Enemy& e, std::string_view style, V2 dir);
+    void tick_crush(Enemy& e);
+    void tick_doom();
+    void burst_soak(const Zone& z);
+
+    void kill_enemy(Enemy& e);
+    void sweep_dead();   // pays the kill of an enemy whose life reached 0 (hits, burns, thorns)
     void build_flow();
     void pickup();
     void use_door();

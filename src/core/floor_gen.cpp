@@ -5,8 +5,11 @@
 #include <cmath>
 #include "world.h"
 
-void World::init_game(uint64_t seed, const std::string& cls, int start_floor) {
+void World::init_game(uint64_t seed, const std::string& cls, int start_floor, const std::string& run_mode) {
     map_seed = seed;
+    mode = (run_mode == "TRIAL" || run_mode == "HARD" || run_mode == "ENDLESS" || run_mode == "DAILY") ? run_mode : "ENDLESS";
+    won = false;
+    ember_out = 0;
     floor_num = std::max(1, start_floor);
     time_s = 0;
     tick_n = 0;
@@ -20,18 +23,66 @@ void World::init_game(uint64_t seed, const std::string& cls, int start_floor) {
     hero.def = c->def;
     hero.spd = c->spd;
     hero.crit = c->crit;
+    hero.max_mp = (float)c->mp;
+    hero.mp = uses_fury() ? 0.0f : hero.max_mp; // Fury starts empty
     hero.ls = c->ls;
     for (int sl = 0; sl < SLOT_N; sl++) hero.gear[(size_t)sl] = default_gear(sl);
-    hero.vis = c->vis;
+    hero.vis = c->vis + (int)et.vis;
+    hero.max_hp += (int)et.hp + (int)et.hplv * hero.lv;
+    hero.hp = hero.max_hp;
+    hero.def += (int)et.def;
+    hero.pot += (int)et.pot;
     gen_floor();
+}
+
+void World::set_eternal(const EternalBonuses& b) { et = b; }
+
+int World::goal_floor() const {
+    if (mode == "TRIAL") return is_hell(51) ? 60 : 50;
+    if (mode == "HARD") return 100;
+    if (mode == "DAILY") return 30;
+    return 0;
+}
+
+std::string World::mode_name() const {
+    if (mode == "TRIAL") return "Trial";
+    if (mode == "HARD") return "Hard";
+    if (mode == "DAILY") return "Daily";
+    return "Endless";
+}
+
+int World::mode_pay() const {
+    if (mode == "TRIAL") return 1;
+    if (mode == "HARD") return 3;
+    if (mode == "DAILY") return 2;
+    return 0;
 }
 
 void World::next_floor() {
+    pet_rescue_floor();
+    pact_on_stairs();
+    bounty_on_stairs();
+    bool was_hell = is_hell(floor_num);
+    if (is_hell_end(floor_num) && !hell_pot) stat_add("hell_clean", 1);
     floor_num++;
+    if (is_hell(floor_num) && !was_hell) hell_pot = false;
+    if (et.potfloor > 0) hero.pot += (int)et.potfloor;
+    if (et.ult0 > 0) hero.ult = std::max(hero.ult, (int)et.ult0);
     gen_floor();
+    int g = goal_floor();
+    if (g > 0 && floor_num >= g && !won) {
+        won = true;
+        ember_out += mode_pay();
+        log_line = mode_name() + " complete! Reached floor " + std::to_string(floor_num);
+    }
+    check_milestone();
 }
 
-int World::biome_idx() const { return ((floor_num - 1) / 10) % ROTATION; }
+int World::biome_idx() const {
+    if (is_void(floor_num)) return VOID_BIOME;
+    if (is_hell(floor_num)) return HELL_BIOME;
+    return ((floor_num - 1) / 10) % ROTATION;
+}
 
 std::string World::biome_name() const {
     int tier = 1 + (floor_num - 1) / 100;
@@ -43,7 +94,7 @@ std::string World::biome_name() const {
 static V2i small_size(int fl) { return {22 + round_i(fl * 0.4), 16 + round_i(fl * 0.28)}; }
 
 V2i World::floor_size(int fl) const {
-    if (is_safe_floor(fl)) return {24, 14};
+    if (is_safe_floor(fl)) return {24 + (fl >= 10 ? 16 : 0), 14};
     if (fl <= 50) return small_size(fl);
     double g = std::pow(std::clamp((double)fl, 1.0, 100.0), 0.75);
     if (fl > 100) g += 1.1 * (std::sqrt(fl - 95.0) - std::sqrt(5.0));
@@ -263,15 +314,26 @@ void World::spawn_enemy(V2i ep, bool boss) {
     int fl = floor_num;
     char k = 'B';
     if (!boss) {
-        std::vector<char> pool = enemy_pool();
-        k = pool[(size_t)rng.below((int)pool.size())];
+        int bi = biome_idx();
+        if (bi == VOID_BIOME) {
+            const char vpool[11] = {'b', 'k', 's', 't', 'u', 'v', 'w', 'x', 'b', 's', 'w'};
+            k = vpool[(size_t)rng.below(11)];
+        } else if (bi == HELL_BIOME) {
+            const char hpool[6] = {'F', 'U', 'Y', 'D', 'E', 'Z'};
+            k = hpool[(size_t)rng.below(6)];
+        } else if (fl >= 61 && rng.randf() < deep_share(fl)) {
+            k = deep_pick(fl);
+        } else {
+            std::vector<char> pool = enemy_pool();
+            k = pool[(size_t)rng.below((int)pool.size())];
+        }
     }
     const EnemyDef* d = enemy_def(k);
     float scale = hp_scale();
     float grow = 1.0f + 0.65f * clampf((float)(fl - 1) / 24.0f, 0.0f, 1.0f);
     float elite_odds = fl <= 100 ? std::min(0.45f, (fl - 3) * 0.009f) : std::min(0.75f, 0.45f + (fl - 100) * 0.0005f);
     bool elite = !boss && fl >= 8 && rng.randf() < elite_odds;
-    int hp = round_i((d->hp + fl * 2.5) * scale * grow * (elite ? 1.8 : 1.0));
+    int hp = round_i((d->hp + fl * 2.5) * (double)scale * (double)grow * (elite ? 1.8 : 1.0));
     int atk = round_i(deep_atk((float)d->atk, 1.1f, 0.025f) * (elite ? 1.35f : 1.0f));
     hp = round_i(hp * depth_hp());
     atk = round_i(atk * depth_atk());
@@ -295,19 +357,32 @@ void World::spawn_enemy(V2i ep, bool boss) {
         hp = (int)boss_hp;
         atk = round_i(atk * boss_might());
         e.boss = true;
-        e.boss_kind = biome_idx();
+        e.sp_t = 4.0f; // port: first special after 4 s
+        int bi = biome_idx();
+        if (bi == VOID_BIOME) e.boss_kind = is_void_end(fl) ? 17 : (16 + rng.below(6));
+        else if (bi == HELL_BIOME) e.boss_kind = is_hell_end(fl) ? 11 : 10;
+        else if (is_elder_floor(fl)) e.boss_kind = elder_boss_kind(fl);
+        else e.boss_kind = bi;
         e.name = std::string(boss_def(e.boss_kind).name);
         if (fl % 25 == 0) { e.name = "Ancient " + e.name; hp = (int)(hp * 1.25f); atk = round_i(atk * 1.1f); }
     }
+    if (cursed_stretch()) { hp = std::max(1, (int)(hp * biome_hp())); atk = std::max(1, (int)(atk * biome_atk())); }
+    if (mode == "DAILY") { hp = std::max(1, (int)(hp * 2.6f)); atk = std::max(1, (int)(atk * 2.4f)); }
     e.hp = e.max_hp = std::max(1, hp);
     e.atk = std::max(1, atk);
     e.x = e.hx = ep.x + 0.5f;
     e.y = e.hy = ep.y + 0.5f;
+    deep_scale_enemy(e);
+    if (boss) elites_on_boss(e);
+    else if (elite) elites_on_spawn(e);
+    mut_on_spawn(e);
+    curse_on_spawn(e, boss);
     enemies.push_back(e);
 }
 
 void World::gen_floor() {
     is_safe = is_safe_floor(floor_num);
+    mkt_w = (is_safe && floor_num >= 10) ? 16 : 0;
     V2i fsz = floor_size(floor_num);
     int w = fsz.x, h = fsz.y;
     map.reset(w, h, tile::WALL);
@@ -315,25 +390,47 @@ void World::gen_floor() {
     enemies.clear();
     items.clear();
     slashes.clear();
+    shots.clear();
+    zones.clear();
+    runes.clear();
+    portals.clear();
+    std::erase_if(minions, [](const Minion& t) { return t.mk == "totem"; }); // what walks with the hero comes along
+    expire_mercs();
+    for (Minion& t : minions) { t.x = -99; t.y = -99; } // and appears next to the hero
+    gambles = 0;
+    std::erase_if(grounds, [](const Ground& g) { return g.kind != GroundKind::Holy && g.kind != GroundKind::Storm; });
+    hero.doom_t = 0;
     floats.clear();
     rooms.clear();
     flow.clear();
     flow_from = {-1, -1};
+    flow_time = -99;
     need_kills = 999999;
     floor_kills = 0;
     layout = "";
     dark = false;
+    void_t = 18.0f;
+    roll_mutator();
 
-    V2i spawn_c{3, h / 2};
+    V2i spawn_c{mkt_w + 3, h / 2};
     V2i st{w - 3, h / 2};
 
     if (is_safe) {
-        carve_room({2, 2, w - 4, h - 4});
-        rooms.push_back({2, 2, w - 4, h - 4});
+        carve_room({mkt_w + 2, 2, w - mkt_w - 4, h - 4});
+        rooms.push_back({mkt_w + 2, 2, w - mkt_w - 4, h - 4});
         map.set(st.x, st.y, tile::STAIRS);
         hero.hp = hero.max_hp;
         hero.alive = true;
-        log_line = "Sanctuary. Life restored";
+        refill();
+        stairs = st;
+        build_market();
+        curse_tribute();
+        place_gambler();
+        place_mercs();
+        place_curses();
+        place_pet_perch();
+        refresh_mercs();
+        log_line = "Sanctuary. Life and mana restored";
     } else {
         int max_rooms = room_count(floor_num);
         float hall = clampf((float)(floor_num - 8) * 0.015f, 0.0f, 0.3f); // chance of a large hall
@@ -414,11 +511,12 @@ void World::gen_floor() {
         for (size_t i = 1; i < rooms.size(); i++) {
             const Rect& r = rooms[i];
             int count = (int)(room_enemies(floor_num) + rng.randf()) + r.area() / 60;
-            int lords = (lord_floor && i == rooms.size() - 1) ? std::min(3, 1 + floor_num / 100) : 0;
+            int lords = (i == rooms.size() - 1) ? (curse_bosses() > 0 ? curse_bosses() : (lord_floor ? std::min(3, 1 + floor_num / 100) : 0)) : 0;
             for (int c = 0; c < std::max(count, lords); c++) {
                 V2i ep = rand_floor_in(r);
                 if (ep != st || c < lords) spawn_enemy(ep, c < lords);
             }
+            if (floor_num >= 3 && rng.randf() < 0.035f) spawn_treasure_goblin(rand_floor_in(r));
             if (rng.randf() < 0.55f) {
                 V2i ip = rand_floor_in(r);
                 if (ip != st) {
@@ -441,7 +539,19 @@ void World::gen_floor() {
             }
         }
         place_braziers();
+        place_runes();
+        place_portals();
+        place_mimics();
+        place_secrets();
+        place_trial();
+        place_pylons();
+        place_pact();
         need_kills = (int)std::ceil(enemies.size() * kill_quota(floor_num));
+        place_bounty();
+        place_nemesis();
+        roll_floor_event();
+        mut_after_spawn();
+        if (mutator == "Darkness" || biome_idx() == VOID_BIOME || curse_has("gloom")) dark = true;
         log_line = biome_name() + " F" + std::to_string(floor_num) + (dark ? " - It is dark" : " - Search the rooms") + ", reach LV " + std::to_string(req_level_for_next());
     }
 
@@ -450,5 +560,10 @@ void World::gen_floor() {
     V2i pos = find_free_near(spawn_c, 0);
     hero.x = pos.x + 0.5f;
     hero.y = pos.y + 0.5f;
+    party_sync_floor();
     if (!hero.alive) { hero.alive = true; hero.hp = std::max(1, hero.max_hp / 2); }
+    hero.best_fl = std::max(hero.best_fl, floor_num);
+    explored.clear(); // a new floor starts unexplored
+    vis_key.clear();
+    refresh_visibility();
 }

@@ -103,6 +103,7 @@ TEST(knockback_pushes_but_not_orcs) {
     World w = arena();
     w.enemies.push_back(foe('S', 3.3f, 2.5f, 1000));
     w.enemies.push_back(foe('O', 3.3f, 2.6f, 1000));
+    for (Enemy& e : w.enemies) e.stun_t = 5; // the AI stands still, only the blow moves them
     swing(w);
     CHECK(w.enemies[0].x > 3.3f);
     CHECK(w.enemies[1].x == 3.3f);

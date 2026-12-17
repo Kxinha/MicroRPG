@@ -1,6 +1,6 @@
 # MicroRPG 7.0, progress
 
-Port of the Godot MicroRPG 6.8.0 (about 31 000 lines of GDScript) to C++20 + Raylib 6.2 (OpenGL 2.1).
+Port of the Godot MicroRPG 6.8.0 (19 997 lines of GDScript, counted 2026-12-17; world.gd 5 260 and main.gd 3 821 are the biggest) to C++20 + Raylib 6.2 (OpenGL 2.1).
 Order agreed with the user: core first (world, combat, enemies, loot) with text logs, then interface, last online and updater. The Godot game stays the official one until this catches up.
 
 ## Done (step 1, 2026-12-17)
@@ -31,25 +31,220 @@ Order agreed with the user: core first (world, combat, enemies, loot) with text 
 - Drawing: items.png icons (gear by rarity with a light beam from Rare, potion, gold, chest), weapon sprite follows the worn weapon and rarity. Sim prints the worn gear at the end.
 - 41 tests. Bot reaches floor 9 to 13 (was 8 to 9). It dies with no potions and 600 to 1500 gold unspent: the sanctuary shop is what is missing now.
 
-## TEMP (stand-ins to replace with the real port)
-- Wind Feather relic adds speed without the per class cap (`spd_cap`).
-- Enemy attack: every kind is melee with 1 s cooldown (real AI kinds: kiter, charger, ambush, necro, lich... not ported).
-- Ranged weapons swing like a sword (no projectiles yet).
-- Item powers (Wildfire, Executioner...) are data only, no effect yet. Thorns mod and Cloak mana stat do nothing yet.
-- No sockets, gems, aspects, sets, staff spells, resistances, item locks, forge.
-- Hero sprite has no body armor layer.
-- Traps, shrine, mana spring and braziers do nothing yet.
+## Done (step 3b, 2026-12-17, not committed: user wants it local) shop and bag
+- `shop.cpp` port: `shop_cost`, `buy_upgrade` (+2 ATK, +6 life, +1 DEF, speed and sight, potion, bag +5), `spd_cap` per class (Wind Feather relic now respects it), `sell_inv_item`, `sell_junk`, `equip_inv_item` (the old piece comes back to the bag), `sort_inv`.
+- `Input.buy` and `Input.sell_junk`, so the bot shops like a player: sells junk, keeps 5 potions, then the cheapest of attack, life, defense.
+- Window: sanctuary shop strip (keys 1 to 6, gold colors), bag screen on I (W/S choose, E equip, X sell, J junk, O sort, Esc or I close; the game pauses). Esc no longer closes the game. `--bag` shows the bag on the last frame of a screenshot.
+- 50 tests. Bot reaches floor 17 to 18 on the seeds that live to the first sanctuary (was 9 to 13); seeds 2 and 4 still die on floor 9 before any shop.
 
-## Next steps (in order)
-1. Items, in parts:
-   - 3b: sanctuary shop (potions, upgrades, bag), selling, inventory actions in the core, a simple bag screen.
-   - 3c: item powers (the 42 POWERS) and thorns.
-2. Enemy AI kinds and projectiles (kiter, charger, ambush, necro summons, boss specials and zones).
-3. Traps, shrine, spring, braziers lighting, fog of war and shadow cast sight.
-4. Ranged weapons, spells (`spells.gd`), class skills.
-5. Save and load (JSON), then the interface (menus, bag, HUD like Godot 5.x), audio.
-6. Hell, Void, sanctuary market, mutators, runes, portals, secrets, the rest of the modules.
-7. Multiplayer (authoritative server), online ranking, updater, packages, 32 bit build.
+## Done (step 3c, 2026-12-17, not committed) item powers
+- `powers.cpp`: `gpow`, `dot_power`, `ignite`, `_weapon_power` for Sword (burn), Axe, Spear, Dagger, Hammer (stun), Crossbow, Bow (ricochet), Greatsword, Katana, Wand (freeze), Flail, Longbow, Club, Maul (quake stun), Poleaxe, Halberd, Mace (shred), Knuckles, Shortsword.
+- Armor side in `damage_hero`: Leather dodge, Helm last stand, Shield block, Buckler riposte, thorns mod, Phoenix (once per floor), hero 0.3 s invulnerable after a hit (Godot value). Hood crit, Talisman potions, Cloak speed.
+- Enemy statuses: burn (every 0.6 s), stun, shred. Mage and staff/wand hits ignite (Godot rule).
+- Every death goes through `sweep_dead` + `kill_enemy`, so kills by ricochet, riposte, thorns and burns are paid too.
+- **Godot bug found**: the Knuckles power counts hits in `p["combo"]`, the same field as the kill combo (XP bonus), so each one breaks the other. Here it has its own counter `knuckle_n`. To fix in Godot too if the user wants.
+- Bot fixes: it ignored loot a full bag can take (it stood on it forever, regression test), stuck detection is now "3 minutes with no kill and no new floor".
+- 63 tests. 8 seeds: bot dies between floor 9 (Bone Tyrant, before the first shop) and floor 69. Sim prints cooldowns, stun and burn on a stuck dump, plus 2 s of trace.
+
+## Done (step 4, 2026-12-17, not committed) enemy AI and projectiles
+- `enemy_ai.cpp` port of `_tick_enemies` / `_enemy_ai`: flow field throttled to 0.3 s, 8 neighbour path with no corner cutting, sight 7.5 (tanks draw the eye), pack alert, sleep check every 12 ticks, memory and patrol.
+- Kinds: melee (vampire heal, poison from Spider, Slime and Zombie 3.5 s, slow from Rat and Harpy 2.5 s), charger with 0.38 s red telegraph then x3.1 rush, kiter shooting every 1.7 s from 4.6 tiles, Lich 4 way shots, Necromancer summons (3, boss 5), Bomber fuse 0.7 s blast, Shield Knight faces the hero and blocks from the front, flankers, Wraith phases, Jelly splits into 2 small slimes, treasure goblin flees and escapes after 12 s with no reward.
+- Projectiles `Shot`: hero ranged weapons (Bow, Crossbow, Longbow, Wand, Staff) fire real shots, enemy shots hit the hero, walls stop both. Drawn as streaks (red enemy, blue hero, gold crit).
+- Hero poison and slow, potions cure both.
+- 79 tests. 8 seeds: bot dies between floor 8 and 19 (was 9 to 69). Expected, enemies now shoot and charge while the hero still has no dash, skills or spells.
+
+## Done (step 4b, 2026-12-17, not committed) bosses
+- `boss.cpp` port of `_boss_phase`: enrage at half life (x1.3 speed, x1.2 attack, 2 minions), specials of the 12 biome bosses (summon, charge, nova, shock, spiral, blink, inferno), ground zones every 4.6 s (3.4 s enraged): slam, line, ring (slows), cross, rain, meteor. Red circles warn, then hit whoever is inside. Killing the boss clears them.
+- Deep mechanics (`_boss_mech`, solo numbers): Crush from floor 30 (walls or 9 tiles break it), Doom from floor 45 (bleeds until healed, potions cleanse), Burden from floor 60 (golden circle, outside costs 55% life).
+- Drawing: zones fill up as they get closer to hitting, Crush ring on the hero, purple Doom glow. `--boss` debug flag puts a sturdy hero next to the boss for screenshots.
+- Bot walks out of red zones (still swinging) and into the golden one, drinks when doomed.
+- 91 tests. Bot mostly dies on floor 9 now (Bone Tyrant + its skeleton archers) and sometimes reaches 17 to 25: the hero needs dash, skills and spells (step 3 of the list below).
+
+## Done (step 5a, 2026-12-17, not committed) dash, stamina, mana, Fury, class skills
+- `skills.cpp` port of stamina.gd: Shift tap dashes (33 stamina, 0.16 s at x2.5 speed, 0.22 s invulnerable, 0.8 s wait, Boots shorten it), Shift held 0.22 s runs (x1.3, 18 stamina a second, winded until 30), refills 30 a second after 0.4 s.
+- Mana for Mage, Paladin, Shaman, Summoner, Cleric (flows back, Mage x3.2, Summoner x1.4, +2 per level, refilled on level up and in the sanctuary). Fury for Warrior, Rogue, Ranger (starts empty, 15.5 per second of weapon cooldown on each landed hit or arrow, full bar attacks 25% faster).
+- Class skill on E or right click: Whirlwind (2.2x around + taunt), Shadowstep (dash + 4x poisoned stab), Arcane Nova (6 bolts), Holy Aegis (heal + 2 s shield), Volley (3 arrows 2.4x), Mass Heal (heal + cure, off hand tier). Poison on enemies ticks every 0.8 s. Hat and Tome powers work now.
+- Godot keys: R door (was E), E skill, Shift dash/run. HUD has the mana or Fury bar and the stamina bar.
+- Bot: skill when 2 monsters are close (healers when hurt), dashes sideways from shots and out of zones, hides from Crush behind walls, ranged classes shoot from 5.5 tiles only when the line is clear, walks straight at a close monster (a kiter in a pool made it loop).
+- 107 tests. 4 seeds per class: Paladin lives the whole 400 000 ticks, Warrior and Rogue reach 36 to 69, Ranger 19 to 59, Cleric 18 to 28, Mage 8 to 9 (14 life and no spells yet).
+
+## Done (step 5b, 2026-12-17, not committed) spells
+- `spells.cpp` port of spells.gd: the 40 spells (5 per class, levels 3, 6, 10, 16, 24), mana cost (+2% per level) or Fury cost (20 to 100, spells hit x2.6, wait x0.7), cast times with channeling (the hero walks at 45%), Hat and Tome.
+- Spell ground (`Ground`, port of `_tick_ground`): fire, poison smoke, blizzard, Bladestorm, holy circle that walks with the hero, snare trap, rain of arrows, Storm Totem, Bone Shield ring.
+- Spell shots: pierce, stun, poison knives, Explosive Arrow blast that leaves fire.
+- Buffs: rage +30%, haste (attacks 25%, walk 10% faster), guard (half damage), ward (-20%), Guardian Angel (survives once at 1 HP), hide (monsters lose the hero), Bone Shield soak, Poison Blade, renew. Class auras on the hero itself (Cleric 1% life a second, Shaman attack speed, Paladin -10% damage).
+- Window: keys 1 to 5 cast at the cursor (shop keys in the sanctuary), spell bar at the bottom with cooldown shade, cast bar over the hero, ground drawn in its color. Debug `--lv N` starts the hero at level N.
+- Bot casts the strongest ready spell when a monster is close, heals when below half life.
+- Old -Wdouble-promotion and -Wshadow warnings cleaned, the build is warning free again.
+- 126 tests.
+
+## Done (step 5c, 2026-12-17, not committed) hero minions
+- `minions.cpp` port of `_tick_skeleton`, `minion_body`, `_hurt_minion`, `_demon_roar`, `_chase_demon` and the Spirit Totem: Summoner skeletons (skill, 6 at most), Raise Archer, Bone Golem (crushes and stuns), Summon Demon (fireballs, roars so monsters go for it), Ranger wolves (Call of the Wild), Shaman Spirit Totem (shoots, mends 1.5%, +15% damage near it).
+- A Summoner's minions have life (share of the hero's, Phylactery adds) and never fade; monsters hit a minion in their way and enemy shots hit them. Other minions fade with time. Minions follow to the next floor, totems stay behind.
+- Drawn with the Godot sprites and sizes, green life bar on Summoner minions.
+- 134 tests. Bot 2 seeds x 8 classes, 200 000 ticks: Warrior, Paladin, Ranger, Shaman alive at the end, Summoner and Cleric 49+, Rogue 59+, Mage still 7 to 9.
+
+## Done (step 5d, 2026-12-17, not committed) class passives and the ultimate
+- `ultimate.cpp` port of `_class_passive`: Blood Rage, Backstab, Shatter, Long Shot, Righteous Blow, Static, Grace, plus Soul Eater (Summoner +6% mana a kill) and the Staff power (mana a kill).
+- Ultimate on F (port of `_charge_ult`, `cast_ult`, `_ult_strike`): +1 per hit, burning ground a fifth, kills 7 / elite 12 / boss 30 / minion 2, ring power adds resonance. Earthsplitter, Blade Storm, Meteor Shower, Divine Light, Arrow Storm, Spirit Surge (4 totems), Bone Army (6 skeletons), Resurrection.
+- HUD box for the ultimate (gold when full). Bot uses it on a boss or 3 close monsters; it walks straight at a monster only when the body fits the line (a pillar corner held a Rogue).
+- 144 tests. Bot 2 seeds x 8 classes, 200 000 ticks: 12 of 16 runs alive at the end on floors 61 to 69, the others die on 19 to 59.
+
+## Done (step 6, 2026-12-17, not committed) ability ranks, Empowers, taunt
+- `talents.cpp` port of the ranks: one point per level (the levels already had count too), ranks 2 to 5 cost 1 point, 6 to 10 cost 2. Each rank: +12% power, +5% area, +6% time, 3.5% less wait, 3% less cost; ranks 5 and 10 add one more minion, jump, totem or trap (`ab_more_of`). Spells need to be learned first.
+- Empowers at ranks 4, 7 and 10: Fierce, Wide, Lasting, Quick, Thrifty (the ultimate has no Thrifty, Quick charges it 30% faster). They stack.
+- Every class skill, all 40 spells and the 8 ultimates now use their rank, with the Godot numbers (Arcane Nova +1 bolt a rank, Volley 5 arrows from rank 5, Poison Blade +2 hits a rank...). Cleric and Shaman heal wider and stronger (`heal_area`, `heal_pow`).
+- Real taunt (`taunt_area`): Whirlwind, Holy Aegis and War Cry pull every monster in 5 tiles (+0.6 a rank, +0.5 per shield tier). Taunted monsters wake, see the hero from 12 tiles, ignore minions and the demon's roar.
+- Window: ability screen on T (W/S, E or Enter raise, 1 to 5 Empower, pauses the game), HUD line in green when points wait, violet when an Empower waits. `--talents` shows it on the last frame of a screenshot.
+- Bot: picks Fierce (Quick on the ultimate), puts points in the lowest ranked of skill, ultimate, spells.
+- Two bot bugs found by long runs, each with a test: it shot a bolt along a wall corner forever (seed 2 Mage, now keeps a 0.1 margin), and it flipped between a short way over a trap and a long detour (seed 1 Rogue, now the detour must be at most 6 tiles longer).
+- 160 tests. Bot 2 seeds x 8 classes, 200 000 ticks: 13 of 16 alive at the end on floors 58 to 76 (was 12, floors 61 to 69); Mage seed 1 lives to 67 (always died on 7 to 9 before).
+
+## Done (step 7a, 2026-12-17, not committed) tiles that do something
+- `tiles.cpp` port of the tile part of `_tick_players`: spike traps (2 + floor/2, waits for the 0.3 s invulnerability), liquid pools burn every half second (1 + floor/6, a dash jumps over, can kill: "Fell into the LAVA"), braziers light when walked on, shrine of Power / Vitality / Wisdom, arcane spring (full mana, or 12 s rage for Fury classes).
+- 166 tests. Bot 2 seeds x 8 classes: 14 of 16 alive at the end on floors 59 to 74.
+
+## Done (step 7b, 2026-12-17, not committed) fog of war and sight
+- `sight.cpp` port of `refresh_visibility`, `update_visibility`, `_see_all`, `_see_from`, `_cast`: recursive shadow casting from the hero (sight 3+ on dark floors, up to 14 on lit ones) and from every lit brazier within 30 x 24 tiles (radius 5). `visible` and `explored` per tile, the sanctuary is seen whole, a new floor starts unexplored. Recomputed only when the hero tile, its sight or the map changes (`Map::rev`).
+- Window (port of the main.gd light): unexplored tiles are black, lit floors show seen tiles bright and remembered ones dim, dark floors have a soft circle around the hero plus brazier light, remembered tiles almost black. Monsters, items, shots and spell ground show only where the hero sees.
+- The bot still knows the whole map (like the Godot AI bridge did); monsters' own sight did not change.
+- 173 tests. 200 000 ticks of simulation take 0.6 s in release.
+
+## Done (step 8a, 2026-12-17, not committed) save and load
+- `json.h/.cpp`: a small JSON value (parse with no exceptions, floats written with 17 digits so they read back to the same bits).
+- `save.h/.cpp` port of save_mgr.gd + to_dict/from_dict: the whole run in the middle of a floor (map, explored, hero with gear, bag, ranks and Empowers, monsters, items, zones, spell ground, minions, shots, the monster path field and the Rng state). One `io_*` function per struct serves both ways. Meta (floor, biome, class, level, gold) for the load screen. Written to `.tmp` then renamed. A broken save is refused and leaves the world untouched.
+- Window: autosave on every new floor (Godot: "Games save on every new floor"), F5 save, F9 back to the last save, `--slot N`, `--load N`. Files in `$XDG_DATA_HOME/microrpg7/save_slot_N.json` (apart from the Godot saves, the format differs). Screenshots never touch the saves.
+- 178 tests, among them: play 9 000 ticks, save, load, play 6 000 more: identical to the run that never loaded (Warrior, Summoner, Mage).
+
+## Done (step 8b, 2026-12-17, not committed) menus
+- `src/game/menus.h/.cpp` port of main.gd `_draw_menu`, `_draw_slots`, `_draw_class_select`, `_draw_help`, `_draw_pause`, `_draw_dead`, with the Godot colors (UI_*, CLS_COL), texts and keys. Mouse and keys always do the same thing (each draw returns what was clicked, main.cpp maps the keys to the same numbers).
+- `main.cpp` is now a screen machine: title menu (Return to the last slot, Singleplayer, Help, Quit) -> 3 save slots (a saved one loads, an empty one asks the class, Shift + number deletes) -> class pick (stats bars, skill, ultimate, passive and spells by level on hover) -> game. Esc in the game opens the pause (Resume, Help, Save, New run, Main menu and Quit both save first). Death screen: Again (same class and slot), Menu, Quit. The last slot played is kept in `last_slot.txt`. `--seed/--class/--floor/--auto/--load` still go straight into the game; `--screen menu|slots|class|help|pause|dead` for screenshots.
+- `Hero.best_fl` (deepest floor) shown on the death screen, saved.
+- **Bug found in the drawing of every sprite**: actors.png cells are 64 px with 1 px of margin (stride 66, like Godot `_sp_rect`), the C++ read them with stride 64, so heroes, monsters and objects were drawn shifted with bits of the next cell. Fixed; a missing cell now draws nothing (Godot `_sprite`), it used to draw a circle.
+- The hero is drawn with the full Godot paper doll (`_doll`: cape or Cloak, body, legs, boots, armor or starter body, head piece, weapon, shield or off hand) and the dark outline of `_draw_doll`, in the game and in the menus.
+
+## Done (step 8c, 2026-12-17, not committed) inventory screen and maps
+- Core (shop.cpp, port of world.gd): `Gear.lk` lock (a locked piece is never sold by Sell, Junk, Sell all or Swap the worst, and a locked worn piece is never replaced by a drop), `lock_item`, `unequip_item` (the weapon always stays in hand), `sell_all_inv`, `toggle_auto_equip`, `toggle_bag_rule`. Saved. 4 new tests.
+- `src/game/bag_ui.h/.cpp` port of bag.gd: 784 x 546 panel, worn pieces in pairs around the paper doll (WORN), stat sheet (`stats`: damage, per second, defense, crit, life steal, speed, mana speed, gold, XP, thorns), 5 x 4 bag grid with pages and the "Shop" cell, green/red arrows and red cross per cell, Sort / Junk / Sell all / Auto buttons, Sell when full and Swap the worst switches, detail panel (icon, name, rarity, strength, weapon numbers, mods, the item power with its number, IF YOU WEAR IT, Equip / Take off, Lock, Sell). Keys of bag.gd (arrows walk the grid into the worn pieces, E, X, Shift+X, L, J, O, Q, 1 to 9, [ ], Esc or I), double click and right click wear. The old plain list is gone.
+- `src/game/minimap.h/.cpp` port of `_map_px`, `_update_map_tex`, `_draw_map_marks`, `_draw_minimap`, `_draw_big_map`: minimap top right (60 x 42 tiles around the hero, 3 px a tile), big map on M, marks for stairs, chests, monsters in sight and the hero. Repainted only when the sight or the map changed. `--bigmap` screenshot flag.
+
+## Done (step 8d, 2026-12-17, not committed) HUD like hud.gd
+- `src/game/hud.h/.cpp` port of `hud.gd` and `main.gd _draw_objective`: top-left hero card (paper doll, level badge, class, gold, ATK/DEF), objective box (floor, biome, kill quota or stairs compass), red HP globe (turns green when poisoned, Bone Shield ring) and blue Mana / orange Fury globe with waving liquid, 7-slot ability bar (class skill, 5 spells, ultimate with pie cooldown sweep, rank pips, Empower star, clickable `+` rank buttons, Ctrl+key rank-up), Dash + Stamina bar + Potion slot, XP bar along the bottom, buffs/debuffs row with sweep timers, 4 side buttons (I, T, M, ESC), rich hover tooltips, and fading log line. Clicks over the HUD never trigger a weapon swing.
+
+## Done (step 8e, 2026-12-17, not committed) options, controls and settings file
+- `src/game/settings.h/.cpp` port of `controls.gd` and `main.gd _load_settings/_save_settings`: persistent JSON settings in `$XDG_DATA_HOME/microrpg7/settings.json` (atomic `.tmp` rename, never touched in `--shot`): VSync, Graphics (Auto / High / Low 30 FPS), Fullscreen (also F11 / Alt+Enter anywhere), camera zoom, Music and Sound volumes (0 to 100%, ready for audio), and 19 rebindable gameplay keys with automatic swap on conflict and fixed menu keys (Esc / Enter).
+- `src/game/options_ui.h/.cpp` port of `_draw_options` (with draggable / wheel-scrollable volume sliders) and `controls.gd draw` (2-column key list, click/Enter to rebind, Backspace to reset defaults). Accessible from both the title menu (O) and the pause menu (O). `--screen options|controls` screenshot flags.
+- Gameplay input, HUD key caps, and the Help screen all read the user's bound keys from `Settings`.
+
+## Done (step 8f, 2026-12-17, not committed) audio (music, ambience, SFX)
+- `src/game/zip_pack.h/.cpp`: minimal zero-dependency reader for uncompressed (Stored) ZIP archives; opens the Godot `audio-2.zip` (168 files) and `ambience-2.zip` (81 files) directly from `$MRPG_AUDIO`, `$XDG_DATA_HOME/microrpg7/audio`, `~/.local/share/godot/app_userdata/MicroRPG/audio`, or `~/Projects/micro-rpg/update`.
+- `src/game/audio.h/.cpp` port of `game_audio.gd` using Raylib Audio (disabled in `--shot` mode so headless screenshots never touch audio hardware):
+  - Lazy-loaded OGG SFX with 2 sound aliases per variant, `MIX` dB/gap/pitch table, pitch/volume jitter, anti-repeat variant picker, and spatial distance attenuation + stereo pan (`at()`).
+  - Music crossfade (`FADE = 2 s`) for title menu, sanctuary, all 10 biomes (with `MUSIC_REST` silence gaps), bosses (`boss`, `boss2`, `boss3`), and boss victory fanfare (`victory.ogg` ducking the music). Smoothly ducks when menus/bag/map/pause are open or hero is dead.
+  - 2-layer ambience beds (biome bed + dark floor layer) crossfaded over 3 s, plus periodic far-away biome noises, lurking unseen monsters, distant boss roar, low-HP breath, and lit brazier crackle.
+  - World & UI watcher: footsteps (`step`/`step_snow`), dash, potion, level up, class skills, all 40 `SPELL_SFX`, ultimate ready/cast, gold, gear equip, combat hits/crits/blocks/doors/chests/shrines/braziers, enemy aggro/death cries, and menu/bag/map/tab clicks. Wired to Options Music/Sound volume sliders (playing `"hit"` on sound slider change).
+- Core: `World::tag_fx()` sequence tags on `Float`/`Slash`/`Shot` and `Hero::spell_n`/`spell_last` (1 new test, 183 total).
+
+## Done (step 9a, 2026-12-17, not committed) attributes (attrs.gd) and tabbed skills screen (skills.gd)
+- `src/core/attrs.h/.cpp` port of `attrs.gd`: 8 attribute groups (Strength, Combat Agility, Dexterity, Resilience, Precision, Agility, Intelligence, Schools) and 39 sub-skills, cost curve 1/1/1/1/2/2/2/2/3/3 (max 10), `armor_life()` for Vitality (+4% max life/rank, updates on level up, shop +6 life and Titan Core), `blow_targets()` (Cleave), melee/ranged/single damage & attack speed, armor-weighted Evasion dodge, Poison/Elemental edge & Effect Power, Physical/Magic resist, Regeneration, Threat, Precision crit chance & crit damage, Agility walk/run/dash speed/stamina/cooldown, Intelligence spell power (`ab_m`), spell size (`ab_a`), and cast speed (`spell_wait`, `skill_wait`, channel time). Saved in `save.cpp`, spent by `bot.cpp`. 6 new tests (189 total).
+- `src/game/skills_ui.h/.cpp` port of `skills.gd` replacing the old plain `draw_talents`: 720 x 520 tabbed panel (Abilities + Attributes, TAB/Left/Right switches, opens to Attributes when `tp > 0 && ab_points == 0`), ability icons, key caps, rank pips, clickable `+ pts` and Empower chips with hover hints, 8 color-coded attributes on the left (keys 1-8) and sub-skills on the right. HUD `T` button glows for both ability and attribute points. `--attrs` screenshot flag.
+
+## Done (step 9b, 2026-12-17, not committed) elites (elites.gd) and run modes (Trial / Hard / Endless)
+- `src/core/elites.cpp` port of `elites.gd`: all 11 elite affixes (`Vampiric`, `Swift`, `Armored`, `Berserk`, `Arcane`, `Relentless`, `Molten`, `Frozen`, `Teleporter`, `Splitter`, `Shielded`), second affix chance from floor 60, boss affixes from floor 30 (and two from floor 100), cyan shield bar in `render.cpp`, and Poleaxe power now triggers on Armored and Shielded elites too. Saved in `save.cpp`.
+- Run modes (`TRIAL` 50 floors, `HARD` 100 floors, `ENDLESS` no cap) with `World::mode`, `World::won`, `goal_floor()`, and `SaveMeta` mode/goal/won display in the save slots screen. Objective HUD shows `FLOOR N / GOAL`.
+- Mode selection screen (`draw_mode_select`, `--screen mode`) between empty/cleared save slot and class pick, and Victory overlay (`draw_victory`, `--screen victory`, Esc stays to look around). 7 new tests in `tests/test_elites.cpp` (196 total).
+
+## Done (step 9c, 2026-12-17, not committed) mutators (mutators.gd) and The Reaper
+- `src/core/mutators.cpp` port of base `MUTATORS` (F4+: `Darkness`, `Swarm`, `Gold Rush`, `Frenzy`, `Cursed`; F100+: `Brittle`, `Ironhide`) and all 16 deadly mutators of `mutators.gd` (F10+: `Bloodmoon`, `Vengeful`, `Splitter`, `Thorns`, `Silence`, `Drought`, `Bleeding`, `Glass Cannon`, `Hunted`, `Collapse`, `Doom Clock`, `Leech Floor`, `Mirror`, `No Retreat`, `Elite Pack`, `Pandemonium` combining two deadly mutators).
+- The Reaper (`floor >= 30` or `Doom Clock` 40 s): warns at 60 s, spawns at start, glides through walls accelerating up to 3.2 tiles/s, deals 40% max HP true damage every 1.3 s. Triggers Reaper music in `audio.cpp`.
+- Visuals: Reaper sprite + crimson aura, shrinking red `Collapse` ring, hidden `Hunted` stalker beyond 4 tiles (`render.cpp`), and mutator + Reaper warning banner under the objective box (`hud.cpp`). Saved in `save.cpp`. 6 new tests in `tests/test_mutators.cpp` (202 total).
+
+## Done (step 9d, 2026-12-17, not committed) runes & wardens, portals, mimics, milestones
+- `src/core/events.cpp` port of `world.gd`:
+  - **Runes & Wardens (`floor >= 25`)**: 1 to 6 runes placed in farthest rooms; standing on a rune for 1.5 s wakes Wardens (first is an elite Warden with 3x HP + affix); slaying all Wardens lights the rune, drops a chest and refills mana. Stairs stay locked while `runes_left() > 0`. Bot walks to and charges unlit runes.
+  - **Portals (`floor >= 40`)**: 1 to 3 paired room portals at least 25 tiles apart; stepping on one warps to its twin without bouncing back.
+  - **Mimics (`floor >= 15`)**: 20% of non-secret chests wake as a 4x HP elite Mimic with an affix on pickup.
+  - **Depth Milestones** (`50, 100, 200, 300, 500, 750, 1000, 1500, 2000`): once per hero, +8% max life (full heal), +6% + 1 ATK, +3 potions, +3 attribute points.
+- Visuals: glowing violet/amber/green rune rings (with charge fill) and cyan/violet/teal portal rings in `render.cpp`, rune count in the HUD objective box (`hud.cpp`). Saved in `save.cpp`. 4 new tests in `tests/test_events.cpp` (206 total).
+
+## Done (step 9e, 2026-12-17, not committed) Hell, Deep creatures (deep.gd), and Void realm (voidrealm.gd)
+- `src/core/data.h/.cpp`: added `HELL_BIOME = 10`, `VOID_BIOME = 11`, all 16 Deep creatures (`a..r`, floor 61..1501), all 14 Void creatures & servants (`b..P`), 4 Elder bosses (floors 195, 295, 395...), and 6 Void Lords (Hollow Warden, Nhal'Zeth, The Choir, Star Eater, Inverted Saint, Static King).
+- `src/core/deep.cpp`:
+  - **Hell (`floor >= 51`)**: 3% per 9-floor stretch (50% in Hard; Trial extends goal to 60 if 51-59 is Hell), 1.6x HP, 1.9x ATK, 2x XP & gold, Gatekeeper of Hell / Archdemon Malgoroth bosses.
+  - **The Void (`floor >= 81`)**: 1% per stretch, pitch black, 2.2x HP, 2.4x ATK, 3x XP & gold, half potion healing, 18 s dark pulse dealing 12% max HP true damage unless within 5 tiles of a lit brazier, Void Lord specials (`hollow`, `choir`, `devour`, `invert`, `static`, `unmake`), Void Essences (`Hero::ve[6]`, 45% from Void servants), and Void-tier gear drops (10% / 40% from Nhal'Zeth).
+  - **Deep creatures (`floor >= 61`)**: `deep_share` & `deep_pick`, Veteran ranks (`Dread` 101+, `Mythic` 401+, `Eternal` 1001+), all 16 Deep creature abilities + Hydra regen + Undying Knight `cheats_death` + Devourer pull.
+- Audio: `hellboss` theme on Hell end and Void boss fights (`audio.cpp`). Saved in `save.cpp`. 4 new tests in `tests/test_deep.cpp` (210 total).
+
+## Done (step 10a, 2026-12-17, not committed) Forge, Gems (gems.gd), Aspects (aspects.gd), and Sets (sets.gd)
+- `src/core/forge.h/.cpp` port of `gems.gd`, `aspects.gd`, `sets.gd` and `world.gd` Forge:
+  - **Forge**: `upgrade_item` (+1 to +10, +6% strength/level, bonus mod at +5 and +10), `reforge_item`, and `infuse_void` (5 Void Essences turn an Ancient piece into Void rarity + Lord bonus mod).
+  - **Gems**: all 10 biome gem kinds (`Ruby`..`Onyx`) x 5 tiers (`Chipped`..`Perfect`), socket rolling on drops, `drill_socket`, `socket_gem`, `unsocket_gem`, `fuse_gems` (3 -> next tier), `try_gem_drop` on kills.
+  - **Aspects**: all 24 Legendary+ aspects (`storm`..`thorncoat`), rolled on drops, `extract_aspect` into Aspect book (`Hero::aspb`), `imprint_aspect`, and combat effects wired into `world.cpp` (`stone`, `glass`, `berserk`, `cull`, `bloodbath`, `momentum`, `siphon`, `swift`, `midas`, `elixir`, `predator`, `kingslayer`, `thorncoat`, `starfall`, `chain`, `frost`, `bulwark`, `jeweler`).
+  - **Sets**: all 9 sets (`herald`..`legion`, Epic+ from floor 15), 2pc stat bonuses, 4pc Mythic-strength aspect, 6pc +25% dmg / -10% damage taken, `learn_set` + `attune_set`.
+- `src/game/bag_ui.h/.cpp`: detail panel displays `+N` forge level, sockets/gems, Aspect power, and Set worn count; lower FORGE box now has working Upgrade (`U`), Reforge (`R`), Drill socket (`G`), Extract aspect (`F`) buttons plus gem/aspect/set counts. Saved in `save.cpp`. 4 new tests in `tests/test_forge.cpp` (214 total).
+
+## Done (step 10b, 2026-12-17, not committed) Eternal Talents (eternal.gd) and Daily Challenge (daily.gd)
+- `src/core/eternal.h/.cpp` port of `eternal.gd`: 6 branches (`WRATH`, `BULWARK`, `ARCANA`, `SPIRIT`, `SWIFTNESS`, `FORTUNE`), 78 branch nodes + Root, tier gate thresholds, mutually exclusive tier-6 keystones, bonus caps, and persistent JSON in `$XDG_DATA_HOME/microrpg7/eternal.json`. `World::set_eternal()` applies permanent bonuses across HP, potions, shop discounts, XP, gold, damage, DR, boss loot, and Soul Ember drops (1% from floor x9 bosses, plus +1 Trial / +3 Hard / +2 Daily on victory).
+- `src/core/daily.h/.cpp` port of `daily.gd`: UTC date + deterministic FNV-1a seed, `DAILY` mode (30 floors, 2.6x enemy HP, 2.4x ATK, 0.6x potion heal, no Hell/Void), persistent ranked/practice tracking in `daily.json`.
+- `src/game/eternal_ui.h/.cpp` + `menus.cpp` + `main.cpp`: Eternal Talents screen (`T` from title menu, `--screen eternal`), Daily Challenge card on Save Slots screen (`4`), automatic Soul Ember payout on victory/boss drop. 3 new tests in `tests/test_eternal.cpp` (217 total).
+
+## Done (step 10c, 2026-12-17, not committed) Achievements, Item Catalog, Gambler & Mercenaries
+- `src/core/achievements.h/.cpp` + `src/game/ach_ui.h/.cpp`: all 48 achievements of `achievements.gd`, run stats (`Hero::stats` + `World::stat`/`stat_add`/`stat_max`), persistent `$XDG_DATA_HOME/microrpg7/achievements.json`, automatic Soul Ember payout on unlock, Achievements screen (`A` on title menu, `--screen achievements`), and slide-down unlock toast during gameplay.
+- `src/core/catalog.h/.cpp` + `src/game/catalog_ui.h/.cpp`: Item Catalog (`catalog.gd`) with persistent `codex.json`, 3 pages (Items grid + detail + drop odds, Rarity guide, The Void), live new/Epic+ find card during gameplay, accessible from title menu or gameplay (`C`, `--screen catalog`).
+- `src/core/sanctuary.cpp`: The Gambler (`gamble.gd`, idol `J` in sanctuaries from F10, key `R` wagers with 1.6x cost growth, `Source::Prize` rolls with 35% known-set bias) and Mercenaries (`mercs.gd`, 3 hiring posts `H` in sanctuaries from F10: Sellsword Guard, Hired Archer, Bound Imp; cost `3000 + 22*fl*fl`, follow across floors until `yy9`, heal/scale in sanctuaries). Rendered in `render.cpp`, saved in `save.cpp`. 4 new tests in `tests/test_ach_market.cpp` (221 total).
+
+## Done (step 11a, 2026-12-17, not committed) Magic Schools, Scrolls, Spellbook & Staff Spells
+- `src/core/magic.h/.cpp` port of `magic.gd`: all 7 schools (`Fire`, `Ice`, `Storm`, `Poison`, `Necro`, `Demonic`, `Divine`) x 4 spells (28 spells total: bolts, novas, ground zones, chain lightning, and 25 s fading school summons).
+- Learning via School attribute ranks (1, 4, 7, 10) or floor/boss/elite/chest scrolls (`Item::k == 'S'`), custom spell key 1..5 slots (`Hero::sl`), shared per-spell cooldowns (`Hero::mcd`), and Staff/Wand/Scepter imbuing (`Gear::sps`, 3 spells of one school cast on keys `6`/`7`/`8` at +20% power).
+- `src/game/skills_ui.h/.cpp`: added 3rd tab **Spellbook** (`--spellbook`) to inspect all 28 spells and assign learned spells to keys 1..5. `src/game/hud.cpp` renders equipped school spells on 1..5 and the 3-slot Staff bar (`6`/`7`/`8`) above the action bar. Saved in `save.cpp`. 3 new tests in `tests/test_magic.cpp` (224 total).
+
+## Done (step 11b, 2026-12-17, not committed) Curse Sigils, Pylons & Altars of Pact
+- `src/core/curses.cpp` port of `curses.gd`: all 15 Curse Sigils (10 Void + 5 Red) and 2 Dark Wishes (`deathwish`, `lifeless`) placed in sanctuaries from F10 (`Item::k == 'K'`, bound with `R`). Full combat/world effects (Tyrant, Horde respawn, Iron, Fury bleed, Chosen, Haste, Embers blast, Splitter, Vengeance, Brittle, Famine, Gloom sight=1/no map, Sloth, Ruin 30% gear, Betrayal) and Tribute payout at the next sanctuary (2 Boss pieces + gold per curse + Soul Embers).
+- `src/core/pylons_pacts.cpp` port of `pylons.gd` and `pacts.gd`:
+  - **Pylons** (`Item::k == 'Y'`, F3+): Power (+50% dmg), Fortune (2x drops/gold), Aegis (-40% dmg taken), Conduit (lightning strikes 3 foes every 0.7 s), Arcane (free casts) for 30 s.
+  - **Altars of Pact** (`Item::k == 'A'`, F8+, key `R`): Blood, Flesh, Swarm (spawns elites that drop elite gear), Glass (+50% hurt / Legendary+ piece on stairs), Greed (no potions / +150% gold).
+- Rendered in `render.cpp`, minimap/bigmap hidden under Gloom in `main.cpp`, saved in `save.cpp`. 3 new tests in `tests/test_curses_pylons_pacts.cpp` (227 total).
+
+## Done (step 11c, 2026-12-17, not committed) Bounties, Nemesis, Run Goals & Sanctuary Market
+- `src/core/bounties_nemesis.cpp` port of `bounties.gd` and `nemesis.gd`:
+  - **Bounties** (F5+, 33% on normal floors): `wanted`, `elites`, `swift`, `sober`, `chests`; pays Vault-grade gear + gold cache on completion.
+  - **Nemesis**: elites that drop the hero below 15% HP (or kill them) earn a name, slip away, return 2 floors later stronger (2nd affix at lv 2+), and drop up to 5 Boss pieces + gold when slain.
+- `src/core/goals.h/.cpp` port of `goals.gd`: 3 deterministic run goals per seed persisted in `goals.json`, scaling with account rank (`total / 3`), paying +1 Soul Ember each and +2 bonus for all 3, checked once per second in `main.cpp`.
+- `src/core/sanctuary.cpp` port of `market.gd`: 16-column Market Hall carved west of every sanctuary from F10 (`40x14`), 4 themed rows x 5 pedestals (`Item::k == 'M'`: Blades & plate, Bows & leather, Staffs/robes + 2 spell scrolls, Jewels), bought with `R`. Rendered in `render.cpp`, saved in `save.cpp`. 4 new tests in `tests/test_bounties_goals_market.cpp` (231 total).
+
+## Done (step 11d, 2026-12-17, not committed) Arsenal, Dual Wield, Damage Types & Rare Floor Events
+- `src/core/arms.h/.cpp` port of `arms.gd`, `dual.gd` and `foes.gd`:
+  - **Arsenal**: weapon Slash/Pierce/Blunt damage shares (bleed 4 s, armor shred +15% 4 s, blunt slow 1.6 s + 35% stun 0.55 s), Battleaxe 3x bleed power, and **Armor Weight** (Light/Medium/Heavy body 2/3 + head 1/3 bonuses to dodge, HP, DR, speed, dash).
+  - **Dual Wield**: melee weapons equippable in `OFF` (`equip_offhand`), both hands swing in `hero_attack()` with off-hand power (45% x Dual Wield attr) and two-handed clumsiness removed by Heavy Handling + Dual Wield ranks.
+  - **Damage Types & Resistances**: monster elemental types (`foe_type`), 1.25x weakness / 0.75x resistance (`foe_vs`), hero afflictions (`hbl_t`, `hbu_t`, `sun_t`, `daz_t`, `wit_t`) cured by potions, and armor/helmet resistance rolls (`Gear::rs`: Physical/Magic/Balanced, capped at 45%).
+- `src/core/events.cpp` port of `events.gd`: rare floor events (F6+, 8% on normal floors: Gold Rain 45 s, Blood Moon 1.35x HP / 1.3x ATK / 2x drops, The Horde 3 waves -> secret chest, Ghost Merchant `Item::k == 'P'` selling Epic-Mythic gear on key `R`). Rendered in `render.cpp`, saved in `save.cpp`. 3 new tests in `tests/test_arms_events.cpp` (234 total).
+
+## Done (step 11e, 2026-12-17, not committed) Bat Familiar Pet, Secret Vaults, Trial Altar & Ascension
+- `src/core/pet.cpp` port of `loot.gd`: Bat Familiar perch (`Item::k == 'T'`) in sanctuaries from F10 (`6000 + 30*fl*fl`), flies over walls at 7.5 tiles/s to fetch gold/gear within 9 tiles, rescues Legendary+ gear on `next_floor()`, and tracks `stat("pet")` for the `Good Bat` achievement.
+- `src/core/events.cpp` port of `world.gd`:
+  - **Secret Vaults & Shrine**: hidden 3x3 vaults behind `tile::SECRET` (`'%'`, opened with `R` into `'.'`) from F2 holding secret chests, potions, and (F50+) a Secret Shrine (`'B'`) that heals full, cleanses Doom, and grants +1 potion.
+  - **Trial Altar**: 20% on normal floors from F4; standing on it for 1.5 s starts 3..50 scaling waves with Champions, paying gold, 40% heal, Prize gear drops, and `stat("trial")`.
+- `src/core/shop.cpp` port of `ascend_player`: shop slot `7` in Endless sanctuaries from F100 ascends the hero (`+5 ATK`, `+3 DEF`, `+20 max_hp`, resets to F1, permanent `+15%` XP/gold per tier). Rendered in `render.cpp`, saved in `save.cpp`. 3 new tests in `tests/test_pet_trial_ascend.cpp` (237 total).
+
+## Done (step 12a, 2026-12-17, not committed) Ranking, Online Outbox & Character Roster
+- `src/core/ranking.h/.cpp` port of `ranking.gd` and `online.gd`: local Top 10 leaderboard (`ranking.json`, sorted by `asc*100 + floor`, level, kills; updates runs in place) and persistent `OnlineOutbox` (`ranking_outbox.json`, deduplicating scores by board until acknowledged).
+- `src/core/chars.h/.cpp` port of `chars.gd`: player username + up to 6 multiplayer characters (`characters.json`), with `create`, `remove`, `store`, and `restore` of full hero snapshots.
+- `src/game/ranking_ui.h/.cpp` + `menus.cpp` + `main.cpp`: Ranking screen (`R` from title menu, `--screen ranking`), auto-submitting runs on every new floor. 3 new tests in `tests/test_ranking_chars.cpp` (240 total).
+
+## Done (step 12b, 2026-12-17, not committed) LAN Multiplayer & Updater — Port Complete
+- `src/core/net.h/.cpp` port of `net.gd`: authoritative LAN Host/Guest over non-blocking POSIX TCP sockets (zero external libraries), version handshake (`MICRORPG 7.0.0`, rejects mismatches with `VERSION`), 20 Hz snapshot sync (`save_text`/`load_text`), and guest input forwarding.
+- `src/core/updater.h/.cpp` port of `updater.gd`: semantic version comparison (`version_cmp`), manifest parser (`parse_update_manifest`), update kind detection (`none`/`pack`/`build`), GitHub/GitLab mirrors + `MICRORPG_UPDATE_URL` override, and built-in FIPS 180-4 SHA-256 verification (`sha256_hex`/`sha256_file`).
+- `src/game/multi_ui.h/.cpp` + `menus.cpp` + `main.cpp`: Multiplayer LAN Co-op lobby (`2` from title menu, `--screen multi`) with Character Roster, Host LAN (port 7777), and Join LAN IP input.
+- 2 new tests in `tests/test_net_updater.cpp` (real loopback TCP handshake + snapshot sync + version mismatch rejection + NIST SHA-256 vectors). **242 tests, 0 failures**, both debug (ASan/UBSan) and release builds clean.
+
+## Done (step 13, 2026-12-17) Multi-Hero LAN Party, Polish & Cross-Platform Packaging
+- `src/core/party.cpp`: up to 6 heroes in the same LAN room (`party_join`, `party_leave`, `party_input`, `party_sync_floor`, tank `party_tank_intercept` on Crush, Burden head-sharing, floor gold/gear gifts, and party curse voting), synced at 20 Hz via `save.cpp` and rendered with paper dolls, name tags, and HP bars in `render.cpp`.
+- Remaining item powers (`Robe` mana shield, `Scythe` skeleton scaling, `Quiver` split shot, `Throwing` knife fan, `Scepter` heal boost, `Amulet` Hunter's Eye arrows), HUD floor rules badge strip + Sanctuary/Pause Run Goals card (`hud.cpp`), and full Bag UI Forge/Gems/Aspects/Sets/Void/Off-hand/Gift buttons (`bag_ui.cpp`).
+- Cross-platform networking (`#ifdef _WIN32` Winsock2 in `net.cpp`, portable `std::filesystem` + `gmtime_s`/`localtime_s`) and `tools/package.sh` + `packaging/` recipes for AppImage, `.deb`, `.rpm`, Arch `.pkg.tar.zst`, portable Linux, and Windows 64-bit & 32-bit zips.
+- **243 tests, 0 failures**, 0 warnings in debug & release.
+
+## Status
+MicroRPG 7.0 C++20 + Raylib 6.2 port is **100% complete** and packaged for Linux (AppImage, `.deb`, `.rpm`, `.pkg.tar.zst`, zip) and Windows (64-bit & 32-bit zips).
 
 ## Notes
 - Raylib 6.2 also has `OPENGL_VERSION=Software` (built in software renderer, seen in its CMakeOptions.txt). Candidate for PCs with no usable GPU; not tried yet.

@@ -1,0 +1,168 @@
+// Multi-hero LAN party (up to 6 heroes in the same room), floor gifts, and party curse voting.
+// No Raylib here.
+#include "world.h"
+
+#include <algorithm>
+#include <cmath>
+
+int World::party_join(int pid, const std::string& name, const std::string& cls) {
+    for (const PartyHero& ph : party) if (ph.pid == pid) return pid;
+    if (party.size() >= 5) return -1; // max 6 heroes total (1 host + 5 guests)
+    const ClassDef* c = class_def(cls);
+    if (!c) c = class_def("Warrior");
+    PartyHero ph;
+    ph.pid = pid;
+    ph.name = name.empty() ? ("Hero" + std::to_string(pid)) : name;
+    ph.cls = std::string(c->name);
+    ph.hp = ph.max_hp = c->hp + (hero.lv - 1) * 4;
+    ph.atk = c->atk + (hero.lv - 1);
+    ph.def = c->def;
+    ph.spd = c->spd;
+    ph.lv = hero.lv;
+    for (int sl = 0; sl < SLOT_N; sl++) {
+        Gear g;
+        g.slot = sl;
+        if (sl == WEAPON) g.kind = std::string(items::class_weapons(ph.cls)[0]);
+        ph.gear[(size_t)sl] = g;
+    }
+    V2i spot = find_free_near({(int)hero.x, (int)hero.y}, (int)party.size() + 1);
+    ph.x = spot.x + 0.5f;
+    ph.y = spot.y + 0.5f;
+    party.push_back(ph);
+    if (1 + (int)party.size() >= 6) stat_max("party6", 1);
+    log_line = ph.name + " (" + ph.cls + ") joined the party";
+    return pid;
+}
+
+void World::party_leave(int pid) {
+    for (size_t i = 0; i < party.size(); i++) {
+        if (party[i].pid == pid) {
+            log_line = party[i].name + " left the party";
+            party.erase(party.begin() + (ptrdiff_t)i);
+            return;
+        }
+    }
+}
+
+void World::party_input(int pid, const Input& in) {
+    for (PartyHero& ph : party) {
+        if (ph.pid != pid) continue;
+        ph.cd = std::max(0.0f, ph.cd - TICK_DT);
+        ph.invuln = std::max(0.0f, ph.invuln - TICK_DT);
+        ph.flash = std::max(0.0f, ph.flash - TICK_DT);
+        if (!ph.alive) return;
+
+        V2 mv{in.dx, in.dy};
+        if (mv.len() > 1.0f) mv = mv.norm();
+        if (mv.len() > 0.01f) {
+            move_body(ph.x, ph.y, mv.x * ph.spd * TICK_DT, mv.y * ph.spd * TICK_DT);
+            if (in.aim_x == 0 && in.aim_y == 0) { ph.fx = mv.x; ph.fy = mv.y; }
+        }
+        if (in.aim_x != 0 || in.aim_y != 0) {
+            V2 f = V2{in.aim_x, in.aim_y}.norm();
+            ph.fx = f.x; ph.fy = f.y;
+        }
+        if (in.potion && ph.pot > 0 && ph.hp < ph.max_hp) {
+            ph.pot--;
+            ph.hp = std::min(ph.max_hp, ph.hp + potion_heal());
+            spawn_float(ph.x, ph.y - 0.5f, "+HP", 2);
+        }
+        if (in.attack && ph.cd <= 0.0f) {
+            const WeaponDef* wd = weapon_def(ph.gear[WEAPON].kind);
+            if (!wd) wd = weapon_def("Sword");
+            ph.cd = wd->cd;
+            int dmg = std::max(1, (int)std::lround((float)ph.atk * wd->mult));
+            V2 f = V2{ph.fx, ph.fy}.norm();
+            if (f.len() < 0.1f) f = {1.0f, 0.0f};
+            if (wd->ranged) {
+                shots.push_back({ph.x + f.x * 0.4f, ph.y + f.y * 0.4f, f.x * wd->pspd, f.y * wd->pspd, wd->life, dmg, true, false, 0.0f});
+            } else {
+                slashes.push_back({ph.x + f.x * wd->reach, ph.y + f.y * wd->reach, wd->rad, 0.15f, false});
+                for (Enemy& e : enemies) {
+                    if (e.hp <= 0) continue;
+                    if (std::hypot(e.x - ph.x, e.y - ph.y) <= wd->reach + wd->rad && has_los(ph.x, ph.y, e.x, e.y)) {
+                        e.hp -= dmg;
+                        e.flash = 0.14f;
+                        spawn_float(e.x, e.y - 0.3f, std::to_string(dmg), 0);
+                    }
+                }
+                sweep_dead();
+            }
+        }
+        return;
+    }
+}
+
+void World::party_sync_floor() {
+    for (size_t i = 0; i < party.size(); i++) {
+        V2i spot = find_free_near(spawn, (int)i + 1);
+        party[i].x = spot.x + 0.5f;
+        party[i].y = spot.y + 0.5f;
+        if (is_safe) { party[i].alive = true; party[i].hp = party[i].max_hp; }
+        else if (!party[i].alive) { party[i].alive = true; party[i].hp = std::max(1, party[i].max_hp / 2); }
+    }
+}
+
+bool World::party_tank_intercept() const {
+    for (const PartyHero& ph : party) {
+        if (!ph.alive) continue;
+        if ((ph.cls == "Warrior" || ph.cls == "Paladin") && std::hypot(ph.x - hero.x, ph.y - hero.y) <= 2.5f)
+            return true;
+    }
+    return false;
+}
+
+int World::drop_gift_gold(int amount) {
+    amount = std::min(amount, hero.gold);
+    if (amount <= 0) return 0;
+    hero.gold -= amount;
+    V2 at{hero.x + hero.fx * 0.7f, hero.y + hero.fy * 0.7f};
+    if (!can_stand(at.x, at.y)) at = {hero.x, hero.y};
+    Item g{};
+    g.k = '$';
+    g.x = at.x; g.y = at.y;
+    g.v = amount;
+    items.push_back(g);
+    spawn_float(hero.x, hero.y - 0.6f, "-" + std::to_string(amount) + "G", 4);
+    return amount;
+}
+
+bool World::drop_gift_gear(int inv_idx) {
+    if (inv_idx < 0 || inv_idx >= (int)hero.inv.size()) return false;
+    if (hero.inv[(size_t)inv_idx].lk) { log_line = hero.inv[(size_t)inv_idx].name + " is locked"; return false; }
+    Gear g = hero.inv[(size_t)inv_idx];
+    hero.inv.erase(hero.inv.begin() + (ptrdiff_t)inv_idx);
+    V2 at{hero.x + hero.fx * 0.7f, hero.y + hero.fy * 0.7f};
+    if (!can_stand(at.x, at.y)) at = {hero.x, hero.y};
+    Item it{};
+    it.k = 'G'; it.x = at.x; it.y = at.y; it.gear = g;
+    items.push_back(it);
+    spawn_float(hero.x, hero.y - 0.6f, "DROPPED", 4);
+    return true;
+}
+
+bool World::curse_vote_start(const std::string& key) {
+    if (curse_vote.active || !is_safe) return false;
+    curse_vote = CurseVote{true, key, 1, 0, 20.0f};
+    log_line = "Party vote started for curse " + key + " (1 yes, 0 no)";
+    return true;
+}
+
+bool World::curse_vote_cast(bool yes) {
+    if (!curse_vote.active) return false;
+    if (yes) curse_vote.yes++;
+    else curse_vote.no++;
+    int total = 1 + (int)party.size();
+    if (curse_vote.yes * 2 > total) {
+        if (!curse_has(curse_vote.key)) curses.push_back(curse_vote.key);
+        log_line = "Party bound curse " + curse_vote.key;
+        curse_vote = CurseVote{};
+        return true;
+    }
+    if (curse_vote.no * 2 >= total) {
+        log_line = "Party refused curse " + curse_vote.key;
+        curse_vote = CurseVote{};
+        return true;
+    }
+    return false;
+}

@@ -4,6 +4,7 @@
 // staff spells, resistances, gems, locks (see PROGRESS.md).
 #include <algorithm>
 #include <cmath>
+#include "arms.h"
 #include "world.h"
 
 constexpr float OPEN_FIND = 0.25f;   // a fourth of the finds look past the class's own gear
@@ -22,19 +23,27 @@ int World::gear_stat(std::string_view stat) const {
         if (g.empty()) continue;
         if ((s == WEAPON && stat == "atk") || items::stat_of(g.kind) == stat) total += g.v;
     }
-    return total;
+    return (int)std::lround((float)total * curse_gear_mult());
 }
 
 int World::gear_mod(int mod) const {
     int total = 0;
     for (const Gear& g : hero.gear) total += g.mods[(size_t)mod];
-    return total;
+    if (mod >= 0 && mod < MOD_N) total += gear_extra_mod(std::string(MOD_KEYS[mod]));
+    return (int)std::lround((float)total * curse_gear_mult());
 }
 
 // port: crit of the attack in world.gd tick (no Hood power or attributes yet)
 float World::eff_crit() const {
+    if (curse_no_crit()) return 0.0f;
     const WeaponDef* wd = weapon_def(weapon_type());
-    return std::min(0.85f, hero.crit + gear_stat("crit") * 0.015f + (wd ? wd->crit : 0.0f) + gear_mod(M_CRIT) / 100.0f);
+    return std::min(0.85f, hero.crit + gear_stat("crit") * 0.015f + (wd ? wd->crit : 0.0f) + (gear_mod(M_CRIT) + gpow("Hood") + attr_val(AT_CRIT)) / 100.0f);
+}
+
+static bool worth_keeping(const Gear& g) {
+    if (g.v > 0) return true;
+    for (int m : g.mods) if (m != 0) return true;
+    return false;
 }
 
 Gear World::default_gear(int slot) const {
@@ -76,19 +85,27 @@ Gear World::make_item(int slot, int tier, std::string kind) {
         g.mods[(size_t)mk] += mv;
     }
     g.name = std::string(items::base_name(kind, tier));
+    g.so = gem_roll_sockets(tier, rng);
+    g.asp = asp_roll(tier, rng);
+    if (const AspectDef* ad = asp_def(g.asp)) g.name = std::string(ad->prefix) + " " + g.name;
+    g.set_k = set_roll(tier, floor_num, rng);
+    if (const SetDef* sd = set_def(g.set_k)) g.name = std::string(sd->part) + " " + g.name;
+    foe_roll_res(rng, g);
+    magic_imbue_staff(rng, g);
     return g;
 }
 
 bool World::try_gear_drop(Source src, V2 at) {
     bool early_src = src == Source::Enemy || src == Source::Elite || src == Source::Chest;
     float early = early_src ? early_loot(floor_num) : 1.0f;
-    if (rng.randf() >= items::drop_chance(src) * early) return false;
+    float ev_m = (event.k == "moon") ? 2.0f : 1.0f;
+    if (rng.randf() >= items::drop_chance(src) * early * curse_drop_mult() * pylon_drop_mult() * pact_drop_mult() * ev_m) return false;
     roll_gear_drop(src, at);
     return true;
 }
 
 void World::roll_gear_drop(Source src, V2 at) {
-    float luck = 1.0f; // gear luck and curses come later
+    float luck = 1.0f + (float)gear_extra_mod("luck") / 100.0f;
     int tier = items::pick(items::odds(src, floor_num, luck), rng.randf());
     int slot = pick_slot(rng);
     Gear g = make_item(slot, tier);
@@ -111,6 +128,7 @@ std::string World::bag_room(const Gear& g, bool taken_off) const {
         int wi = -1;
         float lo = 1e30f;
         for (size_t i = 0; i < hero.inv.size(); i++) {
+            if (hero.inv[i].lk) continue; // a locked piece is never sold
             float k = items::can_use(hero.inv[i].kind, hero.cls) ? items::score(hero.inv[i]) : -1.0f;
             if (k < lo) { lo = k; wi = (int)i; }
         }
@@ -122,26 +140,36 @@ std::string World::bag_room(const Gear& g, bool taken_off) const {
     return "";
 }
 
-static bool worth_keeping(const Gear& g) {
-    if (g.v > 0) return true;
-    for (int m : g.mods) if (m != 0) return true;
-    return false;
-}
-
-bool World::give_gear(const Gear& g) {
-    // port: gear_plan
-    Gear& cur = hero.gear[(size_t)g.slot];
+// port: gear_plan. Says whether the piece goes on and where the leftover goes ("" = no room)
+void World::gear_plan(const Gear& g, bool& equip, std::string& room) const {
+    const Gear& cur = hero.gear[(size_t)g.slot];
     std::vector<std::string_view> mine_w = items::class_weapons(hero.cls);
     bool same_type = g.slot != WEAPON || g.kind == weapon_type() ||
                      (cur.v == 0 && std::find(mine_w.begin(), mine_w.end(), g.kind) != mine_w.end());
     bool mine = items::can_use(g.kind, hero.cls);
-    bool equip = hero.auto_equip && mine && same_type && items::score(g) > items::score(cur);
-    std::string room = equip ? (worth_keeping(cur) ? bag_room(cur, true) : "bag") : bag_room(g, false);
+    equip = hero.auto_equip && mine && same_type && !cur.lk && items::score(g) > items::score(cur);
+    room = equip ? (worth_keeping(cur) ? bag_room(cur, true) : "bag") : bag_room(g, false);
+}
+
+bool World::gear_fits(const Gear& g) const {
+    bool equip;
+    std::string room;
+    gear_plan(g, equip, room);
+    return !room.empty();
+}
+
+bool World::give_gear(const Gear& g) {
+    learn_set(g);
+    Gear& cur = hero.gear[(size_t)g.slot];
+    bool equip;
+    std::string room;
+    gear_plan(g, equip, room);
     if (room.empty()) {
         spawn_float(hero.x, hero.y - 0.6f, "BAG FULL", 3);
         log_line = "The bag is full";
         return false;
     }
+    stat_max("best_r", g.tier);
     Gear stow = g;
     if (equip) {
         stow = cur;

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=MicroRPG
+GenericName=Dungeon action RPG
+Comment=Endless procedural dungeon action RPG with co-op for up to 6 players
+Exec=microrpg
+Icon=io.github.kxinha.MicroRPG
+Terminal=false
+Categories=Game;RolePlaying;ActionGame;
+Keywords=rpg;roguelite;dungeon;coop;multiplayer;
+StartupWMClass=MicroRPG

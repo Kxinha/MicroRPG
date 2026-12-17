@@ -118,3 +118,18 @@ TEST(bot_picks_off_center_gold) {
     CHECK(w.items.empty());
     CHECK(w.hero.gold == 7);
 }
+
+// bug 2026-12-17: with a full bag the bot stood on a piece it could not take, forever (stuck on floor 44)
+TEST(bot_leaves_loot_a_full_bag_cannot_take) {
+    World w = arena();
+    w.give_gear(w.make_item(WEAPON, 1, "Sword"));
+    for (int i = 0; i < 10; i++) w.hero.inv.push_back(w.make_item(RING, 0, "ring"));
+    Item it; it.k = 'G'; it.x = w.hero.x + 0.3f; it.y = w.hero.y; it.gear = w.make_item(WEAPON, 2, "Axe");
+    CHECK(!w.gear_fits(it.gear));
+    w.items.push_back(it);
+    w.map.set(w.stairs.x, w.stairs.y, tile::STAIRS);
+    Bot bot;
+    int fl = w.floor_num;
+    for (int t = 0; t < 1200 && w.floor_num == fl; t++) w.tick(bot.think(w));
+    CHECK(w.floor_num == fl + 1);
+}

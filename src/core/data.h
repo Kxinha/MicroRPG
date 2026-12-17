@@ -6,6 +6,7 @@
 struct ClassDef {
     std::string_view name;
     int hp; int mp; int atk; int def; float spd; float crit; float ls; int vis; bool ranged;
+    std::string_view skill; int mp_cost;
 };
 
 struct WeaponDef {
@@ -24,7 +25,7 @@ struct BiomeDef {
     std::string_view name; std::string_view natives; std::string_view liquid; float dark;
 };
 
-struct BossDef { std::string_view name; char minion; };
+struct BossDef { std::string_view name; char minion; std::string_view special, zone; };
 
 const ClassDef* class_def(std::string_view name);
 const WeaponDef* weapon_def(std::string_view name);
@@ -36,4 +37,7 @@ int class_count();
 const ClassDef& class_at(int i);
 
 constexpr int ROTATION = 10; // biomes that take turns, every 10 floors
+constexpr int HELL_BIOME = 10;
+constexpr int VOID_BIOME = 11;
 constexpr int SANCTUARY_ROW = 12; // tiles.png row of the sanctuary
+constexpr int VOID_LORDS_N = 6;

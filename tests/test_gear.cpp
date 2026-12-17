@@ -138,7 +138,9 @@ TEST(gear_attack_adds_to_every_hit) {
     sword.v = 10;
     w.hero.gear[WEAPON] = sword;
     w.enemies[0].hp = 1000;
+    w.enemies[0].shred_t = 0; w.enemies[0].bld_t = 0;
     for (int t = 0; t < 60; t++) w.tick(Input{});
+    w.enemies[0].hp = 1000;
     w.tick(in);
     CHECK((1000 - w.enemies[0].hp) == plain + 10);
 }
@@ -174,5 +176,5 @@ TEST(drop_rates_near_godot) {
     int n = 0, tries = 40000;
     for (int i = 0; i < tries; i++) if (w.try_gear_drop(Source::Enemy, {3, 2})) n++;
     float rate = (float)n / (float)tries;
-    CHECK_MSG(rate > 0.020f && rate < 0.030f, "rate %.4f", rate);
+    CHECK_MSG(rate > 0.020f && rate < 0.030f, "rate %.4f", (double)rate);
 }

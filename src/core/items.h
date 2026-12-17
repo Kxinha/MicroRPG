@@ -25,8 +25,15 @@ struct Gear {
     std::string kind;              // "Sword", "armor", "Helm"...; "" = empty slot
     int tier = 0;                  // index in RARITIES
     int v = 0;                     // strength; 0 = starter rags or empty
+    int up = 0, v0 = 0;            // forge upgrade level (0..10) and base strength before upgrades
     std::array<int, MOD_N> mods{};
+    std::vector<std::string> so;   // sockets ("" = empty, "k_t" = gem code)
+    std::string asp;               // Legendary+ aspect key (aspects.gd)
+    std::string set_k;             // Epic+ set key (sets.gd)
+    std::string rs;                // armor/head resistance: "p" physical, "m" magic, "b" balanced (foes.gd)
+    std::vector<std::string> sps;  // Staff/Wand/Scepter 3 school spells (magic.gd)
     std::string name = "Empty";
+    bool lk = false;               // locked: never sold, never replaced by a drop
     bool empty() const { return v == 0 && kind.empty(); }
 };
 

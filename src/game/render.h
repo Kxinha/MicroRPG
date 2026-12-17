@@ -1,6 +1,7 @@
 // Drawing of the world and the HUD with Raylib. Reads World, never changes it.
 #pragma once
 #include <string>
+#include <vector>
 #include "raylib.h"
 #include "../core/world.h"
 
@@ -21,5 +22,11 @@ struct View {
     Vector2 to_world(Vector2 s) const { return {(s.x - off.x) / tile(), (s.y - off.y) / tile()}; }
 };
 
+Color rarity_color(int tier);
+void draw_icon(const Art& art, int col, int row, Vector2 c, float size, Color tint); // items.png cell
+void draw_actor(const Art& art, const char* name, Vector2 c, float size, Color tint, bool flip = false); // actors.png cell by name
 void draw_world(const World& w, const Art& art, const View& v, int sw, int sh);
-void draw_hud(const World& w, int sw, int sh, bool auto_play);
+void draw_shop(const World& w, int sw, int sh);                       // sanctuary strip, keys 1 to 6
+std::vector<std::string> doll_layers(const std::string& cls, const std::array<Gear, SLOT_N>& gear);
+void draw_doll_gear(const Art& art, const std::string& cls, const std::array<Gear, SLOT_N>& gear, Vector2 c, float size, bool flip, Color tint);
+void draw_doll(const Art& art, const std::string& cls, Vector2 c, float size, bool flip = false); // a class with its starter weapon

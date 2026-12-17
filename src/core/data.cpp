@@ -2,14 +2,14 @@
 
 namespace {
 const ClassDef CLASSES[] = {
-    {"Warrior",  24, 100, 4, 2, 3.5f, 0.10f, 0.05f, 5, false},
-    {"Rogue",    16, 100, 4, 0, 4.3f, 0.28f, 0.10f, 6, false},
-    {"Mage",     14,  32, 3, 0, 3.6f, 0.15f, 0.00f, 6, true},
-    {"Paladin",  22,  18, 3, 2, 3.4f, 0.10f, 0.08f, 5, false},
-    {"Ranger",   18, 100, 4, 1, 4.1f, 0.22f, 0.05f, 7, true},
-    {"Shaman",   18,  20, 3, 1, 3.7f, 0.12f, 0.04f, 6, true},
-    {"Summoner", 15,  22, 3, 0, 3.7f, 0.10f, 0.03f, 6, true},
-    {"Cleric",   17,  26, 3, 1, 3.7f, 0.08f, 0.00f, 6, true},
+    {"Warrior",  24, 100, 4, 2, 3.5f, 0.10f, 0.05f, 5, false, "Whirlwind", 20},
+    {"Rogue",    16, 100, 4, 0, 4.3f, 0.28f, 0.10f, 6, false, "Shadowstep", 20},
+    {"Mage",     14,  32, 3, 0, 3.6f, 0.15f, 0.00f, 6, true, "Arcane Nova", 8},
+    {"Paladin",  22,  18, 3, 2, 3.4f, 0.10f, 0.08f, 5, false, "Holy Aegis", 7},
+    {"Ranger",   18, 100, 4, 1, 4.1f, 0.22f, 0.05f, 7, true, "Volley", 20},
+    {"Shaman",   18,  20, 3, 1, 3.7f, 0.12f, 0.04f, 6, true, "Spirit Totem", 7},
+    {"Summoner", 15,  22, 3, 0, 3.7f, 0.10f, 0.03f, 6, true, "Raise Skeleton", 12},
+    {"Cleric",   17,  26, 3, 1, 3.7f, 0.08f, 0.00f, 6, true, "Mass Heal", 7},
 };
 
 // port: world.gd WEAPONS, all of them
@@ -62,6 +62,38 @@ const EnemyDef ENEMIES[] = {
     {'U', "Tormentor",       12, 6, 1.7f, Ai::Kiter,   false},
     {'Y', "Hell Knight",     22, 6, 1.7f, Ai::Shield,  false},
     {'B', "Dungeon Boss",    26, 4, 1.8f, Ai::Boss,    false},
+    // Deep creatures (deep.gd DEFS, floor 61+)
+    {'a', "Dread Eye",        8, 4, 1.5f, Ai::Kiter,   false},
+    {'c', "Plague Hulk",     20, 4, 1.2f, Ai::Chase,   false},
+    {'d', "Banshee",          9, 4, 1.9f, Ai::Phase,   false},
+    {'e', "Storm Elemental", 10, 5, 2.0f, Ai::Kiter,   false},
+    {'f', "Blood Priest",     9, 3, 1.7f, Ai::Kiter,   false},
+    {'g', "Dread Centaur",   14, 5, 2.3f, Ai::Charger, false},
+    {'h', "Rift Stalker",    12, 6, 2.6f, Ai::Chase,   false},
+    {'i', "Hydra",           26, 5, 1.5f, Ai::Chase,   true},
+    {'j', "Juggernaut",      30, 6, 1.4f, Ai::Tank,    true},
+    {'l', "Elder Dragon",    30, 6, 1.7f, Ai::Chase,   true},
+    {'m', "Undying Knight",  22, 6, 2.0f, Ai::Shield,  false},
+    {'n', "Fallen Seraph",   18, 6, 2.2f, Ai::Kiter,   false},
+    {'o', "Devourer",        30, 7, 1.5f, Ai::Tank,    true},
+    {'p', "Time Warden",     20, 6, 2.0f, Ai::Kiter,   false},
+    {'q', "Star Spawn",      26, 7, 1.8f, Ai::Chase,   true},
+    {'r', "World Ender",     40, 8, 2.0f, Ai::Charger, true},
+    // Void creatures & servants (voidrealm.gd DEFS)
+    {'b', "Wretched Star",    9, 5, 1.8f, Ai::Kiter,   false},
+    {'k', "Starcursed Mass", 20, 4, 1.3f, Ai::Chase,   false},
+    {'s', "Lurking Horror",  11, 6, 2.7f, Ai::Ambush,  false},
+    {'t', "Apocalypse Crab", 18, 6, 2.2f, Ai::Charger, false},
+    {'u', "Ancient Zyme",    10, 5, 1.5f, Ai::Kiter,   false},
+    {'v', "The Watching Mass",24,5, 1.1f, Ai::Tank,    true},
+    {'w', "Macabre Mass",    14, 5, 2.6f, Ai::Chase,   false},
+    {'x', "The Unborn",      12, 6, 1.8f, Ai::Phase,   false},
+    {'y', "Hollow Thrall",   12, 6, 2.4f, Ai::Flank,   false},
+    {'z', "The Unmade",      14, 6, 2.0f, Ai::Phase,   false},
+    {'C', "Singing Mouth",   10, 5, 1.7f, Ai::Kiter,   false},
+    {'I', "Starving Star",    9, 7, 3.0f, Ai::Bomber,  false},
+    {'M', "Upside-down Pilgrim",16,6,1.6f,Ai::Shield,  false},
+    {'P', "Static Child",     9, 6, 2.8f, Ai::Flank,   false},
 };
 
 const BiomeDef BIOMES[] = {
@@ -79,10 +111,20 @@ const BiomeDef BIOMES[] = {
     {"The Void",         "ZRLK", "VOID", 1.0f},
 };
 
-const BossDef BOSSES[] = {
-    {"Bone Tyrant", 'A'}, {"Goblin Warlord", 'G'}, {"Rot Mother", 'J'}, {"Buried King", 'N'},
-    {"Frost Matriarch", 'R'}, {"Prism Widow", 'K'}, {"Obsidian Colossus", 'T'}, {"Magma Lord", 'W'},
-    {"Flesh Titan", 'V'}, {"Abyss Herald", 'Z'}, {"Gatekeeper of Hell", 'F'}, {"Archdemon Malgoroth", 'Y'},
+const BossDef BOSSES[] = { // port: BOSS_KINDS (the Deep and Void lords come with those floors)
+    {"Bone Tyrant", 'A', "summon", "rain"},           {"Goblin Warlord", 'G', "charge", "line"},
+    {"Rot Mother", 'J', "summon", "meteor"},          {"Buried King", 'N', "spiral", "cross"},
+    {"Frost Matriarch", 'R', "nova", "ring"},         {"Prism Widow", 'K', "blink", "ring"},
+    {"Obsidian Colossus", 'T', "shock", "slam"},      {"Magma Lord", 'W', "spiral", "meteor"},
+    {"Flesh Titan", 'V', "charge", "slam"},           {"Abyss Herald", 'Z', "blink", "cross"},
+    {"Gatekeeper of Hell", 'F', "spiral", "meteor"},  {"Archdemon Malgoroth", 'Y', "inferno", "slam"},
+    // Elder bosses (12..15, floors 195, 295, 395...)
+    {"World Serpent", 'i', "spiral", "ring"},         {"Lich Sovereign", 'm', "nova", "cross"},
+    {"Demon Emperor", 'l', "inferno", "meteor"},      {"The Last Star", 'q', "unmake", "slam"},
+    // Void Lords (16..21, voidrealm.gd LORDS)
+    {"Hollow Warden", 'y', "hollow", "cross"},        {"Nhal'Zeth", 'z', "unmake", "slam"},
+    {"The Choir", 'C', "choir", "ring"},              {"Star Eater", 'I', "devour", "meteor"},
+    {"Inverted Saint", 'M', "invert", "ring"},        {"Static King", 'P', "static", "cross"},
 };
 } // namespace
 

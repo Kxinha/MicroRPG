@@ -8,7 +8,9 @@ Read `PROGRESS.md` first: what is done, what is TEMP, what comes next.
 - `./run.sh test [name]`  tests only.
 - `./run.sh sim --seed 1337 --floor 1 --ticks 36000 --every 600 [--map] [--class Rogue]`  bot plays with no window, one text line per N ticks. `--map` also prints the map and every enemy at the end. Exit 2 = bot stuck.
 - `./run.sh shot --seed 1337 --floor 3 --auto --frames 300`  picture to `/tmp/mrpg7_shot.png` (`SHOT=path` to change). Runs in its own Xvfb with an empty environment: never opens a window on the desktop. Never run the game window any other way in tests.
-- `./run.sh` / `./run.sh play --seed 5`  play (debug build with sanitizers). `./run.sh release` optimized.
+- Game flags: `--slot N` / `--load N` (saves in ~/.local/share/microrpg7). Screenshot flags: `--bag` (bag screen), `--talents` (Abilities tab), `--attrs` (Attributes tab), `--spellbook` (Spellbook tab), `--bigmap` (map), `--screen menu|slots|mode|class|multi|help|options|controls|eternal|achievements|catalog|ranking|pause|dead|victory`, `--lv N`, `--boss`, `--class X`.
+- `./run.sh build [release]`  only build. Use this to compile: `play` and `release` OPEN THE GAME WINDOW on the user's desktop, only the user runs those.
+- `./run.sh` / `./run.sh play --seed 5`  play (debug build with sanitizers). `./run.sh release` optimized. Never run these from an AI session.
 
 Builds live in `/mnt/Samsung980Pro/ArchLinux/DESENVOLVIMENTO/microrpg7` (debug, release, deps). Never build on the system SSD; if the Samsung is not mounted, stop and tell the user.
 
@@ -22,7 +24,7 @@ Builds live in `/mnt/Samsung980Pro/ArchLinux/DESENVOLVIMENTO/microrpg7` (debug, 
 - Logic runs at a fixed 60 Hz (`TICK_DT`), never with frame time.
 - When porting from Godot keep the same numbers and mark the function `port`. Anything invented as a stand-in is marked `TEMP` and listed in PROGRESS.md.
 - Every new rule gets a test. Every bug found gets a test that fails before the fix.
-- Small git commits, one step each, message says what changed for the player.
+- Git: **no commits unless the user asks** (2026-12-17: the user wants everything local for now). When asked, small commits, one step each, message says what changed for the player.
 
 ## Art
 `assets/tiles.png` (34 px cells, row per biome, row 13 special tiles) and `assets/actors.png` (64 px, cells in `src/game/actor_cells.h`, made by `tools/gen_actor_cells.py` from the Godot `actors.gd`). Both come from the Godot build (CC0 Dungeon Crawl Stone Soup tiles).
