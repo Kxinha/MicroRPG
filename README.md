@@ -11,10 +11,21 @@ MicroRPG 7.0 is a lightweight, fast procedural dungeon action RPG rewritten from
 
 ## Install
 
-Choose a package from [GitHub Releases](https://github.com/Kxinha/MicroRPG/releases) or [GitLab Releases](https://gitlab.com/kxinha/MicroRPG/-/releases):
+### Linux (one-line installer)
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Kxinha/MicroRPG/v7/install.sh | bash
+```
+
+*(Or from GitLab: `curl -fsSL https://gitlab.com/kxinha/MicroRPG/-/raw/v7/install.sh | MICRORPG_MIRROR=gitlab bash`. Pass `bash -s -- --user` for an AppImage install without root, or `--uninstall` to remove.)*
+
+### Direct downloads
+
+Choose a package from [GitHub Releases](https://github.com/Kxinha/MicroRPG/releases/latest) or [GitLab Releases](https://gitlab.com/kxinha/MicroRPG/-/releases/permalink/latest):
 
 | System | Package | How to run |
 | --- | --- | --- |
+| Any Linux (one line) | `curl -fsSL https://raw.githubusercontent.com/Kxinha/MicroRPG/v7/install.sh \| bash` | Auto-detects `.deb`, `.rpm`, `.pkg.tar.zst`, or AppImage |
 | Windows 10/11 (64-bit) | `MicroRPG-7.0.0-windows-x86_64.zip` | Extract and run `MicroRPG.exe` |
 | Windows (32-bit / older CPUs) | `MicroRPG-7.0.0-windows-x86_32.zip` | Extract and run `MicroRPG.exe` |
 | Debian, Ubuntu, Mint, Pop!_OS | `microrpg_7.0.0-1_amd64.deb` | `sudo apt install ./microrpg_7.0.0-1_amd64.deb` |
