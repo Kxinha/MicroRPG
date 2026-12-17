@@ -1,0 +1,9 @@
+# Leaks inside system graphics and X libraries are not ours
+leak:libGLX
+leak:libGL.so
+leak:libEGL
+leak:libgallium
+leak:libX11
+leak:libxcb
+leak:libdbus
+leak:dri
