@@ -42,6 +42,25 @@ func _hov(r: Rect2) -> bool:
 	return r.has_point(m.get_local_mouse_position())
 
 # ---------- globes ----------
+## The staff's spells leave the bar when the bar, both globes and the side buttons would not fit across
+static func staff_raised(n: int, width: float) -> bool:
+	return n > 0 and STEP * 7.0 + 104.0 + 12.0 + n * 46.0 + 284.0 > width
+
+## Outline of the liquid in a globe around its centre: the waving surface, then the bowl. The waves
+## never dip below the bowl, a crossed outline can't be filled ("Invalid polygon data")
+static func globe_pts(rad: float, ratio: float, t: float, seed_n: float) -> PackedVector2Array:
+	var top := rad * (1.0 - 2.0 * ratio) # height of the surface from the centre
+	var half := sqrt(maxf(0.0, rad * rad - top * top))
+	var pts := PackedVector2Array()
+	for k in 9: # the surface waves a little
+		var x := lerpf(-half, half, k / 8.0)
+		var y := top + (sin(t * 2.6 + seed_n + k * 0.9) * 1.8 if k > 0 and k < 8 and ratio < 0.99 else 0.0)
+		if k > 0 and k < 8: y = minf(y, sqrt(maxf(0.0, rad * rad - x * x)) - 0.75)
+		pts.append(Vector2(x, y))
+	var a0 := atan2(top, half); var a1 := PI - a0
+	for k in range(1, 24): pts.append(Vector2.from_angle(lerpf(a0, a1, k / 24.0)) * rad)
+	return pts
+
 func _globe(c: Vector2, rad: float, ratio: float, col: Color, big: String, small: String, seed_n: float) -> void:
 	ratio = clampf(ratio, 0.0, 1.0)
 	m.draw_circle(c + Vector2(0, 3), rad + 7.0, Color(0, 0, 0, 0.55))
@@ -54,15 +73,9 @@ func _globe(c: Vector2, rad: float, ratio: float, col: Color, big: String, small
 			fp.append(c + v); fc.append(col.lightened(0.22).lerp(col.darkened(0.6), (v.y + rad) / (2.0 * rad)))
 		m.draw_polygon(fp, fc)
 	elif ratio > 0.005:
-		var top := rad * (1.0 - 2.0 * ratio) # height of the surface from the centre
+		var top := rad * (1.0 - 2.0 * ratio)
 		var half := sqrt(maxf(0.0, rad * rad - top * top))
-		var pts := PackedVector2Array(); var cols := PackedColorArray()
-		for k in 9: # the surface waves a little
-			var x := lerpf(-half, half, k / 8.0)
-			var y := top + (sin(m.world.time_s * 2.6 + seed_n + k * 0.9) * 1.8 if k > 0 and k < 8 and ratio < 0.99 else 0.0)
-			pts.append(Vector2(x, y))
-		var a0 := atan2(top, half); var a1 := PI - a0
-		for k in range(1, 24): pts.append(Vector2.from_angle(lerpf(a0, a1, k / 24.0)) * rad)
+		var pts := globe_pts(rad, ratio, m.world.time_s, seed_n); var cols := PackedColorArray()
 		for i in pts.size():
 			cols.append(col.lightened(0.22).lerp(col.darkened(0.6), clampf((pts[i].y + rad) / (2.0 * rad), 0.0, 1.0)))
 			pts[i] += c
@@ -208,6 +221,10 @@ func draw(vs: Vector2, me: Dictionary) -> void:
 	var fury := w.uses_fury(me)
 	var sps: Array = Magic.staff_spells(Magic.held_staff(me)) # 6.5.0 a staff adds its 3 spells
 	var stx := 12.0 + sps.size() * 46.0 if not sps.is_empty() else 0.0
+	# 6.8.0 a narrow screen (4:3, 5:4, 16:10, the default 10:7 window) has no room for the staff spells on the
+	# bar: the mana globe went off the edge under the side buttons. They get a small plate over the potion.
+	var raised := staff_raised(sps.size(), vs.x)
+	if raised: stx = 0.0
 	var total := STEP * 7.0 + 12.0 + 46.0 * 2.0 + stx
 	var x := roundf(vs.x * 0.5 - total * 0.5); var y := vs.y - 72.0
 	var gl := Vector2(x - 56.0, vs.y - 54.0); var gr := Vector2(x + total + 52.0, vs.y - 54.0)
@@ -294,8 +311,14 @@ func draw(vs: Vector2, me: Dictionary) -> void:
 	if _slot(Rect2(dx + 46, y + 8, 42, 42), "sp_i_potion", m.ctl.name("potion"), 0.0, 1.0, int(me["pot"]) > 0, func(): m.click_pot = true, Color(0.95, 0.35, 0.4), "x%d" % int(me["pot"])):
 		tip(Vector2(dx + 67, y), "Potion", [["Heals 30% of your life and cures poison. You have %d." % int(me["pot"]), m.UI_TEXT]], m.UI_RED)
 	# 6.5.0 the held staff's 3 spells, after the potion
+	var sx := x + total + 30.0 - sps.size() * 46.0 # raised: the row ends where the plate does
+	if raised and not sps.is_empty():
+		var rp := Rect2(sx - 8.0, vs.y - 128.0, sps.size() * 46.0 + 12.0, 50.0) # under the sanctuary shop strip
+		m._grad(rp, Color(0.13, 0.11, 0.12, 0.96), Color(0.04, 0.035, 0.045, 0.98))
+		m.draw_rect(Rect2(rp.position, Vector2(rp.size.x, 2)), Color(0.72, 0.55, 0.26))
 	for k in sps.size():
 		var sr2 := Rect2(dx + 46.0 * 2.0 + 12.0 + k * 46.0, y + 8, 42, 42)
+		if raised: sr2 = Rect2(sx + k * 46.0, vs.y - 123.0, 42, 42)
 		_school_slot(me, sr2, str(sps[k]), m.ctl.name("staff%d" % (k + 1)), _cast_staff.bind(k), true)
 	# Globes
 	var hr := float(me["hp"]) / maxf(1.0, float(me["max_hp"]))

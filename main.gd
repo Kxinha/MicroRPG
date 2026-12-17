@@ -45,6 +45,8 @@ var _char_t := 0.0
 const Daily := preload("res://daily.gd")
 var daily := Daily.new() # today's Daily Challenge on this PC: tries, ranked run
 const Online := preload("res://online.gd")
+const Bench := preload("res://bench.gd")
+var bench = null # the built-in benchmark while it runs or shows its table (-- --bench)
 var online: Online # online ranking, scores only
 var rank_tab := 0 # 0 this PC, 1 online deepest, 2 today's Daily
 var debug_on := OS.get_environment("MICRORPG_DEBUG") == "1" or "--debug" in OS.get_cmdline_user_args() # cheats for testing, solo only, no ranking or achievements
@@ -131,7 +133,7 @@ func _ready() -> void:
 	net.session_ended.connect(_on_session_ended)
 	net.heroes_offered.connect(_on_heroes_offered)
 	net.embers_won.connect(func(n: int, why: String, kind: String):
-		if not debug_on: et.add(n, why, kind)
+		if not debug_on and bench == null: et.add(n, why, kind)
 		queue_redraw())
 	ai_bridge.start(world, net)
 	add_child(upd)
@@ -143,7 +145,8 @@ func _ready() -> void:
 	add_child(audio)
 	if not ("--update" in cli or "--check-update" in cli): audio.setup(self)
 	if DisplayServer.get_name() != "headless": DisplayServer.window_set_title("MicroRPG " + _version_text())
-	if chars.user == "" and not "--update" in cli and not "--check-update" in cli and OS.get_environment("MICRORPG_NO_WELCOME") == "":
+	if Bench.wanted(): bench = Bench.new(self)
+	if chars.user == "" and bench == null and not "--update" in cli and not "--check-update" in cli and OS.get_environment("MICRORPG_NO_WELCOME") == "":
 		chars.new_name = Chars.clean_user(hero_name); chars.note = ""; screen = "WELCOME"
 	queue_redraw()
 
@@ -188,6 +191,10 @@ func _apply_vsync() -> void:
 ## right after that tick, so a slow frame (up to 8 ticks) drew everything up to 8 times.
 var _want_draw := false
 func _process(dt: float) -> void:
+	if bench != null:
+		if bench.idx < 0 and Time.get_ticks_msec() > 1500: bench.start()
+		bench.frame()
+		if not bench.done: queue_redraw()
 	if not net.is_host and screen == "PLAY" and world != null:
 		if world.glide(dt): _want_draw = true
 		if world.tick_floats(dt): _want_draw = true
@@ -216,6 +223,8 @@ func _physics_process(dt: float) -> void:
 		_enter_play("Client -> %s (back)" % join_ip)
 	if screen != "PLAY" or (pause_open and net.is_offline()):
 		return
+	if bench != null and not bench.done: # the benchmark plays: nothing is recorded, a bot has the keys
+		_check_enemy_deaths(); bench.drive(dt); _want_draw = true; return
 	_gfx_watch(dt)
 	cat.watch(dt, world, net.my_pid)
 	if not debug_on: ach.check(dt); goals.check(dt)
@@ -315,6 +324,7 @@ func _notification(what: int) -> void:
 
 func _exit_tree() -> void:
 	if not _cursors.is_empty(): Input.set_custom_mouse_cursor(null); _cursors.clear()
+	if _window_managed: _remember_window(); _save_settings()
 
 func _unhandled_input(ev: InputEvent) -> void:
 	if screen == "ETERNAL" and not ev is InputEventKey:
@@ -335,8 +345,12 @@ func _unhandled_input(ev: InputEvent) -> void:
 func _unhandled_key_input(ev: InputEvent) -> void:
 	if ev is InputEventKey and ev.keycode == KEY_NONE: ev.keycode = ev.physical_keycode
 	if not ev.pressed or ev.echo: return
+	if bench != null and bench.done and ev.keycode in [KEY_ESCAPE, KEY_ENTER, KEY_SPACE]:
+		bench = null; OS.low_processor_usage_mode = true; _apply_vsync(); queue_redraw(); return
 	if debug_on and screen == "PLAY" and ev.keycode in [KEY_F6, KEY_F7, KEY_F8, KEY_F9, KEY_F10, KEY_F11]:
 		_debug_key(ev.keycode); queue_redraw(); return
+	if ev.keycode == KEY_F11 or (ev.alt_pressed and ev.keycode in [KEY_ENTER, KEY_KP_ENTER]):
+		_set_fullscreen(not fullscreen); queue_redraw(); return
 	if screen == "HELP":
 		if ev.keycode in [KEY_ESCAPE, KEY_H, KEY_ENTER, KEY_SPACE]:
 			screen = help_return
@@ -679,7 +693,7 @@ func char_picked_quiet(cid: String) -> void:
 	var c := chars.get_char(cid)
 	if c.is_empty(): return
 	net.my_char = c; net.my_name = str(c["name"]); selected_class = str(c["cls"])
-const OPT_N := 6
+const OPT_N := 7
 func _exec_menu(idx: int) -> void:
 	if idx <= 1 and upd.blocks_play(): return # no runs while an update is pending
 	menu_idx = idx
@@ -779,7 +793,8 @@ func _option(i: int) -> void:
 		2: ctl.sel = 0; ctl.waiting = false; ctl.note = ""; screen = "CONTROLS"
 		3: _set_volume("music")
 		4: _set_volume("sound")
-		5: screen = "MENU"
+		5: _set_fullscreen(not fullscreen)
+		6: screen = "MENU"
 
 func _close_catalog() -> void:
 	screen = help_return
@@ -936,6 +951,7 @@ func _pt(n: String) -> void:
 
 func _draw() -> void:
 	_icard = {}
+	_txt_defer = false; _txt_q.clear() # a HUD that broke off last frame never hides the menus' words
 	_draw_frame()
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	if screen == "PLAY" and net.active and not net.is_offline(): _draw_net_note(get_viewport_rect().size)
@@ -943,6 +959,7 @@ func _draw() -> void:
 		et.draw_toast(get_viewport_rect().size) # a Soul Ember shows up on any screen
 		ach.draw_toast(get_viewport_rect().size)
 	if screen == "PLAY" and not _overlay_open(): hud._draw_tip(get_viewport_rect().size)
+	if bench != null: bench.draw()
 
 func _draw_frame() -> void:
 	_update_cursor()
@@ -1114,7 +1131,9 @@ func _draw_frame() -> void:
 	_draw_pings(off, font)
 
 	_pt("decals_items_pets")
-	# Projectiles & Slashes
+	# Projectiles & Slashes. 6.8.0: in two layers, first everything on the dot texture (glows, the Void
+	# slivers), then the sprites, so a volley is two draw calls instead of two or three per shot.
+	var shots: Array = [] # [centre, sprite name, size]
 	for pr in world.projectiles:
 		if not world.is_tile_visible(int(pr["x"]), int(pr["y"])): continue
 		var pc := off + Vector2(pr["x"] * TILE, pr["y"] * TILE)
@@ -1130,11 +1149,12 @@ func _draw_frame() -> void:
 		elif pcol == "arc": pname = "arc%d" % (anim % 6)
 		if pcol == "void": # a sliver of the Void: dark violet core, starlight rim
 			_glow(pc, 18.0, Color(0.55, 1.0, 0.92, 0.45))
-			draw_circle(pc, 7.0, Color(0.12, 0.02, 0.2)); draw_arc(pc, 7.0, 0, TAU, 14, Color(0.6, 1.0, 0.95, 0.95), 2.0)
+			_circ(pc, 8.0, Color(0.6, 1.0, 0.95, 0.95)); _circ(pc, 6.0, Color(0.12, 0.02, 0.2))
 			continue
 		if gfx_high() and not pname.begins_with("arrow") and not pname.begins_with("bolt"):
 			_glow(pc, 16.0, Color(0.5, 1.0, 0.6, 0.35) if pcol in ["heal", "spirit"] else (Color(0.8, 0.4, 1.0, 0.35) if pcol == "arc" else Color(1.0, 0.5, 0.2, 0.35)))
-		_sprite(pname, pc, 30.0 if pr.get("crit", false) else 26.0)
+		shots.append([pc, pname, 30.0 if pr.get("crit", false) else 26.0])
+	for sh in shots: _sprite(sh[1], sh[0], sh[2])
 	for sl in world.slashes:
 		var scol := Color(1.0, 0.78, 0.25, clampf(sl["t"] * 5.0, 0.1, 0.75)) if sl.get("crit", false) else Color(1.0, 0.95, 0.75, clampf(sl["t"] * 5.0, 0.1, 0.6))
 		if sl.get("ice", false): scol = Color(0.55, 0.85, 1.0, clampf(sl["t"] * 4.0, 0.1, 0.6))
@@ -1171,16 +1191,19 @@ func _draw_frame() -> void:
 	if dark_now:
 		dark_fires = _dark_fires()
 		if world.players.has(net.my_pid): me_rad = float(world.sight(world.players[net.my_pid]))
-	# only what is on screen, and in a big crowd no per-monster sway (each transform breaks a batch)
+	# only what is on screen, and in a big crowd no per-monster sway
 	var scr := Rect2(-off - Vector2(80, 80), get_viewport_rect().size / zoom + Vector2(160, 160))
 	var crowd := 0
+	# 6.8.0: Godot draws neighbouring pieces that share a texture in one call. Drawn monster by monster
+	# (shadow, sprite, life bar) the texture changed three times per monster: 500 to 800 draw calls in a
+	# crowd, too many for old integrated GPUs and software renderers. Now the monsters go in layers.
+	var vis_e: Array = [] # [e, c, sz, is_b, rk, ph, mod, eyes, stun, eflip, calm]
 	for e in world.enemies:
 		if not world.is_tile_visible(int(e["x"]), int(e["y"])): continue
 		if e.get("stk", false) and World.Muts.hidden(e, me_at.x, me_at.y): continue # Hunted: seen only up close
 		var c := off + Vector2(e["x"] * TILE, e["y"] * TILE)
 		if not scr.has_point(c - off): continue
 		crowd += 1
-		var calm := crowd > 60
 		var is_b: bool = (e["k"] == "B")
 		var sz := (72.0 if int(e.get("bk", 0)) in [World.ARCHDEMON, World.VOID_LORD] else 46.0) if is_b else (30.0 if e["k"] in ["O", "T", "X", "D", "N", "Y"] else (22.0 if e.get("minion", false) and e["k"] == "S" else 26.0))
 		if Deep.DEFS.has(e["k"]) or World.VoidR.DEFS.has(e["k"]): sz = float(World.enemy_def(e["k"])["px"]) * (0.75 if e.get("minion", false) else 1.0)
@@ -1192,10 +1215,6 @@ func _draw_frame() -> void:
 		var bob := sin(world.time_s * (7.0 if e.get("state", "") == "CHASE" else 3.0) + ph) * (2.0 if e.get("state", "") == "CHASE" else 1.0)
 		if float(e.get("flash", 0.0)) > 0.0: sz *= 1.15
 		c.y += bob
-		if float(e.get("tele_t", 0.0)) > 0.0:
-			draw_line(c, c + Vector2(e["chg_dx"], e["chg_dy"]) * 70.0, Color(1.0, 0.2, 0.2, 0.85), 3.0)
-		if e["k"] == "Q":
-			_glow(c, 26.0 + sin(world.time_s * 8.0) * 3.0, Color(1.0, 0.85, 0.2, 0.6))
 		var ecol := Color.WHITE if float(e.get("flash", 0.0)) > 0.0 else (
 			Color(0.95, 0.78, 0.15) if e["k"] == "Q" else (Color(1.0, 0.5, 0.1) if e["k"] == "E" else (Color(0.3, 0.85, 0.75, 0.85) if e["k"] == "J" else (Color(0.62, 0.66, 0.75) if e["k"] == "N" else (Color(1.0, 0.2, 0.2) if is_b and e.get("enr", false) else (
 			Color(0.75, 0.15, 0.45) if is_b else (
@@ -1204,33 +1223,10 @@ func _draw_frame() -> void:
 			Color(0.72, 0.12, 0.22) if e["k"] in ["V", "D"] else (
 			Color(0.65, 0.25, 0.85) if e["k"] in ["W", "H", "L", "Z"] else (
 			Color(0.9, 0.55, 0.2) if e["k"] == "A" else Color(0.85, 0.28, 0.3))))))))))))
-		_shadow(c + Vector2(0, sz * 0.42), sz * 0.42)
-		if int(e["id"]) == _target: # the one under the cursor
-			draw_set_transform((c + Vector2(0, sz * 0.42)) * zoom, 0.0, Vector2(1.0, 0.45) * zoom)
-			draw_arc(Vector2.ZERO, sz * 0.62, 0.0, TAU, 28, Color(1.0, 0.3, 0.2, 0.9), 3.0)
-			draw_set_transform(Vector2.ZERO, 0.0, Vector2(zoom, zoom))
-			if not is_b: _to(c + Vector2(-90, -sz * 0.5 - 14), str(e["name"]), 13, Color(1.0, 0.82, 0.72), 180, 1)
-			var ft := World.Foes.of(e) # 6.6.0 its damage type, and what it fears
-			_to(c + Vector2(-110, -sz * 0.5 - (30 if not is_b else 14)), _type_words(e), 11, World.Foes.COL.get(ft, UI_TEXT), 220, 1)
 		_seen_enemies[int(e["id"])] = [float(e["x"]), float(e["y"]), ecol, str(e["k"])]
 		var mod := Color.WHITE
 		if float(e.get("flash", 0.0)) > 0.0: mod = Color(3, 3, 3)
-		if float(e.get("fuse", 0.0)) > 0.0 and int(world.time_s * 12.0) % 2 == 0:
-			mod = Color(3, 2, 2)
-			draw_arc(c, 1.8 * TILE, 0.0, TAU, 28, Color(1.0, 0.3, 0.1, 0.7), 2.0)
-		if int(e.get("bk", -1)) == World.ARCHDEMON: _glow(c, sz * (1.15 + sin(world.time_s * 4.0) * 0.08), Color(1.0, 0.4, 0.05, 0.6))
-		elif int(e.get("bk", -1)) == World.VOID_LORD: _glow(c, sz * (1.2 + sin(world.time_s * 2.5) * 0.12), Color(0.55, 0.2, 1.0, 0.65))
-		if rk > 0: _glow(c, sz * 1.05, Deep.RANK_COL[rk - 1])
-		if str(e.get("affix", "")) != "": _glow(c, sz * 0.95, Color(1.0, 0.8, 0.2, 0.55))
-		if e.get("wanted", false): # the bounty target: a red ring and a mark over its head
-			draw_arc(c, sz * 0.85, 0.0, TAU, 32, Color(1.0, 0.25, 0.2, 0.9), 3.0)
-			_to(c + Vector2(-40, -sz * 0.5 - 30), "WANTED", 11, Color(1.0, 0.45, 0.35), 80, 1)
-		if int(e.get("nem", 0)) > 0: # the nemesis: a double red ring and its name over its head
-			var nc := World.Nemesis.COL
-			draw_arc(c, sz * (0.9 + sin(world.time_s * 4.0) * 0.05), 0.0, TAU, 32, Color(nc, 0.95), 3.0)
-			draw_arc(c, sz * 1.05, 0.0, TAU, 32, Color(nc, 0.5), 2.0)
-			_to(c + Vector2(-90, -sz * 0.5 - 30), "NEMESIS LV %d" % int(e["nem"]), 11, nc.lerp(Color.WHITE, 0.3), 180, 1)
-		if int(e.get("shd", 0)) > 0: draw_arc(c, sz * 0.7, 0.0, TAU, 32, Color(0.6, 0.9, 1.0, 0.95), 3.5)
+		if float(e.get("fuse", 0.0)) > 0.0 and int(world.time_s * 12.0) % 2 == 0: mod = Color(3, 2, 2)
 		var eyes := false
 		if dark_now:
 			var lv := _dark_near(Vector2(e["x"], e["y"]), me_at, me_rad, dark_fires)
@@ -1241,9 +1237,41 @@ func _draw_frame() -> void:
 		var stun := float(e.get("stun_t", 0.0)) > 0.0
 		if stun and e.get("ice", false): mod = Color(0.55, 0.85, 1.5)
 		elif float(e.get("psn_t", 0.0)) > 0.0: mod = mod * Color(0.7, 1.25, 0.6)
-		var spx := sz * 1.6
 		var eflip := world.players.has(net.my_pid) and float(world.players[net.my_pid]["x"]) > float(e["x"])
-		if calm and float(e.get("chg_t", 0.0)) <= 0.0 and float(e.get("tele_t", 0.0)) <= 0.0:
+		vis_e.append([e, c, sz, is_b, rk, ph, mod, eyes, stun, eflip, crowd > 60])
+	# Layer 1, the dot texture under the monsters: shadows and glows
+	for v in vis_e:
+		var e: Dictionary = v[0]; var c: Vector2 = v[1]; var sz: float = v[2]
+		if e["k"] == "Q": _glow(c, 26.0 + sin(world.time_s * 8.0) * 3.0, Color(1.0, 0.85, 0.2, 0.6))
+		_shadow(c + Vector2(0, sz * 0.42), sz * 0.42)
+		if int(e.get("bk", -1)) == World.ARCHDEMON: _glow(c, sz * (1.15 + sin(world.time_s * 4.0) * 0.08), Color(1.0, 0.4, 0.05, 0.6))
+		elif int(e.get("bk", -1)) == World.VOID_LORD: _glow(c, sz * (1.2 + sin(world.time_s * 2.5) * 0.12), Color(0.55, 0.2, 1.0, 0.65))
+		if int(v[4]) > 0: _glow(c, sz * 1.05, Deep.RANK_COL[int(v[4]) - 1])
+		if str(e.get("affix", "")) != "": _glow(c, sz * 0.95, Color(1.0, 0.8, 0.2, 0.55))
+	# Layer 2, lines and rings under the monsters
+	for v in vis_e:
+		var e: Dictionary = v[0]; var c: Vector2 = v[1]; var sz: float = v[2]
+		if float(e.get("tele_t", 0.0)) > 0.0:
+			draw_line(c, c + Vector2(e["chg_dx"], e["chg_dy"]) * 70.0, Color(1.0, 0.2, 0.2, 0.85), 3.0)
+		if int(e["id"]) == _target: # the one under the cursor
+			draw_set_transform((c + Vector2(0, sz * 0.42)) * zoom, 0.0, Vector2(1.0, 0.45) * zoom)
+			draw_arc(Vector2.ZERO, sz * 0.62, 0.0, TAU, 28, Color(1.0, 0.3, 0.2, 0.9), 3.0)
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2(zoom, zoom))
+		if float(e.get("fuse", 0.0)) > 0.0 and int(world.time_s * 12.0) % 2 == 0:
+			draw_arc(c, 1.8 * TILE, 0.0, TAU, 28, Color(1.0, 0.3, 0.1, 0.7), 2.0)
+		if e.get("wanted", false): # the bounty target: a red ring and a mark over its head
+			draw_arc(c, sz * 0.85, 0.0, TAU, 32, Color(1.0, 0.25, 0.2, 0.9), 3.0)
+		if int(e.get("nem", 0)) > 0: # the nemesis: a double red ring and its name over its head
+			var nc := World.Nemesis.COL
+			draw_arc(c, sz * (0.9 + sin(world.time_s * 4.0) * 0.05), 0.0, TAU, 32, Color(nc, 0.95), 3.0)
+			draw_arc(c, sz * 1.05, 0.0, TAU, 32, Color(nc, 0.5), 2.0)
+		if int(e.get("shd", 0)) > 0: draw_arc(c, sz * 0.7, 0.0, TAU, 32, Color(0.6, 0.9, 1.0, 0.95), 3.5)
+	# Layer 3, the actors texture: the monsters themselves and the flames on burning ones
+	for v in vis_e:
+		var e: Dictionary = v[0]; var c: Vector2 = v[1]; var sz: float = v[2]; var ph: float = v[5]
+		var mod: Color = v[6]; var stun: bool = v[8]; var eflip: bool = v[9]
+		var spx := sz * 1.6
+		if v[10] and float(e.get("chg_t", 0.0)) <= 0.0 and float(e.get("tele_t", 0.0)) <= 0.0:
 			_sprite(_monster_sprite(e), c, spx, eflip, mod)
 		elif e["k"] in ["S", "J"]:
 			var sq := 1.0 + sin(world.time_s * 6.0 + ph) * 0.08
@@ -1259,28 +1287,41 @@ func _draw_frame() -> void:
 			draw_set_transform(c * zoom, tilt, Vector2(2.0 - br, br) * zoom)
 			_sprite(_monster_sprite(e), Vector2.ZERO, spx, eflip, mod)
 			draw_set_transform(Vector2.ZERO, 0.0, Vector2(zoom, zoom))
-		if eyes:
+		if float(e.get("burn_t", 0.0)) > 0.0:
+			_sprite("flame%d" % (int(world.time_s * 10.0 + ph) % 3), c + Vector2(sz * 0.3, -sz * 0.3), 18.0, false, Color(1, 1, 1, 0.85))
+	# Layer 4, the dot texture over them: eyes in the dark, dazed stars, life bars
+	for v in vis_e:
+		var e: Dictionary = v[0]; var c: Vector2 = v[1]; var sz: float = v[2]
+		if v[7]:
 			var eye := c + Vector2(0, -sz * 0.2)
 			for ex in [-3.5, 3.5]:
 				_circ(eye + Vector2(ex, 0), 3.0, Color(1.0, 0.1, 0.05, 0.25)); _circ(eye + Vector2(ex, 0), 1.6, Color(1.0, 0.35, 0.2, 1.0))
+		if v[8] and not e.get("ice", false): # little stars over a dazed head
+			for k in 3:
+				var sa := world.time_s * 5.0 + k * TAU / 3.0
+				_circ(c + Vector2(cos(sa) * 10.0, -sz * 0.75 + sin(sa) * 3.0), 2.5, Color(1.0, 0.95, 0.4))
+		_draw_hp(c - Vector2(sz * 0.5, sz * 0.5 + 9), sz, float(e["hp"]) / maxf(1.0, float(e["max_hp"])))
+	# Layer 5, lines over them: the Necromancer's scythe, the boss pulse
+	for v in vis_e:
+		var e: Dictionary = v[0]; var c: Vector2 = v[1]; var sz: float = v[2]
 		if e["k"] == "N":
 			var fdir := Vector2(float(e.get("face_x", 1.0)), float(e.get("face_y", 0.0)))
 			var sc := c + fdir * sz * 0.6
 			var sp := Vector2(-fdir.y, fdir.x) * sz * 0.5
 			draw_line(sc - sp, sc + sp, Color(0, 0, 0, 0.6), 5.0)
 			draw_line(sc - sp, sc + sp, Color(0.85, 0.75, 0.3, 0.8), 2.5)
-		if is_b:
+		if v[3]:
 			var bpulse := sz * 0.9 + sin(world.time_s * 5.0) * 3.0
 			draw_arc(c, bpulse, 0.0, TAU, 24, Color(0.95, 0.25, 0.65, 0.55), 2.0)
-		if stun and not e.get("ice", false): # little stars over a dazed head
-			for k in 3:
-				var sa := world.time_s * 5.0 + k * TAU / 3.0
-				_circ(c + Vector2(cos(sa) * 10.0, -sz * 0.75 + sin(sa) * 3.0), 2.5, Color(1.0, 0.95, 0.4))
-		if float(e.get("burn_t", 0.0)) > 0.0:
-			_sprite("flame%d" % (int(world.time_s * 10.0 + ph) % 3), c + Vector2(sz * 0.3, -sz * 0.3), 18.0, false, Color(1, 1, 1, 0.85))
-		_draw_hp(c - Vector2(sz * 0.5, sz * 0.5 + 9), sz, float(e["hp"]) / maxf(1.0, float(e["max_hp"])))
-
-
+	# Layer 6, words over the heads
+	for v in vis_e:
+		var e: Dictionary = v[0]; var c: Vector2 = v[1]; var sz: float = v[2]; var is_b: bool = v[3]
+		if int(e["id"]) == _target:
+			if not is_b: _to(c + Vector2(-90, -sz * 0.5 - 14), str(e["name"]), 13, Color(1.0, 0.82, 0.72), 180, 1)
+			var ft := World.Foes.of(e) # 6.6.0 its damage type, and what it fears
+			_to(c + Vector2(-110, -sz * 0.5 - (30 if not is_b else 14)), _type_words(e), 11, World.Foes.COL.get(ft, UI_TEXT), 220, 1)
+		if e.get("wanted", false): _to(c + Vector2(-40, -sz * 0.5 - 30), "WANTED", 11, Color(1.0, 0.45, 0.35), 80, 1)
+		if int(e.get("nem", 0)) > 0: _to(c + Vector2(-90, -sz * 0.5 - 30), "NEMESIS LV %d" % int(e["nem"]), 11, World.Nemesis.COL.lerp(Color.WHITE, 0.3), 180, 1)
 
 	_pt("enemies")
 	if World.Muts.has(world, "Collapse") and not world.is_safe: # Collapse: the edge of the floor that still holds
@@ -1471,13 +1512,18 @@ func _draw_frame() -> void:
 		var pc := off + Vector2(pt["x"] * TILE, pt["y"] * TILE)
 		var pcol: Color = pt["col"]; pcol.a = clampf(pt["t"] * 2.5, 0.0, 0.9)
 		_circ(pc, float(pt["sz"]), pcol)
+	# 6.8.0: outline and fill of a number sit on different font textures, so drawn number by number
+	# each one cost two draw calls (160 numbers: 320). Now all outlines, then all fills, size by size.
+	var fls: Array = [] # [centre, text, size, colour]
 	for fl in world.floats:
 		var c := off + Vector2(fl["x"] * TILE, fl["y"] * TILE)
 		if c.x < -120.0 or c.y < -30.0 or c.x > vs.x + 20.0 or c.y > vs.y + 30.0: continue # off screen
 		var col := Color(1.0, 0.9, 0.25) if fl["col"] == "crit" else (Color(0.35, 0.95, 0.55) if fl["col"] == "ok" else (Color(1.0, 0.35, 0.35) if fl["col"] == "err" else (Color(1.0, 0.85, 0.3) if fl["col"] == "gold" else Color.WHITE)))
-		var fsz := 19 + (4 if float(fl["t"]) > 0.68 else 0)
-		draw_string_outline(font, c, str(fl["txt"]), HORIZONTAL_ALIGNMENT_LEFT, -1, fsz, 4, Color(0, 0, 0, 0.8))
-		draw_string(font, c, str(fl["txt"]), HORIZONTAL_ALIGNMENT_LEFT, -1, fsz, col)
+		fls.append([c, str(fl["txt"]), 19 + (4 if float(fl["t"]) > 0.68 else 0), col])
+	for fsz in [19, 23]:
+		for f in fls: if f[2] == fsz: draw_string_outline(font, f[0], f[1], HORIZONTAL_ALIGNMENT_LEFT, -1, fsz, 4, Color(0, 0, 0, 0.8))
+	for fsz in [19, 23]:
+		for f in fls: if f[2] == fsz: draw_string(font, f[0], f[1], HORIZONTAL_ALIGNMENT_LEFT, -1, fsz, f[3])
 
 	_pt("floats")
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
@@ -1491,7 +1537,9 @@ func _draw_frame() -> void:
 	_draw_enemy_radar(vs, font)
 
 	_pt("bars_radar")
+	_txt_defer = true
 	_draw_hud(vs)
+	_txt_flush()
 	fx.draw_screen(vs)
 	fx.draw_vote(vs)
 	_pt("hud")
@@ -1648,6 +1696,7 @@ func _item_line(it: Dictionary) -> String:
 # ---------- Graphics level: 0 auto, 1 high, 2 low ----------
 var gfx_mode := 0
 var _gfx_low := false   # what auto decided
+var _auto_gpu := ""     # the GPU that AUTO already found too slow on this PC (settings.cfg video/auto_low_gpu)
 var _slow_t := 0.0
 var _ground: Node2D
 var _ground_key: Array = []
@@ -1688,8 +1737,11 @@ func _gfx_setup() -> void:
 	var cf := ConfigFile.new()
 	if cf.load("user://settings.cfg") == OK:
 		gfx_mode = clampi(int(cf.get_value("video", "gfx", 0)), 0, 2)
+		_auto_gpu = str(cf.get_value("video", "auto_low_gpu", ""))
 		zoom = clampf(float(cf.get_value("video", "zoom", 0.7)), 0.65, 1.0)
 		vsync_on = bool(cf.get_value("video", "vsync", false))
+		fullscreen = bool(cf.get_value("video", "fullscreen", false))
+		_win_saved = {"size": cf.get_value("window", "size", Vector2i.ZERO), "pos": cf.get_value("window", "pos", Vector2i.ZERO), "max": cf.get_value("window", "max", false)}
 		ctl.load_from(cf)
 		audio.music_vol = clampi(int(cf.get_value("audio", "music", 60)), 0, 100)
 		audio.sound_vol = clampi(int(cf.get_value("audio", "sound", 80)), 0, 100)
@@ -1700,7 +1752,9 @@ func _gfx_setup() -> void:
 		player_id = "%08x%08x" % [randi(), randi()]
 		_save_settings()
 	net.my_id = player_id
+	_gfx_low = _starts_low()
 	_apply_gfx()
+	_window_setup()
 
 ## VSync off means no cap at all on High. VSync on follows the screen. Low keeps 30 for weak PCs.
 func _apply_fps_cap() -> void:
@@ -1729,24 +1783,121 @@ func _apply_gfx() -> void:
 func _save_settings() -> void:
 	var cf := ConfigFile.new()
 	cf.set_value("video", "gfx", gfx_mode); cf.set_value("video", "vsync", vsync_on); cf.set_value("video", "zoom", zoom)
+	cf.set_value("video", "fullscreen", fullscreen)
+	if _auto_gpu != "": cf.set_value("video", "auto_low_gpu", _auto_gpu)
+	if not _win_saved.is_empty() and _win_saved.get("size", Vector2i.ZERO) != Vector2i.ZERO:
+		cf.set_value("window", "size", _win_saved["size"]); cf.set_value("window", "pos", _win_saved["pos"]); cf.set_value("window", "max", _win_saved["max"])
 	ctl.save_to(cf)
 	cf.set_value("audio", "music", audio.music_vol); cf.set_value("audio", "sound", audio.sound_vol)
 	cf.set_value("player", "name", hero_name); cf.set_value("player", "id", player_id)
 	cf.save("user://settings.cfg")
 
+# ---------- The window: a size that suits the screen, full screen on F11 / Alt+Enter ----------
+var fullscreen := false
+var _win_saved := {}         # last windowed size, position and maximized flag (settings.cfg [window])
+var _window_managed := false # false in tests and when the command line sets the window
+
+## The project opens 800x560, tiny on a big monitor and too tall for a 1024x600 netbook. The first
+## start picks the biggest 10:7 window that fits 85% of the screen, later starts bring back the last
+## one (if it is still on a screen), and full screen comes back too.
+func _window_setup() -> void:
+	if DisplayServer.get_name() == "headless": return
+	if "--script" in OS.get_cmdline_args() or OS.get_environment("MICRORPG_KEEP_WINDOW") == "1": return
+	# The engine eats --resolution, --fullscreen and --maximized, so their mark is a window that
+	# is no longer the project's plain 800x560: then the command line chose it, leave it alone
+	var w := get_window()
+	if w.mode != Window.MODE_WINDOWED or w.size != Vector2i(800, 560): return
+	_window_managed = true
+	if not _restore_window(): _default_window()
+	if fullscreen: get_window().mode = Window.MODE_FULLSCREEN
+
+func _default_window() -> void:
+	var r := fit_window(DisplayServer.screen_get_usable_rect(DisplayServer.window_get_current_screen()))
+	if r.size == Vector2i.ZERO: return
+	DisplayServer.window_set_size(r.size)
+	DisplayServer.window_set_position(r.position)
+
+## The biggest 10:7 window inside 85% of a screen's free area, centered (empty on a broken screen size)
+static func fit_window(area: Rect2i) -> Rect2i:
+	if area.size.x < 200 or area.size.y < 200: return Rect2i()
+	var k := minf(area.size.x * 0.85 / 800.0, area.size.y * 0.85 / 560.0)
+	var sz := Vector2i(int(800 * k), int(560 * k))
+	return Rect2i(area.position + (area.size - sz) / 2, sz)
+
+## A saved window comes back only if its title bar is still on a screen that holds it (monitors
+## change, laptops undock)
+static func window_fits(sz: Vector2i, pos: Vector2i, areas: Array) -> bool:
+	if sz.x < 320 or sz.y < 224: return false
+	for area in areas:
+		if area.has_point(pos + Vector2i(mini(sz.x, 120), 8)) and sz.x <= area.size.x and sz.y <= area.size.y: return true
+	return false
+
+func _restore_window() -> bool:
+	var sz: Variant = _win_saved.get("size", Vector2i.ZERO)
+	var pos: Variant = _win_saved.get("pos", Vector2i.ZERO)
+	if not (sz is Vector2i and pos is Vector2i): return false
+	var areas: Array = []
+	for i in DisplayServer.get_screen_count(): areas.append(DisplayServer.screen_get_usable_rect(i))
+	if not window_fits(sz, pos, areas): return false
+	DisplayServer.window_set_size(sz)
+	DisplayServer.window_set_position(pos)
+	if bool(_win_saved.get("max", false)): get_window().mode = Window.MODE_MAXIMIZED
+	return true
+
+## Keeps the windowed size and place (not the full screen one) for the next start
+func _remember_window() -> void:
+	if not _window_managed: return
+	var w := get_window()
+	if w.mode == Window.MODE_WINDOWED:
+		_win_saved = {"size": w.size, "pos": w.position, "max": false}
+	elif w.mode == Window.MODE_MAXIMIZED and not _win_saved.is_empty():
+		_win_saved["max"] = true
+
+func _set_fullscreen(on: bool) -> void:
+	if DisplayServer.get_name() == "headless": return
+	var w := get_window()
+	if on and not fullscreen: _remember_window()
+	fullscreen = on
+	if on: w.mode = Window.MODE_FULLSCREEN
+	else:
+		w.mode = Window.MODE_WINDOWED
+		if not _restore_window() and _window_managed: _default_window()
+	_save_settings()
+
 func _cycle_gfx() -> void:
 	gfx_mode = (gfx_mode + 1) % 3
-	_gfx_low = false; _slow_t = 0.0
+	_gfx_low = _starts_low(); _slow_t = 0.0
 	_apply_gfx(); _save_settings()
 
-# Auto: six seconds in a row under 40 FPS during play turn the low graphics on
+## Name of the GPU the game draws with ("" without a screen)
+static func gpu_id() -> String:
+	if DisplayServer.get_name() == "headless": return ""
+	return (RenderingServer.get_video_adapter_vendor() + " " + RenderingServer.get_video_adapter_name()).strip_edges()
+
+## AUTO starts on Low without a real GPU (Windows' Basic Render Driver, Mesa llvmpipe, SwiftShader:
+## the processor paints every pixel) and on a GPU that already ran too slow on this PC, so a weak
+## PC does not stutter through the first seconds of every session.
+func _starts_low() -> bool:
+	var gpu := gpu_id()
+	if gpu == "": return false
+	return gpu == _auto_gpu or soft_gpu(gpu)
+
+## A "GPU" that is really the processor painting
+static func soft_gpu(name: String) -> bool:
+	var n := name.to_lower()
+	for soft in ["llvmpipe", "softpipe", "swiftshader", "basic render", "swrast", "software rasterizer"]:
+		if soft in n: return true
+	return false
+
+# Auto: six seconds in a row under 40 FPS during play turn the low graphics on (and stay on for this GPU)
 func _gfx_watch(dt: float) -> void:
 	if gfx_mode != 0 or _gfx_low or not get_window().has_focus(): return
 	_slow_t = _slow_t + dt if Engine.get_frames_per_second() < 40.0 else 0.0
 	if _slow_t > 6.0:
 		_gfx_low = true
+		_auto_gpu = gpu_id()
 		world.log_line = "Low graphics on for this PC"
-		_apply_gfx()
+		_apply_gfx(); _save_settings()
 
 func _sp_rect(name: String) -> Rect2:
 	var i: int = Actors.CELL.get(name, 0)
@@ -2052,13 +2203,39 @@ func _box(r: Rect2, bg: Color, line := Color(0, 0, 0, 0), rad := 6, bw := 1) -> 
 		_boxes[key] = sb
 	draw_style_box(_boxes[key], r)
 
+const ALIGN := [HORIZONTAL_ALIGNMENT_LEFT, HORIZONTAL_ALIGNMENT_CENTER, HORIZONTAL_ALIGNMENT_RIGHT]
+## 6.8.0 while the HUD draws, its words wait here and go out together after it: one batch per text size
+## instead of a new one at every word between the boxes and icons (about 100 fewer draw calls a frame)
+var _txt_q: Array = []
+var _txt_defer := false
+
 # Text at baseline p. al: 0 left, 1 center, 2 right (inside width w)
 func _t(p: Vector2, s: String, size := 13, col := UI_TEXT, w := -1.0, al := 0) -> void:
-	draw_string(ThemeDB.fallback_font, p, s, [HORIZONTAL_ALIGNMENT_LEFT, HORIZONTAL_ALIGNMENT_CENTER, HORIZONTAL_ALIGNMENT_RIGHT][al], w, fs(size), col)
+	if _txt_defer:
+		_txt_q.append([p, s, size, col, w, al, false]); return
+	draw_string(ThemeDB.fallback_font, p, s, ALIGN[al], w, fs(size), col)
 
 func _to(p: Vector2, s: String, size := 13, col := UI_TEXT, w := -1.0, al := 0) -> void:
-	draw_string_outline(ThemeDB.fallback_font, p, s, [HORIZONTAL_ALIGNMENT_LEFT, HORIZONTAL_ALIGNMENT_CENTER, HORIZONTAL_ALIGNMENT_RIGHT][al], w, fs(size), 4, Color(0, 0, 0, 0.85 * col.a))
+	if _txt_defer:
+		_txt_q.append([p, s, size, col, w, al, true]); return
+	draw_string_outline(ThemeDB.fallback_font, p, s, ALIGN[al], w, fs(size), 4, Color(0, 0, 0, 0.85 * col.a))
 	_t(p, s, size, col, w, al)
+
+## Draws the words the HUD left waiting: every outline first, then the letters, each size together
+func _txt_flush() -> void:
+	_txt_defer = false
+	if _txt_q.is_empty(): return
+	var font := ThemeDB.fallback_font
+	var sizes: Array = []
+	for q in _txt_q: if not q[2] in sizes: sizes.append(q[2])
+	sizes.sort()
+	for k in sizes:
+		for q in _txt_q:
+			if q[6] and q[2] == k: draw_string_outline(font, q[0], q[1], ALIGN[q[5]], q[4], fs(k), 4, Color(0, 0, 0, 0.85 * q[3].a))
+	for k in sizes:
+		for q in _txt_q:
+			if q[2] == k: draw_string(font, q[0], q[1], ALIGN[q[5]], q[4], fs(k), q[3])
+	_txt_q.clear()
 
 ## The UI font (Source Sans 3) is drawn a little larger than the sizes the layout was made with
 static func fs(size: int) -> int:
@@ -2164,15 +2341,18 @@ func open_pause() -> void:
 func _btn_text(r: Rect2, key: String, label: String, act: Callable, sel := false, accent := UI_BLUE, extra := "") -> void:
 	_btn(r, act, sel, accent)
 	var my := r.position.y + r.size.y * 0.5 + 5.0
-	if key != "": _key(Vector2(r.position.x + 10, r.position.y + r.size.y * 0.5 - 9), key)
-	_t(Vector2(r.position.x + (52 if key != "" else 14), my), label, 15, UI_TEXT)
+	var kw := 0.0
+	if key != "": kw = _key(Vector2(r.position.x + 10, r.position.y + r.size.y * 0.5 - 9), key)
+	_t(Vector2(r.position.x + (maxf(52.0, kw + 20.0) if key != "" else 14.0), my), label, 15, UI_TEXT)
 	if extra != "": _t(Vector2(r.position.x, my), extra, 12, UI_DIM, r.size.x - 14, 2)
 
-# A little keyboard key
-func _key(p: Vector2, k: String, w := 32.0) -> void:
+# A little keyboard key, wide enough for its name ("ENTER" was cut to "ENTE"). Returns its width.
+func _key(p: Vector2, k: String, w := 32.0) -> float:
+	w = maxf(w, ceilf(tw(k, 11)) + 8.0)
 	_box(Rect2(p + Vector2(0, 2), Vector2(w, 18)), Color(0, 0, 0, 0.7), Color(0, 0, 0, 0), 4)
 	_box(Rect2(p, Vector2(w, 18)), Color(0.07, 0.06, 0.07, 0.98), Color(0.5, 0.4, 0.22), 4)
 	_t(p + Vector2(0, 13), k, 11, UI_GOLD, w, 1)
+	return w
 
 func _panel(r: Rect2, title: String, accent := UI_BLUE, dim := 0.0) -> void:
 	if dim > 0.0: draw_rect(get_viewport_rect(), Color(0, 0, 0, dim))
@@ -2627,15 +2807,15 @@ func _draw_daily_card(b: Rect2, mp: Vector2) -> void:
 
 func _draw_options(vs: Vector2) -> void:
 	_menu_back(vs)
-	var r := Rect2(vs * 0.5 - Vector2(210, 200), Vector2(420, 400))
+	var r := Rect2(vs * 0.5 - Vector2(210, 224), Vector2(420, 448))
 	_panel(r, "OPTIONS")
-	var opts := [["VSync", "ON" if vsync_on else "OFF"], ["Graphics", _gfx_name()], ["Controls", "change every key"], ["Music", _vol_name(audio.music_vol)], ["Sounds", _vol_name(audio.sound_vol)], ["Back", ""]]
+	var opts := [["VSync", "ON" if vsync_on else "OFF"], ["Graphics", _gfx_name()], ["Controls", "change every key"], ["Music", _vol_name(audio.music_vol)], ["Sounds", _vol_name(audio.sound_vol)], ["Window", "FULL SCREEN" if fullscreen else "WINDOW"], ["Back", ""]]
 	for i in opts.size():
 		var cb := func(): opt_idx = i; _option(i)
-		var br := Rect2(r.position.x + 30, r.position.y + 56 + i * 48 + (12 if i == 5 else 0), 360, 40)
-		_btn_text(br, "ESC" if i == 5 else str(i + 1), opts[i][0], cb, i == opt_idx, UI_RED if i == 5 else UI_BLUE, "" if i in [3, 4] else opts[i][1])
+		var br := Rect2(r.position.x + 30, r.position.y + 56 + i * 48 + (12 if i == 6 else 0), 360, 40)
+		_btn_text(br, "ESC" if i == 6 else str(i + 1), opts[i][0], cb, i == opt_idx, UI_RED if i == 6 else UI_BLUE, "" if i in [3, 4] else opts[i][1])
 		if i in [3, 4]: _vol_row(br, "music" if i == 3 else "sound")
-	_t(Vector2(r.position.x, r.end.y - 16), "Drag the bars or turn the wheel over them, 5% a step", 12, UI_DIM, 420, 1)
+	_t(Vector2(r.position.x, r.end.y - 16), "Drag the bars or turn the wheel over them, 5% a step   |   F11 full screen", 12, UI_DIM, 420, 1)
 
 func _victory_act(a: String) -> void:
 	match a:

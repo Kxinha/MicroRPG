@@ -9,8 +9,8 @@
 #         microrpg-V-1-x86_64.pkg.tar.zst      Arch, Manjaro, EndeavourOS, CachyOS
 #         microrpg_V-1_amd64.deb               Debian, Ubuntu, Mint, Pop!_OS
 #         microrpg-V-1.x86_64.rpm              Fedora, openSUSE, Nobara
-#         MicroRPG-V-windows-x86_64.zip        Windows 10 and 11
-#         MicroRPG-V-windows-x86_32.zip        Windows 10 32 bit (old PCs)
+#         MicroRPG-V-windows-x86_64.zip        Windows 10 and 11 (CPU with SSE4.2)
+#         MicroRPG-V-windows-x86_32.zip        older CPUs and 32 bit Windows 10
 #         MicroRPG-V-linux-x86_64.zip          portable Linux copy
 #         SHA256SUMS
 #       and writes the code pack + update/manifest.json for the same version.
@@ -34,6 +34,21 @@ GITLAB_REPO="kxinha/MicroRPG"
 RUNTIME_URL="https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64"
 RUNTIME_SHA="${RUNTIME_SHA:-}"
 PODMAN_IMAGE="docker.io/library/debian:13"
+# The Linux executable uses the template from tools/build-linux-template.sh: the official
+# Godot one minus SSE4.2, so it starts on every x86-64 CPU (Core 2, Athlon II, Atom...).
+LINUX_TEMPLATE="${LINUX_TEMPLATE:-$HOME/.local/share/godot/export_templates/$ENGINE_WANTED/linux_release_sse2.x86_64}"
+SSE4_OPS='^(popcnt|pcmpestri|pcmpistri|crc32[bwlq]?|pminsd|pmaxsd|pmulld|ptest|pblendvb|pextrd|pinsrd|roundss|roundsd|insertps|extractps)$'
+
+# Godot reads export templates from XDG_DATA_HOME: a throwaway folder holds the official
+# ones with the SSE2 Linux template in place of linux_release.x86_64.
+template_home() {
+    local off="$HOME/.local/share/godot/export_templates/$ENGINE_WANTED" d="$WORK/templates"
+    [ -s "$LINUX_TEMPLATE" ] || die "Linux template missing ($LINUX_TEMPLATE): build it with tools/build-linux-template.sh"
+    rm -rf "$d"; mkdir -p "$d/godot/export_templates/$ENGINE_WANTED"
+    for f in "$off"/*; do ln -s "$(readlink -f "$f")" "$d/godot/export_templates/$ENGINE_WANTED/$(basename "$f")"; done
+    ln -sfn "$(readlink -f "$LINUX_TEMPLATE")" "$d/godot/export_templates/$ENGINE_WANTED/linux_release.x86_64"
+    printf '%s\n' "$d"
+}
 
 stage_tree() { # stage_tree DIR KIND: the installed file tree of the Linux packages
     local d="$1" kind="$2"
@@ -42,8 +57,8 @@ stage_tree() { # stage_tree DIR KIND: the installed file tree of the Linux packa
     # Tells the in-game updater which package manager installs the next build.
     printf '%s\n' "$kind" > "$d/usr/lib/microrpg/install-kind"
     chmod 644 "$d/usr/lib/microrpg/install-kind"
-    mkdir -p "$d/usr/bin"
-    ln -s ../lib/microrpg/MicroRPG.x86_64 "$d/usr/bin/microrpg"
+    # The launcher starts the game again with software OpenGL on GPUs without OpenGL 3.3 / ES 3.0.
+    install -Dm755 packaging/microrpg-launcher.sh "$d/usr/bin/microrpg"
     install -Dm644 "packaging/$APP_ID.desktop" "$d/usr/share/applications/$APP_ID.desktop"
     install -Dm644 icon.svg "$d/usr/share/icons/hicolor/scalable/apps/$APP_ID.svg"
     install -Dm644 "$WORK/icon-256.png" "$d/usr/share/icons/hicolor/256x256/apps/$APP_ID.png"
@@ -108,10 +123,13 @@ cmd_build() {
     msg "exporting Linux and Windows (64 and 32 bit)"
     rm -rf build/linux build/windows build/windows32 "$DIST" "$WORK"
     mkdir -p build/linux build/windows build/windows32 "$DIST" "$WORK"
-    "$GODOT" --headless --path . --export-release Linux build/linux/MicroRPG.x86_64 >/dev/null 2>&1 || true
-    "$GODOT" --headless --path . --export-release Windows build/windows/MicroRPG.exe >/dev/null 2>&1 || true
-    "$GODOT" --headless --path . --export-release "Windows 32" build/windows32/MicroRPG.exe >/dev/null 2>&1 || true
+    local th; th="$(template_home)"
+    XDG_DATA_HOME="$th" "$GODOT" --headless --path . --export-release Linux build/linux/MicroRPG.x86_64 >/dev/null 2>&1 || true
+    XDG_DATA_HOME="$th" "$GODOT" --headless --path . --export-release Windows build/windows/MicroRPG.exe >/dev/null 2>&1 || true
+    XDG_DATA_HOME="$th" "$GODOT" --headless --path . --export-release "Windows 32" build/windows32/MicroRPG.exe >/dev/null 2>&1 || true
     [ -s build/linux/MicroRPG.x86_64 ] && [ -s build/windows/MicroRPG.exe ] && [ -s build/windows32/MicroRPG.exe ] || die "export failed (are the $ENGINE_WANTED export templates installed?)"
+    local sse4; sse4="$(objdump -d --no-show-raw-insn build/linux/MicroRPG.x86_64 | awk '{print $2}' | grep -cE "$SSE4_OPS" || true)"
+    [ "$sse4" = 0 ] || die "build/linux/MicroRPG.x86_64 has $sse4 SSE4 instructions: it was not built on the SSE2 template"
     local got
     got="$(XDG_DATA_HOME="$WORK/data" build/linux/MicroRPG.x86_64 --headless -- --version 2>/dev/null | tail -n1)"
     [ "$got" = "MicroRPG $version (build $build)" ] || die "exported executable says: $got"
@@ -123,12 +141,13 @@ cmd_build() {
     sed 's/$/\r/' packaging/README-windows.txt > "$WORK/winzip/README.txt"
     sed 's/$/\r/' LICENSE > "$WORK/winzip/LICENSE.txt"
     cp build/linux/MicroRPG.x86_64 "$WORK/linzip/"
+    install -m755 packaging/microrpg-launcher.sh "$WORK/linzip/MicroRPG.sh"
     cp packaging/README-linux.txt "$WORK/linzip/README.txt"
     cp LICENSE "$WORK/linzip/LICENSE"
     (cd "$WORK/winzip" && make_zip "$DIST/MicroRPG-$version-windows-x86_64.zip" MicroRPG.exe README.txt LICENSE.txt)
     cp build/windows32/MicroRPG.exe "$WORK/winzip/"
     (cd "$WORK/winzip" && make_zip "$DIST/MicroRPG-$version-windows-x86_32.zip" MicroRPG.exe README.txt LICENSE.txt)
-    (cd "$WORK/linzip" && make_zip "$DIST/MicroRPG-$version-linux-x86_64.zip" MicroRPG.x86_64 README.txt LICENSE)
+    (cd "$WORK/linzip" && make_zip "$DIST/MicroRPG-$version-linux-x86_64.zip" MicroRPG.x86_64 MicroRPG.sh README.txt LICENSE)
 
     msg "deb"
     stage_tree "$WORK/deb" deb
@@ -155,7 +174,7 @@ cmd_build() {
     rt="$(get_runtime)"
     mkdir -p "$ad/usr/bin"
     cp build/linux/MicroRPG.x86_64 "$ad/usr/bin/"
-    cp packaging/AppRun "$ad/AppRun"; chmod 755 "$ad/AppRun"
+    install -m755 packaging/microrpg-launcher.sh "$ad/AppRun"
     cp "packaging/$APP_ID.desktop" "$ad/$APP_ID.desktop"
     cp "$WORK/icon-256.png" "$ad/$APP_ID.png"
     cp "$WORK/icon-256.png" "$ad/.DirIcon"
@@ -198,13 +217,15 @@ cmd_publish() {
         echo "| You want | File |"
         echo "| --- | --- |"
         echo "| Any Linux, one line | \`curl -fsSL https://raw.githubusercontent.com/Kxinha/MicroRPG/main/install.sh \\| bash\` |"
-        echo "| Windows 10 / 11 | \`MicroRPG-$version-windows-x86_64.zip\` (unzip, run MicroRPG.exe) |"
-        echo "| Windows 10 32 bit (old PCs) | \`MicroRPG-$version-windows-x86_32.zip\` (unzip, run MicroRPG.exe) |"
+        echo "| Windows 10 / 11 (PC from 2010 or newer) | \`MicroRPG-$version-windows-x86_64.zip\` (unzip, run MicroRPG.exe) |"
+        echo "| Windows 10 on an older PC (Core 2 Duo, Pentium Dual-Core, Athlon II, Phenom II, AMD E-350, Atom) or 32 bit Windows | \`MicroRPG-$version-windows-x86_32.zip\` (unzip, run MicroRPG.exe) |"
         echo "| Arch, Manjaro, CachyOS | \`microrpg-$version-1-x86_64.pkg.tar.zst\` |"
         echo "| Debian, Ubuntu, Mint | \`microrpg_${version}-1_amd64.deb\` |"
         echo "| Fedora, openSUSE | \`microrpg-$version-1.x86_64.rpm\` |"
         echo "| Any distro, no install | \`MicroRPG-$version-x86_64.AppImage\` |"
-        echo "| Portable Linux folder | \`MicroRPG-$version-linux-x86_64.zip\` |"
+        echo "| Portable Linux folder | \`MicroRPG-$version-linux-x86_64.zip\` (run MicroRPG.sh) |"
+        echo
+        echo "The Linux files run on any x86-64 processor and fall back to software OpenGL on video cards without OpenGL 3.3. Windows needs Windows 10 or 11 (Godot 4.7 does not run on Windows 7 or 8). Run \`MicroRPG -- --bench\` to measure your PC."
         echo
         echo "After this, the game updates itself from the main menu. Checksums: \`SHA256SUMS\`."
     } > "$notes"

@@ -192,6 +192,7 @@ func is_offline() -> bool:
 	return multiplayer.multiplayer_peer == null
 
 var tick_us := 0; var tick_n := 0 # host world.tick cost, read by the bench
+var no_save := false ## the built-in benchmark (bench.gd): no save slot, no ranking
 
 ## 5.25.0: a frame that ran late makes Godot run up to 8 world ticks in the next one to catch up. When one
 ## tick costs most of a frame by itself (a giant Horde on a slower PC) that never ends: 8 ticks a frame,
@@ -229,7 +230,7 @@ func _physics_process(dt: float) -> void:
 		_last_floor = world.floor_num
 		submit_rank()
 		if is_offline():
-			SaveMgr.save_slot(active_slot, world, my_pid)
+			if not no_save: SaveMgr.save_slot(active_slot, world, my_pid)
 		elif mp_slot > 0: save_mp(); _autosave_t = 0.0 # friends' heroes too
 	elif mp_slot > 0:
 		_autosave_t += dt
@@ -267,7 +268,7 @@ func start_solo(seed_val: int = 1337, cls: String = "Warrior", slot: int = 1, ru
 	world.add_player(my_pid, clean_name(my_name, "Hero"), cls)
 	world.set_eternal(world.players[my_pid], Eternal.bonuses_of(my_ranks), true)
 	_last_floor = world.floor_num
-	SaveMgr.save_slot(active_slot, world, my_pid)
+	if not no_save: SaveMgr.save_slot(active_slot, world, my_pid)
 	state_updated.emit()
 
 func load_solo(slot: int) -> bool:
@@ -370,7 +371,7 @@ func join(ip: String = "127.0.0.1", port: int = DEFAULT_PORT, cls: String = "") 
 
 func stop_session() -> void:
 	if active: submit_rank()
-	if is_offline() and active:
+	if is_offline() and active and not no_save:
 		SaveMgr.save_slot(active_slot, world, my_pid)
 	elif active and is_host: save_mp()
 	mp_slot = 0
@@ -402,7 +403,7 @@ func send_sell_all() -> void:
 	elif online(): req_sell_all.rpc_id(1)
 
 func submit_rank() -> int:
-	if world == null or world.mode == "DAILY" or not world.players.has(my_pid): return -1
+	if no_save or world == null or world.mode == "DAILY" or not world.players.has(my_pid): return -1
 	return Ranking.submit(Ranking.entry_for(world, my_pid))
 
 func send_inv(action: String, idx: int = -1) -> void:

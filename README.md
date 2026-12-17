@@ -6,18 +6,28 @@ MicroRPG is a procedural dungeon action RPG written in GDScript for Godot 4.7.2.
 
 ## Install
 
-Choose a file from [GitHub Releases](https://github.com/Kxinha/MicroRPG/releases/latest) or [GitLab Releases](https://gitlab.com/kxinha/MicroRPG/-/releases/permalink/latest). The downloads target x86-64, plus one Windows ZIP for 32 bit Windows 10 on old PCs.
+Choose a file from [GitHub Releases](https://github.com/Kxinha/MicroRPG/releases/latest) or [GitLab Releases](https://gitlab.com/kxinha/MicroRPG/-/releases/permalink/latest). The downloads target x86-64, plus one Windows ZIP for older processors and 32 bit Windows 10.
 
 | System | Download | Start the game |
 | --- | --- | --- |
-| Windows 10 or 11 | Windows ZIP (x86_64) | Extract the folder somewhere writable and open MicroRPG.exe. |
-| Windows 10 32 bit | Windows ZIP (x86_32) | Same as above. Updates arrive in the 32 bit build too. |
+| Windows 10 or 11, PC from about 2010 or newer | Windows ZIP (x86_64) | Extract the folder somewhere writable and open MicroRPG.exe. |
+| Windows 10 on an older processor (Core 2 Duo, Pentium Dual-Core, Athlon II, Phenom II, AMD E-350, Atom) or 32 bit Windows 10 | Windows ZIP (x86_32) | Same as above. Updates arrive in the 32 bit build too. |
 | Debian, Ubuntu and derivatives | .deb | Install with apt, then launch MicroRPG from the applications menu. |
 | Fedora, openSUSE and derivatives | .rpm | Install with dnf or zypper, then open MicroRPG. |
 | Arch Linux and derivatives | .pkg.tar.zst | Install the local file with pacman -U, then open MicroRPG. |
 | Other compatible Linux distributions | .AppImage or Linux ZIP | Mark the AppImage executable and run it, or extract the ZIP and launch MicroRPG.x86_64. |
 
 Each release includes SHA256SUMS. On Linux, place it beside your downloaded asset and run `sha256sum -c --ignore-missing SHA256SUMS`.
+
+### Old and weak PCs
+
+- **Processor**: the Linux files run on any x86-64 processor. They are built with `tools/build-linux-template.sh`, the official Godot 4.7.2 template without SSE4.2, because the official one dies with "Illegal instruction" on a Core 2 Duo, Athlon II, Phenom II, AMD E-350 or Atom. On Windows those processors take the 32 bit ZIP (the 64 bit one says "A CPU with SSE4.2 instruction set support is required").
+- **Video card**: OpenGL 3.3 is enough. Windows falls back to Direct3D 11 through ANGLE, also with no video driver at all (Microsoft Basic Render Driver). Linux launchers (`MicroRPG.sh`, the AppImage, `/usr/bin/microrpg`) start the game again with Mesa's software renderer when the card has no OpenGL 3.3, and remember it for 30 days; `MICRORPG_SOFTWARE_GL=1` forces it.
+- **System**: Windows 10 or 11 (Godot 4.7 does not start on Windows 7 or 8: it needs WinRT and SHCore functions that came with 8.1 and 10), Linux with glibc 2.28 or newer (2019 and later distros).
+- **Graphics**: AUTO starts on LOW without a real GPU (software renderers) and on any GPU that already ran under 40 fps for 6 seconds on that PC. LOW draws the screen at 800x560 and holds 30 fps. The window opens at 85% of the screen, F11 or Alt+Enter switches full screen and the last window size comes back on the next start.
+- **Updates and music on a fresh Windows**: a new Windows has about 17 root certificates and fetches the rest only when Windows itself needs them, so Godot's TLS check failed for GitHub and GitLab. `https.gd` retries with Mozilla's root list shipped in `certs/cacert.crt`.
+- **Tested on**: Windows 11 and 32 bit Windows 10 freshly installed, with no video driver (Basic Render Driver) and no sound card; Debian 10, 11, 12 and 13, Ubuntu 20.04, 22.04, 24.04 and 26.04, AlmaLinux 8 and 9, Fedora 43 and 45, openSUSE Leap 15.6 and Tumbleweed, Arch (`tests/distros.sh`: zip, native package and AppImage, real drawing with Mesa, HTTPS). Ubuntu 18.04 and other systems older than glibc 2.28 get the error "GLIBC_2.28 not found".
+- **Benchmark**: `MicroRPG -- --bench` plays four fixed scenes (same seed on every PC, nothing saved) and prints average fps, 1% low fps and the world tick; the table is also written to `bench.txt` in the save folder. `-- --bench --bench-quit` closes the game at the end.
 
 ## Updates from the menu
 
