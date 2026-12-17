@@ -9,6 +9,17 @@
 #include "../core/world.h"
 
 // Where everything is: the hero, every enemy and the map around the hero ('@' hero, letters enemies)
+// What the hero wears and carries, one line per piece
+static void dump_gear(const World& w) {
+    for (int s = 0; s < SLOT_N; s++) {
+        const Gear& g = w.hero.gear[(size_t)s];
+        if (g.empty()) continue;
+        std::printf("  %-8s %-28s %-9s v %d\n", std::string(SLOT_NAMES[s]).c_str(), g.name.c_str(),
+                    std::string(RARITIES[g.tier]).c_str(), g.v);
+    }
+    std::printf("  bag %zu/%d\n", w.hero.inv.size(), w.hero.bag);
+}
+
 static void dump_state(const World& w) {
     std::printf("hero at %.2f,%.2f facing %.2f,%.2f\n", w.hero.x, w.hero.y, w.hero.fx, w.hero.fy);
     for (const Enemy& e : w.enemies)
@@ -55,6 +66,7 @@ int main(int argc, char** argv) {
         if (every > 0 && t % every == 0) std::printf("%s\n", w.status_line().c_str());
         if (!w.hero.alive) {
             std::printf("%s\nDEAD: %s\n", w.status_line().c_str(), w.log_line.c_str());
+            dump_gear(w);
             return 0;
         }
         if (t - floor_start > 60L * 60 * 5) { // five minutes of game time on one floor
@@ -64,6 +76,7 @@ int main(int argc, char** argv) {
         }
     }
     std::printf("%s\nEND alive\n", w.status_line().c_str());
+    dump_gear(w);
     if (map_dump) dump_state(w);
     return 0;
 }

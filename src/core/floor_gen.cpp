@@ -14,13 +14,14 @@ void World::init_game(uint64_t seed, const std::string& cls, int start_floor) {
     if (!c) c = class_def("Warrior");
     hero = Hero{};
     hero.cls = std::string(c->name);
-    hero.weapon = std::string(c->weapon);
+
     hero.hp = hero.max_hp = c->hp;
     hero.atk = c->atk;
     hero.def = c->def;
     hero.spd = c->spd;
     hero.crit = c->crit;
     hero.ls = c->ls;
+    for (int sl = 0; sl < SLOT_N; sl++) hero.gear[(size_t)sl] = default_gear(sl);
     hero.vis = c->vis;
     gen_floor();
 }
@@ -165,7 +166,7 @@ void World::carve_catacombs(Rng& lr) {
                 if (map.at(q.x, q.y) == '#') { map.set(q.x, q.y, '.'); dug++; }
             }
             if (dug >= 12 && map.at(q.x, q.y) == '.' && lr.randf() < 0.35f)
-                items.push_back({'C', q.x + 0.5f, q.y + 0.5f, 15 + floor_num * 4});
+                items.push_back({'C', q.x + 0.5f, q.y + 0.5f, 15 + floor_num * 4, true, {}});
         }
     }
 }

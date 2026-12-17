@@ -6,12 +6,12 @@
 struct ClassDef {
     std::string_view name;
     int hp; int mp; int atk; int def; float spd; float crit; float ls; int vis; bool ranged;
-    std::string_view weapon; // starting weapon
 };
 
 struct WeaponDef {
     std::string_view name;
     float cd, reach, rad, mult; bool ranged; float crit;
+    float pspd, life; // ranged: projectile speed and life
 };
 
 enum class Ai { Chase, Flank, Charger, Kiter, Ambush, Necro, Vamp, Phase, Tank, Lich, Boss, Bomber, Shield, Flee };

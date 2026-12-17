@@ -21,7 +21,10 @@ add_library(mrpg_core STATIC
   src/core/data.cpp
   src/core/floor_gen.cpp
   src/core/world.cpp
-  src/core/bot.cpp)
+  src/core/bot.cpp
+  src/core/items.cpp
+  src/core/items_data.cpp
+  src/core/gear.cpp)
 target_include_directories(mrpg_core PUBLIC src)
 target_compile_options(mrpg_core PRIVATE ${MRPG_WARN})
 
@@ -29,7 +32,7 @@ add_executable(microrpg_sim src/headless/main.cpp)
 target_link_libraries(microrpg_sim PRIVATE mrpg_core)
 target_compile_options(microrpg_sim PRIVATE ${MRPG_WARN})
 
-add_executable(microrpg_tests tests/test_main.cpp tests/test_floor.cpp tests/test_combat.cpp tests/test_progress.cpp)
+add_executable(microrpg_tests tests/test_main.cpp tests/test_floor.cpp tests/test_combat.cpp tests/test_progress.cpp tests/test_gear.cpp)
 target_link_libraries(microrpg_tests PRIVATE mrpg_core)
 target_compile_options(microrpg_tests PRIVATE ${MRPG_WARN})
 

@@ -1,9 +1,11 @@
 // The game state of one run and the rules that move it. No Raylib here: this compiles and runs
 // without a window, so tests and the headless simulation use exactly the same code as the game.
 #pragma once
+#include <array>
 #include <string>
 #include <vector>
 #include "data.h"
+#include "items.h"
 #include "geom.h"
 #include "map.h"
 #include "rng.h"
@@ -13,7 +15,12 @@ constexpr float TICK_DT = 1.0f / 60.0f;
 
 struct Hero {
     std::string cls = "Warrior";
-    std::string weapon = "Sword";
+    std::array<Gear, SLOT_N> gear{};  // what the hero wears, by Slot
+    std::vector<Gear> inv;          // the bag
+    int bag = 10;                   // bag size (BAG_START 10, up to 50 bought later)
+    bool auto_equip = true;         // aeq: better pieces of the same weapon type go on at once
+    bool sell_full = false;         // sfl: a full bag sells the new piece
+    bool swap_worst = false;        // swp: a full bag sells its weakest piece for a better one
     float x = 0, y = 0;
     float fx = 1, fy = 0;        // facing
     int hp = 1, max_hp = 1;
@@ -51,9 +58,11 @@ struct Enemy {
 };
 
 struct Item {
-    char k = '$';                // '$' gold, '!' potion, 'C' chest
+    char k = '$';                // '$' gold, '!' potion, 'C' chest, 'G' gear
     float x = 0, y = 0;
     int v = 0;
+    bool sec = false;            // a hidden chest (vault odds)
+    Gear gear{};                 // the piece, when k is 'G'
 };
 
 struct Slash { float x, y, rad, t; bool crit; };
@@ -132,6 +141,18 @@ struct World {
     int req_level_for_next() const;
     int potion_heal() const;
     void grant_xp(int amount);
+
+    // --- gear (gear.cpp) ---
+    std::string weapon_type() const;      // kind of the worn weapon
+    int gear_stat(std::string_view stat) const; // strength of worn pieces with that stat ("atk" counts the weapon)
+    int gear_mod(int mod) const;          // sum of a bonus mod on worn pieces
+    float eff_crit() const;
+    Gear make_item(int slot, int tier, std::string kind = "");
+    Gear default_gear(int slot) const;
+    bool try_gear_drop(Source src, V2 at);  // rolls the drop chance first
+    void roll_gear_drop(Source src, V2 at); // always drops a piece
+    bool give_gear(const Gear& g);        // equip or bag; false when there was no room
+    std::string bag_room(const Gear& g, bool taken_off) const;
 
 private:
     // floor_gen.cpp

@@ -2,25 +2,42 @@
 
 namespace {
 const ClassDef CLASSES[] = {
-    {"Warrior",  24, 100, 4, 2, 3.5f, 0.10f, 0.05f, 5, false, "Sword"},
-    {"Rogue",    16, 100, 4, 0, 4.3f, 0.28f, 0.10f, 6, false, "Dagger"},
-    {"Mage",     14,  32, 3, 0, 3.6f, 0.15f, 0.00f, 6, true,  "Staff"},
-    {"Paladin",  22,  18, 3, 2, 3.4f, 0.10f, 0.08f, 5, false, "Hammer"},
-    {"Ranger",   18, 100, 4, 1, 4.1f, 0.22f, 0.05f, 7, true,  "Bow"},
-    {"Shaman",   18,  20, 3, 1, 3.7f, 0.12f, 0.04f, 6, true,  "Staff"},
-    {"Summoner", 15,  22, 3, 0, 3.7f, 0.10f, 0.03f, 6, true,  "Staff"},
-    {"Cleric",   17,  26, 3, 1, 3.7f, 0.08f, 0.00f, 6, true,  "Staff"},
+    {"Warrior",  24, 100, 4, 2, 3.5f, 0.10f, 0.05f, 5, false},
+    {"Rogue",    16, 100, 4, 0, 4.3f, 0.28f, 0.10f, 6, false},
+    {"Mage",     14,  32, 3, 0, 3.6f, 0.15f, 0.00f, 6, true},
+    {"Paladin",  22,  18, 3, 2, 3.4f, 0.10f, 0.08f, 5, false},
+    {"Ranger",   18, 100, 4, 1, 4.1f, 0.22f, 0.05f, 7, true},
+    {"Shaman",   18,  20, 3, 1, 3.7f, 0.12f, 0.04f, 6, true},
+    {"Summoner", 15,  22, 3, 0, 3.7f, 0.10f, 0.03f, 6, true},
+    {"Cleric",   17,  26, 3, 1, 3.7f, 0.08f, 0.00f, 6, true},
 };
 
+// port: world.gd WEAPONS, all of them
 const WeaponDef WEAPONS[] = {
-    {"Sword",  0.42f, 0.85f, 1.05f, 1.00f, false, 0.00f},
-    {"Axe",    0.60f, 0.80f, 1.45f, 1.35f, false, 0.00f},
-    {"Spear",  0.52f, 1.65f, 0.85f, 1.12f, false, 0.03f},
-    {"Dagger", 0.26f, 0.70f, 0.85f, 0.70f, false, 0.12f},
-    {"Hammer", 0.75f, 0.85f, 1.30f, 1.65f, false, 0.00f},
-    // ranged weapons: reach/rad unused, projectiles come in a later step
-    {"Bow",    0.45f, 0.0f, 0.0f, 1.00f, true, 0.04f},
-    {"Staff",  0.55f, 0.0f, 0.0f, 1.25f, true, 0.00f},
+    {"Sword", 0.42f, 0.85f, 1.05f, 1.00f, false, 0.00f, 0.0f, 0.0f},
+    {"Axe", 0.60f, 0.80f, 1.45f, 1.35f, false, 0.00f, 0.0f, 0.0f},
+    {"Spear", 0.52f, 1.65f, 0.85f, 1.12f, false, 0.03f, 0.0f, 0.0f},
+    {"Dagger", 0.26f, 0.70f, 0.85f, 0.70f, false, 0.12f, 0.0f, 0.0f},
+    {"Hammer", 0.75f, 0.85f, 1.30f, 1.65f, false, 0.00f, 0.0f, 0.0f},
+    {"Bow", 0.45f, 0.0f, 0.0f, 1.00f, true, 0.04f, 7.5f, 1.3f},
+    {"Staff", 0.55f, 0.0f, 0.0f, 1.25f, true, 0.00f, 5.5f, 1.3f},
+    {"Crossbow", 0.85f, 0.0f, 0.0f, 1.75f, true, 0.06f, 10.0f, 1.1f},
+    {"Greatsword", 0.68f, 0.95f, 1.50f, 1.55f, false, 0.02f, 0.0f, 0.0f},
+    {"Katana", 0.34f, 0.85f, 0.95f, 0.85f, false, 0.15f, 0.0f, 0.0f},
+    {"Wand", 0.32f, 0.0f, 0.0f, 0.75f, true, 0.05f, 8.0f, 1.1f},
+    {"Flail", 0.62f, 0.90f, 1.40f, 1.40f, false, 0.00f, 0.0f, 0.0f},
+    {"Longbow", 0.60f, 0.0f, 0.0f, 1.35f, true, 0.08f, 9.5f, 1.5f},
+    {"Club", 0.55f, 0.85f, 1.20f, 1.25f, false, 0.00f, 0.0f, 0.0f},
+    {"Scythe", 0.58f, 1.20f, 1.35f, 1.20f, false, 0.02f, 0.0f, 0.0f},
+    {"Scepter", 0.50f, 0.0f, 0.0f, 1.10f, true, 0.00f, 6.0f, 1.3f},
+    {"Battleaxe", 0.74f, 0.95f, 1.55f, 1.62f, false, 0.00f, 0.0f, 0.0f},
+    {"Maul", 0.98f, 0.95f, 1.45f, 2.15f, false, 0.00f, 0.0f, 0.0f},
+    {"Poleaxe", 0.80f, 1.50f, 1.20f, 1.62f, false, 0.02f, 0.0f, 0.0f},
+    {"Halberd", 0.84f, 1.80f, 1.10f, 1.62f, false, 0.02f, 0.0f, 0.0f},
+    {"Mace", 0.56f, 0.85f, 1.15f, 1.30f, false, 0.00f, 0.0f, 0.0f},
+    {"Knuckles", 0.22f, 0.55f, 0.75f, 0.56f, false, 0.06f, 0.0f, 0.0f},
+    {"Shortsword", 0.32f, 0.72f, 0.92f, 0.80f, false, 0.06f, 0.0f, 0.0f},
+    {"Throwing", 0.30f, 0.0f, 0.0f, 0.66f, true, 0.08f, 9.0f, 0.9f},
 };
 
 const EnemyDef ENEMIES[] = {
