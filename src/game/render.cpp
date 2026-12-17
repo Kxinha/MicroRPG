@@ -6,10 +6,12 @@
 #include "actor_cells.h"
 
 bool Art::load(const std::string& dir) {
-    std::string t = dir + "/tiles.png", a = dir + "/actors.png";
-    if (!FileExists(t.c_str()) || !FileExists(a.c_str())) return false;
+    std::string t = dir + "/tiles.png", a = dir + "/actors.png", i = dir + "/items.png";
+    if (!FileExists(t.c_str()) || !FileExists(a.c_str()) || !FileExists(i.c_str())) return false;
     tiles = LoadTexture(t.c_str());
     actors = LoadTexture(a.c_str());
+    icons = LoadTexture(i.c_str());
+    SetTextureFilter(icons, TEXTURE_FILTER_BILINEAR);
     SetTextureFilter(tiles, TEXTURE_FILTER_POINT);
     SetTextureFilter(actors, TEXTURE_FILTER_BILINEAR);
     return tiles.id != 0 && actors.id != 0;
@@ -18,6 +20,19 @@ bool Art::load(const std::string& dir) {
 void Art::unload() {
     UnloadTexture(tiles);
     UnloadTexture(actors);
+    UnloadTexture(icons);
+}
+
+// rarity colors of the Godot item cards
+static Color rarity_color(int tier) {
+    const Color c[RARITY_N] = {{200, 200, 200, 255}, {90, 220, 90, 255}, {80, 150, 255, 255}, {190, 90, 255, 255},
+                               {255, 160, 40, 255}, {255, 70, 70, 255}, {255, 230, 120, 255}, {170, 80, 255, 255}};
+    return c[std::clamp(tier, 0, RARITY_N - 1)];
+}
+
+static void draw_icon(const Art& art, int col, int row, Vector2 c, float size, Color tint) {
+    Rectangle src{(float)(col * 34 + 1), (float)(row * 34 + 1), 32, 32};
+    DrawTexturePro(art.icons, src, {c.x - size / 2, c.y - size / 2, size, size}, {0, 0}, 0, tint);
 }
 
 void View::follow(const World& w, int sw, int sh) {
@@ -112,9 +127,18 @@ void draw_world(const World& w, const Art& art, const View& v, int sw, int sh) {
     for (const Item& it : w.items) {
         Vector2 c = v.to_screen(it.x, it.y);
         Color tint = shade(WHITE, light_at(w, it.x, it.y));
-        if (it.k == '!') draw_actor(art, "sp_i_potion", c, T * 0.6f, tint);
-        else if (it.k == 'C') draw_actor(art, "sp_i_anvil", c, T * 0.7f, shade(GOLD, light_at(w, it.x, it.y))); // TEMP: no chest sprite yet
-        else draw_actor(art, "sp_i_gold", c, T * 0.55f, tint);
+        if (it.k == 'G') {
+            Color rc = rarity_color(it.gear.tier);
+            if (it.gear.tier >= 2) { // a beam of the rarity color over good loot
+                Color beam = rc; beam.a = 70;
+                DrawRectangleV({c.x - 3, c.y - T * 1.2f}, {6, T * 1.2f}, beam);
+            }
+            DrawCircleV(c, T * 0.32f, Color{0, 0, 0, 120});
+            draw_icon(art, it.gear.tier, items::icon_row(it.gear.kind), c, T * 0.62f, tint);
+        }
+        else if (it.k == '!') draw_icon(art, 0, items::MISC_ROW, c, T * 0.6f, tint);
+        else if (it.k == 'C') draw_icon(art, 2, items::MISC_ROW, c, T * 0.8f, tint);
+        else draw_icon(art, 1, items::MISC_ROW, c, T * 0.55f, tint);
     }
 
     for (const Enemy& e : w.enemies) {
@@ -142,7 +166,7 @@ void draw_world(const World& w, const Art& art, const View& v, int sw, int sh) {
         Color tint = h.flash > 0 ? Color{255, 130, 130, 255} : WHITE;
         if (!h.alive) tint = Color{120, 120, 120, 255};
         bool flip = h.fx < 0;
-        std::string base = "base_" + h.cls, head = "head_" + h.cls, weap = h.weapon + "_0";
+        std::string base = "base_" + h.cls, head = "head_" + h.cls, weap = w.weapon_type() + "_" + std::to_string(std::min(6, h.gear[WEAPON].tier));
         draw_actor(art, base.c_str(), c, T * 1.1f, tint, flip);
         draw_actor(art, head.c_str(), c, T * 1.1f, tint, flip);
         draw_actor(art, weap.c_str(), c, T * 1.1f, tint, flip);

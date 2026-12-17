@@ -7,6 +7,7 @@
 struct Art {
     Texture2D tiles{};
     Texture2D actors{};
+    Texture2D icons{};  // items.png: a row per kind, a column per rarity
     bool load(const std::string& dir); // false if a file is missing
     void unload();
 };

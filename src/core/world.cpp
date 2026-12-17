@@ -78,15 +78,23 @@ void World::award_kill(const Enemy& e) {
     hero.combo = std::min(5, hero.combo + 1);
     hero.combo_t = 5.5f;
     float combo_mult = 1.0f + (float)(hero.combo - 1) * 0.10f;
-    int xp_gain = round_i((is_b ? 25.0 + floor_num * 6 : 6.0 + floor_num * 2.5) * (is_el ? 1.6 : 1.0) * combo_mult);
-    int g_gain = round_i((is_b ? 30.0 + floor_num * 7 : 3.0 + floor_num * 2) * (is_el ? 1.6 : 1.0) * combo_mult);
+    float xp_gear = 1.0f + (gear_mod(M_XP) + std::min(100, gear_stat("xp"))) / 100.0f;
+    float gold_gear = 1.0f + (gear_mod(M_GOLD) + std::min(100, gear_stat("gold"))) / 100.0f;
+    int xp_gain = round_i((is_b ? 25.0 + floor_num * 6 : 6.0 + floor_num * 2.5) * (is_el ? 1.6 : 1.0) * combo_mult * xp_gear);
+    int g_gain = round_i((is_b ? 30.0 + floor_num * 7 : 3.0 + floor_num * 2) * (is_el ? 1.6 : 1.0) * combo_mult * gold_gear);
     if (floor_num < 20 && !is_b) { // packed first floors: each monster pays a bit less
         xp_gain = std::max(1, round_i(xp_gain * (0.6f + 0.4f * early01(floor_num))));
         g_gain = std::max(1, round_i(g_gain * early_loot(floor_num)));
     }
     grant_xp(xp_gain);
     items.push_back({'$', e.x, e.y, g_gain});
-    if (is_b) award_boss_relic();
+    V2 at{e.x, e.y};
+    if (is_b) { // port: boss loot, one piece (Hell, elders and the Void pay more, later)
+        roll_gear_drop(floor_num % 25 == 0 ? Source::Ancient : Source::Boss, at);
+        award_boss_relic();
+    } else {
+        try_gear_drop(is_el ? Source::Elite : Source::Enemy, at);
+    }
 }
 
 // ---------- queries ----------
@@ -146,11 +154,12 @@ void World::spawn_float(float x, float y, std::string text, int kind) {
 
 // port: melee blow of world.gd _melee_blow, up to 3 nearest enemies (6.7.0 multihit)
 void World::hero_attack() {
-    const WeaponDef* wd = weapon_def(hero.weapon);
+    std::string wt = weapon_type();
+    const WeaponDef* wd = weapon_def(wt);
     if (!wd) wd = weapon_def("Sword");
     hero.cd = wd->cd;
     float dmg = hero.atk * wd->mult;
-    bool crit = rng.randf() < hero.crit + wd->crit;
+    bool crit = rng.randf() < eff_crit();
     if (crit) dmg *= 1.75f;
     V2 face = V2{hero.fx, hero.fy}.norm();
     float reach = wd->ranged ? 0.85f : wd->reach; // TEMP: ranged weapons swing like a sword until projectiles exist
@@ -177,21 +186,23 @@ void World::hero_attack() {
     std::vector<size_t> idx;
     for (auto& n : near) idx.push_back(n.second);
     std::sort(idx.rbegin(), idx.rend());
-    V2 kb = face * (hero.weapon == "Hammer" || hero.weapon == "Maul" ? 1.8f : 1.0f);
+    V2 kb = face * (wt == "Hammer" || wt == "Maul" ? 1.8f : 1.0f);
     for (size_t i : idx) hit_enemy(enemies[i], std::max(1, (int)std::round(dmg)), crit, kb);
     std::erase_if(enemies, [](const Enemy& e) { return e.hp <= 0; });
 }
 
 // port: world.gd _hit_enemy (knockback and life steal; burns, aspects and attributes later)
 void World::hit_enemy(Enemy& e, int dmg, bool crit, V2 kb) {
+    dmg += gear_stat("atk"); // port: eff_dmg = dmg + gear atk + m_atk - 1
     e.hp -= dmg;
     if (!e.nokb) {
         float kx = e.x + kb.x * 0.32f, ky = e.y + kb.y * 0.32f;
         if (can_stand(kx, e.y)) e.x = kx;
         if (can_stand(e.x, ky)) e.y = ky;
     }
-    if (hero.ls > 0 && hero.hp < hero.max_hp) {
-        int steal = std::min((int)std::ceil(dmg * hero.ls * deep_heal()), std::max(2, (int)(hero.max_hp * 0.06f)));
+    float eff_ls = hero.ls + gear_mod(M_LS) / 100.0f;
+    if (eff_ls > 0 && hero.hp < hero.max_hp) {
+        int steal = std::min((int)std::ceil(dmg * eff_ls * deep_heal()), std::max(2, (int)(hero.max_hp * 0.06f)));
         hero.hp = std::min(hero.max_hp, hero.hp + steal);
     }
     e.flash = 0.14f;
@@ -208,7 +219,7 @@ void World::hit_enemy(Enemy& e, int dmg, bool crit, V2 kb) {
 // port: armor of world.gd _damage_player (no gear, dodge or powers yet)
 void World::damage_hero(int raw, const std::string& src) {
     if (!hero.alive || hero.invuln > 0) return;
-    int total_def = hero.def; // def + gear(0) + m_def(1) - 1
+    int total_def = hero.def + gear_stat("def"); // def + gear + m_def(1) - 1
     int dmg = std::max(1, std::max(raw - total_def, (int)std::ceil(raw * chip_damage())));
     if (hero.cls == "Warrior" || hero.cls == "Paladin") dmg = std::max(1, (int)(dmg * 0.65f)); // tanks
     hero.hp -= dmg;
@@ -225,8 +236,22 @@ void World::pickup() {
     for (size_t i = 0; i < items.size();) {
         Item& it = items[i];
         if (V2{it.x - hero.x, it.y - hero.y}.len() > 0.6f) { i++; continue; }
-        if (it.k == '!') { hero.pot++; spawn_float(hero.x, hero.y, "+1 POT", 2); }
-        else { hero.gold += it.v; spawn_float(hero.x, hero.y, "+" + std::to_string(it.v) + " gold", 4); }
+        if (it.k == 'G') { // a full bag leaves the piece on the floor
+            if (!give_gear(it.gear)) { i++; continue; }
+        } else if (it.k == '!') {
+            hero.pot++;
+            spawn_float(hero.x, hero.y, "+1 POT", 2);
+        } else if (it.k == 'C') { // port: a chest pays gold and may hold a piece
+            hero.gold += it.v;
+            spawn_float(hero.x, hero.y, "+" + std::to_string(it.v) + "G", 4);
+            Item chest = it;
+            items.erase(items.begin() + (long)i);
+            try_gear_drop(chest.sec ? Source::Vault : Source::Chest, {chest.x, chest.y});
+            continue;
+        } else {
+            hero.gold += it.v;
+            spawn_float(hero.x, hero.y, "+" + std::to_string(it.v) + "G", 4);
+        }
         items.erase(items.begin() + (long)i);
     }
 }
@@ -346,7 +371,8 @@ void World::tick(const Input& in) {
     V2 mv{in.dx, in.dy};
     if (mv.len() > 1.0f) mv = mv.norm();
     if (mv.len() > 0.01f) {
-        move_body(hero.x, hero.y, mv.x * hero.spd * TICK_DT, mv.y * hero.spd * TICK_DT);
+        float spd = hero.spd * (1.0f + std::min(25.0f, (float)(gear_mod(M_SPD) + gear_stat("spd"))) / 100.0f);
+        move_body(hero.x, hero.y, mv.x * spd * TICK_DT, mv.y * spd * TICK_DT);
         if (in.aim_x == 0 && in.aim_y == 0) { V2 f = mv.norm(); hero.fx = f.x; hero.fy = f.y; }
     }
     if (in.aim_x != 0 || in.aim_y != 0) { V2 f = V2{in.aim_x, in.aim_y}.norm(); hero.fx = f.x; hero.fy = f.y; }
