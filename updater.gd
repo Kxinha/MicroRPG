@@ -19,6 +19,8 @@ signal changed
 ## boot.gd as a script (static helpers and paths). The Boot autoload is the
 ## running instance of it; preload returns the same, already loaded script.
 const BootScript := preload("res://boot.gd")
+## HTTPS with the shipped root list when the system's fails (fresh Windows).
+const Https := preload("res://https.gd")
 
 enum State { OFF, CHECKING, CURRENT, OFFLINE, NEEDED, DOWNLOADING, INSTALLING, RESTARTING, FAILED }
 
@@ -176,25 +178,31 @@ func check(silent := false) -> void:
 	if not silent:
 		state = State.CHECKING
 	_results.clear()
-	var ms := mirrors()
-	for i in ms.size():
-		var r := HTTPRequest.new()
-		r.timeout = CHECK_TIMEOUT
-		add_child(r)
-		_reqs.append(r)
-		r.request_completed.connect(_on_manifest.bind(i))
-		# The query string asks the raw CDNs for a fresh copy.
-		var url := "%s%s?t=%d" % [ms[i]["raw"], MANIFEST, int(Time.get_unix_time_from_system())]
-		var err := r.request(url, _headers())
-		if err != OK:
-			_results[i] = "request error %d" % err
+	for i in mirrors().size():
+		_request_manifest(i)
 	changed.emit()
 	_check_finished()
+
+func _request_manifest(i: int, shipped_roots := false) -> void:
+	var r := HTTPRequest.new()
+	r.timeout = CHECK_TIMEOUT
+	add_child(r)
+	_reqs.append(r)
+	Https.setup(r, shipped_roots)
+	r.request_completed.connect(_on_manifest.bind(i, r))
+	# The query string asks the raw CDNs for a fresh copy.
+	var url := "%s%s?t=%d" % [mirrors()[i]["raw"], MANIFEST, int(Time.get_unix_time_from_system())]
+	var err := r.request(url, _headers())
+	if err != OK:
+		_results[i] = "request error %d" % err
 
 func _headers() -> PackedStringArray:
 	return PackedStringArray(["User-Agent: MicroRPG/%s" % current_version(), "Cache-Control: no-cache"])
 
-func _on_manifest(result: int, code: int, _h: PackedStringArray, body: PackedByteArray, i: int) -> void:
+func _on_manifest(result: int, code: int, _h: PackedStringArray, body: PackedByteArray, i: int, r: HTTPRequest = null) -> void:
+	if Https.retry(result, r):
+		_request_manifest(i, true) # this PC lacks the root: again with the shipped list
+		return
 	if result != HTTPRequest.RESULT_SUCCESS:
 		_results[i] = _result_text(result)
 	elif code != 200:
@@ -492,6 +500,7 @@ func _next_url() -> void:
 	_dl.download_chunk_size = 1 << 16
 	_dl.download_file = ProjectSettings.globalize_path(_dl_file + ".part")
 	add_child(_dl)
+	Https.setup(_dl)
 	_dl.request_completed.connect(_on_download.bind(url))
 	changed.emit()
 	var err := _dl.request(url, _headers())
@@ -502,6 +511,11 @@ func _next_url() -> void:
 func _on_download(result: int, code: int, _h: PackedStringArray, _b: PackedByteArray, url: String) -> void:
 	var part := _dl_file + ".part"
 	var host := url.get_slice("/", 2)
+	if Https.retry(result, _dl):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(part))
+		_dl_urls.push_front(url) # the same file again, now with the shipped root list
+		_next_url()
+		return
 	if result == HTTPRequest.RESULT_SUCCESS and code == 200:
 		if BootScript.sha256_file(part) == _dl_sha:
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(_dl_file))

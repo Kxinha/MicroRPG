@@ -1,39 +1,44 @@
 {
-  "version": "6.7.0",
+  "version": "6.8.0",
   "min_build": 2,
-  "date": "2026-12-16",
+  "date": "2026-12-17",
   "notes": [
-    "Multihit: a normal melee blow hits the nearest 3 enemies",
-    "New Strength skill Cleave: one more enemy per 2 ranks, up to 8",
-    "Abilities, ultimates and spells still hit every enemy; the bag shows how many foes a blow hits"
+    "Runs on far more PCs: the Linux version now starts on any 64 bit processor (Core 2, Athlon II, Atom), and on video cards without OpenGL 3.3 it starts again with software drawing by itself",
+    "Updates and the music now download on a freshly installed Windows too. The game carries Mozilla's list of trusted certificates and uses it when Windows does not know the one of GitHub or GitLab yet",
+    "The window opens at a size that fits your screen and comes back where you left it. F11 or Alt+Enter switch full screen, also in Options",
+    "Graphics AUTO starts on Low when there is no real video card (Windows Basic Render Driver, Mesa llvmpipe) and remembers a video card that ran too slow",
+    "Faster drawing on weak PCs: monsters, shots, damage numbers and the HUD reach the video card in far fewer batches (a Void floor went from 779 to 339 draw calls a frame)",
+    "On narrow screens (4:3, 5:4, 16:10 and the window) the staff spells sit over the potion, so the mana globe no longer slides under the side buttons",
+    "Built in benchmark: start the game with -- --bench to measure your PC (four fixed scenes, nothing is saved)",
+    "Fixed: the ENTER key was cut on the first screen, and a rare Invalid polygon data error from the life globe near death"
   ],
   "pack": {
-    "file": "MicroRPG-6.7.0.zip",
-    "sha256": "075be3927b708415f1df4b5371f47711201b558b912992903b841c1a80c29fde",
-    "size": 3283145
+    "file": "MicroRPG-6.8.0.zip",
+    "sha256": "537f1aeba53018128ff67795d80ee9b44cf5639b2f4a4ce8b89ca4d33ca373dc",
+    "size": 3401448
   },
   "release": {
-    "version": "5.4.1",
+    "version": "6.8.0",
     "build": 2,
     "engine": "4.7.2.stable",
-    "date": "2026-12-13",
+    "date": "2026-12-17",
     "assets": {
-      "MicroRPG-5.4.1-linux-x86_64.zip": "75f49e529b7fa4d4db7a2a0103bff98e4240ceff0b5a1808bf01acc17dcb39fa",
-      "MicroRPG-5.4.1-windows-x86_32.zip": "8b099c0a0421fa7e0faa79d88ce44eb0706ecac8befcfdfb2b7f50b8d3a03a5d",
-      "MicroRPG-5.4.1-windows-x86_64.zip": "3d0f3e42d9f955e7397f69132a70312ea373f56ba8352b97ecd31979dcaca6f1",
-      "MicroRPG-5.4.1-x86_64.AppImage": "44ff57bab4232e68b08ec911892ce72686b1ae2be23e2fed865fa2165ceb052b",
-      "microrpg-5.4.1-1-x86_64.pkg.tar.zst": "f00cb6355759280e3ea47d559a51a9701d984ceee9e8efaa9960adc70c15417f",
-      "microrpg-5.4.1-1.x86_64.rpm": "9e294cf52b6372d0bae5860b9f1abd5dcf0b6f392c6bf25aa236ec058b1097ed",
-      "microrpg_5.4.1-1_amd64.deb": "4ebab6826c1538b5f2d410adabf7f6618039f1dbd53471dfc7da7a33f1dccc30"
+      "MicroRPG-6.8.0-linux-x86_64.zip": "df3a4541e2d2af54d3b0a2d7162108dee86accd0f9c3f5dcbf70d14e519a282f",
+      "MicroRPG-6.8.0-windows-x86_32.zip": "fb2e1144e294e38ae4f9a32f5b791c817252042cf71825ab491127bd5ad87db4",
+      "MicroRPG-6.8.0-windows-x86_64.zip": "d421062a7bbd3282517d27c3b31df660613ae8b7527f8772958bba819f7b14c5",
+      "MicroRPG-6.8.0-x86_64.AppImage": "82473a1501924e8ddbbce12d702b40cb526eb984ac951b461491e84baee5a867",
+      "microrpg-6.8.0-1-x86_64.pkg.tar.zst": "177dd800c472c483bfdd9ec62aa57871b843c45b98f454cf51cf96741fb44ae0",
+      "microrpg-6.8.0-1.x86_64.rpm": "c784d59b705793ec1301158b5115a9c8047ca697b0c1bd496fe55ea0d96aa8c5",
+      "microrpg_6.8.0-1_amd64.deb": "f56521903aec376607cc06f7ab6cb5371792802b17ba3db7c3baced2b2a0e0df"
     },
     "sizes": {
-      "MicroRPG-5.4.1-linux-x86_64.zip": 31103530,
-      "MicroRPG-5.4.1-windows-x86_32.zip": 42157599,
-      "MicroRPG-5.4.1-windows-x86_64.zip": 40680819,
-      "MicroRPG-5.4.1-x86_64.AppImage": 29035000,
-      "microrpg-5.4.1-1-x86_64.pkg.tar.zst": 29966128,
-      "microrpg-5.4.1-1.x86_64.rpm": 24431661,
-      "microrpg_5.4.1-1_amd64.deb": 22967848
+      "MicroRPG-6.8.0-linux-x86_64.zip": 31671908,
+      "MicroRPG-6.8.0-windows-x86_32.zip": 42761957,
+      "MicroRPG-6.8.0-windows-x86_64.zip": 41288720,
+      "MicroRPG-6.8.0-x86_64.AppImage": 29596152,
+      "microrpg-6.8.0-1-x86_64.pkg.tar.zst": 30564007,
+      "microrpg-6.8.0-1.x86_64.rpm": 24990702,
+      "microrpg_6.8.0-1_amd64.deb": 23537656
     }
   }
 }

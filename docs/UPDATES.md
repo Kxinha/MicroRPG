@@ -42,4 +42,6 @@ bash tests/update_e2e.sh
 python3 tools/manifest.py check
 ```
 
+After `tools/release.sh build`, `tests/distros.sh` runs the Linux files of `dist/` in podman on 16 distributions, from Debian 10 and AlmaLinux 8 (glibc 2.28, the oldest Godot 4.7 supports) to the newest: the zip, the native package and the AppImage start, play the quick benchmark (`-- --bench --bench-quick --bench-quit`) in Xvfb with Mesa's software OpenGL and check for updates over HTTPS. `tests/launcher.sh` (part of `run_tests`) checks the Linux launcher's fallback to software OpenGL. The Linux executable comes from the SSE2 template of `tools/build-linux-template.sh`; `release.sh` refuses one with SSE4 instructions.
+
 The end-to-end suite starts its own HTTP fixture, exports a real client, installs a code pack and restarts it. It also exercises offline checks, damaged downloads, failed startups and a portable executable replacement. Exported executables support `--headless -- --version` and `--headless -- --check-update`. The check returns 0 when current, 10 when an update is pending, 2 when offline with no known requirement, and 1 on update failure.

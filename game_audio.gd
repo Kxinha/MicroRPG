@@ -9,6 +9,7 @@ extends Node
 
 const BootScript := preload("res://boot.gd")
 const Spells := preload("res://spells.gd")
+const Https := preload("res://https.gd") # shipped root list for a fresh Windows
 const PACK_N := 2
 const PACK_SHA := "80f630c3068e1ead4ede842308fec8cdfccad5f05abde6821c584b27b4848665"
 ## The dungeon's own sounds: a second, small pack (tools/build_ambience.py)
@@ -217,18 +218,21 @@ func _find_pack() -> void:
 
 func _download(which: String) -> void:
 	if music_vol + sound_vol == 0 or _https.has(which): return # muted copies save the traffic
+	if "--bench" in OS.get_cmdline_user_args(): return # 6.8.0 the benchmark measures the PC, not a 58 MB download
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(DIR))
 	var h := HTTPRequest.new()
 	h.download_file = DIR + _file(which) + ".part"
 	h.use_threads = true
 	h.timeout = 600.0
 	add_child(h); _https[which] = h
+	Https.setup(h)
 	h.request_completed.connect(_downloaded.bind(which))
 	var m := Updater.mirrors()
 	var err := h.request(str(m[int(_tries[which]) % m.size()]["raw"]) + "update/" + _file(which), upd._headers())
 	if err != OK: _downloaded(HTTPRequest.RESULT_CANT_CONNECT, 0, PackedStringArray(), PackedByteArray(), which)
 
 func _downloaded(result: int, code: int, _h: PackedStringArray, _b: PackedByteArray, which: String) -> void:
+	var again := Https.retry(result, _https.get(which)) # this PC lacks the root: same forge, shipped list
 	if _https.has(which): _https[which].queue_free(); _https.erase(which)
 	status = ""
 	var part := ProjectSettings.globalize_path(DIR + _file(which) + ".part")
@@ -239,6 +243,7 @@ func _downloaded(result: int, code: int, _h: PackedStringArray, _b: PackedByteAr
 		if DirAccess.rename_absolute(part, ProjectSettings.globalize_path(DIR + _file(which))) == OK:
 			_pack_ready(DIR + _file(which), which); return
 	DirAccess.remove_absolute(part)
+	if again: _retries[which] = 0.2; return
 	_tries[which] = int(_tries[which]) + 1
 	_retries[which] = 2.0 if int(_tries[which]) % Updater.mirrors().size() != 0 else RETRY
 

@@ -6,6 +6,7 @@ extends Node
 const URL := "" ## public ranking endpoint, or MICRORPG_RANK_URL for a beta server
 const TIMEOUT := 8.0
 const OUTBOX := "user://ranking_outbox.json"
+const Https := preload("res://https.gd") # shipped root list for a fresh Windows
 
 var base := ""
 var _send: HTTPRequest
@@ -17,6 +18,7 @@ var boards := {}          ## board -> {"top": [...], "players": n, "me": n, "at"
 var loading := ""         ## board being fetched
 var error := ""
 var sent := 0             ## posts done this session (tests)
+var _last_pid := ""
 
 func _ready() -> void:
 	base = OS.get_environment("MICRORPG_RANK_URL")
@@ -61,12 +63,14 @@ func _save_queue() -> void:
 func _pump() -> void:
 	if not enabled() or not _sending.is_empty() or _queue.is_empty() or not _retry.is_stopped(): return
 	_sending = _queue.values()[0]
+	Https.setup(_send)
 	if _send.request(base + "/submit", ["Content-Type: application/json"], HTTPClient.METHOD_POST, JSON.stringify(_sending)) != OK:
 		_sending = {}
 		_retry.start()
 
 func _on_sent(result: int, code: int, _h: PackedStringArray, _b: PackedByteArray) -> void:
 	var board: String = _sending["board"]
+	if Https.retry(result, _send): _sending = {}; _pump(); return # again with the shipped roots
 	var accepted := result == HTTPRequest.RESULT_SUCCESS and code == 200
 	var rejected := result == HTTPRequest.RESULT_SUCCESS and code >= 400 and code < 500 and code != 408 and code != 429
 	if accepted:
@@ -86,14 +90,17 @@ func fetch(board: String, pid: String) -> void:
 	var b: Dictionary = boards.get(board, {})
 	if not b.is_empty() and Time.get_ticks_msec() - int(b.get("at", 0)) < 20000: return
 	if loading == board: return
+	_last_pid = pid
 	if loading != "": _get.cancel_request()
 	loading = board; error = ""
+	Https.setup(_get)
 	if _get.request(base + "/top?board=%s&pid=%s" % [board.uri_encode(), pid.uri_encode()]) != OK:
 		loading = ""; error = "Could not reach the online ranking"
 
 func _on_top(result: int, code: int, _h: PackedStringArray, body: PackedByteArray) -> void:
 	var board := loading
 	loading = ""
+	if Https.retry(result, _get): fetch(board, _last_pid); return # again with the shipped roots
 	if result != HTTPRequest.RESULT_SUCCESS or code != 200:
 		error = "Could not reach the online ranking"
 		get_parent().queue_redraw()

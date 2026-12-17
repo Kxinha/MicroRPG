@@ -2,6 +2,16 @@
 
 Full releases include platform downloads. Subsequent code updates can ship through the in-game menu.
 
+## 6.8.0 (2026-12-17)
+- Runs on far more PCs: the Linux version now starts on any 64 bit processor (Core 2, Athlon II, Atom), and on video cards without OpenGL 3.3 it starts again with software drawing by itself
+- Updates and the music now download on a freshly installed Windows too. The game carries Mozilla's list of trusted certificates and uses it when Windows does not know the one of GitHub or GitLab yet
+- The window opens at a size that fits your screen and comes back where you left it. F11 or Alt+Enter switch full screen, also in Options
+- Graphics AUTO starts on Low when there is no real video card (Windows Basic Render Driver, Mesa llvmpipe) and remembers a video card that ran too slow
+- Faster drawing on weak PCs: monsters, shots, damage numbers and the HUD reach the video card in far fewer batches (a Void floor went from 779 to 339 draw calls a frame)
+- On narrow screens (4:3, 5:4, 16:10 and the window) the staff spells sit over the potion, so the mana globe no longer slides under the side buttons
+- Built in benchmark: start the game with -- --bench to measure your PC (four fixed scenes, nothing is saved)
+- Fixed: the ENTER key was cut on the first screen, and a rare Invalid polygon data error from the life globe near death
+
 ## 6.7.0 (2026-12-16)
 - Multihit: a normal melee blow hits the nearest 3 enemies
 - New Strength skill Cleave: one more enemy per 2 ranks, up to 8
