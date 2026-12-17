@@ -29,7 +29,7 @@ add_executable(microrpg_sim src/headless/main.cpp)
 target_link_libraries(microrpg_sim PRIVATE mrpg_core)
 target_compile_options(microrpg_sim PRIVATE ${MRPG_WARN})
 
-add_executable(microrpg_tests tests/test_main.cpp tests/test_floor.cpp tests/test_combat.cpp)
+add_executable(microrpg_tests tests/test_main.cpp tests/test_floor.cpp tests/test_combat.cpp tests/test_progress.cpp)
 target_link_libraries(microrpg_tests PRIVATE mrpg_core)
 target_compile_options(microrpg_tests PRIVATE ${MRPG_WARN})
 

@@ -13,24 +13,31 @@ Order agreed with the user: core first (world, combat, enemies, loot) with text 
 - Window: tiles per biome, sprites from actors.png, hero paper doll (base, head, weapon), HP bars, slashes, damage numbers, dark floors lit around the hero, HUD, zoom, F1 bot, PgDn next floor, isolated screenshots.
 - Tests: 16 (determinism, reachability of stairs and every enemy on 5 seeds x 120 floors, size curve, bosses, sanctuary, combat, armor, potion, doors, death, bot clears floors 1 and 2).
 
+## Done (step 2, 2026-12-17)
+- Experience and levels ported from `_award_enemy_kill` and `_grant_xp`: XP and gold per kill (boss, elite, combo up to x5 for 5.5 s, softer first 20 floors), `xp_for_next`, level up = +4 life full heal, +1 attack, +1 point. Gold always drops as a pile.
+- Boss relics (Titan Core, Blood Gem, War Crest, Wind Feather).
+- Potion heal from Godot: max(8 + 2 LV, 30% life) x `deep_heal`.
+- Life steal per hit (capped at 6% life) and knockback (x1.8 for Hammer and Maul, none for Orc, Golem and tank kinds).
+- `req_level_for_next` shown in the floor text and the HUD turns orange when the hero is under it (Godot does not lock the stairs with it either).
+- HUD: level, attack, XP bar, combo. Bot picks loot close by before the stairs.
+- 26 tests. Bot now reaches floor 8 or 9 on seeds 1 to 5 (was floor 5) and dies there at LV 6 against LV 8 expected: gear and the shop are what is missing.
+
 ## TEMP (stand-ins to replace with the real port)
-- XP gives 1 + floor per kill, no levels yet, so the bot dies around floor 5 (expected).
+- Wind Feather relic adds speed without the per class cap (`spd_cap`).
 - Enemy attack: every kind is melee with 1 s cooldown (real AI kinds: kiter, charger, ambush, necro, lich... not ported).
 - Ranged weapons swing like a sword (no projectiles yet).
-- Potion heals 50% of max life.
-- Gold drop 30% on kill; chest drawn with the anvil icon.
+- Chest drawn with the anvil icon. No gear drops yet.
 - Hero sprite has no body armor layer.
 - Traps, shrine, mana spring and braziers do nothing yet.
 
 ## Next steps (in order)
-1. XP curve, levels and stats (`xp_for_next`, `req_level_for_next` for the stairs).
+1. Items: `items.gd` rarities, drops, gear stats, inventory (core only, text first). First because the Godot difficulty curve assumes gear.
 2. Enemy AI kinds and projectiles (kiter, charger, ambush, necro summons, boss specials and zones).
-3. Items: `items.gd` rarities, drops, gear stats, inventory (core only, text first).
-4. Traps, shrine, spring, braziers lighting, fog of war and shadow cast sight.
-5. Ranged weapons, spells (`spells.gd`), class skills.
-6. Save and load (JSON), then the interface (menus, bag, HUD like Godot 5.x), audio.
-7. Hell, Void, sanctuary market, mutators, runes, portals, secrets, the rest of the modules.
-8. Multiplayer (authoritative server), online ranking, updater, packages, 32 bit build.
+3. Traps, shrine, spring, braziers lighting, fog of war and shadow cast sight.
+4. Ranged weapons, spells (`spells.gd`), class skills.
+5. Save and load (JSON), then the interface (menus, bag, HUD like Godot 5.x), audio.
+6. Hell, Void, sanctuary market, mutators, runes, portals, secrets, the rest of the modules.
+7. Multiplayer (authoritative server), online ranking, updater, packages, 32 bit build.
 
 ## Notes
 - Raylib 6.2 also has `OPENGL_VERSION=Software` (built in software renderer, seen in its CMakeOptions.txt). Candidate for PCs with no usable GPU; not tried yet.

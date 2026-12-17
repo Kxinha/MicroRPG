@@ -29,11 +29,70 @@ float World::deep_atk(float base, float per_floor, float growth) const {
 float World::boss_life() const { return lerpf(4.0f, 10.0f, clampf((floor_num - 5) / 35.0f, 0.0f, 1.0f)); }
 float World::boss_might() const { return lerpf(1.3f, 2.0f, clampf((floor_num - 5) / 35.0f, 0.0f, 1.0f)); }
 float World::chip_damage() const { return clampf(0.25f + (float)floor_num * 0.0015f, 0.25f, 0.38f); }
+// port: potions, life steal and regen fade after floor 30
+float World::deep_heal() const { return clampf(1.0f - (float)(floor_num - 30) * 0.0095f, 0.35f, 1.0f); }
+// port: early monsters are weak, 0 at floor 1, 1 from floor 20 on
+float World::early01(int fl) const { return clampf((float)(fl - 1) / 20.0f, 0.0f, 1.0f); }
+// port: less gold on the first floors, 1 from floor 40 on
+float World::early_loot(int fl) const { return clampf(0.35f + (float)(fl - 1) / 60.0f, 0.35f, 1.0f); }
+// port: long exponential curve
+int World::xp_for_next(int lv) const { return (int)(25.0 * std::pow((double)lv, 1.85)); }
+// port: the level the floor expects (shown to the player, the stairs do not check it in Godot either)
+int World::req_level_for_next() const { return is_safe ? 1 : std::max(1, 1 + (int)(floor_num * 0.85)); }
+// port: max(8 + 2 lv, 30% life), weaker deep down
+int World::potion_heal() const {
+    return std::max(1, (int)(std::max((float)(8 + hero.lv * 2), hero.max_hp * 0.3f) * deep_heal()));
+}
+
+// port: world.gd _grant_xp, every level gives +4 life (full heal), +1 attack and a point
+void World::grant_xp(int amount) {
+    hero.xp += amount;
+    while (hero.xp >= xp_for_next(hero.lv)) {
+        hero.xp -= xp_for_next(hero.lv);
+        hero.lv++;
+        hero.tp++;
+        hero.max_hp += 4;
+        hero.hp = hero.max_hp;
+        hero.atk += 1;
+        spawn_float(hero.x, hero.y - 0.4f, "LEVEL " + std::to_string(hero.lv), 2);
+        log_line = "You reached level " + std::to_string(hero.lv);
+    }
+}
+
+// port: world.gd _award_boss_relic, one of four lasting gifts
+void World::award_boss_relic() {
+    hero.relics++;
+    switch (rng.below(4)) {
+    case 0: hero.max_hp += 8; hero.hp = hero.max_hp; spawn_float(hero.x, hero.y - 0.6f, "TITAN CORE +8 LIFE", 1); break;
+    case 1: hero.ls = std::min(0.5f, hero.ls + 0.02f); spawn_float(hero.x, hero.y - 0.6f, "BLOOD GEM +2% LEECH", 1); break;
+    case 2: hero.atk += 2; spawn_float(hero.x, hero.y - 0.6f, "WAR CREST +2 ATK", 1); break;
+    default: hero.spd += 0.1f; spawn_float(hero.x, hero.y - 0.6f, "WIND FEATHER +SPEED", 1); break; // TEMP: spd_cap per class not ported
+    }
+}
+
+// port: world.gd _award_enemy_kill (no gear drops, mutators, curses, pacts or ascension yet)
+void World::award_kill(const Enemy& e) {
+    bool is_b = e.boss, is_el = e.elite;
+    hero.kills++;
+    if (is_b) hero.boss_kills++;
+    hero.combo = std::min(5, hero.combo + 1);
+    hero.combo_t = 5.5f;
+    float combo_mult = 1.0f + (float)(hero.combo - 1) * 0.10f;
+    int xp_gain = round_i((is_b ? 25.0 + floor_num * 6 : 6.0 + floor_num * 2.5) * (is_el ? 1.6 : 1.0) * combo_mult);
+    int g_gain = round_i((is_b ? 30.0 + floor_num * 7 : 3.0 + floor_num * 2) * (is_el ? 1.6 : 1.0) * combo_mult);
+    if (floor_num < 20 && !is_b) { // packed first floors: each monster pays a bit less
+        xp_gain = std::max(1, round_i(xp_gain * (0.6f + 0.4f * early01(floor_num))));
+        g_gain = std::max(1, round_i(g_gain * early_loot(floor_num)));
+    }
+    grant_xp(xp_gain);
+    items.push_back({'$', e.x, e.y, g_gain});
+    if (is_b) award_boss_relic();
+}
 
 // ---------- queries ----------
 
 bool World::boss_alive() const {
-    for (const Enemy& e : enemies) if (e.boss) return true;
+    for (const Enemy& e : enemies) if (e.boss && e.hp > 0) return true;
     return false;
 }
 int World::enemies_left() const { return std::clamp(need_kills - floor_kills, 0, (int)enemies.size()); }
@@ -118,21 +177,30 @@ void World::hero_attack() {
     std::vector<size_t> idx;
     for (auto& n : near) idx.push_back(n.second);
     std::sort(idx.rbegin(), idx.rend());
-    for (size_t i : idx) hit_enemy(enemies[i], std::max(1, (int)std::round(dmg)), crit);
+    V2 kb = face * (hero.weapon == "Hammer" || hero.weapon == "Maul" ? 1.8f : 1.0f);
+    for (size_t i : idx) hit_enemy(enemies[i], std::max(1, (int)std::round(dmg)), crit, kb);
     std::erase_if(enemies, [](const Enemy& e) { return e.hp <= 0; });
 }
 
-void World::hit_enemy(Enemy& e, int dmg, bool crit) {
+// port: world.gd _hit_enemy (knockback and life steal; burns, aspects and attributes later)
+void World::hit_enemy(Enemy& e, int dmg, bool crit, V2 kb) {
     e.hp -= dmg;
+    if (!e.nokb) {
+        float kx = e.x + kb.x * 0.32f, ky = e.y + kb.y * 0.32f;
+        if (can_stand(kx, e.y)) e.x = kx;
+        if (can_stand(e.x, ky)) e.y = ky;
+    }
+    if (hero.ls > 0 && hero.hp < hero.max_hp) {
+        int steal = std::min((int)std::ceil(dmg * hero.ls * deep_heal()), std::max(2, (int)(hero.max_hp * 0.06f)));
+        hero.hp = std::min(hero.max_hp, hero.hp + steal);
+    }
     e.flash = 0.14f;
     e.hunt_t = 12.0f; // a hit wakes it and starts a hunt
     e.asleep = false;
     spawn_float(e.x, e.y - 0.3f, std::to_string(dmg), crit ? 1 : 0);
     if (e.hp > 0) return;
-    hero.kills++;
     floor_kills++;
-    hero.xp += 1 + floor_num; // TEMP: real XP curve and level ups come with the progression port
-    if (rng.randf() < 0.3f) items.push_back({'$', e.x, e.y, 2 + floor_num * 2}); // TEMP drop
+    award_kill(e);
     if (floor_kills == need_kills && !boss_alive()) log_line = "The stairs are open";
     if (e.boss) log_line = e.name + " is slain";
 }
@@ -273,6 +341,7 @@ void World::tick(const Input& in) {
     hero.cd = std::max(0.0f, hero.cd - TICK_DT);
     hero.flash = std::max(0.0f, hero.flash - TICK_DT);
     hero.invuln = std::max(0.0f, hero.invuln - TICK_DT);
+    if (hero.combo_t > 0) { hero.combo_t = std::max(0.0f, hero.combo_t - TICK_DT); if (hero.combo_t <= 0) hero.combo = 0; }
 
     V2 mv{in.dx, in.dy};
     if (mv.len() > 1.0f) mv = mv.norm();
@@ -284,7 +353,7 @@ void World::tick(const Input& in) {
     if (in.door) use_door();
     if (in.potion && hero.pot > 0 && hero.hp < hero.max_hp) {
         hero.pot--;
-        int heal = std::max(1, hero.max_hp / 2); // TEMP: real potion power comes with the items port
+        int heal = potion_heal();
         hero.hp = std::min(hero.max_hp, hero.hp + heal);
         spawn_float(hero.x, hero.y, "+" + std::to_string(heal) + " HP", 2);
     }
@@ -297,9 +366,9 @@ void World::tick(const Input& in) {
 
 std::string World::status_line() const {
     char buf[256];
-    std::snprintf(buf, sizeof buf, "tick %ld | F%d %s%s | %s %d/%d HP pot %d gold %d kills %d | enemies %zu left %d%s",
-                  tick_n, floor_num, biome_name().c_str(), dark ? " (dark)" : "", hero.cls.c_str(), hero.hp, hero.max_hp,
-                  hero.pot, hero.gold, hero.kills, enemies.size(), enemies_left(),
+    std::snprintf(buf, sizeof buf, "tick %ld | F%d %s%s | %s LV %d (%d/%d xp) %d/%d HP atk %d pot %d gold %d kills %d | enemies %zu left %d%s",
+                  tick_n, floor_num, biome_name().c_str(), dark ? " (dark)" : "", hero.cls.c_str(), hero.lv, hero.xp,
+                  xp_for_next(hero.lv), hero.hp, hero.max_hp, hero.atk, hero.pot, hero.gold, hero.kills, enemies.size(), enemies_left(),
                   stairs_unlocked() ? " | STAIRS OPEN" : "");
     return buf;
 }

@@ -42,9 +42,9 @@ static V2i first_step_to(const World& w, V2i from, F goal, bool avoid, int* out_
 }
 
 template <class F>
-static V2i step_to(const World& w, V2i from, F goal) {
-    V2i s = first_step_to(w, from, goal, true);
-    return s.x >= 0 ? s : first_step_to(w, from, goal, false);
+static V2i step_to(const World& w, V2i from, F goal, int* len = nullptr) {
+    V2i s = first_step_to(w, from, goal, true, len);
+    return s.x >= 0 ? s : first_step_to(w, from, goal, false, len);
 }
 
 Input Bot::think(const World& w) {
@@ -72,7 +72,19 @@ Input Bot::think(const World& w) {
 
     // where to go: the stairs once open, otherwise the nearest enemy, then loot
     V2i step{-1, -1};
-    if (w.stairs_unlocked()) {
+    auto on_item = [&](int x, int y) {
+        for (const Item& it : w.items) if ((int)it.x == x && (int)it.y == y) return true;
+        return false;
+    };
+    for (const Item& it : w.items) { // loot on this very tile: walk onto it, it may lie off center
+        if ((int)it.x == at.x && (int)it.y == at.y) { in.dx = it.x - h.x; in.dy = it.y - h.y; return in; }
+    }
+    if (w.stairs_unlocked() && !w.items.empty()) { // loot close by first
+        int len = 0;
+        V2i s = step_to(w, at, on_item, &len);
+        if (s.x >= 0 && len <= 14) step = s;
+    }
+    if (step.x < 0 && w.stairs_unlocked()) {
         step = step_to(w, at, [&](int x, int y) { return x == w.stairs.x && y == w.stairs.y; });
     }
     if (step.x < 0 && !w.enemies.empty()) {
@@ -82,10 +94,7 @@ Input Bot::think(const World& w) {
         });
     }
     if (step.x < 0 && !w.items.empty()) {
-        step = step_to(w, at, [&](int x, int y) {
-            for (const Item& it : w.items) if ((int)it.x == x && (int)it.y == y) return true;
-            return false;
-        });
+        step = step_to(w, at, on_item);
     }
     if (step.x < 0) return in;
     in.dx = step.x + 0.5f - h.x;

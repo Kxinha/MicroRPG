@@ -108,3 +108,13 @@ TEST(bot_clears_first_floors) {
                   (int)w.hero.alive, w.status_line().c_str());
     }
 }
+
+// bug 2026-12-17: gold dropped off the tile center was never picked, the bot walked to the center forever
+TEST(bot_picks_off_center_gold) {
+    World w = arena();
+    w.items.push_back({'$', 3.95f, 2.1f, 7});
+    Bot bot;
+    for (int t = 0; t < 600 && !w.items.empty(); t++) w.tick(bot.think(w));
+    CHECK(w.items.empty());
+    CHECK(w.hero.gold == 7);
+}

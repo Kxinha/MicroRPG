@@ -176,8 +176,12 @@ void draw_hud(const World& w, int sw, int sh, bool auto_play) {
     DrawRectangle(20, 44, (int)(300.0f * h.hp / std::max(1, h.max_hp)), 16, Color{200, 40, 40, 255});
     std::snprintf(buf, sizeof buf, "%d / %d", h.hp, h.max_hp);
     DrawText(buf, 150, 45, 14, RAYWHITE);
-    std::snprintf(buf, sizeof buf, "%s   potions %d   gold %d   kills %d", h.cls.c_str(), h.pot, h.gold, h.kills);
-    DrawText(buf, 20, 68, 16, RAYWHITE);
+    // experience bar under the life bar
+    DrawRectangle(20, 61, 300, 4, Color{20, 20, 40, 255});
+    DrawRectangle(20, 61, (int)(300.0f * h.xp / std::max(1, w.xp_for_next(h.lv))), 4, Color{120, 140, 255, 255});
+    std::snprintf(buf, sizeof buf, "%s LV %d   atk %d   potions %d   gold %d%s", h.cls.c_str(), h.lv, h.atk, h.pot, h.gold,
+                  h.combo > 1 ? ("   x" + std::to_string(h.combo)).c_str() : "");
+    DrawText(buf, 20, 68, 16, h.lv < w.req_level_for_next() ? Color{255, 170, 120, 255} : RAYWHITE);
     if (w.stairs_unlocked()) std::snprintf(buf, sizeof buf, "The stairs are open");
     else std::snprintf(buf, sizeof buf, "Enemies to slay: %d%s", w.enemies_left(), w.boss_alive() ? "  (boss alive)" : "");
     DrawText(buf, 20, 90, 16, w.stairs_unlocked() ? Color{255, 220, 110, 255} : Color{220, 200, 200, 255});
