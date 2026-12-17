@@ -1,6 +1,6 @@
 // MicroRPG without a window: the bot plays and every N ticks one line of text tells how it goes.
 //   microrpg_sim --seed 1337 --floor 1 --class Warrior --ticks 36000 --every 600
-// Exit code 0 = ran to the end (alive or dead), 2 = the bot got stuck on a floor too long.
+// Exit code 0 = ran to the end (alive or dead), 2 = stuck: 3 minutes of game time with no kill and no new floor.
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -21,10 +21,11 @@ static void dump_gear(const World& w) {
 }
 
 static void dump_state(const World& w) {
-    std::printf("hero at %.2f,%.2f facing %.2f,%.2f\n", w.hero.x, w.hero.y, w.hero.fx, w.hero.fy);
+    std::printf("hero at %.2f,%.2f facing %.2f,%.2f cd %.2f invuln %.2f weapon %s\n", (double)w.hero.x, (double)w.hero.y, (double)w.hero.fx, (double)w.hero.fy,
+                (double)w.hero.cd, (double)w.hero.invuln, w.weapon_type().c_str());
     for (const Enemy& e : w.enemies)
-        std::printf("  %c %-16s at %.2f,%.2f hp %d/%d hunt %.1f%s\n", e.k, e.name.c_str(), e.x, e.y, e.hp, e.max_hp,
-                    e.hunt_t, e.asleep ? " asleep" : "");
+        std::printf("  %c %-16s at %.2f,%.2f hp %d/%d hunt %.1f cd %.2f stun %.2f burn %.1f%s\n", e.k, e.name.c_str(), (double)e.x, (double)e.y,
+                    e.hp, e.max_hp, (double)e.hunt_t, (double)e.cd, (double)e.stun_t, (double)e.burn_t, e.asleep ? " asleep" : "");
     Map m = w.map;
     for (const Enemy& e : w.enemies) m.set((int)e.x, (int)e.y, e.k);
     m.set((int)w.hero.x, (int)w.hero.y, '@');
@@ -55,6 +56,7 @@ int main(int argc, char** argv) {
     if (map_dump) for (int y = 0; y < w.map.h; y++) std::printf("%s\n", w.map.row(y).c_str());
     int last_floor = w.floor_num;
     long floor_start = 0;
+    int last_kills = 0;
     for (long t = 1; t <= ticks; t++) {
         w.tick(bot.think(w));
         if (w.floor_num != last_floor) {
@@ -69,9 +71,22 @@ int main(int argc, char** argv) {
             dump_gear(w);
             return 0;
         }
-        if (t - floor_start > 60L * 60 * 5) { // five minutes of game time on one floor
+        if (w.hero.kills != last_kills) { last_kills = w.hero.kills; floor_start = t; }
+        if (t - floor_start > 60L * 60 * 3) { // three minutes of game time with no kill and no new floor
             std::printf("%s\nSTUCK on floor %d\n", w.status_line().c_str(), w.floor_num);
             dump_state(w);
+            std::printf("next 2 s, every 10 ticks:\n");
+            for (int k = 0; k < 120; k++) {
+                Input in = bot.think(w);
+                w.tick(in);
+                if (k % 10 == 0) {
+                    std::printf("  in mv %.2f,%.2f atk %d aim %.2f,%.2f | hero %d hp at %.2f,%.2f |", (double)in.dx, (double)in.dy, (int)in.attack,
+                                (double)in.aim_x, (double)in.aim_y, w.hero.hp, (double)w.hero.x, (double)w.hero.y);
+                    for (const Enemy& e : w.enemies) if (e.hunt_t > 0) std::printf(" %c %d at %.2f,%.2f", e.k, e.hp, (double)e.x, (double)e.y);
+                    for (const Float& f : w.floats) std::printf(" [%s]", f.text.c_str());
+                    std::printf("\n");
+                }
+            }
             return 2;
         }
     }

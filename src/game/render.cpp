@@ -24,13 +24,13 @@ void Art::unload() {
 }
 
 // rarity colors of the Godot item cards
-static Color rarity_color(int tier) {
+Color rarity_color(int tier) {
     const Color c[RARITY_N] = {{200, 200, 200, 255}, {90, 220, 90, 255}, {80, 150, 255, 255}, {190, 90, 255, 255},
                                {255, 160, 40, 255}, {255, 70, 70, 255}, {255, 230, 120, 255}, {170, 80, 255, 255}};
     return c[std::clamp(tier, 0, RARITY_N - 1)];
 }
 
-static void draw_icon(const Art& art, int col, int row, Vector2 c, float size, Color tint) {
+void draw_icon(const Art& art, int col, int row, Vector2 c, float size, Color tint) {
     Rectangle src{(float)(col * 34 + 1), (float)(row * 34 + 1), 32, 32};
     DrawTexturePro(art.icons, src, {c.x - size / 2, c.y - size / 2, size, size}, {0, 0}, 0, tint);
 }
@@ -49,10 +49,12 @@ static int actor_idx(const char* name) {
     return -1;
 }
 
-static void draw_actor(const Art& art, const char* name, Vector2 c, float size, Color tint, bool flip = false) {
+// port: main.gd _sprite + _sp_rect. Cells are PX wide with 1 px of margin all around (stride PX + 2),
+// so filtering never bleeds into the next cell. A name that is not in the sheet draws nothing, like Godot.
+void draw_actor(const Art& art, const char* name, Vector2 c, float size, Color tint, bool flip) {
     int i = actor_idx(name);
-    if (i < 0) { DrawCircleV(c, size * 0.3f, tint); return; }
-    Rectangle src{(float)(i % ACTOR_COLS * ACTOR_PX), (float)(i / ACTOR_COLS * ACTOR_PX), (float)ACTOR_PX, (float)ACTOR_PX};
+    if (i < 0) return;
+    Rectangle src{(float)(i % ACTOR_COLS * (ACTOR_PX + 2) + 1), (float)(i / ACTOR_COLS * (ACTOR_PX + 2) + 1), (float)ACTOR_PX, (float)ACTOR_PX};
     if (flip) src.width = -src.width;
     DrawTexturePro(art.actors, src, {c.x - size / 2, c.y - size / 2, size, size}, {0, 0}, 0, tint);
 }
@@ -69,13 +71,27 @@ static Color shade(Color c, float k) {
             (unsigned char)std::min(255.0f, c.b * k), c.a};
 }
 
-// How lit a point is: whole rooms on lit floors, a circle around the hero (and braziers) on dark ones
+// How lit a point is. port: main.gd _draw_map light and _dark_near / _fire_at.
+// Unexplored tiles are not drawn at all. Lit floors: seen tiles bright, remembered ones dim.
+// Dark floors: a soft circle around the hero plus the light of lit braziers, remembered tiles almost black.
+static float fire_at(const World& w, float x, float y) {
+    float best = 0;
+    for (V2i q : w.lit) {
+        float d = std::sqrt((x - q.x - 0.5f) * (x - q.x - 0.5f) + (y - q.y - 0.5f) * (y - q.y - 0.5f));
+        best = std::max(best, std::clamp(1.1f - d / (5.0f + 1.5f), 0.0f, 1.0f)); // BRAZIER_RAD + 1.5
+    }
+    return best;
+}
 static float light_at(const World& w, float x, float y) {
-    if (!w.dark) return 1.0f;
+    bool vis = w.is_visible((int)x, (int)y);
+    if (!w.dark) return vis ? 1.0f : 0.55f;
+    if (!vis) return 0.07f;
     float r = (float)w.sight();
     float d = std::sqrt((x - w.hero.x) * (x - w.hero.x) + (y - w.hero.y) * (y - w.hero.y));
-    return std::clamp(1.15f - d / r, 0.08f, 1.0f);
+    float near = std::pow(std::clamp(1.0f - d / (r + 0.6f), 0.0f, 1.0f), 1.3f);
+    return std::min(1.0f, 0.07f + std::max(near, fire_at(w, x, y)) * 1.5f);
 }
+static bool seen(const World& w, float x, float y) { return w.is_visible((int)x, (int)y); }
 
 void draw_world(const World& w, const Art& art, const View& v, int sw, int sh) {
     const float T = v.tile();
@@ -89,6 +105,7 @@ void draw_world(const World& w, const Art& art, const View& v, int sw, int sh) {
 
     for (int y = y0; y < y1; y++) {
         for (int x = x0; x < x1; x++) {
+            if (!w.is_explored(x, y)) continue; // never seen: black
             char c = w.map.at(x, y);
             Rectangle dst{v.off.x + x * T, v.off.y + y * T, T, T};
             float lit = light_at(w, x + 0.5f, y + 0.5f);
@@ -124,7 +141,29 @@ void draw_world(const World& w, const Art& art, const View& v, int sw, int sh) {
         }
     }
 
+    // runes (floor 25+) and portals (floor 40+)
+    for (const Rune& ru : w.runes) {
+        if (!seen(w, ru.x, ru.y)) continue;
+        Vector2 c = v.to_screen(ru.x, ru.y);
+        Color col = ru.st == 2 ? Color{102, 235, 140, 220} : ru.st == 1 ? Color{255, 120, 80, 220} : Color{160, 120, 255, 220};
+        Color fill = col; fill.a = 55;
+        DrawCircleV(c, T * 0.55f, fill);
+        DrawCircleLinesV(c, T * 0.55f, col);
+        if (ru.st == 0 && ru.chg > 0) DrawCircleV(c, T * 0.55f * (ru.chg / 1.5f), Color{220, 190, 255, 120});
+    }
+    const Color PCOLS[3] = {{90, 190, 255, 230}, {210, 120, 255, 230}, {100, 240, 200, 230}};
+    for (const Portal& pt : w.portals) {
+        if (!seen(w, pt.x, pt.y)) continue;
+        Vector2 c = v.to_screen(pt.x, pt.y);
+        Color col = PCOLS[pt.pair % 3];
+        Color fill = col; fill.a = 65;
+        DrawCircleV(c, T * 0.48f, fill);
+        DrawCircleLinesV(c, T * 0.48f, col);
+        DrawCircleLinesV(c, T * 0.28f, WHITE);
+    }
+
     for (const Item& it : w.items) {
+        if (!seen(w, it.x, it.y)) continue;
         Vector2 c = v.to_screen(it.x, it.y);
         Color tint = shade(WHITE, light_at(w, it.x, it.y));
         if (it.k == 'G') {
@@ -136,14 +175,102 @@ void draw_world(const World& w, const Art& art, const View& v, int sw, int sh) {
             DrawCircleV(c, T * 0.32f, Color{0, 0, 0, 120});
             draw_icon(art, it.gear.tier, items::icon_row(it.gear.kind), c, T * 0.62f, tint);
         }
+        else if (it.k == 'J') {
+            DrawCircleV(c, T * 0.45f, Color{255, 200, 60, 55});
+            draw_actor(art, "trophy", c, T * 0.85f, Color{255, 210, 70, 255});
+            if (std::hypot(it.x - w.hero.x, it.y - w.hero.y) < 1.4f) {
+                std::string lbl = "Gambler (R) " + std::to_string(w.gambler_cost()) + "G";
+                int tw = MeasureText(lbl.c_str(), 14);
+                DrawText(lbl.c_str(), (int)c.x - tw / 2, (int)(c.y - T * 0.85f), 14, Color{255, 220, 90, 255});
+            }
+        } else if (it.k == 'H') {
+            const char* spr = it.mk == "archer" ? "A0" : it.mk == "imp" ? "m_demon" : "m_golem";
+            const char* nm = it.mk == "archer" ? "Archer" : it.mk == "imp" ? "Bound Imp" : "Guard";
+            DrawCircleV(c, T * 0.42f, Color{255, 215, 140, 45});
+            draw_actor(art, spr, c, T * 0.85f, Color{255, 235, 195, 255});
+            if (std::hypot(it.x - w.hero.x, it.y - w.hero.y) < 1.4f) {
+                std::string lbl = std::string("Hire ") + nm + " (R) " + std::to_string(w.merc_cost()) + "G";
+                int tw = MeasureText(lbl.c_str(), 14);
+                DrawText(lbl.c_str(), (int)c.x - tw / 2, (int)(c.y - T * 0.85f), 14, Color{255, 225, 150, 255});
+            }
+        }
+        else if (it.k == 'T') {
+            DrawCircleV(c, T * 0.42f, Color{191, 217, 255, 55});
+            DrawCircleLinesV(c, T * 0.42f, Color{191, 217, 255, 220});
+            if (std::hypot(it.x - w.hero.x, it.y - w.hero.y) < 1.4f) {
+                std::string lbl = "Bat Familiar (R) " + std::to_string(w.pet_cost()) + "G";
+                int tw = MeasureText(lbl.c_str(), 13);
+                DrawText(lbl.c_str(), (int)c.x - tw / 2, (int)(c.y - T * 0.85f), 13, Color{191, 217, 255, 255});
+            }
+        } else if (it.k == 'B') {
+            DrawCircleV(c, T * 0.44f, Color{255, 225, 110, 75});
+            DrawCircleLinesV(c, T * 0.44f, Color{255, 225, 110, 240});
+        }
+        else if (it.k == 'P') {
+            DrawCircleV(c, T * 0.46f, Color{150, 220, 255, 70});
+            DrawCircleLinesV(c, T * 0.46f, Color{150, 220, 255, 220});
+            if (std::hypot(it.x - w.hero.x, it.y - w.hero.y) < 1.8f && !w.event.offer_sold) {
+                std::string lbl = "Ghost Merchant (R)";
+                if (w.event.has_offer) lbl = w.event.offer_gear.name + " (R) " + std::to_string(w.event.offer_price) + "G";
+                int tw = MeasureText(lbl.c_str(), 13);
+                DrawText(lbl.c_str(), (int)c.x - tw / 2, (int)(c.y - T * 0.85f), 13, Color{170, 235, 255, 255});
+            }
+        }
+        else if (it.k == 'M') {
+            Color bg = it.sec ? Color{60, 60, 65, 110} : Color{115, 230, 191, 65};
+            DrawCircleV(c, T * 0.42f, bg);
+            if (!it.sec) {
+                if (!it.mk.empty()) draw_actor(art, "sp_flame_wave", c, T * 0.52f, Color{242, 217, 140, 255});
+                else draw_icon(art, it.gear.tier, items::icon_row(it.gear.kind), c, T * 0.58f, tint);
+                if (std::hypot(it.x - w.hero.x, it.y - w.hero.y) < 0.95f) {
+                    std::string nm = !it.mk.empty() ? (it.mk + " Scroll") : it.gear.name;
+                    std::string lbl = nm + " (R) " + std::to_string(it.v) + "G";
+                    int tw = MeasureText(lbl.c_str(), 13);
+                    DrawText(lbl.c_str(), (int)c.x - tw / 2, (int)(c.y - T * 0.85f), 13, Color{115, 230, 191, 255});
+                }
+            }
+        }
+        else if (it.k == 'K') {
+            bool wish = (it.mk == "deathwish" || it.mk == "lifeless");
+            bool red = (it.mk == "famine" || it.mk == "gloom" || it.mk == "sloth" || it.mk == "ruin" || it.mk == "betrayal");
+            Color col = wish ? Color{255, 68, 25, 230} : (red ? Color{255, 56, 46, 230} : Color{148, 76, 255, 230});
+            Color fill = col; fill.a = 55;
+            DrawCircleV(c, T * 0.48f, fill);
+            DrawCircleLinesV(c, T * 0.48f, col);
+            if (std::hypot(it.x - w.hero.x, it.y - w.hero.y) < 1.4f) {
+                std::string lbl = "Bind " + it.mk + " (R)";
+                int tw = MeasureText(lbl.c_str(), 14);
+                DrawText(lbl.c_str(), (int)c.x - tw / 2, (int)(c.y - T * 0.85f), 14, col);
+            }
+        } else if (it.k == 'Y') {
+            Color col = it.mk == "fortune" ? Color{255, 217, 64, 230} : it.mk == "aegis" ? Color{115, 191, 255, 230}
+                      : it.mk == "conduit" ? Color{178, 217, 255, 230} : it.mk == "arcane" ? Color{204, 115, 255, 230}
+                      : Color{255, 90, 64, 230};
+            Color fill = col; fill.a = 70;
+            DrawCircleV(c, T * 0.42f, fill);
+            DrawCircleLinesV(c, T * 0.42f, col);
+        } else if (it.k == 'A') {
+            Color col{217, 38, 64, 235};
+            DrawCircleV(c, T * 0.46f, Color{217, 38, 64, 65});
+            DrawCircleLinesV(c, T * 0.46f, col);
+            if (std::hypot(it.x - w.hero.x, it.y - w.hero.y) < 1.4f) {
+                std::string lbl = "Pact of " + it.mk + " (R)";
+                int tw = MeasureText(lbl.c_str(), 14);
+                DrawText(lbl.c_str(), (int)c.x - tw / 2, (int)(c.y - T * 0.85f), 14, col);
+            }
+        }
+        else if (it.k == 'S') {
+            DrawCircleV(c, T * 0.34f, Color{242, 217, 140, 75});
+            draw_actor(art, "sp_flame_wave", c, T * 0.55f, Color{242, 217, 140, 255});
+        }
         else if (it.k == '!') draw_icon(art, 0, items::MISC_ROW, c, T * 0.6f, tint);
         else if (it.k == 'C') draw_icon(art, 2, items::MISC_ROW, c, T * 0.8f, tint);
         else draw_icon(art, 1, items::MISC_ROW, c, T * 0.55f, tint);
     }
 
     for (const Enemy& e : w.enemies) {
+        if (!seen(w, e.x, e.y) || w.hunter_hidden(e)) continue; // out of sight or unseen Hunter
         float lit = light_at(w, e.x, e.y);
-        if (w.dark && lit < 0.2f) continue; // lost in the dark
         Vector2 c = v.to_screen(e.x, e.y);
         char name[8];
         if (e.boss) std::snprintf(name, sizeof name, "B%d", e.boss_kind);
@@ -152,10 +279,119 @@ void draw_world(const World& w, const Art& art, const View& v, int sw, int sh) {
         Color tint = e.flash > 0 ? Color{255, 120, 120, 255} : shade(WHITE, lit);
         draw_actor(art, name, c, size, tint, e.x > w.hero.x);
         if (e.elite) DrawCircleLinesV(c, size * 0.45f, Color{255, 200, 60, 160});
-        if (e.hp < e.max_hp) {
+        if (e.wanted) DrawCircleLinesV(c, size * 0.55f, Color{255, 190, 90, 230});
+        if (e.nem > 0) DrawCircleLinesV(c, size * 0.60f, Color{255, 76, 64, 240});
+        if (e.hp < e.max_hp || e.shd > 0) {
             float bw = size * 0.8f;
             DrawRectangleV({c.x - bw / 2, c.y - size / 2 - 6}, {bw, 4}, Color{40, 0, 0, 200});
             DrawRectangleV({c.x - bw / 2, c.y - size / 2 - 6}, {bw * e.hp / (float)e.max_hp, 4}, Color{220, 40, 40, 230});
+            if (e.shd > 0) {
+                float sk = std::clamp((float)e.shd / std::max(1.0f, (float)e.max_hp * 0.3f), 0.0f, 1.0f);
+                DrawRectangleV({c.x - bw / 2, c.y - size / 2 - 11}, {bw * sk, 3}, Color{90, 220, 255, 235});
+            }
+        }
+    }
+
+    // spell ground: fire, poison, frost, holy circles, traps, rain, storms
+    for (const Ground& g : w.grounds) {
+        if (!seen(w, g.x, g.y)) continue;
+        Vector2 c = v.to_screen(g.x, g.y);
+        Color col{255, 140, 40, 70};
+        switch (g.kind) {
+        case GroundKind::Toxic: col = {110, 220, 80, 70}; break;
+        case GroundKind::Frost: col = {150, 210, 255, 70}; break;
+        case GroundKind::Holy: col = {255, 235, 140, 45}; break;
+        case GroundKind::Trap: col = {200, 200, 200, 90}; break;
+        case GroundKind::Rain: col = {200, 220, 255, 45}; break;
+        case GroundKind::StormTotem: col = {120, 160, 255, 50}; break;
+        case GroundKind::Storm: case GroundKind::Bones: col = {230, 230, 230, 40}; break;
+        default: break;
+        }
+        float r = g.kind == GroundKind::Trap ? 0.35f : g.r;
+        DrawCircleV(c, r * T, col);
+        col.a = 160;
+        DrawCircleLinesV(c, r * T, col);
+    }
+
+    // boss ground attacks: the ring warns, the fill grows until it hits; Burden is gold
+    for (const Zone& z : w.zones) {
+        Vector2 c = v.to_screen(z.x, z.y);
+        float k = 1.0f - z.t / std::max(0.01f, z.max);
+        Color edge = z.soak ? Color{255, 210, 80, 230} : z.slow ? Color{120, 200, 255, 220} : Color{255, 60, 40, 220};
+        Color fill = edge; fill.a = (unsigned char)(50 + 90 * k);
+        DrawCircleV(c, z.rad * T * k, fill);
+        DrawCircleLinesV(c, z.rad * T, edge);
+    }
+    if (w.has_mut("Collapse") && w.col_r0 > 0) {
+        Vector2 sc = v.to_screen((float)w.stairs.x + 0.5f, (float)w.stairs.y + 0.5f);
+        DrawCircleLinesV(sc, w.collapse_radius() * T, Color{255, 70, 50, 220});
+    }
+    if (w.reaper.active && w.reaper.on) {
+        Vector2 rc = v.to_screen(w.reaper.x, w.reaper.y);
+        DrawCircleV(rc, T * 0.85f, Color{200, 20, 40, 80});
+        draw_actor(art, "reaper", rc, T * 1.45f, Color{255, 190, 200, 255}, w.reaper.x > w.hero.x);
+    }
+    for (const Enemy& e : w.enemies) // Crush wind up: a closing ring on the hero
+        if (e.cr_t > 0) DrawCircleLinesV(v.to_screen(w.hero.x, w.hero.y), T * (0.6f + e.cr_t * 0.5f), Color{255, 40, 40, 230});
+    if (w.hero.chan_t > 0) { // casting: a bar over the hero
+        Vector2 c = v.to_screen(w.hero.x, w.hero.y);
+        float k = 1.0f - w.hero.chan_t / std::max(0.01f, w.hero.chan_max);
+        DrawRectangle((int)(c.x - T * 0.5f), (int)(c.y - T * 0.95f), (int)T, 4, Color{30, 30, 60, 220});
+        DrawRectangle((int)(c.x - T * 0.5f), (int)(c.y - T * 0.95f), (int)(T * k), 4, Color{150, 170, 255, 255});
+    }
+    if (w.hero.hide_t > 0) DrawCircleLinesV(v.to_screen(w.hero.x, w.hero.y), T * 0.6f, Color{160, 160, 160, 160});
+    if (w.hero.doom_t > 0) DrawCircleV(v.to_screen(w.hero.x, w.hero.y), T * 0.75f, Color{140, 40, 200, 70});
+
+    // minions of the hero: sprites from Godot main.gd (size in Godot pixels / 34 per tile)
+    for (const Minion& t : w.minions) {
+        Vector2 c = v.to_screen(t.x, t.y);
+        const char* spr = t.mk == "archer" ? "A0" : (t.mk == "golem" || t.mk == "fgolem" || t.mk == "igolem") ? "m_golem"
+                        : (t.mk == "demon" || t.mk == "imp") ? "m_demon"
+                        : (t.mk == "wolf" || t.mk == "plague") ? "m_wolf"
+                        : (t.mk == "totem" || t.mk == "sprite" || t.mk == "seraph") ? "totem" : "skel";
+        float sz = T * (t.mk == "golem" ? 50.0f : t.mk == "demon" ? 88.0f : t.mk == "wolf" ? 34.0f : 36.0f) / 34.0f;
+        float fade = t.mhp > 0 ? 1.0f : std::min(1.0f, t.t / 1.5f);
+        Color tint = (t.mk == "skel" || t.mk == "archer" || t.mk == "golem") ? Color{217, 255, 224, 255} : WHITE;
+        if (t.hit_t > 0) tint = Color{255, 140, 140, 255};
+        tint.a = (unsigned char)(255 * fade);
+        if (t.mk == "demon") DrawCircleV(c, sz * 0.4f, Color{255, 100, 25, 60});
+        draw_actor(art, spr, c, sz, tint, false);
+        if (t.mhp > 0 && t.hp < t.mhp) {
+            float bw = sz * 0.7f;
+            DrawRectangleV({c.x - bw / 2, c.y - sz / 2 - 5}, {bw, 3}, Color{0, 30, 0, 200});
+            DrawRectangleV({c.x - bw / 2, c.y - sz / 2 - 5}, {bw * t.hp / (float)t.mhp, 3}, Color{80, 220, 90, 230});
+        }
+    }
+
+    // trial altar (world.gd)
+    if (w.trial.present && seen(w, w.trial.x, w.trial.y)) {
+        Vector2 tc = v.to_screen(w.trial.x, w.trial.y);
+        Color col = w.trial.wave > 0 ? Color{255, 80, 60, 230} : Color{255, 195, 70, 230};
+        Color fill = col; fill.a = 55;
+        DrawCircleV(tc, T * 0.6f, fill);
+        DrawCircleLinesV(tc, T * 0.6f, col);
+        if (w.trial.wave == 0 && w.trial.chg > 0.0f)
+            DrawCircleV(tc, T * 0.6f * (w.trial.chg / 1.5f), Color{255, 210, 90, 120});
+    }
+    // bat familiar pet
+    if (w.hero.has_pet && (w.is_safe || !w.curse_has("betrayal"))) {
+        Vector2 pc = v.to_screen(w.hero.pet_x, w.hero.pet_y);
+        DrawCircleV(pc, T * 0.24f, Color{160, 190, 255, 210});
+        DrawCircleLinesV(pc, T * 0.24f, WHITE);
+    }
+
+    // LAN party allies (up to 5 guests in the same room)
+    for (const PartyHero& ph : w.party) {
+        if (!seen(w, ph.x, ph.y)) continue;
+        Vector2 c = v.to_screen(ph.x, ph.y);
+        Color tint = ph.flash > 0 ? Color{255, 130, 130, 255} : (ph.alive ? WHITE : Color{120, 120, 120, 255});
+        draw_doll_gear(art, ph.cls, ph.gear, c, T * 1.1f, ph.fx < 0, tint);
+        int tw = MeasureText(ph.name.c_str(), 12);
+        DrawText(ph.name.c_str(), (int)c.x - tw / 2, (int)(c.y - T * 0.9f), 12, Color{140, 220, 255, 255});
+        if (ph.hp < ph.max_hp && ph.max_hp > 0) {
+            float bw = T * 0.8f;
+            DrawRectangleV({c.x - bw / 2, c.y - T * 0.65f}, {bw, 4}, Color{40, 0, 0, 200});
+            DrawRectangleV({c.x - bw / 2, c.y - T * 0.65f}, {bw * ph.hp / (float)ph.max_hp, 4}, Color{80, 220, 110, 235});
         }
     }
 
@@ -166,10 +402,32 @@ void draw_world(const World& w, const Art& art, const View& v, int sw, int sh) {
         Color tint = h.flash > 0 ? Color{255, 130, 130, 255} : WHITE;
         if (!h.alive) tint = Color{120, 120, 120, 255};
         bool flip = h.fx < 0;
-        std::string base = "base_" + h.cls, head = "head_" + h.cls, weap = w.weapon_type() + "_" + std::to_string(std::min(6, h.gear[WEAPON].tier));
-        draw_actor(art, base.c_str(), c, T * 1.1f, tint, flip);
-        draw_actor(art, head.c_str(), c, T * 1.1f, tint, flip);
-        draw_actor(art, weap.c_str(), c, T * 1.1f, tint, flip);
+        draw_doll_gear(art, h.cls, h.gear, c, T * 1.1f, flip, tint);
+        int seer = w.gpow("Amulet");
+        if (seer > 0 && !w.enemies.empty() && (int)w.enemies.size() <= seer) {
+            for (const Enemy& e : w.enemies) {
+                if (e.hp <= 0) continue;
+                V2 d = V2{e.x - h.x, e.y - h.y}.norm();
+                Vector2 tip{c.x + d.x * T * 1.15f, c.y + d.y * T * 1.15f};
+                Vector2 b1{tip.x - d.x * 8 - d.y * 5, tip.y - d.y * 8 + d.x * 5};
+                Vector2 b2{tip.x - d.x * 8 + d.y * 5, tip.y - d.y * 8 - d.x * 5};
+                DrawTriangle(tip, b1, b2, Color{255, 215, 85, 210});
+            }
+        }
+    }
+
+    for (const Shot& shot : w.shots) { // arrows and bolts: a short streak along the flight
+        if (!seen(w, shot.x, shot.y)) continue;
+        Vector2 c = v.to_screen(shot.x, shot.y);
+        V2 d = V2{shot.vx, shot.vy}.norm();
+        Color col = shot.from_hero ? (shot.crit ? Color{255, 220, 90, 255} : Color{170, 220, 255, 255}) : Color{255, 90, 60, 255};
+        DrawLineEx({c.x - d.x * T * 0.35f, c.y - d.y * T * 0.35f}, c, T * 0.08f, col);
+        DrawCircleV(c, T * 0.07f, col);
+    }
+    for (const Enemy& e : w.enemies) { // a charge about to start: a red line where it will run
+        if (e.tele_t <= 0) continue;
+        Vector2 a = v.to_screen(e.x, e.y), b = v.to_screen(e.x + e.chg_dx * 2.0f, e.y + e.chg_dy * 2.0f);
+        DrawLineEx(a, b, T * 0.12f, Color{255, 40, 40, 140});
     }
 
     for (const Slash& s : w.slashes) {
@@ -189,35 +447,73 @@ void draw_world(const World& w, const Art& art, const View& v, int sw, int sh) {
     }
 }
 
-void draw_hud(const World& w, int sw, int sh, bool auto_play) {
-    const Hero& h = w.hero;
-    DrawRectangle(10, 10, 330, 118, Color{10, 8, 6, 200});
-    DrawRectangleLines(10, 10, 330, 118, Color{150, 110, 60, 255});
-    char buf[160];
-    std::snprintf(buf, sizeof buf, "%s  F%d", w.biome_name().c_str(), w.floor_num);
-    DrawText(buf, 20, 18, 20, Color{235, 210, 160, 255});
-    DrawRectangle(20, 44, 300, 16, Color{50, 10, 10, 255});
-    DrawRectangle(20, 44, (int)(300.0f * h.hp / std::max(1, h.max_hp)), 16, Color{200, 40, 40, 255});
-    std::snprintf(buf, sizeof buf, "%d / %d", h.hp, h.max_hp);
-    DrawText(buf, 150, 45, 14, RAYWHITE);
-    // experience bar under the life bar
-    DrawRectangle(20, 61, 300, 4, Color{20, 20, 40, 255});
-    DrawRectangle(20, 61, (int)(300.0f * h.xp / std::max(1, w.xp_for_next(h.lv))), 4, Color{120, 140, 255, 255});
-    std::snprintf(buf, sizeof buf, "%s LV %d   atk %d   potions %d   gold %d%s", h.cls.c_str(), h.lv, h.atk, h.pot, h.gold,
-                  h.combo > 1 ? ("   x" + std::to_string(h.combo)).c_str() : "");
-    DrawText(buf, 20, 68, 16, h.lv < w.req_level_for_next() ? Color{255, 170, 120, 255} : RAYWHITE);
-    if (w.stairs_unlocked()) std::snprintf(buf, sizeof buf, "The stairs are open");
-    else std::snprintf(buf, sizeof buf, "Enemies to slay: %d%s", w.enemies_left(), w.boss_alive() ? "  (boss alive)" : "");
-    DrawText(buf, 20, 90, 16, w.stairs_unlocked() ? Color{255, 220, 110, 255} : Color{220, 200, 200, 255});
-    DrawText(w.log_line.c_str(), 20, 108, 14, Color{190, 180, 160, 255});
+// ---------- shop and bag ----------
 
-    std::snprintf(buf, sizeof buf, "%d FPS%s", GetFPS(), auto_play ? "  AUTO" : "");
-    DrawText(buf, sw - MeasureText(buf, 18) - 12, 12, 18, Color{160, 220, 160, 255});
-    const char* help = "WASD move  Mouse/Space attack  E door  Q potion  F12 screenshot  PgDn next floor  F1 auto";
-    DrawText(help, 12, sh - 24, 16, Color{170, 160, 140, 220});
-    if (!h.alive) {
-        const char* t = "YOU DIED   (R restarts)";
-        int tw = MeasureText(t, 40);
-        DrawText(t, sw / 2 - tw / 2, sh / 2 - 20, 40, Color{230, 50, 50, 255});
+void draw_shop(const World& w, int sw, int sh) {
+    if (!w.is_safe) return;
+    const char* names[6] = {"+2 ATK", "+6 LIFE", "+1 DEF", "SPEED+SIGHT", "POTION", "BAG +5"};
+    int bw = 150, gap = 8, total = 6 * bw + 5 * gap;
+    int x0 = sw / 2 - total / 2, y0 = sh - 160; // over the ability bar (main.gd SHOP_Y)
+    DrawText("SANCTUARY SHOP  (keys 1 to 6)", x0, y0 - 22, 18, Color{235, 210, 160, 255});
+    for (int i = 0; i < 6; i++) {
+        int cost = w.shop_cost(i + 1);
+        bool can = w.hero.gold >= cost && cost < 999999;
+        Rectangle r{(float)(x0 + i * (bw + gap)), (float)y0, (float)bw, 54};
+        DrawRectangleRec(r, Color{18, 14, 10, 225});
+        DrawRectangleLinesEx(r, 1, can ? Color{200, 160, 80, 255} : Color{90, 70, 50, 255});
+        char buf[64];
+        std::snprintf(buf, sizeof buf, "%d  %s", i + 1, names[i]);
+        DrawText(buf, (int)r.x + 8, (int)r.y + 7, 16, can ? RAYWHITE : Color{130, 120, 110, 255});
+        if (cost >= 999999) std::snprintf(buf, sizeof buf, "MAX");
+        else std::snprintf(buf, sizeof buf, "%dG", cost);
+        DrawText(buf, (int)r.x + 8, (int)r.y + 30, 16, can ? Color{255, 210, 90, 255} : Color{150, 90, 80, 255});
     }
+}
+
+// port: main.gd _doll, the layers of a hero from back to front ("~" = mirrored off hand weapon)
+std::vector<std::string> doll_layers(const std::string& cls, const std::array<Gear, SLOT_N>& g) {
+    std::vector<std::string> out;
+    auto tier = [](const Gear& x) { return std::to_string(std::min(6, x.tier)); };
+    out.push_back(g[BACK].v > 0 ? "Cloak_" + tier(g[BACK]) : "cape_" + cls);
+    out.push_back("base_" + cls);
+    out.push_back("legs_" + cls);
+    if (g[FEET].v > 0) out.push_back("boots_" + tier(g[FEET]));
+    const std::string& ak = g[ARMOR].kind;
+    if (g[ARMOR].v > 0 && (ak == "armor" || ak == "Leather" || ak == "Robe"))
+        out.push_back(std::string(ak == "armor" ? "armor_" : ak == "Leather" ? "leather_" : "robe_") + tier(g[ARMOR]));
+    else {
+        int ci = 0;
+        for (int k = 0; k < class_count(); k++) if (class_at(k).name == cls) ci = k;
+        out.push_back("body_start_" + std::to_string(ci));
+    }
+    const std::string& hk = g[HEAD].kind;
+    if (g[HEAD].v > 0 && (hk == "Helm" || hk == "Hood" || hk == "Hat"))
+        out.push_back(std::string(hk == "Helm" ? "helm_" : hk == "Hood" ? "hood_" : "hat_") + tier(g[HEAD]));
+    else out.push_back("head_" + cls);
+    std::string wk = g[WEAPON].kind.empty() ? std::string(items::class_weapons(cls)[0]) : g[WEAPON].kind;
+    out.push_back(wk + "_" + tier(g[WEAPON]));
+    const std::string& ok = g[OFF].kind;
+    if (g[OFF].v > 0 && (ok == "Shield" || ok == "Buckler")) out.push_back(ok + "_" + tier(g[OFF]));
+    else out.push_back("off_" + cls);
+    return out;
+}
+
+// port: _draw_doll, a dark outline around the whole hero, then the layers
+void draw_doll_gear(const Art& art, const std::string& cls, const std::array<Gear, SLOT_N>& gear, Vector2 c, float size, bool flip, Color tint) {
+    std::vector<std::string> layers = doll_layers(cls, gear);
+    float o = size / 26.0f;
+    Color oc{0, 0, 0, (unsigned char)(217 * tint.a / 255)};
+    const Vector2 d4[4] = {{o, 0}, {-o, 0}, {0, o}, {0, -o}};
+    for (Vector2 d : d4)
+        for (const std::string& n : layers) draw_actor(art, n.c_str(), {c.x + d.x, c.y + d.y}, size, oc, flip);
+    for (const std::string& n : layers) draw_actor(art, n.c_str(), c, size, tint, flip);
+}
+
+// A hero of a class as the menus show it: the starter gear
+void draw_doll(const Art& art, const std::string& cls, Vector2 c, float size, bool flip) {
+    World tmp;
+    tmp.hero.cls = cls;
+    std::array<Gear, SLOT_N> g{};
+    for (int sl = 0; sl < SLOT_N; sl++) g[(size_t)sl] = tmp.default_gear(sl);
+    draw_doll_gear(art, cls, g, c, size, flip, WHITE);
 }

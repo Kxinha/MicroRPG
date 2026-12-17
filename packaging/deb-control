@@ -1,0 +1,14 @@
+Package: microrpg
+Version: @VERSION@-1
+Architecture: amd64
+Maintainer: Kxinha <110578985+Kxinha@users.noreply.github.com>
+Installed-Size: @SIZE@
+Depends: libc6 (>= 2.28), libgl1, libx11-6, libxcursor1, libxinerama1, libxext6, libxrandr2, libxrender1, libxi6
+Section: games
+Priority: optional
+Homepage: https://github.com/Kxinha/MicroRPG
+Description: Endless procedural dungeon action RPG with co-op for up to 6 players
+ MicroRPG 7.0 is a lightweight real-time dungeon crawler written in C++20 and
+ Raylib 6.2 (OpenGL 2.1). Every floor is procedurally generated, the dungeon
+ never ends, and it gets harder the deeper you go. Play solo or host a LAN
+ co-op run for up to six players.

@@ -1,0 +1,13 @@
+pkgname=microrpg
+pkgver=@VERSION@
+pkgrel=1
+pkgdesc="Endless procedural dungeon action RPG with co-op for up to 6 players"
+arch=('x86_64')
+url="https://github.com/Kxinha/MicroRPG"
+license=('GPL-3.0-or-later')
+depends=('glibc' 'libglvnd' 'libx11' 'libxcursor' 'libxinerama' 'libxext' 'libxrandr' 'libxrender' 'libxi')
+options=('!strip' '!debug')
+
+package() {
+    cp -a "$startdir/root/." "$pkgdir/"
+}

@@ -24,15 +24,21 @@ add_library(mrpg_core STATIC
   src/core/bot.cpp
   src/core/items.cpp
   src/core/items_data.cpp
-  src/core/gear.cpp)
+  src/core/gear.cpp
+  src/core/shop.cpp
+  src/core/powers.cpp
+  src/core/enemy_ai.cpp src/core/boss.cpp src/core/elites.cpp src/core/mutators.cpp src/core/events.cpp src/core/deep.cpp src/core/forge.cpp src/core/eternal.cpp src/core/daily.cpp src/core/sanctuary.cpp src/core/achievements.cpp src/core/catalog.cpp src/core/magic.cpp src/core/curses.cpp src/core/pylons_pacts.cpp src/core/bounties_nemesis.cpp src/core/goals.cpp src/core/arms.cpp src/core/pet.cpp src/core/ranking.cpp src/core/chars.cpp src/core/net.cpp src/core/party.cpp src/core/updater.cpp src/core/skills.cpp src/core/spells.cpp src/core/minions.cpp src/core/ultimate.cpp src/core/talents.cpp src/core/attrs.cpp src/core/tiles.cpp src/core/sight.cpp src/core/json.cpp src/core/save.cpp)
 target_include_directories(mrpg_core PUBLIC src)
 target_compile_options(mrpg_core PRIVATE ${MRPG_WARN})
+if(WIN32)
+  target_link_libraries(mrpg_core PUBLIC ws2_32)
+endif()
 
 add_executable(microrpg_sim src/headless/main.cpp)
 target_link_libraries(microrpg_sim PRIVATE mrpg_core)
 target_compile_options(microrpg_sim PRIVATE ${MRPG_WARN})
 
-add_executable(microrpg_tests tests/test_main.cpp tests/test_floor.cpp tests/test_combat.cpp tests/test_progress.cpp tests/test_gear.cpp)
+add_executable(microrpg_tests tests/test_main.cpp tests/test_floor.cpp tests/test_combat.cpp tests/test_progress.cpp tests/test_gear.cpp tests/test_shop.cpp tests/test_powers.cpp tests/test_enemy_ai.cpp tests/test_boss.cpp tests/test_elites.cpp tests/test_mutators.cpp tests/test_events.cpp tests/test_deep.cpp tests/test_forge.cpp tests/test_eternal.cpp tests/test_ach_market.cpp tests/test_magic.cpp tests/test_curses_pylons_pacts.cpp tests/test_bounties_goals_market.cpp tests/test_arms_events.cpp tests/test_pet_trial_ascend.cpp tests/test_ranking_chars.cpp tests/test_net_updater.cpp tests/test_skills.cpp tests/test_spells.cpp tests/test_minions.cpp tests/test_ultimate.cpp tests/test_talents.cpp tests/test_attrs.cpp tests/test_bot.cpp tests/test_tiles.cpp tests/test_sight.cpp tests/test_save.cpp)
 target_link_libraries(microrpg_tests PRIVATE mrpg_core)
 target_compile_options(microrpg_tests PRIVATE ${MRPG_WARN})
 
@@ -50,9 +56,12 @@ if(MRPG_GAME)
     GIT_SHALLOW TRUE)
   FetchContent_MakeAvailable(raylib)
 
-  add_executable(microrpg src/game/main.cpp src/game/render.cpp)
+  add_executable(microrpg src/game/main.cpp src/game/render.cpp src/game/menus.cpp src/game/bag_ui.cpp src/game/minimap.cpp src/game/hud.cpp src/game/settings.cpp src/game/options_ui.cpp src/game/skills_ui.cpp src/game/eternal_ui.cpp src/game/ach_ui.cpp src/game/catalog_ui.cpp src/game/ranking_ui.cpp src/game/multi_ui.cpp src/game/zip_pack.cpp src/game/audio.cpp)
   target_link_libraries(microrpg PRIVATE mrpg_core raylib)
   target_compile_options(microrpg PRIVATE ${MRPG_WARN})
+  if(WIN32)
+    target_link_options(microrpg PRIVATE -static-libgcc -static-libstdc++ -Wl,-Bstatic -lwinpthread -Wl,-Bdynamic)
+  endif()
   add_custom_command(TARGET microrpg POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/assets $<TARGET_FILE_DIR:microrpg>/assets)
 endif()

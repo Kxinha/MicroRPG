@@ -3,6 +3,7 @@
 #   ./run.sh              build (debug + sanitizers) and play
 #   ./run.sh play [args]  same, with game options (--seed 5 --floor 3 --auto)
 #   ./run.sh release      optimized build and play
+#   ./run.sh build [release]  only build, never opens a window (debug by default)
 #   ./run.sh test [name]  build and run the tests
 #   ./run.sh sim [args]   bot plays with no window, text log (--seed --floor --ticks --every --class --map)
 #   ./run.sh shot [args]  isolated screenshot (own Xvfb, never shows on the desktop) -> /tmp/mrpg7_shot.png
@@ -41,6 +42,7 @@ cmd="${1:-play}"; shift || true
 case "$cmd" in
   play)    d=$(build debug); exec "$d/microrpg" "$@" ;;
   release) d=$(build release); exec "$d/microrpg" "$@" ;;
+  build)   build "${1:-debug}" ;;
   test)    d=$(build debug); exec "$d/microrpg_tests" "$@" ;;
   sim)     d=$(build debug); exec "$d/microrpg_sim" "$@" ;;
   shot)
@@ -56,5 +58,5 @@ case "$cmd" in
     "$d/microrpg_tests"
     "$d/microrpg_sim" --seed 1337 --ticks 20000 --every 0 | tail -3
     echo "check OK" ;;
-  *) sed -n '2,10p' "$0"; exit 1 ;;
+  *) sed -n '2,11p' "$0"; exit 1 ;;
 esac

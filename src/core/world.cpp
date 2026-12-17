@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <deque>
+#include "arms.h"
 #include "world.h"
 
 // ---------- numbers (port of world.gd) ----------
@@ -41,7 +42,8 @@ int World::xp_for_next(int lv) const { return (int)(25.0 * std::pow((double)lv, 
 int World::req_level_for_next() const { return is_safe ? 1 : std::max(1, 1 + (int)(floor_num * 0.85)); }
 // port: max(8 + 2 lv, 30% life), weaker deep down
 int World::potion_heal() const {
-    return std::max(1, (int)(std::max((float)(8 + hero.lv * 2), hero.max_hp * 0.3f) * deep_heal()));
+    float mult = (mutator == "Brittle" ? 0.5f : 1.0f) * (biome_idx() == VOID_BIOME ? 0.5f : 1.0f) * (mode == "DAILY" ? 0.6f : 1.0f) * (1.0f + et.heal / 100.0f);
+    return std::max(1, (int)(std::max((float)(8 + hero.lv * 2), hero.max_hp * 0.3f) * deep_heal() * (1.0f + gpow("Talisman") / 100.0f) * mult));
 }
 
 // port: world.gd _grant_xp, every level gives +4 life (full heal), +1 attack and a point
@@ -51,8 +53,11 @@ void World::grant_xp(int amount) {
         hero.xp -= xp_for_next(hero.lv);
         hero.lv++;
         hero.tp++;
-        hero.max_hp += 4;
+        hero.max_hp += 4 + (int)et.hplv;
+        armor_life();
         hero.hp = hero.max_hp;
+        if (!uses_fury()) hero.max_mp += 2;
+        refill();
         hero.atk += 1;
         spawn_float(hero.x, hero.y - 0.4f, "LEVEL " + std::to_string(hero.lv), 2);
         log_line = "You reached level " + std::to_string(hero.lv);
@@ -63,25 +68,38 @@ void World::grant_xp(int amount) {
 void World::award_boss_relic() {
     hero.relics++;
     switch (rng.below(4)) {
-    case 0: hero.max_hp += 8; hero.hp = hero.max_hp; spawn_float(hero.x, hero.y - 0.6f, "TITAN CORE +8 LIFE", 1); break;
+    case 0: hero.max_hp += 8; armor_life(); hero.hp = hero.max_hp; spawn_float(hero.x, hero.y - 0.6f, "TITAN CORE +8 LIFE", 1); break;
     case 1: hero.ls = std::min(0.5f, hero.ls + 0.02f); spawn_float(hero.x, hero.y - 0.6f, "BLOOD GEM +2% LEECH", 1); break;
     case 2: hero.atk += 2; spawn_float(hero.x, hero.y - 0.6f, "WAR CREST +2 ATK", 1); break;
-    default: hero.spd += 0.1f; spawn_float(hero.x, hero.y - 0.6f, "WIND FEATHER +SPEED", 1); break; // TEMP: spd_cap per class not ported
+    default: hero.spd = std::min(spd_cap(), hero.spd + 0.1f); spawn_float(hero.x, hero.y - 0.6f, "WIND FEATHER +SPEED", 1); break;
     }
 }
 
 // port: world.gd _award_enemy_kill (no gear drops, mutators, curses, pacts or ascension yet)
 void World::award_kill(const Enemy& e) {
-    bool is_b = e.boss, is_el = e.elite;
+    bool is_b = e.boss, is_el = e.elite, is_min = e.minion, is_gob = e.k == 'Q';
     hero.kills++;
-    if (is_b) hero.boss_kills++;
+    if (is_b) {
+        hero.boss_kills++;
+        zones.clear();
+        if (e.boss_kind == 10) { stat_add("arch", 1); stat_add("arch_solo", 1); }
+        if (e.boss_kind >= 11 && e.boss_kind <= 14) stat_add("elder", 1);
+        if (e.boss_kind == 20) { stat_add("unmaker", 1); stat_add("unmaker_solo", 1); }
+        if (!e.affix.empty() && !e.affix2.empty()) stat_add("boss2", 1);
+    } // port: no unfair hits after the fight
+    charge_ult(is_b ? 30 : is_min ? 2 : is_el ? 12 : 7);
+    if (hero.cls == "Summoner") hero.mp = std::min(hero.max_mp, hero.mp + hero.max_mp * 0.06f); // Soul Eater
+    int well = gpow("Staff");
+    if (well > 0 && !uses_fury()) hero.mp = std::min(hero.max_mp, hero.mp + (float)well); // the Staff power
     hero.combo = std::min(5, hero.combo + 1);
     hero.combo_t = 5.5f;
-    float combo_mult = 1.0f + (float)(hero.combo - 1) * 0.10f;
+    float asc_mult = 1.0f + (float)hero.asc * 0.15f;
+    float combo_mult = (1.0f + (float)(hero.combo - 1) * 0.10f) * asc_mult * (is_min ? 0.3f : 1.0f);
     float xp_gear = 1.0f + (gear_mod(M_XP) + std::min(100, gear_stat("xp"))) / 100.0f;
     float gold_gear = 1.0f + (gear_mod(M_GOLD) + std::min(100, gear_stat("gold"))) / 100.0f;
-    int xp_gain = round_i((is_b ? 25.0 + floor_num * 6 : 6.0 + floor_num * 2.5) * (is_el ? 1.6 : 1.0) * combo_mult * xp_gear);
-    int g_gain = round_i((is_b ? 30.0 + floor_num * 7 : 3.0 + floor_num * 2) * (is_el ? 1.6 : 1.0) * combo_mult * gold_gear);
+    int xp_gain = round_i((is_b ? 25.0 + floor_num * 6 : 6.0 + floor_num * 2.5) * (is_el ? 1.6 : 1.0) * (double)combo_mult * (double)xp_gear * (double)mut_xp_mult() * (double)curse_xp_mult() * (double)pact_xp_mult() * (double)biome_pay() * (1.0 + (double)et.xp / 100.0));
+    int g_gain = round_i((is_b ? 30.0 + floor_num * 7 : 3.0 + floor_num * 2) * (is_el ? 1.6 : 1.0) * (double)combo_mult * (double)gold_gear * (double)mut_gold_mult() * (double)curse_gold_mult() * (double)pylon_gold_mult() * (double)pact_gold_mult() * (double)biome_pay() * (1.0 + (double)et.gold / 100.0));
+    if (is_gob) g_gain *= 8;
     if (floor_num < 20 && !is_b) { // packed first floors: each monster pays a bit less
         xp_gain = std::max(1, round_i(xp_gain * (0.6f + 0.4f * early01(floor_num))));
         g_gain = std::max(1, round_i(g_gain * early_loot(floor_num)));
@@ -89,11 +107,39 @@ void World::award_kill(const Enemy& e) {
     grant_xp(xp_gain);
     items.push_back({'$', e.x, e.y, g_gain});
     V2 at{e.x, e.y};
-    if (is_b) { // port: boss loot, one piece (Hell, elders and the Void pay more, later)
+    if (is_b) { // port: boss loot, one piece (+1% Soul Ember on floor ending in 9)
         roll_gear_drop(floor_num % 25 == 0 ? Source::Ancient : Source::Boss, at);
+        if (et.bossdrop >= 1.0f) roll_gear_drop(Source::Boss, at);
+        try_gem_drop(floor_num % 25 == 0 ? Source::Ancient : Source::Boss);
+        maybe_scroll(at, 0.35f);
+        if (floor_num % 10 == 9 && rng.randf() < 0.01f * (1.0f + et.ember / 100.0f)) {
+            ember_out++;
+            spawn_float(e.x, e.y - 0.9f, "+1 SOUL EMBER!", 1);
+        }
         award_boss_relic();
-    } else {
+    } else if (is_gob) {
+        roll_gear_drop(Source::Prize, at);
+        try_gem_drop(Source::Prize);
+    } else if (!is_min) {
         try_gear_drop(is_el ? Source::Elite : Source::Enemy, at);
+        try_gem_drop(is_el ? Source::Elite : Source::Enemy);
+        if (is_el) maybe_scroll(at, 0.08f);
+    }
+    // Aspect on-kill effects
+    if (int bb = asp("bloodbath"); bb > 0 && hero.alive)
+        hero.hp = std::min(hero.max_hp, hero.hp + std::max(1, hero.max_hp * bb / 100));
+    if (asp("momentum") > 0) { hero.mom_n = std::min(10, hero.mom_n + 1); hero.mom_t = 5.0f; }
+    if (int si = asp("siphon"); si > 0) {
+        float mx = uses_fury() ? 100.0f : hero.max_mp;
+        hero.mp = std::min(mx, hero.mp + mx * (float)si / 100.0f);
+    }
+    if (int sw = asp("swift"); sw > 0 && rng.below(100) < sw) hero.dash_cd = 0;
+    if (int mi = asp("midas"); mi > 0 && rng.below(100) < mi)
+        items.push_back({'$', e.x, e.y, std::max(5, 10 + floor_num * 3)});
+    if (int ch = asp("chain"); ch > 0 && !e.minion) {
+        int burst = std::max(1, e.max_hp * ch / 100);
+        for (Enemy& o : enemies)
+            if (o.id != e.id && o.hp > 0 && std::hypot(o.x - e.x, o.y - e.y) < 2.5f) o.hp -= burst;
     }
 }
 
@@ -107,12 +153,17 @@ int World::enemies_left() const { return std::clamp(need_kills - floor_kills, 0,
 
 // port: never softlock, clearing every enemy always opens the stairs
 bool World::stairs_unlocked() const {
+    if (won || (goal_floor() > 0 && floor_num >= goal_floor())) return false;
     if (is_safe) return true;
+    if (runes_left() > 0) return false;
     return enemies.empty() || (floor_kills >= need_kills && !boss_alive());
 }
 
 // port: sight of the hero on lit and dark floors
-int World::sight() const { return dark ? std::max(3, hero.vis - 2) : std::min(14, hero.vis + 5); }
+int World::sight() const {
+    int v = dark ? std::max(3, hero.vis - 2) : std::min(14, hero.vis + 5);
+    return (!is_safe && curse_has("gloom")) ? std::min(v, 1) : v;
+}
 
 // port: the four corners of a body must be free
 bool World::can_stand(float x, float y) const {
@@ -157,13 +208,28 @@ void World::hero_attack() {
     std::string wt = weapon_type();
     const WeaponDef* wd = weapon_def(wt);
     if (!wd) wd = weapon_def("Sword");
-    hero.cd = wd->cd;
-    float dmg = hero.atk * wd->mult;
+    hero.cd = wd->cd * dual_cd_mult() * (hero.daz_t > 0.0f ? 1.25f : 1.0f) / (fury_full() ? 1.25f : 1.0f) / (hero.haste_t > 0 ? 1.25f : 1.0f) / (hero.wind_t > 0 ? 1.1f : 1.0f) / attr_speed_mult(wd->ranged);
+    float dmg = hero.atk * wd->mult * dual_main_mult() * attr_attack_mult(wd->ranged) * (has_mut("Glass Cannon") ? 2.0f : 1.0f);
     bool crit = rng.randf() < eff_crit();
-    if (crit) dmg *= 1.75f;
+    if (crit) dmg *= 1.75f * attr_mult(AT_CRITD);
     V2 face = V2{hero.fx, hero.fy}.norm();
-    float reach = wd->ranged ? 0.85f : wd->reach; // TEMP: ranged weapons swing like a sword until projectiles exist
-    float rad = wd->ranged ? 1.05f : wd->rad;
+    if (wd->ranged) { // port: a bolt or an arrow flies from the hero
+        V2 f = V2{hero.fx, hero.fy}.norm();
+        float base = std::atan2(f.y, f.x);
+        auto fire = [&](float ang) {
+            V2 d{std::cos(ang), std::sin(ang)};
+            shots.push_back({hero.x + d.x * 0.4f, hero.y + d.y * 0.4f, d.x * wd->pspd, d.y * wd->pspd, wd->life,
+                             (int)std::round(dmg), true, crit, wd->cd});
+        };
+        fire(base);
+        if (weapon_type() == "Throwing" && gpow("Throwing") > 0 && rng.below(100) < gpow("Throwing")) {
+            fire(base - 0.22f); fire(base + 0.22f);
+        }
+        if (gpow("Quiver") > 0 && rng.below(100) < gpow("Quiver")) fire(base + 0.10f);
+        return;
+    }
+    float reach = wd->reach;
+    float rad = wd->rad;
     // the blow stops at the first wall
     float hx = hero.x, hy = hero.y;
     for (float s = 0.1f; s <= reach + 1e-4f; s += 0.1f) {
@@ -181,26 +247,86 @@ void World::hero_attack() {
         if (in_swing || V2{e.x - hx, e.y - hy}.len() <= rad) near.push_back({ev.len(), i});
     }
     std::sort(near.begin(), near.end());
-    if (near.size() > 3) near.resize(3);
+    size_t max_t = (size_t)blow_targets();
+    if (near.size() > max_t) near.resize(max_t);
     // hit from the farthest index first so erasing dead ones keeps the others valid
     std::vector<size_t> idx;
     for (auto& n : near) idx.push_back(n.second);
     std::sort(idx.rbegin(), idx.rend());
     V2 kb = face * (wt == "Hammer" || wt == "Maul" ? 1.8f : 1.0f);
-    for (size_t i : idx) hit_enemy(enemies[i], std::max(1, (int)std::round(dmg)), crit, kb);
-    std::erase_if(enemies, [](const Enemy& e) { return e.hp <= 0; });
+    for (size_t i : idx) {
+        hit_enemy(enemies[i], std::max(1, (int)std::round(dmg)), crit, kb);
+        if (dual_active() && enemies[i].hp > 0) {
+            float odmg = hero.atk * dual_off_mult() * attr_attack_mult(false) * (has_mut("Glass Cannon") ? 2.0f : 1.0f);
+            if (crit) odmg *= 1.75f * attr_mult(AT_CRITD);
+            hit_enemy(enemies[i], std::max(1, (int)std::round(odmg)), crit, kb * 0.5f);
+        }
+    }
+    gain_fury(wd->cd, (int)idx.size(), crit);
+    sweep_dead();
 }
 
 // port: world.gd _hit_enemy (knockback and life steal; burns, aspects and attributes later)
 void World::hit_enemy(Enemy& e, int dmg, bool crit, V2 kb) {
     dmg += gear_stat("atk"); // port: eff_dmg = dmg + gear atk + m_atk - 1
-    e.hp -= dmg;
+    if (hero.rage_t > 0) dmg = (int)(dmg * 1.3f);
+    if (hero.spirit_t > 0) dmg = (int)(dmg * 1.15f);
+    // Gem/Set +dmg% and Aspect damage multipliers
+    int dmg_pct = gear_extra_mod("dmg") + asp("glass") + (int)et.dmg + (int)(pylon_dmg_bonus() * 100.0f);
+    if (hero.hp * 2 < hero.max_hp) dmg_pct += asp("berserk");
+    if (hero.mom_t > 0 && hero.mom_n > 0) dmg_pct += hero.mom_n * asp("momentum");
+    if (hero.elix_t > 0) dmg_pct += asp("elixir");
+    if (e.boss) dmg_pct += asp("kingslayer") + (int)et.boss;
+    if (e.elite) dmg_pct += (int)et.elite;
+    if (e.stun_t > 0 || e.slow_t > 0 || e.burn_t > 0) dmg_pct += asp("predator");
+    if (dmg_pct > 0) dmg = (int)std::lround((float)dmg * (1.0f + (float)dmg_pct / 100.0f));
+    if (hero.venom > 0) { hero.venom--; envenom(e, 4.0f, hero.venom_m); } // Poison Blade
+    if (enemy_has_affix(e, "Armored")) dmg = std::max(1, (int)(dmg * 0.7f));
+    const Gear& hand = hero.gear[WEAPON];
+    int pw = items::power(hand.kind, hand.tier);
+    if (pw > 0) dmg = weapon_power(e, hand.kind, pw, dmg, crit);
+    if (e.shred_t > 0) dmg = (int)std::round(dmg * (1.0f + e.shred_m)); // an open armor
+    dmg = arms_on_hit(e, hand.kind, dmg, crit);
+    dmg = class_passive(e, dmg);
+    if (e.k == 'N' && e.face_x * e.face_x + e.face_y * e.face_y > 0.01f && kb.norm().dot(V2{e.face_x, e.face_y}) < -0.3f) {
+        dmg = std::max(1, (int)(dmg * 0.2f)); // port: the Shield Knight blocks blows from the side it faces
+        spawn_float(e.x, e.y - 0.3f, "BLOCK", 0);
+    }
+    int real_dmg = elites_absorb(e, dmg);
+    e.hp -= real_dmg;
+    // Culling Edge: execute non-bosses below threshold
+    if (int cu = asp("cull"); cu > 0 && !e.boss && e.hp > 0 && e.hp * 100 < e.max_hp * cu) {
+        e.hp = 0;
+        spawn_float(e.x, e.y - 0.6f, "CULLED!", 1);
+    }
+    // Starfall: every 12th hit drops a star around
+    if (int sf = asp("starfall"); sf > 0 && ground_src == 0) {
+        if (++hero.star_n >= 12) {
+            hero.star_n = 0;
+            int sd = std::max(1, (hero.atk + gear_stat("atk")) * sf / 100);
+            slashes.push_back({e.x, e.y, 2.8f, 0.28f, true});
+            for (Enemy& o : enemies)
+                if (o.hp > 0 && std::hypot(o.x - e.x, o.y - e.y) <= 2.8f) o.hp -= sd;
+        }
+    }
+    mut_on_player_hit(real_dmg);
+    if (ground_src == 0) charge_ult(1);
+    else if (ground_src == 1) { // burning ground and clouds tick fast: a fifth of a point
+        hero.ult_g += 0.2f;
+        if (hero.ult_g >= 1.0f) { hero.ult_g -= 1.0f; charge_ult(1); }
+    }
+    std::string wt = weapon_type();
+    e.chase = true;
+    e.mem_x = hero.x; e.mem_y = hero.y; e.mem_t = 5.0f;
+    if (hero.cls == "Mage" || wt == "Staff" || wt == "Wand") ignite(e, 3.0f, hero.cls == "Mage" ? 0.3f : 0.1f); // port
+    if (attr_rank(AT_POISON) > 0 && rng.randf() < attr_val(AT_POISON) / 100.0f) envenom(e, 3.5f, 0.35f);
+    if (attr_rank(AT_ELEM) > 0 && rng.randf() < attr_val(AT_ELEM) / 100.0f) ignite(e, 3.0f, 0.3f);
     if (!e.nokb) {
         float kx = e.x + kb.x * 0.32f, ky = e.y + kb.y * 0.32f;
         if (can_stand(kx, e.y)) e.x = kx;
         if (can_stand(e.x, ky)) e.y = ky;
     }
-    float eff_ls = hero.ls + gear_mod(M_LS) / 100.0f;
+    float eff_ls = curse_no_leech() ? 0.0f : (hero.ls + gear_mod(M_LS) / 100.0f);
     if (eff_ls > 0 && hero.hp < hero.max_hp) {
         int steal = std::min((int)std::ceil(dmg * eff_ls * deep_heal()), std::max(2, (int)(hero.max_hp * 0.06f)));
         hero.hp = std::min(hero.max_hp, hero.hp + steal);
@@ -209,44 +335,175 @@ void World::hit_enemy(Enemy& e, int dmg, bool crit, V2 kb) {
     e.hunt_t = 12.0f; // a hit wakes it and starts a hunt
     e.asleep = false;
     spawn_float(e.x, e.y - 0.3f, std::to_string(dmg), crit ? 1 : 0);
-    if (e.hp > 0) return;
-    floor_kills++;
-    award_kill(e);
+}
+
+// The dead are paid and swept in one place, whatever killed them (blows, ricochets, burns, thorns)
+void World::kill_enemy(Enemy& e) {
+    if (!e.minion) floor_kills++;      // port: _count_kill
+    if (!e.boom) award_kill(e);        // an Ember Imp that blew itself up pays nothing
+    if (e.k == 'J' && !e.minion) {     // port: the Splitter Jelly breaks in two slimes
+        for (int s = 0; s < 2; s++) spawn_minion('S', e.x, e.y);
+        spawn_float(e.x, e.y, "SPLIT!", 3);
+    }
+    elites_on_death(e);
+    mut_on_kill(e);
+    void_on_kill(e);
+    curse_on_death(e);
+    pact_on_kill(e);
+    bounty_on_kill(e);
+    nemesis_on_kill(e);
+    event_on_kill(e);
     if (floor_kills == need_kills && !boss_alive()) log_line = "The stairs are open";
     if (e.boss) log_line = e.name + " is slain";
 }
 
-// port: armor of world.gd _damage_player (no gear, dodge or powers yet)
+void World::sweep_dead() {
+    // by index and on a copy: a Jelly adds slimes to the list while we walk it
+    for (size_t i = 0; i < enemies.size(); i++) {
+        if (enemies[i].hp > 0 || enemies[i].paid) continue;
+        if (deep_cheats_death(enemies[i])) continue;
+        enemies[i].paid = true;
+        Enemy dead = enemies[i];
+        kill_enemy(dead);
+    }
+    std::erase_if(enemies, [](const Enemy& e) { return e.hp <= 0; });
+}
+
+// port: world.gd _damage_player (dodge, armor, tank, Helm, Shield, Buckler, thorns, Phoenix;
+// no Robe mana shield, Eternal, aspects, attributes or damage types yet)
 void World::damage_hero(int raw, const std::string& src) {
     if (!hero.alive || hero.invuln > 0) return;
-    int total_def = hero.def + gear_stat("def"); // def + gear + m_def(1) - 1
+    raw = curse_blow(raw);
+    float dodge_ch = ((float)gpow("Leather") + armor_weight_fx("dodge")) / 100.0f + attr_dodge();
+    if (dodge_ch > 0 && rng.randf() < std::min(0.65f, dodge_ch)) { hero.invuln = 0.2f; spawn_float(hero.x, hero.y, "DODGE", 2); return; }
+    int total_def = (int)std::lround((float)(hero.def + gear_stat("def")) * (hero.sun_t > 0.0f ? 0.5f : 1.0f)); // Sunder halves def
     int dmg = std::max(1, std::max(raw - total_def, (int)std::ceil(raw * chip_damage())));
+    float wdr = armor_weight_fx("dr");
+    if (wdr > 0.0f) dmg = std::max(1, (int)std::lround((float)dmg * (1.0f - wdr / 100.0f)));
+    bool is_magic = (src == "Projectile" || src == "Ember Imp blast" || src == "Boss attack" || src == "LAVA" || src == "ACID" || src == "ICE");
+    dmg = foe_gear_cut(is_magic ? "fire" : "slash", dmg);
+    dmg = attr_taken(dmg, is_magic);
     if (hero.cls == "Warrior" || hero.cls == "Paladin") dmg = std::max(1, (int)(dmg * 0.65f)); // tanks
+    if (hero.hp < hero.max_hp * 0.3f) dmg = std::max(1, dmg - dmg * gpow("Helm") / 100);
+    if (rng.below(100) < gpow("Shield")) { dmg = 1; spawn_float(hero.x, hero.y - 0.4f, "BLOCK", 2); }
+    int rip = gpow("Buckler");
+    if (rip > 0)
+        for (Enemy& e : enemies)
+            if (V2{e.x - hero.x, e.y - hero.y}.len() < 1.4f) { e.hp -= std::max(1, hero.atk * rip / 100); e.flash = 0.14f; break; }
+    if (hero.bone > 0) { // Bone Shield soaks first
+        int soak = std::min(dmg, hero.bone);
+        hero.bone -= soak; dmg -= soak;
+        if (dmg <= 0) { hero.invuln = 0.2f; spawn_float(hero.x, hero.y, "ABSORB", 2); return; }
+    }
+    if (hero.guard_t > 0) dmg = std::max(1, dmg / 2);              // Avatar of War, Last Stand
+    if (pylon_guard() > 0.0f) dmg = std::max(1, (int)((float)dmg * (1.0f - pylon_guard())));
+    if (pact_hurt_mult() > 0.0f) dmg = std::max(1, (int)((float)dmg * (1.0f + pact_hurt_mult())));
+    if (hero.ward_t > 0) dmg = std::max(1, (int)(dmg * 0.8f));    // holy circles, Aegis
+    if (hero.prot_t > 0) dmg = std::max(1, (int)(dmg * 0.9f));    // Paladin's aura
+    int dr = std::min(70, gear_extra_mod("dr") + asp("stone") + (int)et.dr);
+    if (dr > 0) dmg = std::max(1, dmg * (100 - dr) / 100);
+    if (int gl = asp("glass"); gl > 0) dmg = std::max(1, dmg * (100 + gl / 3) / 100);
+    if (hero.bul_up) {
+        hero.bul_up = false;
+        int soak = std::max(1, hero.max_hp * asp("bulwark") / 100);
+        dmg = std::max(0, dmg - soak);
+        if (dmg == 0) { hero.invuln = 0.2f; spawn_float(hero.x, hero.y, "BULWARK", 2); return; }
+    }
+    int rsh = gpow("Robe");
+    if (rsh > 0 && hero.mp >= 1.0f && dmg > 1) {
+        int soak = std::min((int)hero.mp, dmg * rsh / 100);
+        if (soak > 0) { hero.mp -= (float)soak; dmg -= soak; }
+    }
+    hero.bul_t = 0.0f;
     hero.hp -= dmg;
-    hero.flash = 0.14f;
+    if (int fr = asp("frost"); fr > 0 && rng.below(100) < fr) {
+        for (Enemy& e : enemies)
+            if (e.hp > 0 && std::hypot(e.x - hero.x, e.y - hero.y) <= 2.5f) e.stun_t = std::max(e.stun_t, 1.5f);
+    }
+    if (int tc = asp("thorncoat"); tc > 0) {
+        int ref = std::max(1, dmg * tc / 100);
+        for (Enemy& e : enemies)
+            if (e.hp > 0 && std::hypot(e.x - hero.x, e.y - hero.y) < 1.5f) { e.hp -= ref; break; }
+    }
+    hero.flash = 0.16f;
+    hero.invuln = 0.30f;
+    if (hero.hp <= 0 && hero.angel_t > 0) {
+        hero.angel_t = 0; hero.hp = 1; hero.invuln = 1.5f;
+        spawn_float(hero.x, hero.y - 0.8f, "ANGEL", 4);
+    }
     spawn_float(hero.x, hero.y - 0.4f, "-" + std::to_string(dmg), 3);
+    int thorns = gear_mod(M_THORNS);
+    if (thorns > 0)
+        for (Enemy& e : enemies)
+            if (V2{e.x - hero.x, e.y - hero.y}.len() < 1.3f) {
+                e.hp -= thorns;
+                spawn_float(e.x, e.y, "-" + std::to_string(thorns) + " THORN", 0);
+                break;
+            }
+    int px = gpow("armor");
+    if (hero.hp <= 0 && px > 0 && hero.phx != floor_num) {
+        hero.phx = floor_num;
+        hero.invuln = 1.5f;
+        hero.hp = std::max(1, hero.max_hp * px / 100);
+        spawn_float(hero.x, hero.y - 0.8f, "PHOENIX!", 1);
+    }
     if (hero.hp <= 0) {
+        nemesis_on_down(src);
         hero.hp = 0;
         hero.alive = false;
         log_line = "Slain by " + src + " on floor " + std::to_string(floor_num);
+    } else if ((float)hero.hp < (float)hero.max_hp * 0.15f) {
+        nemesis_on_down(src);
     }
 }
 
 void World::pickup() {
     for (size_t i = 0; i < items.size();) {
         Item& it = items[i];
+        if (it.k == 'J' || it.k == 'H' || it.k == 'K' || it.k == 'A' || it.k == 'M' || it.k == 'P' || it.k == 'T') { i++; continue; }
         if (V2{it.x - hero.x, it.y - hero.y}.len() > 0.6f) { i++; continue; }
+        if (it.k == 'B') { // Secret Vault Shrine: full heal, +1 potion, cleanses Doom
+            hero.hp = hero.max_hp;
+            hero.pot++;
+            hero.doom_t = 0.0f;
+            spawn_float(hero.x, hero.y - 0.6f, "BLESSED", 4);
+            items.erase(items.begin() + (long)i);
+            continue;
+        }
+        if (it.k == 'Y') {
+            Item copy = it;
+            items.erase(items.begin() + (long)i);
+            activate_pylon(copy);
+            continue;
+        }
         if (it.k == 'G') { // a full bag leaves the piece on the floor
             if (!give_gear(it.gear)) { i++; continue; }
+        } else if (it.k == 'S') { // school spell scroll (magic.gd)
+            if (!learn_school_spell(it.mk)) {
+                if (time_s - hero.scr_msg > 2.0f) {
+                    hero.scr_msg = time_s;
+                    spawn_float(hero.x, hero.y - 0.6f, "KNOWN", 2);
+                }
+                i++;
+                continue;
+            }
         } else if (it.k == '!') {
             hero.pot++;
             spawn_float(hero.x, hero.y, "+1 POT", 2);
-        } else if (it.k == 'C') { // port: a chest pays gold and may hold a piece
+        } else if (it.k == 'C') { // port: a chest pays gold and may hold a piece (or wake a Mimic)
+            if (it.mim) {
+                Item copy = it;
+                items.erase(items.begin() + (long)i);
+                wake_mimic(copy);
+                continue;
+            }
             hero.gold += it.v;
             spawn_float(hero.x, hero.y, "+" + std::to_string(it.v) + "G", 4);
             Item chest = it;
             items.erase(items.begin() + (long)i);
             try_gear_drop(chest.sec ? Source::Vault : Source::Chest, {chest.x, chest.y});
+            maybe_scroll({chest.x, chest.y}, 0.12f);
+            bounty_on_chest(chest);
             continue;
         } else {
             hero.gold += it.v;
@@ -258,98 +515,38 @@ void World::pickup() {
 
 // port: heroes open and close doors with the door key, monsters never do
 void World::use_door() {
+    if (use_ghost_merchant()) return;
+    if (buy_pet()) return;
+    if (use_market()) return;
+    if (use_gambler()) return;
+    if (use_merc()) return;
+    if (use_curse()) return;
+    if (use_pact()) return;
     int best_x = -1, best_y = -1;
     float best = 1.6f; // reach of the door key, in tiles from the hero to the door center
     int cx = (int)hero.x, cy = (int)hero.y;
     for (int y = cy - 2; y <= cy + 2; y++)
         for (int x = cx - 2; x <= cx + 2; x++) {
             char c = map.at(x, y);
-            if (c != tile::DOOR && c != tile::DOOR_OPEN) continue;
+            if (c != tile::DOOR && c != tile::DOOR_OPEN && c != tile::SECRET) continue;
             float d = V2{x + 0.5f - hero.x, y + 0.5f - hero.y}.len();
             if (d < best) { best = d; best_x = x; best_y = y; }
         }
     if (best_x < 0) return;
-    if (map.at(best_x, best_y) == tile::DOOR) { map.set(best_x, best_y, tile::DOOR_OPEN); flow_from = {-1, -1}; return; }
+    if (map.at(best_x, best_y) == tile::SECRET) {
+        map.set(best_x, best_y, tile::FLOOR);
+        flow.clear();
+        spawn_float((float)best_x + 0.5f, (float)best_y + 0.5f, "SECRET!", 4);
+        log_line = "Found a secret vault";
+        return;
+    }
+    if (map.at(best_x, best_y) == tile::DOOR) { map.set(best_x, best_y, tile::DOOR_OPEN); flow.clear(); return; }
     // never close a door on someone
     auto on = [&](float x, float y) { return (int)std::floor(x) == best_x && (int)std::floor(y) == best_y; };
     if (on(hero.x, hero.y)) return;
     for (const Enemy& e : enemies) if (on(e.x, e.y)) return;
     map.set(best_x, best_y, tile::DOOR);
-    flow_from = {-1, -1};
-}
-
-// ---------- enemies ----------
-
-constexpr int FLOW_R = 26;     // port: radius of the flow field
-constexpr float WAKE_DIST = 20.0f;
-constexpr float HUNT_T = 12.0f;
-constexpr float ENEMY_REACH = 0.85f;
-constexpr float ENEMY_CD = 1.0f; // TEMP: per kind attack speed comes with the AI port
-
-// Distances in steps from the hero, walls and closed doors block. Enemies walk downhill.
-void World::build_flow() {
-    V2i h{(int)hero.x, (int)hero.y};
-    if (h == flow_from && !flow.empty()) return;
-    flow_from = h;
-    flow.assign((size_t)(map.w * map.h), -1);
-    std::deque<V2i> q;
-    flow[(size_t)(h.y * map.w + h.x)] = 0;
-    q.push_back(h);
-    const V2i n4[4] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
-    while (!q.empty()) {
-        V2i c = q.front();
-        q.pop_front();
-        int d = flow[(size_t)(c.y * map.w + c.x)];
-        if (d >= FLOW_R) continue;
-        for (V2i n : n4) {
-            int nx = c.x + n.x, ny = c.y + n.y;
-            if (!map.inside(nx, ny) || map.solid(nx, ny)) continue;
-            int& f = flow[(size_t)(ny * map.w + nx)];
-            if (f >= 0) continue;
-            f = d + 1;
-            q.push_back({nx, ny});
-        }
-    }
-}
-
-void World::tick_enemies() {
-    if (!hero.alive) return;
-    build_flow();
-    for (Enemy& e : enemies) {
-        e.flash = std::max(0.0f, e.flash - TICK_DT);
-        e.cd = std::max(0.0f, e.cd - TICK_DT);
-        // port: far enemies sleep, so huge floors cost nothing
-        e.asleep = std::abs(hero.x - e.x) >= WAKE_DIST || std::abs(hero.y - e.y) >= WAKE_DIST;
-        if (e.asleep) continue;
-        V2 to{hero.x - e.x, hero.y - e.y};
-        float dist = to.len();
-        if (dist <= (float)sight() && has_los(e.x, e.y, hero.x, hero.y)) e.hunt_t = HUNT_T;
-        else e.hunt_t = std::max(0.0f, e.hunt_t - TICK_DT);
-        if (e.hunt_t <= 0) continue;
-        if (dist <= ENEMY_REACH) {
-            if (e.cd <= 0) { e.cd = ENEMY_CD; damage_hero(e.atk, e.name); }
-            continue;
-        }
-        V2 dir = to.norm();
-        if (dist > 1.5f || !has_los(e.x, e.y, hero.x, hero.y)) {
-            // walk the flow field: step to the neighbour tile closest to the hero
-            int ex = (int)e.x, ey = (int)e.y;
-            int here = flow.empty() ? -1 : flow[(size_t)(ey * map.w + ex)];
-            int best = here < 0 ? 1 << 30 : here;
-            V2i step{0, 0};
-            const V2i n4[4] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
-            for (V2i n : n4) {
-                int nx = ex + n.x, ny = ey + n.y;
-                if (!map.inside(nx, ny)) continue;
-                int f = flow[(size_t)(ny * map.w + nx)];
-                if (f >= 0 && f < best) { best = f; step = n; }
-            }
-            if (step != V2i{0, 0}) dir = V2{ex + step.x + 0.5f - e.x, ey + step.y + 0.5f - e.y}.norm();
-            else if (here < 0) continue; // out of the field: wait
-        }
-        float sp = e.spd * TICK_DT;
-        move_body(e.x, e.y, dir.x * sp, dir.y * sp);
-    }
+    flow.clear();
 }
 
 // ---------- the tick ----------
@@ -357,37 +554,135 @@ void World::tick_enemies() {
 void World::tick(const Input& in) {
     tick_n++;
     time_s += TICK_DT;
-    for (Slash& s : slashes) s.t -= TICK_DT;
+    for (Slash& sl : slashes) sl.t -= TICK_DT;
     std::erase_if(slashes, [](const Slash& s) { return s.t <= 0; });
     for (Float& f : floats) { f.t -= TICK_DT; f.y -= 0.6f * TICK_DT; }
     std::erase_if(floats, [](const Float& f) { return f.t <= 0; });
+    if (!hero.alive) return;
+    tick_zones();
     if (!hero.alive) return;
 
     hero.cd = std::max(0.0f, hero.cd - TICK_DT);
     hero.flash = std::max(0.0f, hero.flash - TICK_DT);
     hero.invuln = std::max(0.0f, hero.invuln - TICK_DT);
+    hero.slow_t = std::max(0.0f, hero.slow_t - TICK_DT);
+    hero.dash_cd = std::max(0.0f, hero.dash_cd - TICK_DT);
+    hero.dash_t = std::max(0.0f, hero.dash_t - TICK_DT);
+    hero.skill_cd = std::max(0.0f, hero.skill_cd - TICK_DT);
+    hero.taunt_t = std::max(0.0f, hero.taunt_t - TICK_DT);
+    if (hero.mom_t > 0) { hero.mom_t = std::max(0.0f, hero.mom_t - TICK_DT); if (hero.mom_t <= 0) hero.mom_n = 0; }
+    if (hero.elix_t > 0) hero.elix_t = std::max(0.0f, hero.elix_t - TICK_DT);
+    if (asp("bulwark") > 0 && !hero.bul_up) {
+        hero.bul_t += TICK_DT;
+        if (hero.bul_t >= 4.0f) hero.bul_up = true;
+    }
+    tick_spells();
+    tick_magic();
+    if (!uses_fury() && !has_mut("Drought")) { // port: mana flows back, Mage x3.2 and Summoner x1.4
+        float mflow = hero.cls == "Mage" ? 3.2f : hero.cls == "Summoner" ? 1.4f : 1.0f;
+        hero.mp = std::min(hero.max_mp, hero.mp + (1.2f + hero.max_mp * 0.012f) * TICK_DT * mflow *
+                                                   (1.0f + std::min(300.0f, gear_stat("mana") * 2.0f) / 100.0f));
+    }
+    if (hero.poison_t > 0) { // port: 1 damage a second, never kills
+        hero.poison_t = std::max(0.0f, hero.poison_t - TICK_DT);
+        hero.poison_tick += TICK_DT;
+        if (hero.poison_tick >= 1.0f) {
+            hero.poison_tick = 0;
+            int pd = std::max(1, hero.psn_d);
+            hero.hp = std::max(1, hero.hp - pd);
+            spawn_float(hero.x, hero.y, "-" + std::to_string(pd) + " PSN", 3);
+        }
+        if (hero.poison_t <= 0) hero.psn_d = 1;
+    }
+    if (hero.doom_t > 0) {
+        tick_doom();
+        if (!hero.alive) return;
+    }
+    if (attr_rank(AT_REGEN) > 0 && mutator != "Cursed" && !curse_no_regen() && hero.hp < hero.max_hp) {
+        hero.hot += (float)hero.max_hp * (attr_val(AT_REGEN) / 100.0f) * TICK_DT;
+        if (hero.hot >= 1.0f) {
+            int g = (int)hero.hot; hero.hot -= (float)g;
+            hero.hp = std::min(hero.max_hp, hero.hp + g);
+        }
+    }
     if (hero.combo_t > 0) { hero.combo_t = std::max(0.0f, hero.combo_t - TICK_DT); if (hero.combo_t <= 0) hero.combo = 0; }
 
     V2 mv{in.dx, in.dy};
     if (mv.len() > 1.0f) mv = mv.norm();
-    if (mv.len() > 0.01f) {
-        float spd = hero.spd * (1.0f + std::min(25.0f, (float)(gear_mod(M_SPD) + gear_stat("spd"))) / 100.0f);
-        move_body(hero.x, hero.y, mv.x * spd * TICK_DT, mv.y * spd * TICK_DT);
-        if (in.aim_x == 0 && in.aim_y == 0) { V2 f = mv.norm(); hero.fx = f.x; hero.fy = f.y; }
-    }
+    if (in.dash) try_dash(mv);
+    if (in.skill && hero.skill_cd <= 0) cast_class_skill();
+    hero.aim_d = (in.aim_x != 0 || in.aim_y != 0) ? V2{in.aim_x, in.aim_y}.len() : 0.0f;
     if (in.aim_x != 0 || in.aim_y != 0) { V2 f = V2{in.aim_x, in.aim_y}.norm(); hero.fx = f.x; hero.fy = f.y; }
+    if (in.spell >= 1 && in.spell <= 5) cast_spell(in.spell - 1);
+    if (in.staff_spell >= 1 && in.staff_spell <= 3) {
+        auto sps = magic_staff_spells(hero.gear[WEAPON]);
+        if ((size_t)(in.staff_spell - 1) < sps.size()) cast_school_spell(sps[(size_t)(in.staff_spell - 1)], true);
+    }
+    if (in.slot_code >= 0) set_spell_slot(in.slot_code);
+    if (in.ult) cast_ult();
+    // port: stamina.gd running, Dash key held, feet moving, not attacking, breath left
+    bool running = in.run && !curse_no_dash() && !hero.winded && hero.dash_t <= 0 && !in.attack && mv.len() > 0.2f && hero.sta > 0;
+    float sta_mult = tick_stamina(running);
+    V2 go = hero.dash_t > 0 ? V2{hero.ddx, hero.ddy} : mv;
+    if (go.len() > 0.01f) {
+        float gear_spd = 1.0f + std::min(25.0f, (float)(gear_mod(M_SPD) + gear_stat("spd") + gpow("Cloak"))) / 100.0f;
+        float spd = hero.spd * gear_spd * attr_mult(AT_WALK) * curse_speed_mult() * (hero.dash_t > 0 ? 2.5f : (hero.slow_t > 0 ? 0.6f : 1.0f) * sta_mult) *
+                    (hero.chan_t > 0 ? 0.45f : 1.0f) * (hero.haste_t > 0 ? 1.1f : 1.0f);
+        move_body(hero.x, hero.y, go.x * spd * TICK_DT, go.y * spd * TICK_DT);
+        if (hero.dash_t <= 0 && in.aim_x == 0 && in.aim_y == 0) { V2 f = mv.norm(); hero.fx = f.x; hero.fy = f.y; }
+    }
     if (in.door) use_door();
-    if (in.potion && hero.pot > 0 && hero.hp < hero.max_hp) {
+    if (in.buy) buy_upgrade(in.buy);
+    if (in.rank_up >= 1 && in.rank_up <= AB_N) upgrade_ability(in.rank_up - 1);
+    if (in.aug_pick > 0) pick_aug(in.aug_pick - 1);
+    if (in.attr_up >= 1 && in.attr_up <= ATTR_SUB_N) spend_attr(in.attr_up - 1);
+    if (in.sell_junk) sell_junk();
+    if (in.potion && hero.pot > 0 && (hero.hp < hero.max_hp || hero.poison_t > 0)) {
+        if (curse_no_potions() || pact_no_potions()) {
+            spawn_float(hero.x, hero.y - 0.6f, "NO POTIONS!", 3);
+        } else {
+        if (is_hell(floor_num)) hell_pot = true;
+        bounty_on_potion();
+        hero.poison_t = 0; hero.slow_t = 0; hero.psn_d = 1; // a potion cures
+        foe_cure_hero();
         hero.pot--;
         int heal = potion_heal();
         hero.hp = std::min(hero.max_hp, hero.hp + heal);
+        if (asp("elixir") > 0) hero.elix_t = 8.0f;
+        soothe(heal);
         spawn_float(hero.x, hero.y, "+" + std::to_string(heal) + " HP", 2);
+        }
     }
     if (in.attack && hero.cd <= 0) hero_attack();
     pickup();
+    tile_effects();
+    tick_runes();
+    tick_portals();
+    if (!hero.alive) return;
+    mut_tick(mv.len() > 0.05f);
+    curse_tick();
+    tick_pylons();
+    bounty_tick();
+    tick_floor_event();
+    tick_trial();
+    tick_pet();
+    foe_tick_hero();
+    tick_void_pulse();
+    if (!hero.alive) return;
+    tick_shots();
+    tick_grounds();
+    tick_minions();
+    refresh_visibility();
     tick_enemies();
 
     if ((int)hero.x == stairs.x && (int)hero.y == stairs.y && stairs_unlocked()) next_floor();
+    tag_fx();
+}
+
+void World::tag_fx() {
+    for (Float& f : floats) if (f.seq == 0) f.seq = ++fx_seq;
+    for (Slash& s : slashes) if (s.seq == 0) s.seq = ++fx_seq;
+    for (Shot& p : shots) if (p.seq == 0) p.seq = ++fx_seq;
 }
 
 std::string World::status_line() const {

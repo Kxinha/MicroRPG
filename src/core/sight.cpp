@@ -1,0 +1,89 @@
+// Fog of war: what the hero sees now (visible) and what it has seen on this floor (explored).
+// port: world.gd refresh_visibility, update_visibility, _see_all, _see_from, _cast (recursive shadow
+// casting, every tile looked at about once), _find_lit, BRAZIER_RAD. The sanctuary is seen whole.
+#include "world.h"
+
+#include <cstdlib>
+
+namespace {
+constexpr int BRAZIER_RAD = 5;
+constexpr int OCTANTS[8][4] = {{1, 0, 0, 1}, {0, 1, 1, 0}, {0, -1, 1, 0}, {-1, 0, 0, 1},
+                               {-1, 0, 0, -1}, {0, -1, -1, 0}, {0, 1, -1, 0}, {1, 0, 0, -1}};
+} // namespace
+
+bool World::is_visible(int x, int y) const {
+    return map.inside(x, y) && (size_t)(y * map.w + x) < visible.size() && visible[(size_t)(y * map.w + x)];
+}
+bool World::is_explored(int x, int y) const {
+    return map.inside(x, y) && (size_t)(y * map.w + x) < explored.size() && explored[(size_t)(y * map.w + x)];
+}
+
+// port: every lit brazier on the map
+void World::find_lit() {
+    lit.clear();
+    for (int y = 0; y < map.h; y++)
+        for (int x = 0; x < map.w; x++)
+            if (map.at(x, y) == tile::BRAZIER_LIT) lit.push_back({x, y});
+}
+
+// port: recomputes only when the hero enters another tile, its sight changed or a tile changed
+void World::refresh_visibility() {
+    std::string key = std::to_string(map.w) + "x" + std::to_string(map.h) + "|" + std::to_string(map.rev) + "|" +
+                      std::to_string((int)hero.x) + "," + std::to_string((int)hero.y) + "," + std::to_string(sight()) +
+                      (hero.alive ? "a" : "d");
+    if (key == vis_key) return;
+    vis_key = key;
+    update_visibility();
+}
+
+// port
+void World::update_visibility() {
+    vis_rev++;
+    size_t n = (size_t)(map.w * map.h);
+    if (explored.size() != n) explored.assign(n, 0);
+    visible.assign(n, 0);
+    if (is_safe) { explored.assign(n, 1); visible.assign(n, 1); return; }
+    find_lit();
+    int hx = (int)hero.x, hy = (int)hero.y;
+    if (hero.alive) see_from(hx, hy, sight());
+    for (V2i q : lit) // only the braziers near the hero, like Godot (30 x 24 tiles around)
+        if (std::abs(q.x - hx) < 30 && std::abs(q.y - hy) < 24) see_from(q.x, q.y, BRAZIER_RAD);
+}
+
+// port: _see_from, marks what one eye sees as visible and explored
+void World::see_from(int cx, int cy, int rad) {
+    if (!map.inside(cx, cy)) return;
+    size_t i = (size_t)(cy * map.w + cx);
+    visible[i] = explored[i] = 1;
+    for (const auto& o : OCTANTS) cast_light(cx, cy, rad, 1, 1.0f, 0.0f, o);
+}
+
+// port: _cast, one octant of recursive shadow casting
+void World::cast_light(int cx, int cy, int rad, int row, float start, float end, const int o[4]) {
+    if (start < end) return;
+    bool stop = false;
+    float next = start;
+    for (int d = row; d <= rad; d++) {
+        if (stop) return;
+        for (int dx = -d; dx <= 0; dx++) {
+            float l = (dx - 0.5f) / (-d + 0.5f), r = (dx + 0.5f) / (-d - 0.5f);
+            if (start < r) continue;
+            if (end > l) break;
+            int x = cx + dx * o[0] - d * o[1], y = cy + dx * o[2] - d * o[3];
+            bool out = !map.inside(x, y);
+            if (!out && dx * dx + d * d <= rad * rad + rad) {
+                size_t i = (size_t)(y * map.w + x);
+                visible[i] = explored[i] = 1;
+            }
+            bool wall = out || map.solid(x, y);
+            if (stop) {
+                if (wall) next = r;
+                else { stop = false; start = next; }
+            } else if (wall && d < rad) {
+                stop = true;
+                cast_light(cx, cy, rad, d + 1, start, l, o);
+                next = r;
+            }
+        }
+    }
+}

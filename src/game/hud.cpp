@@ -1,0 +1,659 @@
+#include "hud.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include "menus.h"
+#include "rlgl.h"
+
+namespace {
+// port: main.gd UI colors
+const Color UI_LINE{82, 69, 51, 255}, UI_TEXT{242, 237, 224, 255}, UI_DIM{173, 163, 145, 255};
+const Color UI_GOLD{255, 209, 82, 255}, UI_GREEN{102, 235, 140, 255}, UI_RED{255, 102, 107, 255};
+const Color UI_BLUE{102, 199, 255, 255}, UI_VIOLET{199, 140, 255, 255}, AUG_COL{199, 140, 255, 255};
+const Color BRASS{184, 140, 66, 255}, DULL{87, 74, 56, 255};
+constexpr float SLOT = 52, STEP = 56, BS = 34, PI_F = 3.14159265f, TAU_F = 6.2831853f;
+constexpr float LOG_T = 5.0f; // seconds a log line stays on screen
+
+Color rgba(float r, float g, float b, float a = 1) {
+    return {(unsigned char)std::clamp(r * 255, 0.0f, 255.0f), (unsigned char)std::clamp(g * 255, 0.0f, 255.0f),
+            (unsigned char)std::clamp(b * 255, 0.0f, 255.0f), (unsigned char)std::clamp(a * 255, 0.0f, 255.0f)};
+}
+Color alpha(Color c, float a) { c.a = (unsigned char)std::clamp(a * 255, 0.0f, 255.0f); return c; }
+Color mix(Color a, Color b, float k) {
+    k = std::clamp(k, 0.0f, 1.0f);
+    return {(unsigned char)(a.r + (b.r - a.r) * k), (unsigned char)(a.g + (b.g - a.g) * k),
+            (unsigned char)(a.b + (b.b - a.b) * k), (unsigned char)(a.a + (b.a - a.a) * k)};
+}
+Color lighter(Color c, float k) { return mix(c, Color{255, 255, 255, c.a}, k); }
+Color darker(Color c, float k) { return mix(c, Color{0, 0, 0, c.a}, k); }
+
+bool hovered(Rectangle r) { return CheckCollisionPointRec(GetMousePosition(), r); }
+Rectangle grow(Rectangle r, float g) { return {r.x - g, r.y - g, r.width + 2 * g, r.height + 2 * g}; }
+Vector2 mid(Rectangle r) { return {r.x + r.width / 2, r.y + r.height / 2}; }
+
+// Godot draw_string: p is the baseline, w the box for align 1 (center) and 2 (right)
+void txt(Vector2 p, const std::string& s, int size, Color col, float w = -1, int al = 0, bool outline = false) {
+    int tw = MeasureText(s.c_str(), size);
+    float x = p.x;
+    if (w > 0 && al == 1) x += (w - (float)tw) / 2;
+    if (w > 0 && al == 2) x += w - (float)tw;
+    int ix = (int)x, iy = (int)(p.y - (float)size * 0.8f);
+    if (outline) {
+        Color o{0, 0, 0, (unsigned char)(col.a * 0.85f)};
+        for (int dx = -1; dx <= 1; dx++)
+            for (int dy = -1; dy <= 1; dy++)
+                if (dx || dy) DrawText(s.c_str(), ix + dx, iy + dy, size, o);
+    }
+    DrawText(s.c_str(), ix, iy, size, col);
+}
+void to(Vector2 p, const std::string& s, int size, Color col, float w = -1, int al = 0) { txt(p, s, size, col, w, al, true); }
+
+// port: main.gd _box (rounded fill, then the line)
+void box(Rectangle r, Color bg, Color line = {0, 0, 0, 0}, float rad = 6, float bw = 1) {
+    float k = std::min(1.0f, rad * 2 / std::max(1.0f, std::min(r.width, r.height)));
+    if (bg.a) DrawRectangleRounded(r, k, 4, bg);
+    if (line.a) DrawRectangleRoundedLinesEx(r, k, 4, bw, line);
+}
+void grad(Rectangle r, Color top, Color bottom) { DrawRectangleGradientV((int)r.x, (int)r.y, (int)r.width, (int)r.height, top, bottom); }
+void glow(Vector2 c, float rad, Color col) { DrawCircleGradient(c, rad, col, alpha(col, 0)); }
+void arc(Vector2 c, float r, float a0, float a1, Color col, float wd) {
+    DrawRing(c, r - wd / 2, r + wd / 2, a0 * 180 / PI_F, a1 * 180 / PI_F, 36, col);
+}
+
+// filled shapes of any winding: culling off for the fan
+void fan(Vector2 c, const std::vector<Vector2>& pts, const std::vector<Color>& cols, Color cc) {
+    rlDrawRenderBatchActive();
+    rlDisableBackfaceCulling();
+    rlBegin(RL_TRIANGLES);
+    for (size_t i = 0; i + 1 < pts.size(); i++) {
+        rlColor4ub(cc.r, cc.g, cc.b, cc.a); rlVertex2f(c.x, c.y);
+        Color a = cols[i], b = cols[i + 1];
+        rlColor4ub(a.r, a.g, a.b, a.a); rlVertex2f(pts[i].x, pts[i].y);
+        rlColor4ub(b.r, b.g, b.b, b.a); rlVertex2f(pts[i + 1].x, pts[i + 1].y);
+    }
+    rlEnd();
+    rlDrawRenderBatchActive();
+    rlEnableBackfaceCulling();
+}
+
+// ---------- globes ----------
+// port: hud.gd globe_pts + _globe. Liquid with a waving top, a brass rim, the numbers inside.
+void globe(Vector2 c, float rad, float ratio, Color col, const std::string& big, const std::string& small, float seed_n, float t) {
+    ratio = std::clamp(ratio, 0.0f, 1.0f);
+    DrawCircleV({c.x, c.y + 3}, rad + 7, rgba(0, 0, 0, 0.55f));
+    DrawCircleV(c, rad + 6, rgba(0.16f, 0.12f, 0.08f));
+    DrawCircleV(c, rad + 1, rgba(0.03f, 0.02f, 0.03f));
+    auto shade_at = [&](float y) { return mix(lighter(col, 0.22f), darker(col, 0.6f), std::clamp((y + rad) / (2 * rad), 0.0f, 1.0f)); };
+    std::vector<Vector2> pts; std::vector<Color> cols;
+    if (ratio >= 0.985f) {
+        for (int k = 0; k <= 40; k++) {
+            float a = (float)k * TAU_F / 40;
+            Vector2 v{std::cos(a) * rad, std::sin(a) * rad};
+            pts.push_back({c.x + v.x, c.y + v.y}); cols.push_back(shade_at(v.y));
+        }
+        fan(c, pts, cols, shade_at(0));
+    } else if (ratio > 0.005f) {
+        float top = rad * (1 - 2 * ratio);
+        float half = std::sqrt(std::max(0.0f, rad * rad - top * top));
+        for (int k = 0; k < 9; k++) { // the surface waves a little
+            float x = -half + 2 * half * (float)k / 8;
+            float y = top + ((k > 0 && k < 8 && ratio < 0.99f) ? std::sin(t * 2.6f + seed_n + (float)k * 0.9f) * 1.8f : 0.0f);
+            if (k > 0 && k < 8) y = std::min(y, std::sqrt(std::max(0.0f, rad * rad - x * x)) - 0.75f);
+            pts.push_back({x, y});
+        }
+        float a0 = std::atan2(top, half), a1 = PI_F - a0;
+        for (int k = 1; k < 24; k++) {
+            float a = a0 + (a1 - a0) * (float)k / 24;
+            pts.push_back({std::cos(a) * rad, std::sin(a) * rad});
+        }
+        pts.push_back(pts[0]); // close the outline
+        float cy = 0; // fan from a point inside the liquid
+        for (auto& p : pts) cy += p.y;
+        cy /= (float)pts.size();
+        for (auto& p : pts) { cols.push_back(shade_at(p.y)); p = {p.x + c.x, p.y + c.y}; }
+        if (half > 1) fan({c.x, c.y + cy}, pts, cols, shade_at(cy));
+    }
+    glow({c.x - rad * 0.3f, c.y - rad * 0.38f}, rad * 0.55f, rgba(1, 1, 1, 0.22f));
+    arc(c, rad + 1, 0, TAU_F, rgba(0, 0, 0, 0.8f), 2);
+    arc(c, rad + 4, 0, TAU_F, rgba(0.72f, 0.55f, 0.26f), 3);
+    arc(c, rad + 5.5f, PI_F * 1.05f, PI_F * 1.6f, rgba(1, 0.9f, 0.6f, 0.7f), 1.5f);
+    to({c.x - rad, c.y + 4}, big, 16, WHITE, rad * 2, 1);
+    to({c.x - rad, c.y + 20}, small, 10, rgba(1, 1, 1, 0.75f), rad * 2, 1);
+}
+
+// ---------- one slot ----------
+Vector2 edge(Vector2 c, float half, float a) {
+    Vector2 v{std::cos(a), std::sin(a)};
+    float k = half / std::max(std::fabs(v.x), std::fabs(v.y));
+    return {c.x + v.x * k, c.y + v.y * k};
+}
+// port: hud.gd _pie, the dark sweep of a cooldown clipped to the square (ratio 1 = all of it)
+void pie(Vector2 c, float half, float ratio, Color col = {0, 0, 0, 173}) {
+    if (ratio <= 0.01f) return;
+    if (ratio >= 0.99f) { DrawRectangleRec({c.x - half, c.y - half, half * 2, half * 2}, col); return; }
+    std::vector<Vector2> pts; std::vector<Color> cols;
+    float span = TAU_F * ratio;
+    for (int k = 0; (float)k * TAU_F / 32 < span - 0.01f; k++) pts.push_back(edge(c, half, -PI_F * 0.5f - (float)k * TAU_F / 32));
+    pts.push_back(edge(c, half, -PI_F * 0.5f - span));
+    cols.assign(pts.size(), col);
+    fan(c, pts, cols, col);
+}
+
+struct Ctx { const World& w; const Art& art; const Settings& cfg; Hud& hud; };
+
+void tip(Hud& h, Vector2 at, const std::string& title, std::vector<TipLine> lines, Color col) {
+    h.tip_on = true; h.tip_at = at; h.tip_title = title; h.tip_lines = std::move(lines); h.tip_col = col;
+}
+
+// port: hud.gd _slot. Returns true when the mouse is over it; a release there sets the click.
+bool slot(Ctx& x, Rectangle r, const char* icon, const std::string& key, float left, float full, bool ok, int act,
+          Color accent, const std::string& note = "", bool known = true) {
+    bool ready = known && ok && left <= 0;
+    bool hov = hovered(r);
+    if (hov) { x.hud.over = true; if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) x.hud.click = act; }
+    box(grow(r, 2), rgba(0, 0, 0, 0.75f), {0, 0, 0, 0}, 7);
+    grad(r, rgba(0.17f, 0.15f, 0.18f), rgba(0.05f, 0.05f, 0.07f));
+    draw_actor(x.art, icon, mid(r), r.width - 8, known ? (ok ? WHITE : rgba(0.45f, 0.5f, 0.8f)) : rgba(0.16f, 0.16f, 0.19f));
+    if (known && left > 0) {
+        pie(mid(r), r.width * 0.5f, left / std::max(0.01f, full));
+        char b[16];
+        if (left < 3) std::snprintf(b, sizeof b, "%.1f", (double)left);
+        else std::snprintf(b, sizeof b, "%d", (int)std::ceil(left));
+        to({r.x, mid(r).y + 7}, b, 19, rgba(1, 0.95f, 0.7f), r.width, 1);
+    }
+    box(r, {0, 0, 0, 0}, hov ? rgba(1, 1, 1, 0.9f) : (ready ? accent : DULL), 5, 2);
+    if (ready) DrawRectangleRec({r.x + 4, r.y + 2, r.width - 8, 1}, rgba(1, 1, 1, 0.25f));
+    if (!note.empty()) to({r.x, r.y + 14}, note, 11, ok ? UI_TEXT : UI_RED, r.width - 4, 2);
+    // the key cap hangs under the slot
+    float kw = std::max(18.0f, 10.0f + (float)key.size() * 7);
+    Rectangle kr{mid(r).x - kw / 2, r.y + r.height - 9, kw, 15};
+    box(kr, rgba(0.06f, 0.05f, 0.06f), ready ? accent : DULL, 4);
+    txt({kr.x, kr.y + 12}, key, 10, known ? UI_GOLD : UI_DIM, kw, 1);
+    return hov;
+}
+
+const char* skill_text(const std::string& c) { // port: hud.gd SKILL_TEXT
+    if (c == "Warrior") return "Spin and cut everyone around, then taunt them to you";
+    if (c == "Rogue") return "Dash through the shadows with a deadly stab that poisons";
+    if (c == "Mage") return "Arcane bolts fly in every direction, one more per rank";
+    if (c == "Paladin") return "Heal yourself and your friends, take no damage for a moment";
+    if (c == "Ranger") return "Three arrows at once, five from rank 5";
+    if (c == "Shaman") return "A totem that shoots, heals friends and makes them hit 15% harder";
+    if (c == "Summoner") return "Raise a skeleton that fights until it is slain, 6 at most";
+    return "Heal every friend nearby, now and for 4 more seconds";
+}
+const char* ult_text(const std::string& c) { // port: hud.gd ULT_TEXT
+    if (c == "Warrior") return "Split the earth and crush everyone near";
+    if (c == "Rogue") return "Strike the 10 closest enemies, even behind walls, and poison all around";
+    if (c == "Mage") return "Meteors fall on the 8 closest enemies and leave burning ground";
+    if (c == "Paladin") return "Raise the fallen, heal 60% and shield the whole party";
+    if (c == "Ranger") return "Arrows fly in every direction, then rain around you for 6 s";
+    if (c == "Shaman") return "Four spirit totems rise around you";
+    if (c == "Summoner") return "Six more skeletons rise and fight until slain, nothing else is lost";
+    return "Raise the fallen, heal everyone fully, Rage and Renew for all";
+}
+std::string icon_of(const std::string& cls, int i) {
+    if (i == 0) return "sp_e_" + cls;
+    if (i == 6) return "sp_f_" + cls;
+    return spell_icon(cls, i - 1);
+}
+float wait_of(const World& w, int i) { return i == 0 ? w.skill_wait() : w.spell_wait(i - 1); }
+float cost_of(const World& w, int i) { return i == 6 ? 0.0f : i == 0 ? w.skill_cost() : w.spell_cost(i - 1); }
+
+// port: hud.gd aug_text, "Fierce x2, Quick"
+std::string aug_text(const World& w, int i) {
+    std::string out;
+    for (int k = 0; k < AUG_N; k++) {
+        int n = w.aug_n(i, k);
+        if (n <= 0) continue;
+        if (!out.empty()) out += ", ";
+        out += AUGS[k].name;
+        if (n > 1) out += " x" + std::to_string(n);
+    }
+    return out;
+}
+// port: hud.gd rank_text
+std::string rank_text(int up) {
+    if (up <= 0) return "+0% power";
+    char b[128];
+    std::snprintf(b, sizeof b, "+%d%% power, +%d%% area, +%d%% time, %d%% less wait, %d%% less cost",
+                  (int)std::lround((ab_pow_of(up) - 1) * 100), (int)std::lround((ab_area_of(up) - 1) * 100),
+                  (int)std::lround((ab_time_of(up) - 1) * 100), (int)std::lround((1 - ab_wait_of(up)) * 100),
+                  (int)std::lround((1 - ab_cost_of(up)) * 100));
+    return b;
+}
+
+// port: hud.gd _ability_tip
+void ability_tip(Ctx& x, int i, Rectangle r) {
+    const World& w = x.w;
+    const std::string& cls = w.hero.cls;
+    int up = w.ab_up(i);
+    std::vector<TipLine> lines;
+    lines.push_back({std::string(i == 0 ? skill_text(cls) : i == 6 ? ult_text(cls) : spell_text(cls, i - 1)) + ".", UI_TEXT});
+    char b[160];
+    if (!w.ab_known(i)) {
+        std::snprintf(b, sizeof b, "Learned at level %d", spell_level(i - 1));
+        lines.push_back({b, UI_RED});
+    } else {
+        if (i == 6) lines.push_back({"Charges as you hit and kill", UI_DIM});
+        else {
+            std::snprintf(b, sizeof b, "%d %s, every %.1f s", (int)std::ceil(cost_of(w, i)), w.uses_fury() ? "fury" : "mana", (double)wait_of(w, i));
+            lines.push_back({b, UI_DIM});
+        }
+        std::snprintf(b, sizeof b, "Rank %d of 10   ", up + 1);
+        lines.push_back({b + rank_text(up), UI_GOLD});
+        if (w.aug_count(i) > 0) lines.push_back({"Empowers: " + aug_text(w, i), AUG_COL});
+        if (w.aug_pending(i) > 0) lines.push_back({"EMPOWER READY: pick one in the T screen", AUG_COL});
+        else if (up < AB_MAX) lines.push_back({"Ranks 4, 7 and 10 each let you pick an Empower", UI_DIM});
+        if (w.ab_can(i)) lines.push_back({"Click + or press Ctrl+" + x.cfg.key_name(BAR_ACTS[i]) + " to raise it", UI_GREEN});
+    }
+    tip(x.hud, {mid(r).x, r.y - 28}, w.ab_name(i), lines, class_color(cls));
+}
+
+// ---------- the bar ----------
+void bar_row(Ctx& x, int sw, int sh) {
+    const World& w = x.w;
+    const Hero& h = w.hero;
+    const std::string& cls = h.cls;
+    bool fury = w.uses_fury();
+    float tm = w.time_s;
+    float total = STEP * 7 + 12 + 46 * 2; // the staff spells are not ported yet
+    float bx = std::round((float)sw * 0.5f - total * 0.5f), by = (float)sh - 72;
+    Vector2 gl{bx - 56, (float)sh - 54}, gr{bx + total + 52, (float)sh - 54};
+    // the plate behind everything
+    Rectangle plate{bx - 40, (float)sh - 80, total + 76, 80};
+    grad(plate, rgba(0.13f, 0.11f, 0.12f, 0.96f), rgba(0.04f, 0.035f, 0.045f, 0.98f));
+    DrawRectangleRec({plate.x, plate.y, plate.width, 2}, BRASS);
+    DrawRectangleRec({plate.x, plate.y + 2, plate.width, 1}, rgba(0, 0, 0, 0.8f));
+    // XP along the bottom
+    Rectangle xr{bx, (float)sh - 7, total, 5};
+    float xk = (float)h.xp / (float)std::max(1, w.xp_for_next(h.lv));
+    DrawRectangleRec(xr, rgba(0, 0, 0, 0.7f));
+    DrawRectangleRec({xr.x, xr.y, xr.width * std::clamp(xk, 0.0f, 1.0f), xr.height}, rgba(0.62f, 0.42f, 0.95f));
+    for (int k = 1; k < 10; k++) DrawRectangleRec({bx + total * (float)k / 10, (float)sh - 7, 1, 5}, rgba(0, 0, 0, 0.7f));
+    if (hovered(grow(xr, 3))) {
+        char b[64];
+        std::snprintf(b, sizeof b, "%s of %s XP", short_num(h.xp).c_str(), short_num(w.xp_for_next(h.lv)).c_str());
+        tip(x.hud, {(float)sw * 0.5f, (float)sh - 84}, "Level " + std::to_string(h.lv), {{b, UI_TEXT}}, UI_VIOLET);
+    }
+    // abilities
+    int free = w.ab_points();
+    for (int i = 0; i < 7; i++) {
+        Rectangle r{bx + (float)i * STEP, by, SLOT, SLOT};
+        bool known = w.ab_known(i);
+        int up = w.ab_up(i);
+        Color accent = fury ? rgba(1, 0.5f, 0.2f) : rgba(0.45f, 0.62f, 1);
+        std::string icon = icon_of(cls, i);
+        if (i == 6) {
+            float ur = std::clamp((float)h.ult / 100.0f, 0.0f, 1.0f);
+            if (ur >= 1) {
+                glow(mid(r), 48 + std::sin(tm * 6) * 5, rgba(1, 0.75f, 0.2f, 0.75f));
+                arc(mid(r), 38, tm * 2, tm * 2 + TAU_F * 0.75f, rgba(1, 0.85f, 0.4f, 0.8f), 2);
+            }
+            bool hov = slot(x, r, icon.c_str(), x.cfg.key_name(BAR_ACTS[i]), 0, 1, true, HUD_CAST + i, ur >= 1 ? UI_GOLD : DULL);
+            if (ur < 1) {
+                pie(mid(r), SLOT * 0.5f - 2, 1 - ur);
+                to({r.x, mid(r).y + 6}, std::to_string((int)(ur * 100)) + "%", 14, UI_TEXT, SLOT, 1);
+            }
+            if (hov) ability_tip(x, i, r);
+        } else {
+            const std::string& sid = (i >= 1 && i <= 5) ? h.sl[(size_t)(i - 1)] : std::string();
+            int sidx = (!sid.empty() && sid != "-") ? magic_find(sid) : -1;
+            if (sid == "-") {
+                slot(x, r, icon.c_str(), x.cfg.key_name(BAR_ACTS[i]), 0, 1, false, HUD_NONE, DULL, "", false);
+            } else if (sidx >= 0) {
+                const SchoolSpellDef& sp = MAGIC_SPELLS[sidx];
+                const SchoolDef& sc = MAGIC_SCHOOLS[sp.school];
+                Color scol{sc.r, sc.g, sc.b, 255};
+                float cost = w.school_spell_cost(sp.id);
+                float left = w.school_spell_cd(sp.id);
+                std::string note = std::to_string((int)std::ceil(cost));
+                if (slot(x, r, sp.icon, x.cfg.key_name(BAR_ACTS[i]), left, w.school_spell_wait(sp.id), h.mp >= cost, HUD_CAST + i, scol, note, true)) {
+                    char b[64];
+                    std::snprintf(b, sizeof b, "%s school, %d %s, every %.1f s", sc.name, (int)std::ceil(cost), fury ? "fury" : "mana", (double)w.school_spell_wait(sp.id));
+                    tip(x.hud, {mid(r).x, r.y - 28}, sp.name, {{sp.words, UI_TEXT}, {b, UI_DIM}}, scol);
+                }
+            } else {
+                float cost = cost_of(w, i);
+                bool ok = h.mp >= cost;
+                float left = i == 0 ? h.skill_cd : h.sp_cd[(size_t)(i - 1)];
+                std::string note = known ? std::to_string((int)std::ceil(cost)) : "";
+                if (slot(x, r, icon.c_str(), x.cfg.key_name(BAR_ACTS[i]), left, wait_of(w, i), ok, HUD_CAST + i, accent, note, known)) ability_tip(x, i, r);
+                if (!known) {
+                    to({r.x, mid(r).y + 2}, "LEVEL", 9, UI_DIM, SLOT, 1);
+                    to({r.x, mid(r).y + 16}, std::to_string(spell_level(i - 1)), 14, UI_DIM, SLOT, 1);
+                }
+            }
+        }
+        // rank pips on the left edge
+        for (int k = 0; k < up; k++) DrawRectangleRec({r.x + 3, r.y + SLOT - 14 - (float)k * 4, 5, 3}, UI_GOLD);
+        if (known && w.aug_pending(i) > 0) { // an Empower waits: a violet star on the corner
+            Vector2 sc{r.x + SLOT - 9, r.y + 9};
+            glow(sc, 14 + std::sin(tm * 6) * 3, alpha(AUG_COL, 0.7f));
+            std::vector<Vector2> pts; std::vector<Color> cols;
+            for (int k = 0; k <= 10; k++) {
+                float a = -PI_F * 0.5f + (float)k * PI_F / 5, rr = k % 2 == 0 ? 7.0f : 3.0f;
+                pts.push_back({sc.x + std::cos(a) * rr, sc.y + std::sin(a) * rr});
+            }
+            cols.assign(pts.size(), AUG_COL);
+            fan(sc, pts, cols, AUG_COL);
+        }
+        if (free > 0 && w.ab_can(i)) { // a point to spend here
+            Rectangle pr{mid(r).x - 10, by - 24, 20, 18};
+            bool ph = hovered(pr);
+            if (ph) { x.hud.over = true; if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) x.hud.click = HUD_RANK + i; }
+            box(pr, ph ? rgba(0.95f, 0.7f, 0.2f) : rgba(0.55f, 0.38f, 0.06f), rgba(1, 0.85f, 0.4f), 5, 2);
+            Vector2 pc = mid(pr);
+            DrawRectangleRec({pc.x - 5, pc.y - 1, 10, 2}, WHITE);
+            DrawRectangleRec({pc.x - 1, pc.y - 5, 2, 10}, WHITE);
+            if (ph) ability_tip(x, i, r);
+        }
+    }
+    // staff extra spells (keys 6, 7, 8) above the bar when holding Staff/Wand/Scepter
+    auto sps = magic_staff_spells(h.gear[WEAPON]);
+    if (sps.size() == 3) {
+        float sx = bx + STEP * 1.0f;
+        float sy = by - 50.0f;
+        for (int k = 0; k < 3; k++) {
+            int sidx = magic_find(sps[(size_t)k]);
+            if (sidx < 0) continue;
+            const SchoolSpellDef& sp = MAGIC_SPELLS[sidx];
+            const SchoolDef& sc = MAGIC_SCHOOLS[sp.school];
+            Color scol{sc.r, sc.g, sc.b, 255};
+            float cost = w.school_spell_cost(sp.id);
+            float left = w.school_spell_cd(sp.id);
+            Rectangle sr{sx + (float)k * 44.0f, sy, 38.0f, 38.0f};
+            if (slot(x, sr, sp.icon, std::to_string(6 + k), left, w.school_spell_wait(sp.id), h.mp >= cost, HUD_NONE, scol, std::to_string((int)std::ceil(cost)), true)) {
+                char b[64];
+                std::snprintf(b, sizeof b, "Staff (+20%%)  %s, %d %s, %.1fs", sc.name, (int)std::ceil(cost), fury ? "fury" : "mana", (double)w.school_spell_wait(sp.id));
+                tip(x.hud, {mid(sr).x, sr.y - 24}, sp.name, {{sp.words, UI_TEXT}, {b, UI_DIM}}, scol);
+            }
+        }
+    }
+    // dash and potion
+    float dx = bx + STEP * 7 + 12;
+    bool can_dash = h.sta >= DASH_COST;
+    Color dcol = rgba(0.5f, 0.85f, 1), scol = rgba(0.55f, 0.95f, 0.4f);
+    std::string dk = x.cfg.key_name(ACT_DASH), pk = x.cfg.key_name(ACT_POTION);
+    if (slot(x, {dx, by + 8, 42, 42}, "sp_dash", dk, h.dash_cd, w.dash_cd_full(), can_dash, HUD_DASH, dcol)) {
+        char b[96];
+        std::snprintf(b, sizeof b, "Costs %d stamina. Hold %s to run.", (int)DASH_COST, dk.c_str());
+        tip(x.hud, {dx + 21, by}, "Dash", {{"A quick step that nothing can hurt. It also crosses lava.", UI_TEXT}, {b, scol}}, dcol);
+    }
+    // the stamina bar over dash and potion
+    Rectangle sr{dx, by - 1, 88, 7};
+    float sf = std::clamp(h.sta / STA_MAX, 0.0f, 1.0f);
+    DrawRectangleRec(sr, rgba(0, 0, 0, 0.7f));
+    Color sc2 = h.winded ? rgba(0.9f, 0.35f, 0.25f) : (can_dash ? scol : darker(scol, 0.45f));
+    DrawRectangleRec({sr.x + 1, sr.y + 1, (sr.width - 2) * sf, sr.height - 2}, sc2);
+    DrawRectangleRec({sr.x + 1 + (sr.width - 2) * DASH_COST / STA_MAX, sr.y, 1, sr.height}, rgba(0, 0, 0, 0.8f));
+    if (hovered({sr.x, sr.y - 4, sr.width, sr.height + 8})) {
+        char t[48], b[128];
+        std::snprintf(t, sizeof t, "Stamina %d / %d", (int)h.sta, (int)STA_MAX);
+        std::snprintf(b, sizeof b, "The dash costs %d. Holding %s runs 30%% faster and drains it.", (int)DASH_COST, dk.c_str());
+        tip(x.hud, {dx + 44, by - 4}, t, {{b, UI_TEXT}, {"Attacks never use it. It refills a moment after you stop.", UI_DIM}}, scol);
+    }
+    if (slot(x, {dx + 46, by + 8, 42, 42}, "sp_i_potion", pk, 0, 1, h.pot > 0, HUD_POTION, rgba(0.95f, 0.35f, 0.4f), "x" + std::to_string(h.pot))) {
+        char b[96];
+        std::snprintf(b, sizeof b, "Heals 30%% of your life and cures poison. You have %d.", h.pot);
+        tip(x.hud, {dx + 67, by}, "Potion", {{b, UI_TEXT}}, UI_RED);
+    }
+    // globes
+    float hr = (float)h.hp / (float)std::max(1, h.max_hp);
+    if (hr <= 0.3f) glow(gl, 78, rgba(1, 0.1f, 0.1f, 0.35f + std::sin(tm * 8) * 0.2f));
+    globe(gl, 42, hr, h.poison_t <= 0 ? rgba(0.82f, 0.10f, 0.12f) : rgba(0.35f, 0.65f, 0.15f), short_num(h.hp), "of " + short_num(h.max_hp), 0, tm);
+    if (h.bone > 0) arc(gl, 48, -PI_F * 0.5f, -PI_F * 0.5f + TAU_F * std::clamp((float)h.bone / (float)std::max(1, h.max_hp), 0.0f, 1.0f), rgba(0.9f, 0.95f, 1), 4);
+    float mpmax = fury ? 100.0f : std::max(1.0f, h.max_mp);
+    float mr = h.mp / mpmax;
+    if (fury) {
+        if (w.fury_full()) glow(gr, 76 + std::sin(tm * 10) * 5, rgba(1, 0.4f, 0.05f, 0.6f));
+        globe(gr, 42, mr, mix(rgba(0.8f, 0.25f, 0.05f), rgba(1, 0.6f, 0.1f), mr), std::to_string((int)h.mp), "FURY", 2, tm);
+    } else {
+        globe(gr, 42, mr, rgba(0.14f, 0.32f, 0.92f), short_num((int)h.mp), "of " + short_num((int)h.max_mp), 2, tm);
+    }
+}
+
+// ---------- buffs ----------
+struct BuffDef { float Hero::*t; const char* icon; const char* name; const char* text; bool good; bool aura; };
+// port: hud.gd BUFFS. Bleed, Burn, Broken, Dazed and Wither come with the elite attacks (not ported yet).
+const BuffDef BUFFS[] = {
+    {&Hero::rage_t, "sp_b_rage", "Rage", "You hit 30% harder", true, false},
+    {&Hero::haste_t, "sp_b_haste", "Haste", "You attack 25% faster and walk 10% faster", true, false},
+    {&Hero::spirit_t, "totem", "Spirits", "A Spirit Totem makes you hit 15% harder", true, false},
+    {&Hero::ward_t, "sp_b_ward", "Ward", "You take 20% less damage", true, false},
+    {&Hero::guard_t, "sp_last_stand", "Guard", "You take half damage", true, false},
+    {&Hero::angel_t, "sp_guardian_angel", "Angel", "A deadly blow leaves you at 1 HP", true, false},
+    {&Hero::renew_t, "sp_b_renew", "Renew", "You heal 4% of your life per second", true, false},
+    {&Hero::bone_t, "sp_bone_shield", "Bones", "Bones absorb the damage", true, false},
+    {&Hero::hide_t, "sp_smoke_bomb", "Hidden", "Enemies lose you", true, false},
+    {&Hero::grace_t, "sp_healing_wave", "Aura of Life", "A Cleric nearby heals you 1% per second", true, true},
+    {&Hero::wind_t, "sp_dash", "Aura of Wind", "A Shaman nearby makes you attack 10% faster", true, true},
+    {&Hero::prot_t, "sp_divine_shield", "Aura of Protection", "A Paladin nearby cuts the damage you take by 10%", true, true},
+    {&Hero::poison_t, "goo0", "Poison", "You lose life every second", false, false},
+    {&Hero::slow_t, "ice0", "Slow", "You walk slower", false, false},
+    {&Hero::doom_t, "reaper", "Doom", "Heal a lot before it ends, or die", false, false},
+};
+struct Shown { const char* icon; std::string name, text, num; bool good; float sweep; };
+
+void buff(Ctx& x, Rectangle r, const Shown& b) {
+    Vector2 c = mid(r);
+    Color col = b.good ? rgba(0.85f, 0.68f, 0.3f) : UI_RED;
+    if (!b.good) glow(c, 30 + std::sin(x.w.time_s * 7) * 4, rgba(1, 0.12f, 0.1f, 0.45f));
+    box(r, rgba(0.05f, 0.05f, 0.07f, 0.92f), col, 5, 2);
+    draw_actor(x.art, b.icon, c, 28, WHITE);
+    if (b.sweep < 0.999f) pie(c, BS * 0.5f - 2, 1 - b.sweep, rgba(0, 0, 0, 0.55f));
+    if (!b.num.empty()) to({r.x, r.y + BS - 3}, b.num, 11, WHITE, BS - 3, 2);
+    if (!b.good) to({c.x - 40, r.y - 4}, b.name, 10, rgba(1, 0.45f, 0.4f), 80, 1);
+    if (hovered(r)) tip(x.hud, {c.x, r.y - 6}, b.name, {{b.text, UI_TEXT}}, b.good ? UI_GOLD : UI_RED);
+}
+
+// port: hud.gd _buffs. What helps on the left, what hurts on the right in red, each with its sweep.
+void buffs(Ctx& x, int sw, int sh) {
+    const Hero& h = x.w.hero;
+    std::vector<Shown> good, bad;
+    int n = 0;
+    for (const BuffDef& b : BUFFS) {
+        float& mx = x.hud.bmax[n++];
+        float t = h.*(b.t);
+        if (t <= 0) { mx = 0; continue; }
+        if (b.t == &Hero::bone_t && h.bone <= 0) continue;
+        if (t > mx + 0.05f) mx = t; // new or refreshed
+        float sweep = b.aura ? 1.0f : std::clamp(t / std::max(0.01f, mx), 0.0f, 1.0f);
+        Shown s{b.icon, b.name, b.text, b.aura ? "" : std::to_string((int)std::ceil(t)), b.good, sweep};
+        (b.good ? good : bad).push_back(s);
+    }
+    if (h.venom > 0) good.push_back({"sp_poison_blade", "Venom", "Your next hits poison", std::to_string(h.venom), true, 1});
+    if (h.combo >= 2) good.push_back({"sp_i_gold", "Combo", "Kills in a row", "x" + std::to_string(h.combo), true, 1});
+    if (good.empty() && bad.empty()) return;
+    float step = BS + 6;
+    float gap = !good.empty() && !bad.empty() ? 18.0f : 0.0f;
+    float bx = std::round((float)sw * 0.5f - ((float)good.size() * step + gap + (float)bad.size() * step - 6) * 0.5f), by = (float)sh - 138;
+    for (const Shown& b : good) { buff(x, {bx, by, BS, BS}, b); bx += step; }
+    bx += gap;
+    for (const Shown& b : bad) { buff(x, {bx, by, BS, BS}, b); bx += step; }
+}
+
+// ---------- the small buttons on the right ----------
+// port: hud.gd _side (I bag, T abilities, M map, ESC menu)
+void side(Ctx& x, int sw, int sh) {
+    const World& w = x.w;
+    int tp = w.ab_points() + w.hero.tp;
+    struct B { const char* icon; std::string key; const char* name; int act; std::string num; };
+    B l[4] = {{"sp_i_bag", x.cfg.key_name(ACT_INV), "Inventory", HUD_BAG, std::to_string(w.hero.inv.size())},
+              {"sp_i_book", x.cfg.key_name(ACT_SKILLS), "Abilities", HUD_TALENTS, tp > 0 ? std::to_string(tp) : ""},
+              {"sp_i_map", x.cfg.key_name(ACT_MAP), "Map", HUD_MAP, ""},
+              {"sp_i_anvil", "ESC", "Menu", HUD_PAUSE, ""}};
+    for (int i = 0; i < 4; i++) {
+        Rectangle r{(float)sw - 42, (float)sh - 170 + (float)i * 41, 36, 36};
+        bool hov = hovered(r), gl = i == 1 && (tp > 0 || w.aug_any());
+        if (hov) { x.hud.over = true; if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) x.hud.click = l[i].act; }
+        if (gl) glow(mid(r), 34 + std::sin(w.time_s * 4) * 4, rgba(1, 0.75f, 0.2f, 0.6f));
+        box(r, rgba(0.07f, 0.06f, 0.08f, 0.92f), hov || gl ? UI_GOLD : rgba(0.42f, 0.34f, 0.2f), 6, 2);
+        draw_actor(x.art, l[i].icon, {mid(r).x, mid(r).y - 3}, 26, hov ? WHITE : rgba(0.85f, 0.85f, 0.85f));
+        to({r.x, r.y + 34}, l[i].key, 10, UI_GOLD, 36, 1);
+        if (!l[i].num.empty()) to({r.x, r.y + 11}, l[i].num, 10, gl ? UI_GOLD : UI_TEXT, 34, 2);
+        if (hov) tip(x.hud, {(float)sw - 140, r.y + 34}, l[i].name, {{std::string("Key ") + l[i].key, UI_DIM}}, UI_GOLD);
+    }
+}
+
+// port: hud.gd card. Who you are, small, on the top left corner.
+void card(Ctx& x) {
+    const Hero& h = x.w.hero;
+    Color col = class_color(h.cls);
+    Rectangle r{8, 8, 196, 48};
+    grad(r, rgba(0.12f, 0.10f, 0.12f, 0.9f), rgba(0.04f, 0.04f, 0.05f, 0.9f));
+    box(r, {0, 0, 0, 0}, rgba(0.42f, 0.34f, 0.2f), 4, 1);
+    box({12, 12, 40, 40}, darker(col, 0.6f), col, 5, 2);
+    draw_doll_gear(x.art, h.cls, h.gear, {32, 31}, 38, false, WHITE);
+    box({40, 40, 22, 15}, rgba(0.06f, 0.05f, 0.06f), UI_GOLD, 4);
+    txt({40, 52}, std::to_string(h.lv), 10, UI_GOLD, 22, 1);
+    txt({68, 26}, h.cls, 12, col, 76);
+    draw_actor(x.art, "sp_i_gold", {152, 21}, 18, WHITE);
+    txt({162, 26}, short_num(h.gold), 11, UI_GOLD);
+    txt({68, 46}, "ATK " + short_num(h.atk + x.w.gear_stat("atk")) + "   DEF " + short_num(h.def + x.w.gear_stat("def")), 10, UI_DIM);
+}
+
+std::string compass(float dx, float dy) { // port: main.gd _compass
+    return std::string(dy > 1.5f ? "S" : dy < -1.5f ? "N" : "") + (dx > 1.5f ? "E" : dx < -1.5f ? "W" : "");
+}
+
+// port: main.gd _draw_objective (no modes, runes or trials yet)
+void objective(Ctx& x, int sw) {
+    const World& w = x.w;
+    float x0 = 212;
+    float wd = std::min((float)sw - 12 - (float)std::min(w.map.w, 60) * 3 - 10 - x0, 420.0f);
+    box({x0, 8, wd, 44}, rgba(0.04f, 0.05f, 0.08f, 0.8f), UI_LINE, 8);
+    char b[96];
+    int goal = w.goal_floor();
+    if (goal > 0) std::snprintf(b, sizeof b, "FLOOR %d / %d   %s", w.floor_num, goal, w.biome_name().c_str());
+    else std::snprintf(b, sizeof b, "FLOOR %d   %s", w.floor_num, w.biome_name().c_str());
+    txt({x0 + 8, 25}, b, 12, UI_TEXT, wd - 16, 1);
+    std::string obj; Color col = UI_DIM;
+    if (w.is_safe) { obj = "Rest and prepare. The stairs are open"; col = UI_GREEN; }
+    else if (w.stairs_unlocked()) { obj = "Stairs open"; col = UI_GREEN; }
+    else if (w.boss_alive() && w.enemies_left() <= 1) { obj = "Defeat the boss"; col = UI_RED; }
+    else if (w.runes_left() > 0 && w.enemies_left() == 0) { obj = "Light " + std::to_string(w.runes_left()) + " rune" + (w.runes_left() == 1 ? "" : "s"); col = UI_BLUE; }
+    else {
+        obj = "Defeat " + std::to_string(w.enemies_left()) + " more";
+        if (w.runes_left() > 0) obj += "  |  " + std::to_string(w.runes_left()) + " rune" + (w.runes_left() == 1 ? "" : "s");
+    }
+    if (w.is_explored(w.stairs.x, w.stairs.y)) {
+        std::string d = compass((float)w.stairs.x + 0.5f - w.hero.x, (float)w.stairs.y + 0.5f - w.hero.y);
+        obj += "   Exit " + (d.empty() ? std::string("here") : d);
+    }
+    txt({x0 + 8, 44}, obj, 12, col, wd - 16, 1);
+    float sub_y = 58;
+    if (!w.mutator.empty()) {
+        bool dead = is_deadly_mutator(w.mutator);
+        Color mc = dead ? UI_RED : UI_GOLD;
+        std::string mt = (dead ? "DEADLY: " : "TWIST: ") + w.mutator_desc();
+        box({x0, sub_y, wd, 22}, rgba(0.08f, 0.03f, 0.04f, 0.85f), mc, 6);
+        txt({x0 + 8, sub_y + 16}, mt, 11, mc, wd - 16, 1);
+        sub_y += 26;
+    }
+    if (w.reaper.active && (w.reaper.on || w.reaper.left <= 60.0f)) {
+        std::string rt = w.reaper.on ? "THE REAPER IS HERE! REACH THE STAIRS"
+                                     : "Reaper arrives in " + std::to_string((int)std::ceil(w.reaper.left)) + "s";
+        box({x0, sub_y, wd, 22}, rgba(0.16f, 0.02f, 0.04f, 0.9f), UI_RED, 6);
+        txt({x0 + 8, sub_y + 16}, rt, 11, UI_RED, wd - 16, 1);
+        sub_y += 26;
+    }
+    // Active floor rules badges (hud_fx.gd style: curses, pact, rare event, bounty, nemesis, party)
+    std::vector<std::pair<std::string, Color>> tags;
+    if (!w.curses.empty()) tags.push_back({"CURSES x" + std::to_string(w.curses.size()), UI_VIOLET});
+    if (!w.pact.empty()) tags.push_back({"PACT: " + w.pact, UI_GOLD});
+    if (!w.event.k.empty() && !w.event.done) tags.push_back({"EVENT: " + w.event.k, Color{255, 165, 70, 255}});
+    if (!w.bounty.k.empty() && !w.bounty.done && !w.bounty.fail) tags.push_back({"BOUNTY", UI_GOLD});
+    if (w.nemesis.active) tags.push_back({"NEMESIS", UI_RED});
+    if (!w.party.empty()) tags.push_back({"PARTY " + std::to_string(w.party.size() + 1) + "/6", UI_BLUE});
+    if (!tags.empty()) {
+        float tx = x0;
+        for (const auto& tg : tags) {
+            float tw = (float)MeasureText(tg.first.c_str(), 10) + 14;
+            if (tx + tw > x0 + wd) break;
+            box({tx, sub_y, tw, 18}, rgba(0.06f, 0.05f, 0.08f, 0.88f), tg.second, 4);
+            txt({tx + 7, sub_y + 13}, tg.first, 10, tg.second);
+            tx += tw + 5;
+        }
+    }
+}
+
+// port: hud.gd _draw_tip, drawn last of all
+void draw_tip(Hud& h, int sw) {
+    if (!h.tip_on) return;
+    const float w = 270;
+    float hh = 34;
+    for (const TipLine& l : h.tip_lines) hh += 14 * (1 + (float)(MeasureText(l.text.c_str(), 10) / (int)(w - 24))) + 3;
+    float px = std::clamp(h.tip_at.x - w * 0.5f, 6.0f, (float)sw - w - 6), py = std::max(6.0f, h.tip_at.y - hh);
+    Rectangle r{px, py, w, hh};
+    box(grow(r, 3), rgba(0, 0, 0, 0.55f), {0, 0, 0, 0}, 9);
+    grad(r, rgba(0.10f, 0.09f, 0.11f, 0.98f), rgba(0.035f, 0.03f, 0.04f, 0.98f));
+    box(r, {0, 0, 0, 0}, rgba(0.62f, 0.48f, 0.24f), 4, 2);
+    box(grow(r, -4), {0, 0, 0, 0}, alpha(h.tip_col, 0.22f), 3, 1);
+    to({px + 12, py + 22}, h.tip_title, 14, h.tip_col);
+    float y = py + 28;
+    for (const TipLine& l : h.tip_lines) { // wrap by words
+        std::string line, word;
+        auto flush = [&]() { txt({px + 12, y + 12}, line, 10, l.col); y += 14; line.clear(); };
+        for (size_t i = 0; i <= l.text.size(); i++) {
+            char c = i < l.text.size() ? l.text[i] : ' ';
+            if (c != ' ') { word += c; continue; }
+            std::string next = line.empty() ? word : line + " " + word;
+            if (!line.empty() && MeasureText(next.c_str(), 10) > (int)(w - 24)) { flush(); line = word; }
+            else line = next;
+            word.clear();
+        }
+        if (!line.empty()) flush();
+        y += 3;
+    }
+}
+} // namespace
+
+std::string short_num(int n) { // port: main.gd _short
+    char b[32];
+    if (n >= 1000000) std::snprintf(b, sizeof b, "%.1fM", (double)n / 1000000.0);
+    else if (n >= 10000) std::snprintf(b, sizeof b, "%.1fk", (double)n / 1000.0);
+    else std::snprintf(b, sizeof b, "%d", n);
+    return b;
+}
+
+void draw_goals_box(const RunGoals& goals, const World& w, int sw) {
+    if (!goals.rolled) return;
+    float bw = 228, bh = 86;
+    float bx = (float)sw - bw - 12, by = 46;
+    box({bx, by, bw, bh}, rgba(0.05f, 0.05f, 0.08f, 0.86f), UI_GOLD, 6);
+    txt({bx + 10, by + 16}, "RUN GOALS (Rank " + std::to_string(goals.rank()) + ")", 11, UI_GOLD);
+    for (int i = 0; i < 3; i++) {
+        int cur = RunGoals::progress(goals.ids[(size_t)i], w);
+        int nd = goals.need[(size_t)i];
+        bool ok = goals.done[(size_t)i] || cur >= nd;
+        std::string line = RunGoals::text(goals.ids[(size_t)i], nd);
+        if (line.size() > 26) line = line.substr(0, 25) + ".";
+        char pr[24];
+        std::snprintf(pr, sizeof pr, "%d/%d", std::min(cur, nd), nd);
+        float ry = by + 34 + (float)i * 18;
+        txt({bx + 10, ry}, line, 10, ok ? UI_GREEN : UI_TEXT);
+        txt({bx + 10, ry}, pr, 10, ok ? UI_GREEN : UI_DIM, bw - 20, 2);
+    }
+}
+
+void draw_hud(const World& w, const Art& art, const Settings& cfg, Hud& hud, int sw, int sh, bool auto_play, bool in_menu) {
+    Ctx x{w, art, cfg, hud};
+    hud.tip_on = false; hud.over = false; hud.click = HUD_NONE;
+    card(x);
+    objective(x, sw);
+    char b[64];
+    std::snprintf(b, sizeof b, "%d FPS%s", GetFPS(), auto_play ? "  AUTO" : "");
+    txt({(float)sw - (float)MeasureText(b, 12) - 12, (float)(w.is_safe ? 24 : 24 + std::min(w.map.h, 42) * 3 + 12)}, b, 12, rgba(0.63f, 0.86f, 0.63f)); // under the minimap
+    if (in_menu || !w.hero.alive) return;
+    // the log line fades after LOG_T seconds
+    double now = GetTime();
+    if (w.log_line != hud.log_seen) { hud.log_seen = w.log_line; hud.log_at = now; }
+    float la = std::clamp((LOG_T - (float)(now - hud.log_at)) * 1.5f, 0.0f, 1.0f);
+    if (!w.log_line.empty() && la > 0) to({10, (float)sh - (w.is_safe ? 194.0f : 186.0f)}, w.log_line, 12, rgba(0.92f, 0.90f, 0.84f, 0.95f * la), (float)sw - 20, 1);
+    bar_row(x, sw, sh);
+    buffs(x, sw, sh);
+    side(x, sw, sh);
+    draw_tip(hud, sw);
+}

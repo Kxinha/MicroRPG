@@ -1,0 +1,310 @@
+// Authoritative LAN Multiplayer over non-blocking POSIX TCP sockets.
+#include "net.h"
+#include "json.h"
+#include "save.h"
+#include "world.h"
+
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <cstring>
+#ifndef MSG_NOSIGNAL
+#define MSG_NOSIGNAL 0
+#endif
+#else
+#include <arpa/inet.h>
+#include <cerrno>
+#include <cstring>
+#include <fcntl.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
+
+namespace {
+void wsa_init() {
+#ifdef _WIN32
+    static bool done = false;
+    if (!done) { WSADATA wd; WSAStartup(MAKEWORD(2, 2), &wd); done = true; }
+#endif
+}
+
+void close_sock(int fd) {
+    if (fd < 0) return;
+#ifdef _WIN32
+    closesocket((SOCKET)fd);
+#else
+    ::close(fd);
+#endif
+}
+
+bool sock_would_block() {
+#ifdef _WIN32
+    int e = WSAGetLastError();
+    return e == WSAEWOULDBLOCK || e == WSAEINPROGRESS;
+#else
+    return errno == EAGAIN || errno == EWOULDBLOCK || errno == EINPROGRESS;
+#endif
+}
+
+void set_nonblock(int fd) {
+#ifdef _WIN32
+    u_long nb = 1;
+    ioctlsocket((SOCKET)fd, FIONBIO, &nb);
+#else
+    int fl = fcntl(fd, F_GETFL, 0);
+    if (fl >= 0) fcntl(fd, F_SETFL, fl | O_NONBLOCK);
+#endif
+    int one = 1;
+    setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&one), sizeof(one));
+}
+
+void queue_msg(NetPeer& p, const std::string& payload) {
+    uint32_t len = (uint32_t)payload.size();
+    uint8_t hdr[4] = {
+        (uint8_t)((len >> 24) & 0xFF),
+        (uint8_t)((len >> 16) & 0xFF),
+        (uint8_t)((len >> 8) & 0xFF),
+        (uint8_t)(len & 0xFF),
+    };
+    p.tx.insert(p.tx.end(), hdr, hdr + 4);
+    p.tx.insert(p.tx.end(), payload.begin(), payload.end());
+}
+
+bool flush_tx(NetPeer& p) {
+    if (p.fd < 0 || p.tx.empty()) return true;
+    while (!p.tx.empty()) {
+        auto n = send(p.fd, reinterpret_cast<const char*>(p.tx.data()), (int)p.tx.size(), MSG_NOSIGNAL);
+        if (n > 0) p.tx.erase(p.tx.begin(), p.tx.begin() + (ptrdiff_t)n);
+        else if (n < 0 && sock_would_block()) break;
+        else return false;
+    }
+    return true;
+}
+
+bool pump_rx(NetPeer& p) {
+    if (p.fd < 0) return false;
+    uint8_t buf[4096];
+    for (;;) {
+        auto n = recv(p.fd, reinterpret_cast<char*>(buf), (int)sizeof(buf), 0);
+        if (n > 0) p.rx.insert(p.rx.end(), buf, buf + n);
+        else if (n == 0) return false;
+        else if (sock_would_block()) break;
+        else return false;
+    }
+    return true;
+}
+
+bool pop_msg(NetPeer& p, std::string& out) {
+    if (p.rx.size() < 4) return false;
+    uint32_t len = ((uint32_t)p.rx[0] << 24) | ((uint32_t)p.rx[1] << 16) | ((uint32_t)p.rx[2] << 8) | (uint32_t)p.rx[3];
+    if (len > 4u * 1024u * 1024u) { p.rx.clear(); return false; }
+    if (p.rx.size() < 4u + len) return false;
+    out.assign(reinterpret_cast<const char*>(p.rx.data() + 4), len);
+    p.rx.erase(p.rx.begin(), p.rx.begin() + (ptrdiff_t)(4u + len));
+    return true;
+}
+} // namespace
+
+void NetSession::close() {
+    if (listen_fd >= 0) { close_sock(listen_fd); listen_fd = -1; }
+    for (NetPeer& p : peers) if (p.fd >= 0) close_sock(p.fd);
+    peers.clear();
+    if (server.fd >= 0) { close_sock(server.fd); server.fd = -1; }
+    server = NetPeer{};
+    running = false;
+    connected = false;
+    is_host = false;
+    port = 0;
+    sync_acc = 0.0f;
+}
+
+bool NetSession::host(uint16_t listen_port) {
+    close();
+    wsa_init();
+    int fd = (int)socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) { error = "Could not create socket"; return false; }
+    int one = 1;
+    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&one), sizeof(one));
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_ANY);
+    addr.sin_port = htons(listen_port);
+    if (bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) < 0) {
+        close_sock(fd);
+        error = "Port already in use";
+        return false;
+    }
+    if (listen(fd, 8) < 0) {
+        close_sock(fd);
+        error = "Listen failed";
+        return false;
+    }
+    socklen_t alen = sizeof(addr);
+    if (getsockname(fd, reinterpret_cast<sockaddr*>(&addr), &alen) == 0)
+        port = ntohs(addr.sin_port);
+    set_nonblock(fd);
+    listen_fd = fd;
+    is_host = true;
+    running = true;
+    connected = true;
+    error.clear();
+    status = "Hosting on port " + std::to_string(port);
+    return true;
+}
+
+bool NetSession::join(const std::string& ip, uint16_t target_port) {
+    close();
+    wsa_init();
+    int fd = (int)socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) { error = "Could not create socket"; return false; }
+    set_nonblock(fd);
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(target_port);
+    if (inet_pton(AF_INET, ip.c_str(), &addr.sin_addr) != 1) {
+        close_sock(fd);
+        error = "Invalid IP address";
+        return false;
+    }
+    int r = connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr));
+    if (r < 0 && !sock_would_block()) {
+        close_sock(fd);
+        error = "Could not connect to host";
+        return false;
+    }
+    server = NetPeer{};
+    server.fd = fd;
+    queue_msg(server, "MICRORPG " + version);
+    is_host = false;
+    running = true;
+    connected = false;
+    port = target_port;
+    snapshots_rx = 0;
+    error.clear();
+    status = "Connecting to " + ip + ":" + std::to_string(target_port);
+    return true;
+}
+
+int NetSession::guest_count() const {
+    int n = 0;
+    for (const NetPeer& p : peers) if (p.greeted) n++;
+    return n;
+}
+
+void NetSession::poll(float dt, World& w, const Input& local_in) {
+    if (!running) return;
+    if (is_host) {
+        for (;;) {
+            int cfd = (int)accept(listen_fd, nullptr, nullptr);
+            if (cfd < 0) break;
+            set_nonblock(cfd);
+            NetPeer np{};
+            np.fd = cfd;
+            np.pid = next_pid++;
+            peers.push_back(std::move(np));
+        }
+        sync_acc += dt;
+        bool send_snap = (sync_acc >= NET_SYNC_INTERVAL);
+        if (send_snap) sync_acc = 0.0f;
+
+        for (size_t i = peers.size(); i-- > 0;) {
+            NetPeer& p = peers[i];
+            if (!pump_rx(p)) {
+                if (p.greeted) w.party_leave(p.pid);
+                close_sock(p.fd); peers.erase(peers.begin() + (ptrdiff_t)i); continue;
+            }
+            std::string msg;
+            bool drop = false;
+            while (pop_msg(p, msg)) {
+                if (!p.greeted) {
+                    if (msg == "MICRORPG " + version) {
+                        p.greeted = true;
+                        queue_msg(p, "OK");
+                        w.party_join(p.pid, "Ally" + std::to_string(p.pid), "Warrior");
+                        queue_msg(p, "SNAP " + save_text(w));
+                    } else {
+                        queue_msg(p, "VERSION " + version);
+                        flush_tx(p);
+                        drop = true;
+                        break;
+                    }
+                } else if (msg.rfind("JOIN ", 0) == 0) {
+                    Json j;
+                    if (Json::parse(msg.substr(5), j) && j.type == Json::OBJ) {
+                        std::string nm = j.get("name") ? j.get("name")->s : "Ally";
+                        std::string cl = j.get("cls") ? j.get("cls")->s : "Warrior";
+                        w.party_leave(p.pid);
+                        w.party_join(p.pid, nm, cl);
+                    }
+                } else if (msg.rfind("IN ", 0) == 0) {
+                    Json j;
+                    if (Json::parse(msg.substr(3), j) && j.type == Json::OBJ) {
+                        if (auto* v = j.get("dx")) p.last_in.dx = (float)v->n;
+                        if (auto* v = j.get("dy")) p.last_in.dy = (float)v->n;
+                        if (auto* v = j.get("atk")) p.last_in.attack = v->b;
+                        if (auto* v = j.get("pot")) p.last_in.potion = v->b;
+                    }
+                }
+            }
+            if (drop) { close_sock(p.fd); peers.erase(peers.begin() + (ptrdiff_t)i); continue; }
+            if (p.greeted) w.party_input(p.pid, p.last_in);
+        }
+        std::string snap_payload;
+        if (send_snap && guest_count() > 0) snap_payload = "SNAP " + save_text(w);
+        for (size_t i = peers.size(); i-- > 0;) {
+            NetPeer& p = peers[i];
+            if (send_snap && p.greeted && !snap_payload.empty()) queue_msg(p, snap_payload);
+            if (!flush_tx(p)) {
+                if (p.greeted) w.party_leave(p.pid);
+                close_sock(p.fd); peers.erase(peers.begin() + (ptrdiff_t)i);
+            }
+        }
+        status = "Hosting :" + std::to_string(port) + " (" + std::to_string(guest_count()) + " guests)";
+    } else {
+        bool tx_ok = flush_tx(server);
+        bool rx_ok = pump_rx(server);
+        std::string msg;
+        while (pop_msg(server, msg)) {
+            if (msg == "OK") {
+                connected = true;
+                server.greeted = true;
+                status = "Connected to host";
+                Json jj = Json::object();
+                jj.o["name"] = Json::str(local_name);
+                jj.o["cls"] = Json::str(local_cls);
+                queue_msg(server, "JOIN " + jj.dump());
+                flush_tx(server);
+            } else if (msg.rfind("VERSION ", 0) == 0) {
+                error = "Version mismatch: host runs " + msg.substr(8) + ", you run " + version;
+                close();
+                return;
+            } else if (msg.rfind("SNAP ", 0) == 0) {
+                World fresh;
+                if (load_text(msg.substr(5), fresh)) {
+                    w = std::move(fresh);
+                    snapshots_rx++;
+                }
+            }
+        }
+        if (!tx_ok || !rx_ok) {
+            if (error.empty()) error = "Disconnected from host";
+            close();
+            return;
+        }
+        if (connected) {
+            sync_acc += dt;
+            if (sync_acc >= NET_SYNC_INTERVAL) {
+                sync_acc = 0.0f;
+                Json j = Json::object();
+                j.o["dx"] = Json::num(local_in.dx);
+                j.o["dy"] = Json::num(local_in.dy);
+                j.o["atk"] = Json::boolean(local_in.attack);
+                queue_msg(server, "IN " + j.dump());
+                flush_tx(server);
+            }
+        }
+    }
+}

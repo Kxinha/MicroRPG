@@ -163,7 +163,7 @@ float score(const Gear& g) {
     for (int m : g.mods) sc += (float)m * 0.25f;
     return sc;
 }
-int sell_value(const Gear& g) { return std::max(2, (int)std::lround(score(g) * 2.0 * (1.0 + g.tier * 0.5))); }
+int sell_value(const Gear& g) { return std::max(2, (int)std::lround((double)score(g) * 2.0 * (1.0 + g.tier * 0.5))); }
 int icon_row(std::string_view kind) {
     struct R { std::string_view k; int r; };
     static const R ROWS[] = {{"Sword", 0}, {"Axe", 1}, {"Spear", 2}, {"Dagger", 3}, {"Hammer", 4}, {"Bow", 5}, {"Crossbow", 6}, {"Staff", 7}, {"armor", 8}, {"ring", 9}, {"Leather", 10}, {"Robe", 11}, {"Helm", 12}, {"Hood", 13}, {"Hat", 14}, {"Boots", 15}, {"Amulet", 16}, {"Talisman", 17}, {"Greatsword", 18}, {"Katana", 19}, {"Wand", 20}, {"Flail", 21}, {"Longbow", 22}, {"Club", 23}, {"Scythe", 24}, {"Scepter", 25}, {"Buckler", 26}, {"Cloak", 27}, {"Tome", 28}, {"Shield", 29}, {"Quiver", 30}, {"Fetish", 31}, {"Phylactery", 32}, {"Relic", 33}, {"Battleaxe", 36}, {"Maul", 37}, {"Poleaxe", 38}, {"Halberd", 39}, {"Mace", 40}, {"Knuckles", 41}, {"Shortsword", 42}, {"Throwing", 43}};

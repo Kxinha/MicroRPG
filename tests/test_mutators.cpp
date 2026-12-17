@@ -1,0 +1,106 @@
+// Mutators (base + deadly mutators.gd) and The Reaper.
+#include <cmath>
+#include "../src/core/save.h"
+#include "../src/core/world.h"
+#include "check.h"
+
+static World mut_room(const char* mut = "") {
+    World w;
+    w.init_game(13, "Mage", 12);
+    w.enemies.clear();
+    w.items.clear();
+    w.zones.clear();
+    w.shots.clear();
+    w.map.reset(25, 11, tile::WALL);
+    for (int y = 1; y < 10; y++) for (int x = 1; x < 24; x++) w.map.set(x, y, tile::FLOOR);
+    w.hero.x = 5.5f; w.hero.y = 5.5f; w.hero.fx = 1; w.hero.fy = 0;
+    w.hero.lv = 12;
+    w.hero.hp = w.hero.max_hp = 200;
+    w.hero.mp = w.hero.max_mp = 100;
+    w.hero.atk = 20;
+    w.hero.crit = 0;
+    w.mutator = mut;
+    w.mut_sub[0].clear(); w.mut_sub[1].clear();
+    w.reaper = Reaper{};
+    w.need_kills = 99;
+    w.flow.clear();
+    return w;
+}
+
+TEST(silence_blocks_skill_spells_and_ult) {
+    World w = mut_room("Silence");
+    w.hero.ult = 100;
+    CHECK(!w.cast_spell(0));
+    CHECK(!w.cast_ult());
+    float mp0 = w.hero.mp;
+    w.cast_class_skill();
+    CHECK(w.hero.mp == mp0);
+    CHECK(w.hero.skill_cd == 0.0f);
+}
+
+TEST(drought_stops_mana_and_fury_regen) {
+    World w = mut_room("Drought");
+    w.hero.mp = 20;
+    for (int t = 0; t < 120; t++) w.tick(Input{});
+    CHECK(w.hero.mp == 20.0f);
+}
+
+TEST(glass_cannon_and_thorns_and_bloodmoon) {
+    World w = mut_room("Glass Cannon");
+    Enemy e; e.id = 1; e.k = 'O'; e.name = "Orc"; e.x = e.hx = 6.3f; e.y = e.hy = 5.5f;
+    e.hp = e.max_hp = 300; e.atk = 10; e.spd = 0; e.cd = 99; e.stun_t = 99;
+    w.mut_on_spawn(e);
+    CHECK(e.atk == 20);
+    CHECK(w.mut_xp_mult() > 1.6f);
+
+    World wt = mut_room("Thorns");
+    wt.hero.hp = wt.hero.max_hp = 200;
+    wt.mut_on_player_hit(100);
+    CHECK(wt.hero.hp < 200);
+
+    World wb = mut_room("Bloodmoon");
+    Enemy eb = e; eb.hp = 100; eb.max_hp = 300;
+    wb.mut_on_enemy_melee(eb);
+    CHECK(eb.hp == 160);
+}
+
+TEST(bleeding_drains_but_never_kills_and_kill_heals) {
+    World w = mut_room("Bleeding");
+    w.hero.hp = 2;
+    for (int t = 0; t < 180; t++) w.tick(Input{}); // 3 seconds
+    CHECK(w.hero.alive);
+    CHECK(w.hero.hp == 1);
+    Enemy dead; dead.k = 'S';
+    w.mut_on_kill(dead);
+    CHECK(w.hero.hp > 1);
+}
+
+TEST(leech_floor_drains_when_still) {
+    World w = mut_room("Leech Floor");
+    w.hero.hp = 200;
+    for (int t = 0; t < 120; t++) w.tick(Input{}); // 2 seconds standing still
+    CHECK(w.hero.hp < 200);
+}
+
+TEST(pandemonium_combines_two_and_reaper_arrives_on_doom_clock) {
+    World w = mut_room("Doom Clock");
+    w.mut_after_spawn();
+    CHECK(w.reaper.active);
+    CHECK(!w.reaper.on);
+    CHECK(w.reaper.left <= 40.1f);
+    w.reaper.left = 0.01f;
+    w.tick(Input{});
+    CHECK(w.reaper.on);
+
+    // Save/load preserves mutator and Reaper state
+    w.mutator = "Pandemonium";
+    w.mut_sub[0] = "Bloodmoon";
+    w.mut_sub[1] = "Thorns";
+    CHECK(w.has_mut("Bloodmoon") && w.has_mut("Thorns") && !w.has_mut("Silence"));
+    std::string txt = save_text(w);
+    World w2;
+    CHECK(load_text(txt, w2));
+    CHECK(w2.mutator == "Pandemonium");
+    CHECK(w2.has_mut("Bloodmoon") && w2.has_mut("Thorns"));
+    CHECK(w2.reaper.active && w2.reaper.on);
+}

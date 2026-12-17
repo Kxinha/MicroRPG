@@ -62,7 +62,7 @@ TEST(sizes_follow_godot_curve) {
     w.init_game(1, "Warrior", 1);
     CHECK(w.floor_size(1).x == 22 && w.floor_size(1).y == 16);  // 22 + round(0.4), 16 + round(0.28)
     CHECK(w.floor_size(49).x == 42 && w.floor_size(49).y == 30); // 22 + round(19.6), 16 + round(13.72)
-    CHECK(w.floor_size(10).x == 24 && w.floor_size(10).y == 14); // sanctuary
+    CHECK(w.floor_size(10).x == 40 && w.floor_size(10).y == 14); // sanctuary (24) + market hall (16) // sanctuary
     CHECK(w.floor_size(101).x == 125); // 27 + int((100^0.75 + 1.1 (sqrt 6 - sqrt 5)) * 3.1)
     CHECK(w.floor_size(5000).x <= 320 && w.floor_size(5000).y <= 220);
 }
