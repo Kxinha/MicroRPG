@@ -661,3 +661,35 @@ void draw_hud(const World& w, const Art& art, const Settings& cfg, Hud& hud, int
     side(x, sw, sh);
     draw_tip(hud, sw);
 }
+
+void draw_perf_hud(int fps, bool net_active, int ping_ms, bool in_play) {
+    std::string fps_s = std::to_string(std::max(0, fps)) + " FPS";
+    Color fps_c = fps >= 50 ? UI_GREEN : (fps >= 30 ? UI_GOLD : UI_RED);
+
+    std::string ping_s;
+    Color ping_c = UI_DIM;
+    if (net_active) {
+        if (ping_ms >= 0) {
+            ping_s = std::to_string(ping_ms) + " ms";
+            ping_c = ping_ms < 60 ? UI_GREEN : (ping_ms < 140 ? UI_GOLD : UI_RED);
+        } else {
+            ping_s = "-- ms";
+        }
+    }
+
+    const int sz = 10;
+    float fw = ui::tw(fps_s, sz);
+    float w = 12.0f + fw;
+    if (net_active) w += 18.0f + ui::tw(ping_s, sz);
+    float x = 8.0f;
+    float y = in_play ? 60.0f : 8.0f;
+    Rectangle r{x, y, w, 18.0f};
+    box(r, rgba(0.04f, 0.04f, 0.06f, 0.74f), rgba(0.38f, 0.31f, 0.20f, 0.75f), 4, 1);
+    txt({x + 6.0f, y + 13.0f}, fps_s, sz, fps_c);
+    if (net_active) {
+        float px = x + 6.0f + fw + 6.0f;
+        DrawLineEx({px, y + 4.0f}, {px, y + 14.0f}, 1.0f, rgba(0.38f, 0.31f, 0.20f, 0.7f));
+        DrawCircleV({px + 6.0f, y + 9.0f}, 2.8f, ping_c);
+        txt({px + 12.0f, y + 13.0f}, ping_s, sz, ping_c);
+    }
+}

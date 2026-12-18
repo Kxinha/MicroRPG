@@ -10,10 +10,10 @@ using namespace ui;
 int draw_options(const Art& art, Settings& s, OptionsUI& oui, int sw, int sh, bool& changed) {
     int hit = OPT_NONE;
     menu_back(art);
-    Rectangle r{(float)sw * 0.5f - 210, (float)sh * 0.5f - 224, 420, 448};
+    Rectangle r{(float)sw * 0.5f - 210, (float)sh * 0.5f - 248, 420, 496};
     panel(r, "OPTIONS");
-    const char* labels[OPT_N] = {"VSync", "Graphics", "Controls", "Music", "Sounds", "Window", "Back"};
-    const std::string subs[OPT_N] = {s.vsync ? "ON" : "OFF", s.gfx_name(), "change every key", "", "", s.fullscreen ? "FULL SCREEN" : "WINDOW", ""};
+    const char* labels[OPT_N] = {"VSync", "Graphics", "Controls", "Music", "Sounds", "Window", "FPS & Ping", "Back"};
+    const std::string subs[OPT_N] = {s.vsync ? "ON" : "OFF", s.gfx_name(), "change every key", "", "", s.fullscreen ? "FULL SCREEN" : "WINDOW", s.show_fps ? "ON" : "OFF", ""};
     for (int i = 0; i < OPT_N; i++) {
         Rectangle br{r.x + 30, r.y + 56 + (float)i * 48 + (i == OPT_BACK ? 12.0f : 0.0f), 360, 40};
         if (hovered(br)) oui.sel = i;

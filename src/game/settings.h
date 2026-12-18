@@ -28,6 +28,7 @@ struct Settings {
     bool gfx_low = false;     // what Auto decided (not saved)
     float slow_t = 0;         // seconds in a row under 40 FPS while Auto watches
     bool fullscreen = false;
+    bool show_fps = false;
     float zoom = 0.7f;       // port: main.gd zoom, 0.65 to 1.0 of a 36 unit tile
     int music_vol = 60;      // 0..100
     int sound_vol = 80;      // 0..100
