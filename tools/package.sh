@@ -129,8 +129,10 @@ for arch in win64 win32; do
     tc="$SRC/packaging/toolchain-win32.cmake"; zipname="MicroRPG-$VERSION-windows-x86_32.zip"; strip_bin=i686-w64-mingw32-strip
   fi
   bdir="$BASE/$arch"
+  # a folder made when the Raylib build folder was shared starts over (each build has its own now)
+  if [ -f "$bdir/CMakeCache.txt" ] && grep -q "^raylib_BINARY_DIR:STATIC=$DEPS/" "$bdir/CMakeCache.txt"; then rm -rf "$bdir"; fi
   cmake -S "$SRC" -B "$bdir" $GEN -DCMAKE_BUILD_TYPE=Release -DMRPG_SANITIZE=OFF \
-    -DCMAKE_TOOLCHAIN_FILE="$tc" -DFETCHCONTENT_BASE_DIR="$DEPS" -DFETCHCONTENT_UPDATES_DISCONNECTED=ON >/dev/null
+    -DCMAKE_TOOLCHAIN_FILE="$tc" -DFETCHCONTENT_SOURCE_DIR_RAYLIB="$DEPS/raylib-src" -DFETCHCONTENT_FULLY_DISCONNECTED=ON >/dev/null
   nice -n 10 cmake --build "$bdir" -j"$(nproc)" --target microrpg >"$bdir/pkg_build.log" 2>&1
   "$strip_bin" -s "$bdir/microrpg.exe" || true
   # refuse an exe that needs a DLL a clean Windows does not have (7.0.0 asked for libwinpthread-1.dll)
