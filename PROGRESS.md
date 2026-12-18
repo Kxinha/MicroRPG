@@ -243,7 +243,7 @@ Order agreed with the user: core first (world, combat, enemies, loot) with text 
 - Cross-platform networking (`#ifdef _WIN32` Winsock2 in `net.cpp`, portable `std::filesystem` + `gmtime_s`/`localtime_s`) and `tools/package.sh` + `packaging/` recipes for AppImage, `.deb`, `.rpm`, Arch `.pkg.tar.zst`, portable Linux, and Windows 64-bit & 32-bit zips.
 - **243 tests, 0 failures**, 0 warnings in debug & release.
 
-## Done (step 14, 2026-12-18, not committed) Polish against the real Godot 6.8.0, and what the logic was missing
+## Done (step 14, 2026-12-18, released in 7.1.0) Polish against the real Godot 6.8.0, and what the logic was missing
 Every screen compared at 1920x1080 with pictures of the real 6.8.0 running in an isolated podman (`/mnt/Samsung980Pro/ArchLinux/DESENVOLVIMENTO/microrpg-ref`, `run/ctl.sh`).
 
 Screens
@@ -280,12 +280,23 @@ TEMP (still differs from Godot)
 - Revive and revhp have no effect yet.
 - The bag detail has no line for a two handed weapon held in one hand while dual wielding.
 - 7.0 additions kept: F5 saves and F9 loads the last save (Godot uses them as debug keys); the catalog's "Used by" line shrinks to fit instead of being cut.
+- The audio packs download through the system's `curl` (or `wget` on Linux); Godot had its own HTTPS client. Without either the game stays silent.
+- Windows without a GPU driver (Basic Display Adapter, virtual machines) cannot open the game: Godot fell back to ANGLE. Candidate: Raylib's software renderer (see Notes).
 
 **271 tests, 0 failures.** Bot batch (8 classes x 3 seeds x 4 start floors) 96/96 with no sanitizer error.
 
+## Done (7.1.0 release, 2026-12-18)
+- Linux launcher: `/usr/bin/microrpg` no longer runs itself in a loop (7.0.0 deb, rpm and pacman installs never opened); exit code 3 (no OpenGL 2.1) retries once with Mesa's software OpenGL. `tests/launcher.sh` (9 checks) runs in `./run.sh check`.
+- Linux binaries built in an AlmaLinux 8 box (`tools/build-linux.sh`, `packaging/linux-build/Containerfile`): glibc 2.28, libstdc++ and libgcc inside, libGL.so.1 instead of libOpenGL.so.0. 7.0.0 asked for glibc 2.43 and opened only on the newest distros. The 32-bit Linux zip comes from the same box.
+- No OpenGL 2.1: a message (message box on Windows) instead of a silent close.
+- Music and sounds: `audio-2.zip` and `ambience-2.zip` (the 6.8.0 packs, `src/core/audio_pack.cpp`) download once from GitHub, then GitLab, sha256 checked (`src/game/pack_fetch.cpp`), percentage on the menu. A fresh 7.0.0 install had no sound.
+- `AUDIO_CREDITS.md` (from the Godot repo) ships in every package.
+
+**275 tests, 0 failures**, launcher 9 checks.
+
 ## Status
-The whole game plays and is packaged for Linux (AppImage, `.deb`, `.rpm`, `.pkg.tar.zst`, zip) and Windows (64-bit and 32-bit zips). Step 14 found real gaps against Godot 6.8.0; the TEMP list above is what still differs. Compare against the real Godot (podman rig) before calling anything finished.
+The whole game plays and is packaged for Linux (AppImage, `.deb`, `.rpm`, `.pkg.tar.zst`, 64-bit and 32-bit zips) and Windows (64-bit and 32-bit zips). Step 14 found real gaps against Godot 6.8.0; the TEMP list above is what still differs. Compare against the real Godot (podman rig) before calling anything finished.
 
 ## Notes
-- Raylib 6.2 also has `OPENGL_VERSION=Software` (built in software renderer, seen in its CMakeOptions.txt). Candidate for PCs with no usable GPU; not tried yet.
+- Raylib 6.2 also has `OPENGL_VERSION=Software` (built in software renderer, seen in its CMakeOptions.txt). Candidate for Windows PCs with no usable GPU driver; not tried yet.
 - Godot reference for each rule: `~/Projects/micro-rpg/world.gd` (function names kept the same, without the leading underscore).

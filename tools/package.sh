@@ -60,6 +60,7 @@ stage_linux_tree() {
   install -Dm644 "$WORK/icon-256.png" "$d/usr/share/icons/hicolor/256x256/apps/$APP_ID.png"
   install -Dm644 "$SRC/packaging/$APP_ID.metainfo.xml" "$d/usr/share/metainfo/$APP_ID.metainfo.xml"
   install -Dm644 "$SRC/LICENSE" "$d/usr/share/licenses/microrpg/LICENSE"
+  install -Dm644 "$SRC/AUDIO_CREDITS.md" "$d/usr/share/doc/microrpg/AUDIO_CREDITS.md"
 }
 
 echo "==> [1/6] Linux x86_64 and x86_32 Release builds (AlmaLinux 8 box, glibc 2.28)"
@@ -76,6 +77,7 @@ install -m755 "$LIN64" "$WORK/lin64/microrpg"
 install -m755 "$SRC/packaging/microrpg-launcher.sh" "$WORK/lin64/MicroRPG.sh"
 cp -a "$SRC/assets" "$WORK/lin64/assets"
 cp "$SRC/LICENSE" "$WORK/lin64/LICENSE"
+cp "$SRC/AUDIO_CREDITS.md" "$WORK/lin64/"
 make_zip "$DIST/MicroRPG-$VERSION-linux-x86_64.zip" "$WORK/lin64"
 
 echo "==> [3/6] .deb, .rpm, Arch .pkg.tar.zst"
@@ -135,6 +137,7 @@ for arch in win64 win32; do
   cp "$bdir/microrpg.exe" "$WORK/$arch/MicroRPG.exe"
   cp -a "$SRC/assets" "$WORK/$arch/assets"
   sed 's/$/\r/' "$SRC/LICENSE" > "$WORK/$arch/LICENSE.txt"
+  cp "$SRC/AUDIO_CREDITS.md" "$WORK/$arch/"
   make_zip "$DIST/$zipname" "$WORK/$arch"
 done
 
@@ -144,6 +147,7 @@ install -m755 "$LIN32" "$WORK/lin32/microrpg"
 install -m755 "$SRC/packaging/microrpg-launcher.sh" "$WORK/lin32/MicroRPG.sh"
 cp -a "$SRC/assets" "$WORK/lin32/assets"
 cp "$SRC/LICENSE" "$WORK/lin32/LICENSE"
+cp "$SRC/AUDIO_CREDITS.md" "$WORK/lin32/"
 make_zip "$DIST/MicroRPG-$VERSION-linux-x86_32.zip" "$WORK/lin32"
 
 (cd "$DIST" && rm -f SHA256SUMS && sha256sum -- * > SHA256SUMS)

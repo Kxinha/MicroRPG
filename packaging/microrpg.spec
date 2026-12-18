@@ -32,6 +32,7 @@ cp -a %{_sourcedir}/root/. %{buildroot}/
 
 %files
 %license /usr/share/licenses/microrpg/LICENSE
+/usr/share/doc/microrpg/AUDIO_CREDITS.md
 /usr/bin/microrpg
 /usr/lib/microrpg
 /usr/share/applications/io.github.kxinha.MicroRPG.desktop
