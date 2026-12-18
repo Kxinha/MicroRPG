@@ -11,7 +11,7 @@ struct World;
 #if defined(MRPG_TEST_VERSION) // tests/update_e2e.sh builds a fake newer game
 constexpr const char* MRPG_VERSION = MRPG_TEST_VERSION;
 #else
-constexpr const char* MRPG_VERSION = "7.3.3";
+constexpr const char* MRPG_VERSION = "7.3.4";
 #endif
 constexpr uint16_t NET_DEFAULT_PORT = 7777;
 constexpr float NET_SYNC_INTERVAL = 0.05f; // 20 Hz
@@ -47,6 +47,7 @@ struct NetSession {
 
     int listen_fd = -1;
     int next_pid = 2;
+    int local_pid = 1;          // 1 = host/solo, >= 2 = guest's assigned party pid
     uint16_t port = 0;
     std::vector<NetPeer> peers; // host: connected guests
     NetPeer server{};           // guest: link to host

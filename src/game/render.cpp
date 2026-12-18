@@ -53,8 +53,12 @@ void draw_icon(const Art& art, int col, int row, Vector2 c, float size, Color ti
     DrawTexturePro(art.icons, src, {c.x - size / 2, c.y - size / 2, size, size}, {0, 0}, 0, tint);
 }
 
-void View::follow(const World& w, int sw, int sh) {
-    off = {sw * 0.5f - w.hero.x * tile(), sh * 0.5f - w.hero.y * tile()};
+void View::follow(const World& w, int sw, int sh, int local_pid) {
+    float fx = w.hero.x, fy = w.hero.y;
+    if (local_pid > 1) {
+        for (const PartyHero& ph : w.party) if (ph.pid == local_pid) { fx = ph.x; fy = ph.y; break; }
+    }
+    off = {sw * 0.5f - fx * tile(), sh * 0.5f - fy * tile()};
 }
 
 // tiles.png: 34 px cells with a 1 px border, a row per biome (12 = sanctuary), row 13 the special tiles

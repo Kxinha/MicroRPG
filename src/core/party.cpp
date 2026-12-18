@@ -5,6 +5,28 @@
 #include <algorithm>
 #include <cmath>
 
+namespace {
+// Pick a floor tile near c that is not already occupied by the host or another party hero.
+V2i free_party_spot(const World& w, V2i c, int skip_pid = -1) {
+    auto taken = [&](V2i p) {
+        if ((int)w.hero.x == p.x && (int)w.hero.y == p.y) return true;
+        for (const PartyHero& other : w.party) {
+            if (other.pid == skip_pid) continue;
+            if ((int)other.x == p.x && (int)other.y == p.y) return true;
+        }
+        return false;
+    };
+    for (int r = 1; r < 6; r++)
+        for (int dy = -r; dy <= r; dy++)
+            for (int dx = -r; dx <= r; dx++) {
+                if (std::max(std::abs(dx), std::abs(dy)) != r) continue;
+                V2i spot{c.x + dx, c.y + dy};
+                if (!w.map.solid(spot.x, spot.y) && !taken(spot)) return spot;
+            }
+    return c;
+}
+} // namespace
+
 int World::party_join(int pid, const std::string& name, const std::string& cls) {
     for (const PartyHero& ph : party) if (ph.pid == pid) return pid;
     if (party.size() >= 5) return -1; // max 6 heroes total (1 host + 5 guests)
@@ -16,7 +38,7 @@ int World::party_join(int pid, const std::string& name, const std::string& cls) 
         PartyHero ph = party_away[i];
         party_away.erase(party_away.begin() + (ptrdiff_t)i);
         ph.pid = pid;
-        V2i spot = find_free_near({(int)hero.x, (int)hero.y}, (int)party.size() + 1);
+        V2i spot = free_party_spot(*this, {(int)hero.x, (int)hero.y});
         ph.x = spot.x + 0.5f;
         ph.y = spot.y + 0.5f;
         party.push_back(ph);
@@ -39,7 +61,7 @@ int World::party_join(int pid, const std::string& name, const std::string& cls) 
         if (sl == WEAPON) g.kind = std::string(items::class_weapons(ph.cls)[0]);
         ph.gear[(size_t)sl] = g;
     }
-    V2i spot = find_free_near({(int)hero.x, (int)hero.y}, (int)party.size() + 1);
+    V2i spot = free_party_spot(*this, {(int)hero.x, (int)hero.y});
     ph.x = spot.x + 0.5f;
     ph.y = spot.y + 0.5f;
     party.push_back(ph);
@@ -166,7 +188,7 @@ void World::party_input(int pid, const Input& in) {
 
 void World::party_sync_floor() {
     for (size_t i = 0; i < party.size(); i++) {
-        V2i spot = find_free_near(spawn, (int)i + 1);
+        V2i spot = free_party_spot(*this, spawn, party[i].pid);
         party[i].x = spot.x + 0.5f;
         party[i].y = spot.y + 0.5f;
         if (is_safe) { party[i].alive = true; party[i].hp = party[i].max_hp; }

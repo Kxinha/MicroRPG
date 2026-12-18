@@ -146,7 +146,13 @@ void pie(Vector2 c, float half, float ratio, Color col = {0, 0, 0, 173}) {
     fan(c, pts, cols, col);
 }
 
-struct Ctx { const World& w; const Art& art; const Settings& cfg; Hud& hud; };
+struct Ctx { const World& w; const Art& art; const Settings& cfg; Hud& hud; int local_pid; };
+
+const PartyHero* local_party_hero(const World& w, int pid) {
+    if (pid <= 1) return nullptr;
+    for (const PartyHero& ph : w.party) if (ph.pid == pid) return &ph;
+    return nullptr;
+}
 
 void tip(Hud& h, Vector2 at, const std::string& title, std::vector<TipLine> lines, Color col) {
     h.tip_on = true; h.tip_at = at; h.tip_title = title; h.tip_lines = std::move(lines); h.tip_col = col;
@@ -269,8 +275,9 @@ void ability_tip(Ctx& x, int i, Rectangle r) {
 void bar_row(Ctx& x, int sw, int sh) {
     const World& w = x.w;
     const Hero& h = w.hero;
-    const std::string& cls = h.cls;
-    bool fury = w.uses_fury();
+    const PartyHero* me = local_party_hero(w, x.local_pid);
+    const std::string& cls = me ? me->cls : h.cls;
+    bool fury = me ? (cls == "Warrior" || cls == "Rogue" || cls == "Ranger") : w.uses_fury();
     float tm = w.time_s;
     float total = STEP * 7 + 12 + 46 * 2; // the staff spells are not ported yet
     float bx = std::round((float)sw * 0.5f - total * 0.5f), by = (float)sh - 72;
@@ -408,15 +415,18 @@ void bar_row(Ctx& x, int sw, int sh) {
         std::snprintf(b, sizeof b, "The dash costs %d. Holding %s runs 30%% faster and drains it.", (int)DASH_COST, dk.c_str());
         tip(x.hud, {dx + 44, by - 4}, t, {{b, UI_TEXT}, {"Attacks never use it. It refills a moment after you stop.", UI_DIM}}, scol);
     }
-    if (slot(x, {dx + 46, by + 8, 42, 42}, "sp_i_potion", pk, 0, 1, h.pot > 0, HUD_POTION, rgba(0.95f, 0.35f, 0.4f), "x" + std::to_string(h.pot))) {
+    int pot_n = me ? me->pot : h.pot;
+    if (slot(x, {dx + 46, by + 8, 42, 42}, "sp_i_potion", pk, 0, 1, pot_n > 0, HUD_POTION, rgba(0.95f, 0.35f, 0.4f), "x" + std::to_string(pot_n))) {
         char b[96];
-        std::snprintf(b, sizeof b, "Heals 30%% of your life and cures poison. You have %d.", h.pot);
+        std::snprintf(b, sizeof b, "Heals 30%% of your life and cures poison. You have %d.", pot_n);
         tip(x.hud, {dx + 67, by}, "Potion", {{b, UI_TEXT}}, UI_RED);
     }
     // globes
-    float hr = (float)h.hp / (float)std::max(1, h.max_hp);
+    int cur_hp = me ? me->hp : h.hp;
+    int max_hp = std::max(1, me ? me->max_hp : h.max_hp);
+    float hr = (float)cur_hp / (float)max_hp;
     if (hr <= 0.3f) glow(gl, 78, rgba(1, 0.1f, 0.1f, 0.35f + std::sin(tm * 8) * 0.2f));
-    globe(gl, 42, hr, h.poison_t <= 0 ? rgba(0.82f, 0.10f, 0.12f) : rgba(0.35f, 0.65f, 0.15f), short_num(h.hp), "of " + short_num(h.max_hp), 0, tm);
+    globe(gl, 42, hr, (!me && h.poison_t > 0) ? rgba(0.35f, 0.65f, 0.15f) : rgba(0.82f, 0.10f, 0.12f), short_num(cur_hp), "of " + short_num(max_hp), 0, tm);
     if (h.bone > 0) arc(gl, 48, -PI_F * 0.5f, -PI_F * 0.5f + TAU_F * std::clamp((float)h.bone / (float)std::max(1, h.max_hp), 0.0f, 1.0f), rgba(0.9f, 0.95f, 1), 4);
     float mpmax = fury ? 100.0f : std::max(1.0f, h.max_mp);
     float mr = h.mp / mpmax;
@@ -514,18 +524,87 @@ void side(Ctx& x, int sw, int sh) {
 // port: hud.gd card. Who you are, small, on the top left corner.
 void card(Ctx& x) {
     const Hero& h = x.w.hero;
-    Color col = class_color(h.cls);
+    const PartyHero* me = local_party_hero(x.w, x.local_pid);
+    const std::string& cls = me ? me->cls : h.cls;
+    const std::string& nm = me ? me->name : h.name;
+    const std::array<Gear, SLOT_N>& gear = me ? me->gear : h.gear;
+    int lv = me ? me->lv : h.lv;
+    int atk = me ? me->atk : (h.atk + x.w.gear_stat("atk"));
+    int def = me ? me->def : (h.def + x.w.gear_stat("def"));
+    Color col = class_color(cls);
     Rectangle r{8, 8, 196, 48};
     grad(r, rgba(0.12f, 0.10f, 0.12f, 0.9f), rgba(0.04f, 0.04f, 0.05f, 0.9f));
     box(r, {0, 0, 0, 0}, rgba(0.42f, 0.34f, 0.2f), 4, 1);
     box({12, 12, 40, 40}, darker(col, 0.6f), col, 5, 2);
-    draw_doll_gear(x.art, h.cls, h.gear, {32, 31}, 38, false, WHITE);
+    draw_doll_gear(x.art, cls, gear, {32, 31}, 38, false, WHITE);
     box({40, 40, 22, 15}, rgba(0.06f, 0.05f, 0.06f), UI_GOLD, 4);
-    txt({40, 52}, std::to_string(h.lv), 11, UI_GOLD, 22, 1);
-    txt({68, 26}, h.name.substr(0, 14), 13, col, 76); // port: the name, in the class color
+    txt({40, 52}, std::to_string(lv), 11, UI_GOLD, 22, 1);
+    txt({68, 26}, nm.substr(0, 14), 13, col, 76); // port: the name, in the class color
     draw_actor(x.art, "sp_i_gold", {152, 21}, 18, WHITE);
     txt({162, 26}, short_num(h.gold), 12, UI_GOLD);
-    txt({68, 46}, "ATK " + short_num(h.atk + x.w.gear_stat("atk")) + "   DEF " + short_num(h.def + x.w.gear_stat("def")), 11, UI_DIM);
+    txt({68, 46}, "ATK " + short_num(atk) + "   DEF " + short_num(def), 11, UI_DIM);
+}
+
+// Compact left-side party list: small font, per-player ping, and slim HP bar with numeric value.
+void party_cards(Ctx& x) {
+    const World& w = x.w;
+    if (w.party.empty()) return;
+    struct Entry {
+        std::string name, cls;
+        int lv = 1, hp = 0, max_hp = 1, ping = -1;
+        bool alive = true, doomed = false, is_host = false;
+    };
+    std::vector<Entry> list;
+    list.reserve(6);
+    if (x.local_pid > 1) {
+        const Hero& h = w.hero;
+        list.push_back({h.name, h.cls, h.lv, h.hp, std::max(1, h.max_hp), -1, h.alive, h.alive && h.doom_t > 0.0f, true});
+    }
+    for (const PartyHero& ph : w.party) {
+        if (ph.pid == x.local_pid) continue;
+        list.push_back({ph.name, ph.cls, ph.lv, ph.hp, std::max(1, ph.max_hp), ph.ping_ms, ph.alive, false, false});
+    }
+    if (list.empty()) return;
+
+    float y = x.cfg.show_fps ? 82.0f : 62.0f;
+    const float cw = 152.0f, ch = 26.0f, stride = 29.0f;
+    for (const Entry& e : list) {
+        float r = std::clamp((float)e.hp / (float)e.max_hp, 0.0f, 1.0f);
+        bool warn = !e.alive || r <= 0.35f;
+        Color bcol = e.doomed ? UI_VIOLET : (warn ? UI_RED : UI_LINE);
+        Rectangle cr{8.0f, y, cw, ch};
+        box(cr, rgba(0.04f, 0.05f, 0.08f, 0.80f), bcol, 4, e.doomed ? 2.0f : 1.0f);
+        DrawRectangleRec({9.0f, y + 3.0f, 3.0f, ch - 6.0f}, class_color(e.cls));
+
+        // Top micro-row: name + level on left, ping (or HOST) on right
+        std::string title = e.name.substr(0, 9) + " " + std::to_string(e.lv);
+        txt({16.0f, y + 10.0f}, title, 9, e.alive ? UI_TEXT : UI_DIM, 88.0f);
+        if (e.is_host) {
+            txt({16.0f, y + 10.0f}, "HOST", 9, UI_GOLD, cw - 12.0f, 2);
+        } else {
+            std::string ps = e.ping >= 0 ? (std::to_string(e.ping) + "ms") : "--ms";
+            Color pc = e.ping < 0 ? UI_DIM : (e.ping <= 60 ? UI_GREEN : UI_RED);
+            float pw = ui::tw(ps, 9);
+            float right_x = 8.0f + cw - 5.0f;
+            DrawCircleV({right_x - pw - 5.5f, y + 7.0f}, 2.1f, pc);
+            txt({right_x - pw, y + 10.0f}, ps, 9, pc);
+        }
+
+        // Bottom micro-row: slim red HP bar with numeric value
+        Rectangle br{16.0f, y + 13.0f, cw - 13.0f, 10.0f};
+        DrawRectangleRec(br, rgba(0.0f, 0.0f, 0.0f, 0.72f));
+        Color fcol = !e.alive ? rgba(0.35f, 0.08f, 0.08f) :
+                     e.doomed ? UI_VIOLET :
+                     (r <= 0.35f ? rgba(0.95f, 0.20f, 0.22f) : rgba(0.78f, 0.13f, 0.16f));
+        float fill_w = e.alive ? (br.width - 2.0f) * r : 0.0f;
+        if (fill_w > 0.5f) {
+            DrawRectangleRec({br.x + 1.0f, br.y + 1.0f, fill_w, br.height - 2.0f}, fcol);
+            DrawRectangleRec({br.x + 1.0f, br.y + 1.0f, fill_w, 3.0f}, rgba(1.0f, 1.0f, 1.0f, 0.16f));
+        }
+        std::string htxt = e.alive ? (short_num(e.hp) + "/" + short_num(e.max_hp)) : "DOWN";
+        to({br.x, br.y + 8.0f}, htxt, 9, e.alive ? UI_TEXT : UI_RED, br.width, 1);
+        y += stride;
+    }
 }
 
 std::string compass(float dx, float dy) { // port: main.gd _compass
@@ -656,10 +735,11 @@ void draw_goals_box(const RunGoals& goals, const World& w, int sw) {
     }
 }
 
-void draw_hud(const World& w, const Art& art, const Settings& cfg, Hud& hud, int sw, int sh, bool auto_play, bool in_menu) {
-    Ctx x{w, art, cfg, hud};
+void draw_hud(const World& w, const Art& art, const Settings& cfg, Hud& hud, int sw, int sh, bool auto_play, bool in_menu, int local_pid) {
+    Ctx x{w, art, cfg, hud, local_pid};
     hud.tip_on = false; hud.over = false; hud.click = HUD_NONE;
     card(x);
+    if (!in_menu) party_cards(x);
     objective(x, sw);
     if (auto_play) { // F1 bot (a port test tool): Godot shows no frame counter, only this mark
         const char* b = "AUTO";
@@ -686,7 +766,7 @@ void draw_perf_hud(int fps, bool net_active, int ping_ms, bool in_play) {
     if (net_active) {
         if (ping_ms >= 0) {
             ping_s = std::to_string(ping_ms) + " ms";
-            ping_c = ping_ms < 60 ? UI_GREEN : (ping_ms < 140 ? UI_GOLD : UI_RED);
+            ping_c = ping_ms <= 60 ? UI_GREEN : UI_RED;
         } else {
             ping_s = "-- ms";
         }

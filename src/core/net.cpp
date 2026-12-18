@@ -148,6 +148,7 @@ struct BinWr {
         buf.append(p, sizeof(T));
     }
     void u8(uint8_t v) { pod(v); }
+    void i16(int16_t v) { pod(v); }
     void u16(uint16_t v) { pod(v); }
     void u32(uint32_t v) { pod(v); }
     void i32(int32_t v) { pod(v); }
@@ -172,6 +173,7 @@ struct BinRd {
         return v;
     }
     uint8_t u8() { return pod<uint8_t>(); }
+    int16_t i16() { return pod<int16_t>(); }
     uint16_t u16() { return pod<uint16_t>(); }
     uint32_t u32() { return pod<uint32_t>(); }
     int32_t i32() { return pod<int32_t>(); }
@@ -257,6 +259,7 @@ std::string build_sync_delta(NetSession& ns, const World& w) {
         b.i32(ph.hp); b.i32(ph.max_hp); b.i32(ph.atk); b.i32(ph.def);
         b.i32(ph.lv); b.i32(ph.pot); b.f32(ph.spd); b.f32(ph.flash);
         b.u8((uint8_t)ph.alive);
+        b.i16((int16_t)std::clamp(ph.ping_ms, -1, 30000));
     }
 
     // 4. Pings
@@ -443,6 +446,11 @@ bool apply_sync_delta(World& w, const char* data, size_t len) {
         ph.hp = r.i32(); ph.max_hp = r.i32(); ph.atk = r.i32(); ph.def = r.i32();
         ph.lv = r.i32(); ph.pot = r.i32(); ph.spd = r.f32(); ph.flash = r.f32();
         ph.alive = r.u8() != 0;
+        ph.ping_ms = (int)r.i16();
+        if (ph.gear[WEAPON].kind.empty()) {
+            ph.gear[WEAPON].slot = WEAPON;
+            ph.gear[WEAPON].kind = std::string(items::class_weapons(ph.cls)[0]);
+        }
     }
 
     uint16_t gn = r.u16();
@@ -593,6 +601,7 @@ void NetSession::close() {
     running = false;
     connected = false;
     is_host = false;
+    local_pid = 1;
     port = 0;
     sync_acc = 0.0f;
     rtt_acc = 0.0f;
@@ -748,7 +757,7 @@ void NetSession::poll(float dt, World& w, const Input& local_in) {
                 if (!p.greeted) {
                     if (msg == "MICRORPG " + version) {
                         p.greeted = true;
-                        queue_msg(p, "OK");
+                        queue_msg(p, "OK " + std::to_string(p.pid));
                         w.party_join(p.pid, "Ally" + std::to_string(p.pid), "Warrior");
                         std::string full = "SNAP " + save_text(w);
                         last_sync_bytes = full.size();
@@ -805,7 +814,10 @@ void NetSession::poll(float dt, World& w, const Input& local_in) {
                 }
             }
             if (drop) { close_sock(p.fd); peers.erase(peers.begin() + (ptrdiff_t)i); continue; }
-            if (p.greeted) w.party_input(p.pid, p.last_in);
+            if (p.greeted) {
+                w.party_input(p.pid, p.last_in);
+                for (PartyHero& ph : w.party) if (ph.pid == p.pid) { ph.ping_ms = p.rtt_ms; break; }
+            }
         }
         std::string full_payload;
         std::string delta_payload;
@@ -861,9 +873,10 @@ void NetSession::poll(float dt, World& w, const Input& local_in) {
         bool rx_ok = pump_rx(server);
         std::string msg;
         while (pop_msg(server, msg)) {
-            if (msg == "OK") {
+            if (msg == "OK" || msg.rfind("OK ", 0) == 0) {
                 connected = true;
                 server.greeted = true;
+                local_pid = (msg.size() > 3) ? std::max(2, std::atoi(msg.c_str() + 3)) : 2;
                 status = "Connected to host";
                 Json jj = Json::object();
                 jj.o["name"] = Json::str(local_name);

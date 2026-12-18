@@ -653,8 +653,9 @@ int main(int argc, char** argv) {
         // it at that size and enlarge the picture (port: _apply_gfx CONTENT_SCALE_MODE_VIEWPORT)
         ui::begin_frame(!cfg.gfx_high(), Color{8, 10, 15, 255});
         int cw = ui::LW, ch = ui::LH;
+        int my_pid = net.running ? net.local_pid : 1;
         auto draw_paused_bg = [&]() {
-            view.follow(w, cw, ch);
+            view.follow(w, cw, ch, my_pid);
             view.hi = cfg.gfx_high();
             draw_world(w, art, view, cw, ch);
             if (view.hi) ui::vignette();
@@ -662,7 +663,7 @@ int main(int argc, char** argv) {
             draw_boss_bar(w, cw, ch);
             draw_floor_banner(w, cw, ch);
             draw_enemy_radar(w, cw, ch);
-            draw_hud(w, art, cfg, hud, cw, ch, auto_play, true);
+            draw_hud(w, art, cfg, hud, cw, ch, auto_play, true, my_pid);
         };
 
         if (screen == Screen::Welcome) { // port: chars.gd _welcome_ok
@@ -864,7 +865,7 @@ int main(int argc, char** argv) {
             if (IsKeyPressed(KEY_ESCAPE)) { multi_ui.error.clear(); screen = Screen::Multi; }
             else if (pick >= 1 && pick <= MAX_SLOTS) pick_mp_slot(pick);
         } else { // Play
-            view.follow(w, cw, ch);
+            view.follow(w, cw, ch, my_pid);
             Input in;
             bool esc_used = false; // the Esc that opened the pause does not close it in the same frame
             bool tal_now = false;
@@ -1050,7 +1051,7 @@ int main(int argc, char** argv) {
             if (!shot.empty() && open_sb_at_start && frame + 1 >= frames) { tal_open = true; skills_ui.tab = 2; }
             if (!shot.empty() && open_map_at_start && frame + 1 >= frames) map_open = true;
 
-            view.follow(w, cw, ch);
+            view.follow(w, cw, ch, my_pid);
             view.hi = cfg.gfx_high(); // port: gfx_high
             double pw0 = prof_on ? GetTime() : 0.0;
             draw_world(w, art, view, cw, ch);
@@ -1063,7 +1064,7 @@ int main(int argc, char** argv) {
             draw_boss_bar(w, cw, ch); // port: _draw, boss bar, floor banner and radar come between the map and the HUD
             draw_floor_banner(w, cw, ch);
             draw_enemy_radar(w, cw, ch);
-            draw_hud(w, art, cfg, hud, cw, ch, auto_play, bag_open || tal_open || pause_open || map_open);
+            draw_hud(w, art, cfg, hud, cw, ch, auto_play, bag_open || tal_open || pause_open || map_open, my_pid);
             if (prof_on) t_hud += GetTime() - ph0;
             if (!(bag_open || tal_open || pause_open || map_open) && w.hero.alive) { // port: _draw_hud, shop strip, stand card, door prompt
                 bool over_shop = false;
