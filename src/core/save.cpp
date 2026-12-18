@@ -183,10 +183,12 @@ void io_item(Io& io, Item& it) {
 void io_rune(Io& io, Rune& r) { io.f("x", r.x); io.f("y", r.y); io.f("st", r.st); io.f("chg", r.chg); }
 void io_portal(Io& io, Portal& p) { io.f("x", p.x); io.f("y", p.y); io.f("pair", p.pair); }
 void io_party(Io& io, PartyHero& ph) {
-    io.f("pid", ph.pid); io.f("name", ph.name); io.f("cls", ph.cls);
+    io.f("pid", ph.pid); io.f("hid", ph.hid); io.f("owner", ph.owner);
+    io.f("name", ph.name); io.f("cls", ph.cls);
     io.f("x", ph.x); io.f("y", ph.y); io.f("fx", ph.fx); io.f("fy", ph.fy);
     io.f("hp", ph.hp); io.f("max_hp", ph.max_hp); io.f("atk", ph.atk); io.f("def", ph.def);
-    io.f("lv", ph.lv); io.f("pot", ph.pot); io.f("spd", ph.spd); io.f("alive", ph.alive);
+    io.f("lv", ph.lv); io.f("pot", ph.pot); io.f("best_fl", ph.best_fl); io.f("gold", ph.gold);
+    io.f("spd", ph.spd); io.f("alive", ph.alive);
     if (Json* g = io.child("gear", Json::ARR)) {
         if (!io.rd) for (Gear& x : ph.gear) { g->a.push_back(Json::object()); Io sub{false, &g->a.back()}; io_gear(sub, x); }
         else for (size_t i = 0; i < ph.gear.size() && i < g->a.size(); i++) { Io sub{true, &g->a[i]}; io_gear(sub, ph.gear[i]); }

@@ -71,7 +71,7 @@ int join_page(const CharRoster& roster, MultiUI& st, const Art& art, int sw, int
     else t({b.x + 12, b.y + 26}, st.addr + (blink ? "_" : ""), 17, UI_TEXT);
     if (btn_text({x + w - 108, y + 100, 108, 40}, "^V", "Paste", false, UI_GOLD)) paste_ip(st);
     t({x, y + 158}, "IP or IP:port.  Ctrl+V pastes, Delete clears", 11, UI_DIM);
-    if (btn_text({x, y + 170, w, 42}, "ENT", "Join", false, UI_GREEN, rc ? "continue your hero" : "pick the class of your hero")) go = true;
+    if (btn_text({x, y + 170, w, 42}, "ENT", "Join", false, UI_GREEN, "connect & choose a saved hero or new (up to 6)")) go = true;
     if (!st.error.empty()) multiline({x, y + 234}, st.error, fs(15), w, 2, UI_RED);
     info_box({x, y + 266, w, 78}, "Same house, or a virtual LAN like Radmin VPN or ZeroTier.", w);
     t({x, r.y + r.height - 16}, "ESC back", 12, UI_DIM, w, 2);
@@ -176,6 +176,93 @@ int draw_mp_slots(const SaveMeta metas[MAX_SLOTS], int sel, const std::string& e
     if (!error.empty()) t({r.x, r.y + r.height - 40}, error, 13, UI_RED, r.width, 1);
     t({r.x, r.y + r.height - 16}, "A saved game opens with its friends' heroes   |   Shift + 1, 2, 3 deletes   |   ESC back", 12, UI_DIM, r.width, 1);
     return hit;
+}
+
+// port: main.gd _draw_heroes: guest connects first, then picks one of their saved heroes on this host (up to 6) or creates a new one
+int draw_heroes_screen(const std::string& addr, bool offers_in, const std::vector<HeroOffer>& offers,
+                       int& sel, const std::string& error, const Art& art, int sw, int sh) {
+    menu_back(art);
+    if (!offers_in) {
+        Rectangle r{(float)sw * 0.5f - 280, (float)sh * 0.5f - 105, 560, 210};
+        panel(r, "JOIN A GAME", UI_GREEN);
+        float x = r.x + 24, w = r.width - 48, y = r.y;
+        int nd = 1 + ((int)(GetTime() * 2.5) % 3);
+        std::string dots((size_t)nd, '.');
+        t({x, y + 84}, "Connecting to " + (addr.empty() ? std::string("host") : addr) + dots, 16, UI_TEXT, w, 1);
+        t({x, y + 110}, "Checking your saved heroes on this host (up to 6 slots)", 12, UI_DIM, w, 1);
+        if (!error.empty()) t({x, y + 134}, error, 12, UI_RED, w, 1);
+        if (btn_text({x, r.y + r.height - 56, w, 36}, "ESC", "Cancel", false, UI_RED) || IsKeyPressed(KEY_ESCAPE)) return -3;
+        return -1;
+    }
+
+    int n = std::min((int)offers.size(), MAX_GUEST_HERO_SLOTS);
+    bool can_new = n < MAX_GUEST_HERO_SLOTS;
+    int max_sel = can_new ? n : std::max(0, n - 1);
+    if (sel < 0) sel = 0;
+    if (sel > max_sel) sel = max_sel;
+
+    if (IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_W)) sel = sel > 0 ? sel - 1 : max_sel;
+    if (IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_S)) sel = sel < max_sel ? sel + 1 : 0;
+
+    int act = -1;
+    bool shift = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
+    for (int i = 0; i < n; i++) {
+        if (IsKeyPressed(KEY_ONE + i)) act = shift ? (100 + i) : i;
+    }
+    if (can_new && IsKeyPressed(KEY_N)) act = -2;
+    if (IsKeyPressed(KEY_ESCAPE)) act = -3;
+    if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER)) {
+        if (sel < n) act = sel;
+        else if (can_new) act = -2;
+    }
+
+    const float row_h = 46.0f, step = 50.0f;
+    int rows = std::max(1, n);
+    float panel_h = std::min((float)sh - 24.0f, 196.0f + (float)rows * step);
+    Rectangle r{(float)sw * 0.5f - 280, (float)sh * 0.5f - panel_h * 0.5f, 560, panel_h};
+    panel(r, "JOIN A GAME", UI_GREEN);
+    float x = r.x + 24, w = r.width - 48, y = r.y;
+
+    t({r.x, r.y + 32}, std::to_string(n) + " / " + std::to_string(MAX_GUEST_HERO_SLOTS) + " hero slots", 12, can_new ? UI_DIM : UI_GOLD, r.width - 24, 2);
+    if (n > 0) t({x, y + 62}, "This host saved " + std::to_string(n) + (n == 1 ? " hero" : " heroes") + " of yours. Continue one or start fresh.", 12, UI_TEXT, w);
+    else t({x, y + 62}, "No saved heroes on this host yet. Start your first hero!", 12, UI_TEXT, w);
+
+    if (n == 0) {
+        Rectangle eb{x, y + 72, w, row_h};
+        box(eb, gcol(0.05f, 0.06f, 0.09f, 0.75f), UI_LINE, 6, 1);
+        t({x, eb.y + 28}, "No heroes saved yet — click New hero below to choose your class", 13, UI_DIM, w, 1);
+    }
+    for (int i = 0; i < n; i++) {
+        const HeroOffer& o = offers[(size_t)i];
+        Color col = class_color(o.cls);
+        Rectangle b{x, y + 72 + (float)i * step, w, row_h};
+        if (hovered(b)) sel = i;
+        btn(b, sel == i, col);
+        if (clicked(b)) act = shift ? (100 + i) : i;
+        key({b.x + 10, b.y + 14}, std::to_string(i + 1));
+        draw_doll(art, o.cls, {b.x + 62, b.y + 23}, 32);
+        t({b.x + 88, b.y + 20}, o.name + "   " + o.cls + " LV " + std::to_string(o.lv), 15, col);
+        t({b.x + 88, b.y + 38}, "Best floor " + std::to_string(o.fl) + "   |   HP " + short_num(o.hp) + "/" + short_num(o.max_hp), 11, UI_DIM);
+        t({b.x, b.y + 20}, short_num(o.gold) + " G", 13, UI_GOLD, b.width - 14, 2);
+        t({b.x, b.y + 38}, "Continue", 11, UI_GREEN, b.width - 14, 2);
+    }
+
+    float ny = y + 72 + (float)rows * step + 6.0f;
+    if (can_new) {
+        Rectangle nb{x, ny, w, 38};
+        if (hovered(nb)) sel = n;
+        if (btn_text(nb, "N", "New hero", sel == n, UI_BLUE, "start from zero (slot " + std::to_string(n + 1) + " of " + std::to_string(MAX_GUEST_HERO_SLOTS) + ")"))
+            act = -2;
+    } else {
+        Rectangle fb{x, ny, w, 36};
+        box(fb, gcol(0.10f, 0.07f, 0.03f, 0.85f), UI_GOLD, 6, 1);
+        t({fb.x, fb.y + 22}, "All 6 hero slots used   |   Hold Shift + 1..6 to delete a hero", 12, UI_GOLD, fb.width, 1);
+    }
+
+    if (!error.empty()) t({x, r.y + r.height - 68}, error, 12, UI_RED, w, 1);
+    if (btn_text({x, r.y + r.height - 58, w, 34}, "ESC", "Leave", false, UI_RED)) act = -3;
+    t({r.x, r.y + r.height - 11}, "1-6 continue   |   N new hero   |   Shift + 1-6 delete   |   ESC leave", 11, UI_DIM, r.width, 1);
+    return act;
 }
 
 // port: chars.gd draw_welcome and key("WELCOME")

@@ -303,3 +303,123 @@ TEST(net_six_players_void_floor_999_packet_exchange) {
     CHECK(host.ping_ms() >= 0 && host.ping_ms() < 500);
     CHECK(wh.log_line == "[Kael]: Boss here");
 }
+
+TEST(net_guest_hero_offers_six_slots_continue_new_and_delete) {
+    World wh;
+    wh.init_game(2026, "Warrior", 12);
+
+    NetSession host;
+    CHECK(host.host(0));
+
+    Input in{};
+    const char* classes[6] = {"Mage", "Paladin", "Rogue", "Ranger", "Cleric", "Warrior"};
+    // Guest "player-kx" creates 6 heroes across 6 sessions; each is saved on the host without overwriting earlier ones.
+    for (int i = 0; i < 6; i++) {
+        World wg;
+        NetSession g;
+        g.auto_join = false;
+        g.local_owner = "player-kx";
+        g.local_name = "Kxinha";
+        CHECK(g.join("127.0.0.1", host.port));
+        for (int k = 0; k < 60 && !g.offers_in; k++) {
+            host.poll(0.05f, wh, in);
+            g.poll(0.05f, wg, in);
+            usleep(1500);
+        }
+        CHECK(g.offers_in);
+        CHECK((int)g.offers.size() == i);
+        g.pick_new("Kxinha", classes[i]);
+        for (int k = 0; k < 60 && !(g.picked && g.snapshots_rx >= 1); k++) {
+            host.poll(0.05f, wh, in);
+            g.poll(0.05f, wg, in);
+            usleep(1500);
+        }
+        CHECK(g.picked && g.snapshots_rx >= 1);
+        CHECK(wh.party.size() == 1 && wh.party[0].cls == classes[i]);
+        // Give each hero distinct progress so we can verify exact restoration later
+        wh.party[0].lv = 10 + i * 3;
+        wh.party[0].gold = 500 * (i + 1);
+        wh.party[0].best_fl = 12 + i * 2;
+        g.close();
+        for (int k = 0; k < 40 && !wh.party.empty(); k++) {
+            host.poll(0.05f, wh, in);
+            usleep(1500);
+        }
+        CHECK(wh.party.empty());
+        CHECK((int)wh.party_away.size() == i + 1);
+    }
+
+    // Persist and reload host world save: all 6 guest heroes + owner/hid/gold/best_fl survive!
+    std::string saved = save_text(wh);
+    World wh2;
+    CHECK(load_text(saved, wh2));
+    CHECK(wh2.party_away.size() == 6);
+    wh = std::move(wh2);
+
+    // Another player sees 0 offers (strict per-player isolation)
+    {
+        World wg_other;
+        NetSession g_other;
+        g_other.auto_join = false;
+        g_other.local_owner = "player-other";
+        g_other.local_name = "OtherGuy";
+        CHECK(g_other.join("127.0.0.1", host.port));
+        for (int k = 0; k < 60 && !g_other.offers_in; k++) {
+            host.poll(0.05f, wh, in);
+            g_other.poll(0.05f, wg_other, in);
+            usleep(1500);
+        }
+        CHECK(g_other.offers_in && g_other.offers.empty());
+        g_other.close();
+        for (int k = 0; k < 20; k++) { host.poll(0.05f, wh, in); usleep(1000); }
+    }
+
+    // "player-kx" reconnects: sees all 6 heroes sorted by level desc, cannot create a 7th, can delete 1, and continues #1!
+    World wg;
+    NetSession g;
+    g.auto_join = false;
+    g.local_owner = "player-kx";
+    g.local_name = "Kxinha";
+    CHECK(g.join("127.0.0.1", host.port));
+    for (int k = 0; k < 60 && !g.offers_in; k++) {
+        host.poll(0.05f, wh, in);
+        g.poll(0.05f, wg, in);
+        usleep(1500);
+    }
+    CHECK(g.offers_in && g.offers.size() == 6);
+    CHECK(g.offers[0].cls == "Warrior" && g.offers[0].lv == 25 && g.offers[0].gold == 3000 && g.offers[0].fl == 22);
+
+    // 7th hero is refused cleanly (capped at 6 slots)
+    g.pick_new("Kxinha", "Summoner");
+    for (int k = 0; k < 40 && g.pick_error.empty(); k++) {
+        host.poll(0.05f, wh, in);
+        g.poll(0.05f, wg, in);
+        usleep(1500);
+    }
+    CHECK(!g.picked);
+    CHECK(g.pick_error.find("6") != std::string::npos);
+
+    // Delete lowest-level hero slot -> host immediately sends refreshed 5 offers
+    std::string del_hid = g.offers.back().hid;
+    g.delete_saved(del_hid);
+    for (int k = 0; k < 40 && g.offers.size() == 6; k++) {
+        host.poll(0.05f, wh, in);
+        g.poll(0.05f, wg, in);
+        usleep(1500);
+    }
+    CHECK(g.offers.size() == 5);
+    CHECK(wh.party_away.size() == 5);
+
+    // Continue top saved hero -> restored with exact level/gold/floor, other 4 stay safely in party_away
+    std::string cont_hid = g.offers[0].hid;
+    g.pick_saved(cont_hid);
+    for (int k = 0; k < 60 && !(g.picked && g.snapshots_rx >= 1); k++) {
+        host.poll(0.05f, wh, in);
+        g.poll(0.05f, wg, in);
+        usleep(1500);
+    }
+    CHECK(g.picked && g.snapshots_rx >= 1);
+    CHECK(wh.party.size() == 1);
+    CHECK(wh.party[0].cls == "Warrior" && wh.party[0].lv == 25 && wh.party[0].gold == 3000 && wh.party[0].best_fl == 22);
+    CHECK(wh.party_away.size() == 4);
+}

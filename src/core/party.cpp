@@ -3,9 +3,36 @@
 #include "world.h"
 
 #include <algorithm>
+#include <cctype>
+#include <chrono>
 #include <cmath>
+#include <cstdio>
 
 namespace {
+std::string low_str(const std::string& s) {
+    std::string out = s;
+    for (char& c : out) c = (char)std::tolower((unsigned char)c);
+    return out;
+}
+
+std::string make_hid() {
+    static uint32_t seq = 1;
+    uint64_t t = (uint64_t)std::chrono::steady_clock::now().time_since_epoch().count();
+    char buf[32];
+    std::snprintf(buf, sizeof buf, "%08x%04x", (uint32_t)(t ^ (t >> 24)), (uint32_t)(seq++ & 0xffffu));
+    return buf;
+}
+
+std::string eff_hid(const PartyHero& ph) {
+    return ph.hid.empty() ? ("legacy:" + ph.name + ":" + ph.cls) : ph.hid;
+}
+
+bool owns_hero(const PartyHero& ph, const std::string& owner, const std::string& name) {
+    if (!owner.empty() && !ph.owner.empty()) return ph.owner == owner;
+    if (!name.empty() && low_str(ph.name) == low_str(name)) return true;
+    return false;
+}
+
 // Pick a floor tile near c that is not already occupied by the host or another party hero.
 V2i free_party_spot(const World& w, V2i c, int skip_pid = -1) {
     auto taken = [&](V2i p) {
@@ -48,6 +75,7 @@ int World::party_join(int pid, const std::string& name, const std::string& cls) 
     }
     PartyHero ph;
     ph.pid = pid;
+    ph.hid = make_hid();
     ph.name = name.empty() ? ("Hero" + std::to_string(pid)) : name;
     ph.cls = std::string(c->name);
     ph.hp = ph.max_hp = c->hp + (hero.lv - 1) * 4;
@@ -55,6 +83,7 @@ int World::party_join(int pid, const std::string& name, const std::string& cls) 
     ph.def = c->def;
     ph.spd = c->spd;
     ph.lv = hero.lv;
+    ph.best_fl = std::max(1, floor_num);
     for (int sl = 0; sl < SLOT_N; sl++) {
         Gear g;
         g.slot = sl;
@@ -70,14 +99,113 @@ int World::party_join(int pid, const std::string& name, const std::string& cls) 
     return pid;
 }
 
+std::vector<HeroOffer> World::party_offers_for(const std::string& owner, const std::string& name) const {
+    std::vector<HeroOffer> out;
+    for (const PartyHero& ph : party_away) {
+        if (!owns_hero(ph, owner, name)) continue;
+        HeroOffer o;
+        o.hid = eff_hid(ph);
+        o.name = ph.name;
+        o.cls = ph.cls;
+        o.lv = std::max(1, ph.lv);
+        o.hp = std::max(0, ph.hp);
+        o.max_hp = std::max(1, ph.max_hp);
+        o.fl = std::max(1, ph.best_fl);
+        o.gold = std::max(0, ph.gold);
+        out.push_back(std::move(o));
+    }
+    std::sort(out.begin(), out.end(), [](const HeroOffer& a, const HeroOffer& b) {
+        if (a.lv != b.lv) return a.lv > b.lv;
+        return a.fl > b.fl;
+    });
+    if ((int)out.size() > MAX_GUEST_HERO_SLOTS) out.resize((size_t)MAX_GUEST_HERO_SLOTS);
+    return out;
+}
+
+int World::party_join_saved(int pid, const std::string& hid, const std::string& owner, const std::string& name) {
+    for (const PartyHero& ph : party) if (ph.pid == pid) return pid;
+    if (party.size() >= 5) return -1;
+    for (size_t i = 0; i < party_away.size(); i++) {
+        if (!owns_hero(party_away[i], owner, name)) continue;
+        if (eff_hid(party_away[i]) != hid) continue;
+        PartyHero ph = party_away[i];
+        party_away.erase(party_away.begin() + (ptrdiff_t)i);
+        ph.pid = pid;
+        if (ph.hid.empty()) ph.hid = make_hid();
+        if (!owner.empty()) ph.owner = owner;
+        ph.best_fl = std::max(ph.best_fl, std::max(1, floor_num));
+        V2i spot = free_party_spot(*this, {(int)hero.x, (int)hero.y});
+        ph.x = spot.x + 0.5f;
+        ph.y = spot.y + 0.5f;
+        ph.invuln = 2.0f;
+        if (!ph.alive && is_safe) { ph.alive = true; ph.hp = ph.max_hp; }
+        party.push_back(ph);
+        if (1 + (int)party.size() >= 6) stat_max("party6", 1);
+        log_line = ph.name + " (" + ph.cls + ") is back in the party";
+        return pid;
+    }
+    return -1;
+}
+
+int World::party_join_new(int pid, const std::string& owner, const std::string& name, const std::string& cls) {
+    for (const PartyHero& ph : party) if (ph.pid == pid) return pid;
+    if (party.size() >= 5) return -1;
+    int owned = 0;
+    for (const PartyHero& ph : party_away) if (owns_hero(ph, owner, name)) owned++;
+    if (owned >= MAX_GUEST_HERO_SLOTS) return -2; // all 6 hero slots for this player are full
+    const ClassDef* c = class_def(cls);
+    if (!c) c = class_def("Warrior");
+    PartyHero ph;
+    ph.pid = pid;
+    ph.hid = make_hid();
+    ph.owner = owner;
+    ph.name = name.empty() ? ("Hero" + std::to_string(pid)) : name;
+    ph.cls = std::string(c->name);
+    ph.hp = ph.max_hp = c->hp + (hero.lv - 1) * 4;
+    ph.atk = c->atk + (hero.lv - 1);
+    ph.def = c->def;
+    ph.spd = c->spd;
+    ph.lv = hero.lv;
+    ph.best_fl = std::max(1, floor_num);
+    for (int sl = 0; sl < SLOT_N; sl++) {
+        Gear g;
+        g.slot = sl;
+        if (sl == WEAPON) g.kind = std::string(items::class_weapons(ph.cls)[0]);
+        ph.gear[(size_t)sl] = g;
+    }
+    V2i spot = free_party_spot(*this, {(int)hero.x, (int)hero.y});
+    ph.x = spot.x + 0.5f;
+    ph.y = spot.y + 0.5f;
+    party.push_back(ph);
+    if (1 + (int)party.size() >= 6) stat_max("party6", 1);
+    log_line = ph.name + " (" + ph.cls + ") joined the party";
+    return pid;
+}
+
+bool World::party_delete_saved(const std::string& hid, const std::string& owner, const std::string& name) {
+    for (size_t i = 0; i < party_away.size(); i++) {
+        if (!owns_hero(party_away[i], owner, name)) continue;
+        if (eff_hid(party_away[i]) != hid) continue;
+        party_away.erase(party_away.begin() + (ptrdiff_t)i);
+        return true;
+    }
+    return false;
+}
+
 void World::party_leave(int pid, bool keep) {
     for (size_t i = 0; i < party.size(); i++) {
         if (party[i].pid == pid) {
             log_line = party[i].name + " left the party";
-            if (keep) { // port: net.gd roster, the hero stays in the host's save
-                std::erase_if(party_away, [&](const PartyHero& a) { return a.name == party[i].name && a.cls == party[i].cls; });
-                party_away.push_back(party[i]);
-                if (party_away.size() > 24) party_away.erase(party_away.begin()); // the oldest friend goes first
+            if (keep) { // port: net.gd roster, the hero stays in the host's save (up to 6 per player)
+                PartyHero saved = party[i];
+                if (saved.hid.empty()) saved.hid = make_hid();
+                saved.best_fl = std::max(saved.best_fl, std::max(1, floor_num));
+                std::erase_if(party_away, [&](const PartyHero& a) {
+                    if (!a.hid.empty() && !saved.hid.empty()) return a.hid == saved.hid;
+                    return a.hid.empty() && a.name == saved.name && a.cls == saved.cls;
+                });
+                party_away.push_back(saved);
+                if (party_away.size() > 48) party_away.erase(party_away.begin());
             }
             party.erase(party.begin() + (ptrdiff_t)i);
             std::erase_if(pings, [&](const Ping& g) { return g.pid == pid; });
@@ -88,7 +216,12 @@ void World::party_leave(int pid, bool keep) {
 
 void World::party_to_away() {
     for (PartyHero& ph : party) {
-        std::erase_if(party_away, [&](const PartyHero& a) { return a.name == ph.name && a.cls == ph.cls; });
+        if (ph.hid.empty()) ph.hid = make_hid();
+        ph.best_fl = std::max(ph.best_fl, std::max(1, floor_num));
+        std::erase_if(party_away, [&](const PartyHero& a) {
+            if (!a.hid.empty() && !ph.hid.empty()) return a.hid == ph.hid;
+            return a.hid.empty() && a.name == ph.name && a.cls == ph.cls;
+        });
         party_away.push_back(ph);
     }
     party.clear();
@@ -191,6 +324,7 @@ void World::party_sync_floor() {
         V2i spot = free_party_spot(*this, spawn, party[i].pid);
         party[i].x = spot.x + 0.5f;
         party[i].y = spot.y + 0.5f;
+        party[i].best_fl = std::max(party[i].best_fl, std::max(1, floor_num));
         if (is_safe) { party[i].alive = true; party[i].hp = party[i].max_hp; }
         else if (!party[i].alive) { party[i].alive = true; party[i].hp = std::max(1, party[i].max_hp / 2); }
     }

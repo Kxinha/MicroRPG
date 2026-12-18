@@ -10,7 +10,7 @@
 #include "render.h"
 #include "settings.h"
 
-enum class Screen { Welcome, Menu, Slots, Mode, Class, Multi, MpSlots, Help, Options, Controls, Eternal, Achievements, Catalog, Ranking, Play };
+enum class Screen { Welcome, Menu, Slots, Mode, Class, Multi, MpSlots, Heroes, Help, Options, Controls, Eternal, Achievements, Catalog, Ranking, Play };
 
 // title menu, in the Godot order: Return, Singleplayer, Multiplayer, Eternal Talents, Item Catalog,
 // Achievements, Ranking, Options, Help, Quit (the arrows walk them in this order)
@@ -29,8 +29,8 @@ int draw_main_menu(const Art& art, int sel, const MenuInfo& mi, int sw, int sh);
 int draw_slots(const Art& art, const SaveMeta metas[MAX_SLOTS], int sel, const std::string& daily_date, const std::string& daily_status, int sw, int sh);
 // mode: returns 0 TRIAL, 1 HARD, 2 ENDLESS
 int draw_mode_select(const Art& art, int sel, int sw, int sh);
-// classes: returns 0 to 7
-int draw_class_select(const Art& art, int sel, int sw, int sh);
+// classes: returns 0..7 to confirm & play, -2 for Back, -1 to stay (updates sel when inspecting another class)
+int draw_class_select(const Art& art, int& sel, int sw, int sh);
 void draw_help(const Art& art, const Settings& s, bool in_game, int sw, int sh);
 // pause menu: slim actions; video/audio/controls live in Options
 enum PauseAct { P_RESUME, P_OPTIONS, P_CATALOG, P_HELP, P_SAVE, P_RESTART, P_MENU, P_QUIT, P_N };

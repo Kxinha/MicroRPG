@@ -11,7 +11,7 @@ struct World;
 #if defined(MRPG_TEST_VERSION) // tests/update_e2e.sh builds a fake newer game
 constexpr const char* MRPG_VERSION = MRPG_TEST_VERSION;
 #else
-constexpr const char* MRPG_VERSION = "7.3.4";
+constexpr const char* MRPG_VERSION = "7.3.5";
 #endif
 constexpr uint16_t NET_DEFAULT_PORT = 7777;
 constexpr float NET_SYNC_INTERVAL = 0.05f; // 20 Hz
@@ -22,6 +22,7 @@ struct NetPeer {
     int pid = 0;
     bool greeted = false;
     bool joined = false; // sent its hero (JOIN): only then is the hero kept in the save when the link drops
+    std::string owner;
     std::string name;
     std::string cls = "Warrior";
     std::vector<uint8_t> rx;
@@ -40,8 +41,14 @@ struct NetSession {
     bool running = false;
     bool connected = false;
     std::string version = MRPG_VERSION;
+    std::string local_owner;
     std::string local_name = "Hero";
     std::string local_cls = "Warrior";
+    bool auto_join = true;      // true: send JOIN immediately on OK (CLI/tests); false: send HELLO and wait for OFFERS
+    bool offers_in = false;     // guest: host replied with OFFERS
+    bool picked = false;        // guest: hero picked and entered play
+    std::vector<HeroOffer> offers;
+    std::string pick_error;
     std::string status;
     std::string error;
 
@@ -81,6 +88,10 @@ struct NetSession {
     // port: net.gd send_ping / send_callout. The host applies them at once, a guest asks the host.
     void send_ping(World& w, float x, float y, const std::string& k);
     void send_shout(World& w, const std::string& msg);
+    // port: net.gd pick / pick_new + slot management for up to 6 saved heroes per guest on a host
+    void pick_saved(const std::string& hid);
+    void pick_new(const std::string& name, const std::string& cls);
+    void delete_saved(const std::string& hid);
 };
 
 // the three shouts of the game (controls.gd call1, call2, call3); a guest can send only these

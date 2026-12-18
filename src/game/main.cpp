@@ -185,7 +185,9 @@ int main(int argc, char** argv) {
     bool prof_on = false;           // --profile: print per-phase frame timings at exit
     int cli_host_port = 0;          // --host PORT: start hosting immediately (for MP tests)
     std::string cli_join;           // --join IP:PORT: join a host immediately (for MP tests)
-    std::string cli_name = "Hero";  // --name NAME: character name for --join
+    std::string cli_join_ui;        // --join-ui IP:PORT: connect interactively and open Screen::Heroes (for MP tests)
+    std::string cli_name = "Hero";  // --name NAME: character name for --join / --join-ui
+    std::string cli_owner;          // --owner ID: persistent player_id for --join / --join-ui tests
     for (int i = 1; i < argc; i++) {
         std::string a = argv[i];
         auto next = [&]() { return i + 1 < argc ? std::string(argv[++i]) : std::string(); };
@@ -209,7 +211,9 @@ int main(int argc, char** argv) {
         else if (a == "--profile") prof_on = true;
         else if (a == "--host") { cli_host_port = std::clamp(std::atoi(next().c_str()), 1, 65535); direct = true; }
         else if (a == "--join") { cli_join = next(); direct = true; }
+        else if (a == "--join-ui") { cli_join_ui = next(); }
         else if (a == "--name") { cli_name = next(); }
+        else if (a == "--owner") { cli_owner = next(); }
         else if (a == "--slot") slot = std::clamp(std::atoi(next().c_str()), 1, MAX_SLOTS);
         else if (a == "--load") { load_slot = std::clamp(std::atoi(next().c_str()), 1, MAX_SLOTS); slot = load_slot; direct = true; }
         else if (a == "--boss") { near_boss = true; direct = true; }
@@ -217,7 +221,7 @@ int main(int argc, char** argv) {
         else if (a == "--size") { std::string s = next(); std::sscanf(s.c_str(), "%dx%d", &sw, &sh); }
         else { std::fprintf(stderr, "unknown option %s\n", a.c_str()); return 1; }
     }
-    if (!shot.empty() && shot_screen.empty()) direct = true; // old screenshot calls go straight to the game
+    if (!shot.empty() && shot_screen.empty() && cli_join_ui.empty()) direct = true; // old screenshot calls go straight to the game
 
     unsigned flags = FLAG_WINDOW_RESIZABLE | FLAG_MSAA_4X_HINT;
     if (shot.empty()) flags |= FLAG_VSYNC_HINT;
@@ -387,7 +391,8 @@ int main(int argc, char** argv) {
     }
     Screen help_back = Screen::Menu, opt_back = Screen::Menu, cat_back = Screen::Menu;
     bool pause_open = false, victory_hidden = false;
-    int menu_sel = MENU_SOLO, slot_sel = 1, mode_sel = 0, class_sel = 0, pause_sel = -1;
+    int menu_sel = MENU_SOLO, slot_sel = 1, mode_sel = 0, class_sel = 0, pause_sel = -1, hero_sel = 0;
+    bool heroes_auto_routed = false;
     std::string pending_mode = "ENDLESS";
     std::string mp_kind; // "HOST" or "JOIN" while the mode and class screens serve a multiplayer game
     int mp_slot = 1, mp_sel = 1;   // port: net.mp_slot, the multiplayer save hosted (save_mp_N.json)
@@ -468,9 +473,11 @@ int main(int argc, char** argv) {
         mp_autosave = 0;
         new_run(hc.cls);
     };
-    auto start_join = [&](const std::string& hcls) { // port: _join_go
+    auto start_join = [&](const std::string& hcls) { // fallback direct join
         RosterChar hc = mp_hero(hcls);
         mp_kind.clear();
+        net.auto_join = true;
+        net.local_owner = cfg.player_id;
         net.local_name = hc.name; net.local_cls = hc.cls;
         std::string ip; uint16_t port = NET_DEFAULT_PORT;
         net_split_addr(multi_ui.addr, ip, port);
@@ -478,6 +485,22 @@ int main(int argc, char** argv) {
         if (!net.join(ip, port)) { multi_ui.error = "Could not connect to " + ip; multi_ui.page = 1; screen = Screen::Multi; return; }
         multi_ui.error.clear();
         enter_play();
+    };
+    auto start_join_connect = [&]() { // port: main.gd _join_go -> connect first, host offers saved heroes (up to 6 slots)
+        std::string ip; uint16_t port = NET_DEFAULT_PORT;
+        net_split_addr(multi_ui.addr, ip, port);
+        if (can_save) { std::ofstream f(sdir + "/last_ip.txt"); f << multi_ui.addr; }
+        const RosterChar* rc = multi_ui.chosen(roster);
+        net.auto_join = false;
+        net.local_owner = cfg.player_id;
+        net.local_name = rc ? rc->name : (roster.user.size() >= 2 ? roster.user : "Hero");
+        net.local_cls = rc ? rc->cls : "Warrior";
+        if (!net.join(ip, port)) { multi_ui.error = "Could not connect to " + ip; multi_ui.page = 1; screen = Screen::Multi; return; }
+        multi_ui.error.clear();
+        hero_sel = 0;
+        heroes_auto_routed = false;
+        mp_kind = "JOIN";
+        screen = Screen::Heroes;
     };
     auto load_path_now = [&](const std::string& path) { // port: _resume_solo
         World fresh;
@@ -556,6 +579,8 @@ int main(int argc, char** argv) {
             } else if (!cli_join.empty()) {
                 std::string ip; uint16_t port = NET_DEFAULT_PORT;
                 net_split_addr(cli_join, ip, port);
+                net.auto_join = true;
+                net.local_owner = cli_owner.empty() ? cfg.player_id : cli_owner;
                 net.local_name = cli_name;
                 net.local_cls = cls;
                 net.join(ip, port);
@@ -569,11 +594,25 @@ int main(int argc, char** argv) {
         }
         std::printf("seed %llu\n", (unsigned long long)seed);
     }
+    if (!cli_join_ui.empty()) {
+        multi_ui.addr = cli_join_ui;
+        std::string ip; uint16_t port = NET_DEFAULT_PORT;
+        net_split_addr(cli_join_ui, ip, port);
+        net.auto_join = false;
+        net.local_owner = cli_owner.empty() ? cfg.player_id : cli_owner;
+        net.local_name = cli_name;
+        net.local_cls = cls;
+        net.join(ip, port);
+        hero_sel = 0;
+        heroes_auto_routed = false;
+        mp_kind = "JOIN";
+        screen = Screen::Heroes;
+    }
     read_metas();
     // screenshots of the screens around the game
     if (shot_screen == "slots") screen = Screen::Slots;
     else if (shot_screen == "mode") screen = Screen::Mode;
-    else if (shot_screen == "class") screen = Screen::Class;
+    else if (shot_screen == "class") { class_sel = std::clamp(shot_page, 0, class_count() - 1); screen = Screen::Class; }
     else if (shot_screen == "help") screen = Screen::Help;
     else if (shot_screen == "options") screen = Screen::Options;
     else if (shot_screen == "controls") screen = Screen::Controls;
@@ -609,6 +648,28 @@ int main(int argc, char** argv) {
         multi_ui.page = std::clamp(shot_page, 0, 1); // --page 1: Join a game
         if (multi_ui.page == 1) { multi_ui.sel_char = 0; multi_ui.addr = "26.12.34.56:7777"; }
         screen = Screen::Multi;
+    } else if (shot_screen == "heroes" || shot_screen == "heroes-full" || shot_screen == "heroes-connecting") {
+        multi_ui.addr = "26.12.34.56:7777";
+        net.offers.clear();
+        net.offers_in = (shot_screen != "heroes-connecting");
+        if (shot_screen == "heroes") {
+            net.offers = {
+                {"h1", "Kxinha", "Mage",    28, 124, 124, 42, 18400},
+                {"h2", "Kxinha", "Paladin", 21, 140, 140, 29, 9250},
+                {"h3", "Kxinha", "Rogue",   14,  76,  76, 17, 3120},
+            };
+        } else if (shot_screen == "heroes-full") {
+            net.offers = {
+                {"h1", "Kxinha", "Mage",     28, 124, 124, 42, 18400},
+                {"h2", "Kxinha", "Paladin",  24, 152, 152, 35, 12800},
+                {"h3", "Kxinha", "Ranger",   19,  98,  98, 25,  7400},
+                {"h4", "Kxinha", "Rogue",    16,  84,  84, 19,  4900},
+                {"h5", "Kxinha", "Cleric",   12,  72,  72, 14,  2300},
+                {"h6", "Kxinha", "Warrior",   8,  60,  60,  9,   950},
+            };
+        }
+        hero_sel = 0;
+        screen = Screen::Heroes;
     }
     else if (shot_screen == "pause" || shot_screen == "pause-options" || shot_screen == "dead" || shot_screen == "victory") {
         w.init_game(seed, cls, shot_screen == "victory" ? 50 : floor, shot_screen == "victory" ? "TRIAL" : "ENDLESS");
@@ -772,22 +833,31 @@ int main(int argc, char** argv) {
         } else if (screen == Screen::Class) {
             click = draw_class_select(art, class_sel, cw, ch);
             int n = class_count();
-            if (key_any({KEY_RIGHT, KEY_D})) class_sel = std::min(n - 1, class_sel + 1);
-            if (key_any({KEY_LEFT, KEY_A})) class_sel = std::max(0, class_sel - 1);
-            if (key_any({KEY_DOWN, KEY_S})) class_sel = std::min(n - 1, class_sel + 2);
-            if (key_any({KEY_UP, KEY_W})) class_sel = std::max(0, class_sel - 2);
-            int pick = click;
+            if (key_any({KEY_DOWN, KEY_S, KEY_RIGHT, KEY_D})) class_sel = (class_sel + 1) % n;
+            if (key_any({KEY_UP, KEY_W, KEY_LEFT, KEY_A})) class_sel = (class_sel + n - 1) % n;
+            int pick = click >= 0 ? click : -1;
             if (key_any({KEY_ENTER, KEY_KP_ENTER})) pick = class_sel;
-            for (int k = 0; k < n; k++) if (IsKeyPressed(KEY_ONE + k)) pick = k;
-            if (IsKeyPressed(KEY_ESCAPE)) {
-                if (mp_kind == "JOIN") { mp_kind.clear(); multi_ui.page = 1; screen = Screen::Multi; }
-                else screen = Screen::Mode;
+            for (int k = 0; k < n; k++) {
+                if (IsKeyPressed(KEY_ONE + k)) {
+                    if (class_sel == k) pick = k;
+                    else class_sel = k;
+                }
+            }
+            if (IsKeyPressed(KEY_ESCAPE) || click == -2) {
+                if (mp_kind == "JOIN") {
+                    if (net.running && !net.is_host && net.offers_in && !net.offers.empty()) screen = Screen::Heroes;
+                    else { leave_net(); multi_ui.page = 1; screen = Screen::Multi; }
+                } else screen = Screen::Mode;
             }
             if (pick >= 0) {
                 std::string c(class_at(pick).name);
                 if (mp_kind == "HOST") start_host(c);
-                else if (mp_kind == "JOIN") start_join(c);
-                else new_run(c);
+                else if (mp_kind == "JOIN") {
+                    if (net.running && !net.is_host && net.connected) {
+                        net.pick_new(net.local_name, c);
+                        screen = Screen::Heroes;
+                    } else start_join(c);
+                } else new_run(c);
             }
         } else if (screen == Screen::Help) {
             draw_help(art, cfg, help_back == Screen::Play, cw, ch);
@@ -847,9 +917,29 @@ int main(int argc, char** argv) {
             int ma = draw_multi_screen(roster, multi_ui, art, cw, ch);
             if (ma == -1) { net.close(); multi_ui.error.clear(); screen = Screen::Menu; }
             else if (ma == 1) { multi_ui.error.clear(); read_mp_metas(); mp_sel = 1; screen = Screen::MpSlots; } // port: _multi_go("HOST")
-            else if (ma == 2) {
-                if (const RosterChar* rc = multi_ui.chosen(roster)) start_join(rc->cls);
-                else { mp_kind = "JOIN"; screen = Screen::Class; } // no character yet: the class of a new one
+            else if (ma == 2) start_join_connect();
+        } else if (screen == Screen::Heroes) {
+            if (!net.running && shot_screen.empty() && cli_join_ui.empty()) {
+                multi_ui.error = net.error.empty() ? "Disconnected from host" : net.error;
+                multi_ui.page = 1; mp_kind.clear(); screen = Screen::Multi;
+            } else if (net.picked && net.snapshots_rx >= 1 && shot_screen.empty() && cli_join_ui.empty()) {
+                mp_kind.clear();
+                enter_play();
+            } else if (net.offers_in && !heroes_auto_routed && net.offers.empty() && shot_screen.empty() && cli_join_ui.empty()) {
+                heroes_auto_routed = true;
+                mp_kind = "JOIN";
+                screen = Screen::Class;
+            } else {
+                int act = draw_heroes_screen(multi_ui.addr, net.offers_in, net.offers, hero_sel, net.pick_error, art, cw, ch);
+                if (act >= 0 && act < (int)net.offers.size()) {
+                    net.pick_saved(net.offers[(size_t)act].hid);
+                } else if (act >= 100 && act < 100 + (int)net.offers.size()) {
+                    net.delete_saved(net.offers[(size_t)(act - 100)].hid);
+                } else if (act == -2) {
+                    if ((int)net.offers.size() < MAX_GUEST_HERO_SLOTS) { heroes_auto_routed = true; mp_kind = "JOIN"; screen = Screen::Class; }
+                } else if (act == -3) {
+                    leave_net(); multi_ui.page = 1; screen = Screen::Multi;
+                }
             }
         } else if (screen == Screen::MpSlots) { // port: main.gd MPSLOTS keys
             click = draw_mp_slots(mp_metas, mp_sel, multi_ui.error, art, cw, ch);
