@@ -291,8 +291,15 @@ TEMP (still differs from Godot)
 - No OpenGL 2.1: a message (message box on Windows) instead of a silent close.
 - Music and sounds: `audio-2.zip` and `ambience-2.zip` (the 6.8.0 packs, `src/core/audio_pack.cpp`) download once from GitHub, then GitLab, sha256 checked (`src/game/pack_fetch.cpp`), percentage on the menu. A fresh 7.0.0 install had no sound.
 - `AUDIO_CREDITS.md` (from the Godot repo) ships in every package.
+- Windows: 7.0.0's `MicroRPG.exe` asked for `libwinpthread-1.dll` (not on Windows, not in the zip) and opened a black console next to the game. Now linked fully static as a window program; `tools/package.sh` refuses an exe that imports a DLL Windows does not ship, or a console exe. The window title is "MicroRPG v7.1.0" like Godot's.
+- Builds: debug, release, Windows 64 and Windows 32 shared one Raylib build folder, so packaging broke the next `./run.sh check`. Each build folder compiles its own Raylib now (`deps/raylib-src` is still downloaded once).
+- `tests/distros.sh`: the Linux files on 16 distros in podman (Debian 10 to 13, Ubuntu 18.04 to 26.04, Alma 8 and 9, Fedora 43 and 45, Leap 15.6, Tumbleweed, Arch, i386 Debian 10 for the 32-bit zip): menu and a bot floor through the zip, the native package and the AppImage, the no OpenGL path, and the real music download (curl on Debian 13, wget on Ubuntu 24.04). 94 checks pass.
+- Windows VMs (2026-12-18): Windows 11 x64 and Windows 10 32-bit (Basic Display Adapter, no OpenGL) show the message box; with Mesa's OpenGL dropped next to the exe (test only) both play the menu and a run, download the music with the system `curl.exe` (fresh Windows, sha256 right), save and exit 0 on Alt+F4.
 
-**275 tests, 0 failures**, launcher 9 checks.
+TEMP found on the VMs
+- Below about 10 FPS (software OpenGL on a weak CPU) a key tapped for less than one frame is lost: Raylib's `IsKeyPressed` sees press and release in the same frame. Godot handled each input event. Real GPUs run far above that.
+
+**275 tests, 0 failures**, launcher 9 checks, distros 94 checks.
 
 ## Status
 The whole game plays and is packaged for Linux (AppImage, `.deb`, `.rpm`, `.pkg.tar.zst`, 64-bit and 32-bit zips) and Windows (64-bit and 32-bit zips). Step 14 found real gaps against Godot 6.8.0; the TEMP list above is what still differs. Compare against the real Godot (podman rig) before calling anything finished.
