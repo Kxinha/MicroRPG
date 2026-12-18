@@ -1,0 +1,31 @@
+{
+  "version": "7.3.0",
+  "date": "2026-12-18",
+  "notes": [
+    "Updates install from the game again",
+    "Windows with no graphics driver draws with every core",
+    "Faster drawing on weak PCs"
+  ],
+  "files": {
+    "windows": {
+      "file": "MicroRPG-7.3.0-windows-x86_64.zip",
+      "sha256": "1e383abd92470269e6e2010e6956c9f4f63350153e61e12af854136e88ff5491",
+      "size": 7905113
+    },
+    "windows32": {
+      "file": "MicroRPG-7.3.0-windows-x86_32.zip",
+      "sha256": "b8adcad1e46433c708508bbf0303b243f6e2ee9807a9f484c05b7777616292d2",
+      "size": 7968884
+    },
+    "linux": {
+      "file": "MicroRPG-7.3.0-linux-x86_64.zip",
+      "sha256": "938b8daa40adad455acae2f2b473f4101a0b623fb4f75264a802f67b6798d1a3",
+      "size": 5202141
+    },
+    "linux32": {
+      "file": "MicroRPG-7.3.0-linux-x86_32.zip",
+      "sha256": "b6970b2f3a49eadfc9511dcaec6dd5b73a294618d63e210a4006635dba3856b7",
+      "size": 5293040
+    }
+  }
+}
