@@ -14,15 +14,21 @@ BASE="${MRPG7_BUILD:-/mnt/Samsung980Pro/ArchLinux/DESENVOLVIMENTO/microrpg7}"
 if [[ "$BASE" == /mnt/Samsung980Pro/* ]] && ! mountpoint -q /mnt/Samsung980Pro; then
   echo "The Samsung disk is not mounted. Not building on the system SSD." >&2; exit 1
 fi
-export FETCHCONTENT_BASE_DIR="$BASE/deps"
 gen() { command -v ninja >/dev/null && echo "-G Ninja" || true; }
+# Raylib's source is downloaded once into $BASE/deps/raylib-src; every build folder compiles its own
+# copy (one shared Raylib build folder let the Windows build break the next Linux build)
+raylib_opts() {
+  if [ -d "$BASE/deps/raylib-src" ]; then echo "-DFETCHCONTENT_SOURCE_DIR_RAYLIB=$BASE/deps/raylib-src"
+  else echo "-DFETCHCONTENT_BASE_DIR=$BASE/deps"; fi
+}
 
 build() { # $1 = debug|release
   local dir="$BASE/$1" type=Debug san=ON
   [ "$1" = release ] && type=Release san=OFF
-  if [ ! -f "$dir/CMakeCache.txt" ]; then
-    cmake -S "$SRC" -B "$dir" $(gen) -DCMAKE_BUILD_TYPE=$type -DMRPG_SANITIZE=$san \
-      -DFETCHCONTENT_BASE_DIR="$BASE/deps" >/dev/null
+  # (re)configure a new folder, or one made when the Raylib build folder was shared
+  if [ ! -f "$dir/CMakeCache.txt" ] || grep -q "^raylib_BINARY_DIR:STATIC=$BASE/deps/" "$dir/CMakeCache.txt"; then
+    rm -rf "$dir"
+    cmake -S "$SRC" -B "$dir" $(gen) -DCMAKE_BUILD_TYPE=$type -DMRPG_SANITIZE=$san $(raylib_opts) >/dev/null
   fi
   if ! nice -n 10 cmake --build "$dir" -j"$(nproc)" >"$dir/build.log" 2>&1; then
     grep -E 'error|Error' "$dir/build.log" | head -30 >&2; echo "BUILD FAILED (full log $dir/build.log)" >&2; exit 1
