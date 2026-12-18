@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <deque>
+#include "magic.h"
 #include "world.h"
 
 constexpr int FLOW_R = 26;
@@ -375,12 +376,16 @@ void World::tick_shots() {
                     if (s.boom > 0) { // Explosive Arrow: blast around, the ground keeps burning
                         V2 bc{s.x, s.y};
                         if (s.bf_t > 0) add_ground(GroundKind::Fire, bc, s.bf_t, s.bf_dmg, s.bf_r);
-                        slashes.push_back({bc.x, bc.y, s.boom, 0.4f, true});
+                        slashes.push_back({.x = bc.x, .y = bc.y, .rad = s.boom, .t = 0.4f, .crit = true, .fx = 'f'});
                         for (Enemy& o : enemies)
                             if (&o != &e && o.hp > 0 && V2{o.x - bc.x, o.y - bc.y}.len() <= s.boom && has_los(bc.x, bc.y, o.x, o.y))
                                 hit_enemy(o, std::max(1, s.boom_dmg), true, V2{o.x - bc.x, o.y - bc.y}.norm());
                     }
+                    if (s.fury > 0) blow_wt = weapon_type(); // port: a weapon shot is a basic attack
+                    if (s.el >= 0 && s.el < SCHOOL_N) hit_el = MAGIC_SCHOOLS[s.el].key; // a school bolt
                     hit_enemy(e, s.dmg, s.crit, V2{s.vx, s.vy}.norm());
+                    blow_wt.clear();
+                    hit_el.clear();
                     if (s.fury > 0) gain_fury(s.fury, 1, s.crit);
                     if (s.pierce) continue;
                     hit = true;

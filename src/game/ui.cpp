@@ -1,0 +1,492 @@
+#include "ui.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <vector>
+#include "font_metrics.h"
+#include "render.h"
+
+namespace ui {
+
+float S = 1;
+int LW = (int)BASE_W, LH = (int)BASE_H;
+
+namespace {
+// ---- fonts ----
+// A face is drawn from an atlas made at the exact pixel size it covers on the window, so a 15 px text
+// on a 1080p window (29 px) is rasterized at 29 px: sharp, never scaled. Atlases are kept while used.
+enum Face { SANS = 0, TITLE = 1 };
+const char* FILES[2] = {"fonts/SourceSans3-Semibold.ttf", "fonts/Cinzel-Bold.ttf"};
+// raylib makes a font size N span ascent to descent (hhea), Godot sizes the em: em -> pixel height
+// SPAN: (ascent + descent) / em of hhea, 1.424 and 1.348; ASC_FRAC: the baseline below the top of the line
+float span(int face) { const FontFace& F = FONT_FACES[face]; return (float)(F.asc + F.desc) / (float)F.upm; }
+float asc_frac(int face) { const FontFace& F = FONT_FACES[face]; return (float)F.asc / (float)(F.asc + F.desc); }
+std::string font_path[2];
+struct Cached { int face, px; Font font; long used; };
+std::vector<Cached> cache;
+long frame_no = 0;
+Texture2D dot_tex{}; // port: main.gd _dot: 0..63 square, 64..127 circle, 128..191 soft glow, 192..255 fade, 256..319 side fade
+Texture2D vig_tex{}; // main.gd _vignette
+Camera2D cam{};
+bool scissor_on = false;
+
+Font* font_at(int face, int px) {
+    for (Cached& c : cache)
+        if (c.face == face && c.px == px) { c.used = frame_no; return &c.font; }
+    if (cache.size() >= 40) { // the window changed size many times: drop what was not used lately
+        auto old = std::min_element(cache.begin(), cache.end(), [](const Cached& a, const Cached& b) { return a.used < b.used; });
+        UnloadFont(old->font);
+        cache.erase(old);
+    }
+    Font f = LoadFontEx(font_path[face].c_str(), px, const_cast<int*>(FONT_CPS), FONT_CP_N);
+    if (f.texture.id == 0) return nullptr;
+    SetTextureFilter(f.texture, TEXTURE_FILTER_BILINEAR);
+    cache.push_back({face, px, f, frame_no});
+    return &cache.back().font;
+}
+
+float snap(float v) { return std::round(v * S) / S; }
+
+// ---- spacing like Godot's HarfBuzz: exact advances plus GPOS kerning (font_metrics.h) ----
+// where each letter sits in FONT_CPS (a letter the game never loads is spaced and drawn as '?')
+const std::array<short, 256> LOW_SLOT = [] {
+    std::array<short, 256> a{};
+    a.fill(-1);
+    for (int i = 0; i < FONT_CP_N; i++) if (FONT_CPS[i] < 256) a[(size_t)FONT_CPS[i]] = (short)i;
+    return a;
+}();
+int cp_slot(int cp) {
+    if (cp >= 0 && cp < 256 && LOW_SLOT[(size_t)cp] >= 0) return LOW_SLOT[(size_t)cp];
+    for (int i = 0; i < FONT_CP_N; i++) if (FONT_CPS[i] == cp) return i;
+    return LOW_SLOT['?'];
+}
+int kern_of(int face, int a, int b) {
+    const FontFace& F = FONT_FACES[face];
+    unsigned short key = (unsigned short)(a << 8 | b);
+    const FontKern* end = F.kern + F.kern_n;
+    const FontKern* k = std::lower_bound(F.kern, end, key, [](const FontKern& x, unsigned short v) { return x.key < v; });
+    return k != end && k->key == key ? k->v : 0;
+}
+bool control(int cp) { return cp < 32 || cp == 127; } // a line break or a tab inside one line takes no room, like draw_string
+// walks the letters of s: fn(codepoint, pen before it in font units); returns the pen after the last letter
+template <class Fn> long walk(int face, const std::string& s, Fn fn) {
+    const FontFace& F = FONT_FACES[face];
+    long pen = 0;
+    int prev = -1;
+    for (size_t i = 0; i < s.size();) {
+        int n = 1;
+        int cp = GetCodepointNext(s.c_str() + i, &n);
+        i += (size_t)std::max(1, n);
+        if (control(cp)) continue;
+        int g = cp_slot(cp);
+        if (prev >= 0) pen += kern_of(face, prev, g);
+        fn(cp, pen);
+        pen += F.adv[g];
+        prev = g;
+    }
+    return pen;
+}
+int raster_px(int face, float em) { return std::max(4, (int)std::lround(em * span(face) * S)); }
+
+struct Placed { Font* f; float size; Vector2 at; float unit; }; // unit: logical px per font unit
+// where a text of em size goes: baseline p, aligned inside w
+Placed place(int face, float em, Vector2 p, const std::string& s, float w, int al) {
+    const FontFace& F = FONT_FACES[face];
+    int px = raster_px(face, em);
+    Font* f = font_at(face, px);
+    if (!f) return {nullptr, 0, {}, 0};
+    float size = (float)px / S;
+    float unit = size / (float)(F.asc + F.desc); // raylib sizes the atlas so ascent + descent = px
+    float x = p.x;
+    if (w > 0 && al != 0) {
+        float m = (float)walk(face, s, [](int, long) {}) * unit;
+        x += al == 1 ? (w - m) * 0.5f : w - m;
+    }
+    float base = std::floor(asc_frac(face) * (float)px) / S; // raylib truncates the ascent of each glyph
+    return {f, size, {x, snap(p.y - base)}, unit};
+}
+// every letter on a whole pixel of the window (sharp), the line keeps its exact length
+void draw_letters(int face, const Placed& pl, const std::string& s, Vector2 off, Color col) {
+    walk(face, s, [&](int cp, long pen) {
+        if (cp == ' ' || cp == 0xA0) return;
+        DrawTextCodepoint(*pl.f, cp, {snap(pl.at.x + (float)pen * pl.unit) + off.x, pl.at.y + off.y}, pl.size, col);
+    });
+}
+
+// port: Godot draw_string with a width keeps the words that fit (TextLine overrun trim, no ellipsis drawn).
+// A text a hair too wide (other font metrics) keeps all its words.
+std::string fit_words(int face, float em, const std::string& s, float w) {
+    if (w <= 0) return s;
+    const FontFace& F = FONT_FACES[face];
+    float unit = (float)raster_px(face, em) / S / (float)(F.asc + F.desc);
+    auto width = [&](const std::string& x) { return (float)walk(face, x, [](int, long) {}) * unit; };
+    if (width(s) <= w + 2.0f) return s;
+    for (size_t sp = s.rfind(' '); sp != std::string::npos && sp > 0; sp = s.rfind(' ', sp - 1)) {
+        size_t end = sp;
+        while (end > 0 && s[end - 1] == ' ') end--;
+        if (end > 0 && width(s.substr(0, end)) <= w) return s.substr(0, end);
+    }
+    std::string out = s; // one long word: cut by letters (never inside a UTF-8 letter)
+    while (!out.empty() && width(out) > w)
+        while (!out.empty()) { // drop one whole letter: its continuation bytes, then its first byte
+            unsigned char b = (unsigned char)out.back();
+            out.pop_back();
+            if ((b & 0xC0) != 0x80) break;
+        }
+    return out;
+}
+
+void draw_face(int face, float em, Vector2 p, const std::string& s0, Color col, float w, int al, float outline) {
+    if (s0.empty() || col.a == 0) return;
+    const std::string s = fit_words(face, em, s0, w);
+    if (s.empty()) return;
+    Placed pl = place(face, em, p, s, w, al);
+    if (!pl.f) return;
+    if (outline > 0) { // port: draw_string_outline, a dark ring under the letters
+        Color o{0, 0, 0, (unsigned char)(col.a * (face == TITLE ? 0.8f : 0.85f))};
+        const float d = outline, e = outline * 0.7f;
+        const Vector2 ring[8] = {{d, 0}, {-d, 0}, {0, d}, {0, -d}, {e, e}, {-e, e}, {e, -e}, {-e, -e}};
+        for (Vector2 r : ring) draw_letters(face, pl, s, r, o);
+    }
+    draw_letters(face, pl, s, {0, 0}, col);
+}
+
+float width_face(int face, float em, const std::string& s) {
+    if (s.empty()) return 0;
+    const FontFace& F = FONT_FACES[face];
+    return (float)walk(face, s, [](int, long) {}) * (float)raster_px(face, em) / S / (float)(F.asc + F.desc);
+}
+
+Color fcol(float r, float g, float b, float a = 1) {
+    return {(unsigned char)std::lround(std::clamp(r, 0.0f, 1.0f) * 255), (unsigned char)std::lround(std::clamp(g, 0.0f, 1.0f) * 255),
+            (unsigned char)std::lround(std::clamp(b, 0.0f, 1.0f) * 255), (unsigned char)std::lround(std::clamp(a, 0.0f, 1.0f) * 255)};
+}
+
+void dot_region(Rectangle src, Rectangle dst, Color col) {
+    if (dot_tex.id == 0 || col.a == 0) return;
+    DrawTexturePro(dot_tex, src, dst, {0, 0}, 0, col);
+}
+} // namespace
+
+// ---------- canvas ----------
+void begin_frame() {
+    frame_no++;
+    float sw = (float)std::max(1, GetScreenWidth()), sh = (float)std::max(1, GetScreenHeight());
+    S = std::max(0.25f, std::min(sw / BASE_W, sh / BASE_H));
+    LW = std::max(1, (int)std::floor(sw / S + 0.01f));
+    LH = std::max(1, (int)std::floor(sh / S + 0.01f));
+    SetMouseScale(1.0f / S, 1.0f / S);
+    cam = Camera2D{{0, 0}, {0, 0}, 0, S};
+    BeginMode2D(cam);
+}
+
+void end_frame() {
+    if (scissor_on) scissor_end();
+    EndMode2D();
+}
+
+void scissor(Rectangle r) {
+    BeginScissorMode((int)std::floor(r.x * S), (int)std::floor(r.y * S), (int)std::ceil(r.width * S), (int)std::ceil(r.height * S));
+    scissor_on = true;
+}
+void scissor_end() {
+    EndScissorMode();
+    scissor_on = false;
+}
+
+// ---------- fonts ----------
+bool load(const std::string& dir) {
+    for (int i = 0; i < 2; i++) {
+        font_path[i] = dir + "/" + FILES[i];
+        if (!FileExists(font_path[i].c_str())) return false;
+    }
+    // the soft shapes texture, made like main.gd _gfx_setup
+    Image img = GenImageColor(320, 64, Color{255, 255, 255, 0});
+    for (int y = 0; y < 64; y++) {
+        for (int x = 0; x < 128; x++) {
+            bool inside = x < 62 || std::hypot(x - 95.5f, y - 31.5f) <= 31.5f;
+            if (inside && x != 62 && x != 63) ImageDrawPixel(&img, x, y, WHITE);
+        }
+        for (int x = 0; x < 64; x++) {
+            float g = std::clamp(1.0f - std::hypot(x - 31.5f, y - 31.5f) / 31.0f, 0.0f, 1.0f);
+            ImageDrawPixel(&img, 128 + x, y, Color{255, 255, 255, (unsigned char)std::lround(255 * g * g * (3 - 2 * g))});
+            float f = 1.0f - (float)y / 63.0f;
+            ImageDrawPixel(&img, 192 + x, y, Color{255, 255, 255, (unsigned char)std::lround(255 * f * f)});
+            float h = 1.0f - (float)x / 63.0f; // the same fade turned on its side (Godot draws it transposed)
+            ImageDrawPixel(&img, 256 + x, y, Color{255, 255, 255, (unsigned char)std::lround(255 * h * h)});
+        }
+    }
+    dot_tex = LoadTextureFromImage(img);
+    UnloadImage(img);
+    SetTextureFilter(dot_tex, TEXTURE_FILTER_BILINEAR);
+    Image vg = GenImageColor(128, 128, Color{0, 0, 0, 0});
+    for (int y = 0; y < 128; y++)
+        for (int x = 0; x < 128; x++) {
+            float d = std::hypot((x - 63.5f) / 63.5f, (y - 63.5f) / 63.5f);
+            float v = std::clamp((d - 0.55f) / 0.75f, 0.0f, 1.0f);
+            ImageDrawPixel(&vg, x, y, Color{0, 0, 0, (unsigned char)std::lround(255 * v * v * 0.85f)});
+        }
+    vig_tex = LoadTextureFromImage(vg);
+    UnloadImage(vg);
+    SetTextureFilter(vig_tex, TEXTURE_FILTER_BILINEAR);
+    return true;
+}
+
+void unload() {
+    for (Cached& c : cache) UnloadFont(c.font);
+    cache.clear();
+    if (dot_tex.id) UnloadTexture(dot_tex);
+    if (vig_tex.id) UnloadTexture(vig_tex);
+    dot_tex = Texture2D{};
+    vig_tex = Texture2D{};
+}
+
+int fs(int size) { return size >= 11 ? size + 2 : size + 3; }
+float tw(const std::string& s, int size) { return width_face(SANS, (float)fs(size), s); }
+void t(Vector2 p, const std::string& s, int size, Color col, float w, int al) { draw_face(SANS, (float)fs(size), p, s, col, w, al, 0); }
+void to(Vector2 p, const std::string& s, int size, Color col, float w, int al) { draw_face(SANS, (float)fs(size), p, s, col, w, al, 1.0f); }
+float title_w(const std::string& s, int size) { return width_face(TITLE, (float)size, s); }
+void title(Vector2 p, const std::string& s, int size, Color col, float w, int al) { draw_face(TITLE, (float)size, p, s, col, w, al, 1.25f); }
+
+void t_ol(Vector2 p, const std::string& s, float em, Color col, float ow, float w, int al) { draw_face(SANS, em, p, s, col, w, al, std::max(0.4f, ow)); }
+void t_em(Vector2 p, const std::string& s, float em, Color col, float w, int al, bool outline) {
+    draw_face(SANS, em, p, s, col, w, al, outline ? std::max(0.6f, em * 0.065f) : 0.0f);
+}
+float tw_em(const std::string& s, float em) { return width_face(SANS, em, s); }
+
+// The DrawText calls of the port kept Godot's layout sizes and put y about 0.84 of a size over the baseline
+void text_top(const std::string& s, float x, float y, int size, Color col) {
+    draw_face(SANS, (float)fs(size), {x, y + (float)size * 0.84f}, s, col, -1, 0, 0);
+}
+int measure_top(const std::string& s, int size) { return (int)std::ceil(width_face(SANS, (float)fs(size), s)); }
+
+// ---------- shapes ----------
+Color alpha(Color c, float a) { c.a = (unsigned char)std::lround(std::clamp(a, 0.0f, 1.0f) * 255); return c; }
+Color mix(Color a, Color b, float k) {
+    k = std::clamp(k, 0.0f, 1.0f);
+    auto m = [k](unsigned char x, unsigned char y) { return (unsigned char)std::lround(x + (y - x) * k); };
+    return {m(a.r, b.r), m(a.g, b.g), m(a.b, b.b), m(a.a, b.a)};
+}
+Color lighter(Color c, float k) { return mix(c, Color{255, 255, 255, c.a}, k); }
+Color darker(Color c, float k) { return mix(c, Color{0, 0, 0, c.a}, k); }
+Rectangle grow(Rectangle r, float g) { return {r.x - g, r.y - g, r.width + 2 * g, r.height + 2 * g}; }
+bool hovered(Rectangle r) { return CheckCollisionPointRec(GetMousePosition(), r); }
+bool clicked(Rectangle r) { return hovered(r) && IsMouseButtonReleased(MOUSE_BUTTON_LEFT); }
+
+void box(Rectangle r, Color bg, Color line, float rad, float bw) {
+    if (r.width <= 0 || r.height <= 0) return;
+    float m = std::min(r.width, r.height);
+    float rr = std::min(rad, m * 0.5f);
+    float k = rr * 2 / m;
+    int seg = std::clamp((int)(rr * S / 2.5f), 3, 10);
+    if (bg.a) {
+        if (rr * S > 1) DrawRectangleRounded(r, k, seg, bg);
+        else DrawRectangleRec(r, bg);
+    }
+    if (line.a && bw > 0) {
+        if (rr * S > 1) DrawRectangleRoundedLinesEx(r, k, seg, bw, line);
+        else DrawRectangleLinesEx(r, bw, line);
+    }
+}
+
+void grad(Rectangle r, Color top, Color bottom) { DrawRectangleGradientEx(r, top, bottom, bottom, top); }
+
+void inset(Rectangle r) {
+    box(r, fcol(0.03f, 0.028f, 0.035f, 0.75f), fcol(0.22f, 0.18f, 0.13f), 6, 1);
+    DrawRectangleRec({r.x + 2, r.y + 1, r.width - 4, 2}, fcol(0, 0, 0, 0.5f));
+}
+
+void diamond(Vector2 c, float s, Color col) {
+    DrawTriangle({c.x, c.y - s}, {c.x - s, c.y}, {c.x + s, c.y}, col);
+    DrawTriangle({c.x - s, c.y}, {c.x, c.y + s}, {c.x + s, c.y}, col);
+}
+
+void rule(Vector2 p, float w) {
+    DrawLineEx(p, {p.x + w, p.y}, 1.0f, fcol(0.55f, 0.42f, 0.2f, 0.7f));
+    diamond({p.x + w * 0.5f, p.y}, 3.5f, UI_GOLD);
+}
+
+void frame(Rectangle r, Color accent) {
+    box(grow(r, 3), fcol(0, 0, 0, 0.55f), UI_NONE, 9);
+    grad(r, fcol(0.10f, 0.09f, 0.11f, 0.98f), fcol(0.035f, 0.03f, 0.04f, 0.98f));
+    box(r, UI_NONE, fcol(0.62f, 0.48f, 0.24f), 4, 2);
+    box(grow(r, -4), UI_NONE, alpha(accent, 0.22f), 3, 1);
+    const Vector2 cs[4] = {{r.x, r.y}, {r.x + r.width, r.y}, {r.x + r.width, r.y + r.height}, {r.x, r.y + r.height}};
+    for (Vector2 c : cs) {
+        diamond(c, 6, fcol(0.1f, 0.08f, 0.06f));
+        diamond(c, 4, accent);
+    }
+}
+
+void panel(Rectangle r, const std::string& name, Color accent, float dim_a) {
+    if (dim_a > 0) dim(dim_a);
+    frame(r, accent);
+    grad({r.x + 2, r.y + 2, r.width - 4, 40}, alpha(accent, 0.14f), alpha(accent, 0));
+    title({r.x + 22, r.y + 33}, name, 20, accent);
+    diamond({r.x + 30 + title_w(name, 20), r.y + 25}, 3, alpha(accent, 0.7f));
+}
+
+bool btn(Rectangle r, bool sel, Color accent) {
+    bool hov = hovered(r);
+    bool on = hov || sel;
+    grad(r, on ? mix(UI_HOVER, accent, 0.12f) : lighter(UI_CARD, 0.04f), on ? darker(UI_HOVER, 0.5f) : darker(UI_CARD, 0.45f));
+    box(r, UI_NONE, on ? accent : UI_LINE, 5, on ? 2.0f : 1.0f);
+    DrawRectangleRec({r.x + 3, r.y + 1, r.width - 6, 1}, fcol(1, 1, 1, on ? 0.12f : 0.05f));
+    if (sel) DrawRectangleRec({r.x + 2, r.y + 4, 3, r.height - 8}, accent);
+    return hov;
+}
+
+float key(Vector2 p, const std::string& k, float w) {
+    w = std::max(w, std::ceil(tw(k, 11)) + 8);
+    box({p.x, p.y + 2, w, 18}, fcol(0, 0, 0, 0.7f), UI_NONE, 4);
+    box({p.x, p.y, w, 18}, fcol(0.07f, 0.06f, 0.07f, 0.98f), fcol(0.5f, 0.4f, 0.22f), 4);
+    t({p.x, p.y + 13}, k, 11, UI_GOLD, w, 1);
+    return w;
+}
+
+bool btn_text(Rectangle r, const std::string& k, const std::string& label, bool sel, Color accent, const std::string& extra) {
+    btn(r, sel, accent);
+    float my = r.y + r.height * 0.5f + 5;
+    float kw = 0;
+    if (!k.empty()) kw = key({r.x + 10, r.y + r.height * 0.5f - 9}, k);
+    t({r.x + (!k.empty() ? std::max(52.0f, kw + 20) : 14.0f), my}, label, 15, UI_TEXT);
+    if (!extra.empty()) t({r.x, my}, extra, 12, UI_DIM, r.width - 14, 2);
+    return clicked(r);
+}
+
+void bar(Rectangle r, float ratio, Color col, const std::string& label) {
+    DrawRectangleRec(r, fcol(0, 0, 0, 0.65f));
+    Rectangle f{r.x + 1, r.y + 1, (r.width - 2) * std::clamp(ratio, 0.0f, 1.0f), r.height - 2};
+    DrawRectangleRec(f, col);
+    if (r.height >= 8) DrawRectangleRec({f.x, f.y, f.width, f.height * 0.4f}, fcol(1, 1, 1, 0.18f));
+    if (!label.empty()) to({r.x, r.y + r.height * 0.5f + 4}, label, 11, UI_TEXT, r.width, 1);
+}
+
+void glow(Vector2 c, float rad, Color col) { dot_region({128, 0, 64, 64}, {c.x - rad, c.y - rad, rad * 2, rad * 2}, col); }
+void circ(Vector2 c, float rad, Color col) { dot_region({64, 0, 64, 64}, {c.x - rad, c.y - rad, rad * 2, rad * 2}, col); }
+void shadow(Vector2 c, float w) { dot_region({64, 0, 64, 64}, {c.x - w, c.y - w * 0.32f, w * 2, w * 0.64f}, fcol(0, 0, 0, 0.38f)); }
+void dot(DotPart part, Rectangle dst, Color col, bool flip_x) {
+    const Rectangle src[5] = {{8, 8, 40, 40}, {64, 0, 64, 64}, {128, 0, 64, 64}, {192, 0, 64, 64}, {256, 0, 64, 64}};
+    Rectangle sr = src[part];
+    if (flip_x) sr.width = -sr.width;
+    dot_region(sr, dst, col);
+}
+
+void vignette() {
+    if (vig_tex.id == 0) return;
+    float w = (float)LW, h = (float)LH;
+    DrawTexturePro(vig_tex, {0, 0, 128, 128}, {-w * 0.1f, -h * 0.1f, w * 1.2f, h * 1.2f}, {0, 0}, 0, WHITE);
+}
+
+void dim(float a) { DrawRectangleRec({-1, -1, (float)LW + 2, (float)LH + 2}, fcol(0, 0, 0, a)); }
+
+void kite(Vector2 c, float s, float wide, float drop, Color col) {
+    Vector2 top{c.x, c.y - s}, l{c.x - s * wide, c.y + s * drop}, r{c.x + s * wide, c.y + s * drop}, b{c.x, c.y + s * 0.8f};
+    DrawTriangle(top, l, r, col);
+    DrawTriangle(l, b, r, col);
+}
+
+void ember(Vector2 c, float s) {
+    glow(c, s * 1.5f, fcol(1, 0.45f, 0.1f, 0.55f));
+    kite(c, s, 0.62f, 0.05f, fcol(1, 0.42f, 0.08f));
+    Vector2 top{c.x, c.y - s * 0.45f}, l{c.x - s * 0.3f, c.y + s * 0.15f}, r{c.x + s * 0.3f, c.y + s * 0.15f}, b{c.x, c.y + s * 0.55f};
+    DrawTriangle(top, l, r, fcol(1, 0.9f, 0.45f));
+    DrawTriangle(l, b, r, fcol(1, 0.9f, 0.45f));
+}
+
+// port: a Godot line is its ascent plus its descent, each rounded up to a whole pixel at the font size
+float line_h(int font_size) {
+    const FontFace& F = FONT_FACES[SANS];
+    return (float)((F.asc * font_size + F.upm - 1) / F.upm + (F.desc * font_size + F.upm - 1) / F.upm);
+}
+
+// the lines of a text wrapped at width w ('\n' starts a new line)
+static std::vector<std::string> wrap_lines(const std::string& s, int font_size, float w) {
+    std::vector<std::string> lines;
+    std::string line, word;
+    auto push_word = [&]() {
+        if (word.empty()) return;
+        std::string next = line.empty() ? word : line + " " + word;
+        if (!line.empty() && width_face(SANS, (float)font_size, next) > w) { lines.push_back(line); line = word; }
+        else line = next;
+        word.clear();
+    };
+    for (char ch : s) {
+        if (ch == ' ') push_word();
+        else if (ch == '\n') { push_word(); lines.push_back(line); line.clear(); }
+        else word += ch;
+    }
+    push_word();
+    if (!line.empty()) lines.push_back(line);
+    return lines;
+}
+
+int multiline(Vector2 p, const std::string& s, int font_size, float w, int max_lines, Color col, int al) {
+    std::vector<std::string> lines = wrap_lines(s, font_size, w);
+    int n = std::min((int)lines.size(), max_lines > 0 ? max_lines : 99);
+    for (int i = 0; i < n; i++) draw_face(SANS, (float)font_size, {p.x, p.y + (float)i * line_h(font_size)}, lines[(size_t)i], col, w, al, 0);
+    return n;
+}
+
+float multiline_h(const std::string& s, int font_size, float w) { // port: get_multiline_string_size().y
+    return (float)wrap_lines(s, font_size, w).size() * line_h(font_size);
+}
+
+std::string vol_name(int v) { return v > 0 ? std::to_string(v) + "%" : "OFF"; }
+
+void vol_row(Rectangle row, int& vol, int id, int& drag, bool& changed) {
+    Rectangle r{row.x + row.width * 0.38f, row.y + row.height * 0.5f - 8, row.width * 0.44f, 16};
+    Vector2 mp = GetMousePosition();
+    Rectangle hit{r.x - 8, r.y - 10, r.width + 16, r.height + 20};
+    bool over = CheckCollisionPointRec(mp, hit);
+    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && over) drag = id;
+    if (drag == id) {
+        if (IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
+            int nv = (int)std::lround(std::clamp((mp.x - r.x) / r.width, 0.0f, 1.0f) * 20.0f) * 5; // 5% a step
+            if (nv != vol) { vol = nv; changed = true; }
+        } else { drag = 0; changed = true; }
+    } else if (over) {
+        float wheel = GetMouseWheelMove();
+        if (wheel != 0) {
+            int nv = std::clamp(vol + (wheel > 0 ? 5 : -5), 0, 100);
+            if (nv != vol) { vol = nv; changed = true; }
+        }
+    }
+    float f = (float)std::clamp(vol, 0, 100) / 100.0f;
+    bool hot = drag == id || over;
+    float mid = r.y + r.height * 0.5f;
+    Rectangle tr{r.x, mid - 3, r.width, 6};
+    box(tr, fcol(0.02f, 0.02f, 0.03f, 0.95f), fcol(0.3f, 0.26f, 0.2f), 3, 1);
+    if (f > 0) box({tr.x, tr.y, tr.width * f, tr.height}, hot ? UI_GOLD : UI_BLUE, UI_NONE, 3);
+    for (float q : {0.25f, 0.5f, 0.75f}) DrawRectangleRec({tr.x + tr.width * q - 0.5f, mid - 6, 1, 12}, fcol(1, 1, 1, 0.18f));
+    Vector2 kc{tr.x + tr.width * f, mid};
+    float kr = hot ? 8.0f : 7.0f;
+    DrawCircleV({kc.x, kc.y + 1.5f}, kr, fcol(0, 0, 0, 0.6f));
+    DrawCircleV(kc, kr, hot ? fcol(1, 0.9f, 0.6f) : fcol(0.85f, 0.85f, 0.9f));
+    DrawCircleV(kc, 3, hot ? UI_GOLD : UI_BLUE);
+    t({row.x, row.y + row.height * 0.5f + 5}, vol_name(vol), 12, vol > 0 ? UI_TEXT : UI_RED, row.width - 12, 2);
+}
+
+void menu_back(const Art& art) {
+    const float ts = 48, vx = (float)LW, vy = (float)LH;
+    for (int j = 0; j <= (int)(vy / ts); j++)
+        for (int i = 0; i <= (int)(vx / ts); i++) {
+            int hs = (i * 73 + j * 151) % 23;
+            float k = 0.30f + (float)(hs % 5) * 0.02f;
+            int col = 6 + (hs < 20 ? hs % 3 : 3);
+            DrawTexturePro(art.tiles_px, {(float)(col * 34 + 1), 1, 32, 32}, {i * ts, j * ts, ts, ts}, {0, 0}, 0, fcol(k, k * 0.95f, k * 1.05f));
+        }
+    grad({0, vy * 0.62f, vx, vy * 0.38f + 1}, fcol(0, 0, 0, 0), fcol(0, 0, 0, 0.75f));
+    grad({0, 0, vx, vy * 0.25f}, fcol(0, 0, 0, 0.6f), fcol(0, 0, 0, 0));
+    for (float x : {vx * 0.52f, vx - 46.0f}) {
+        Vector2 c{x, vy * 0.3f};
+        glow(c, 150, fcol(1, 0.55f, 0.2f, 0.22f));
+        glow(c, 60, fcol(1, 0.7f, 0.3f, 0.35f));
+        draw_actor(art, "fire0", {c.x, c.y - 8}, 40, WHITE);
+        DrawRectangleRec({c.x - 10, c.y + 12, 20, 6}, fcol(0.25f, 0.2f, 0.15f));
+        DrawRectangleRec({c.x - 3, c.y + 18, 6, 26}, fcol(0.18f, 0.14f, 0.1f));
+    }
+}
+
+} // namespace ui

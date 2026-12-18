@@ -36,7 +36,7 @@ int main(int argc, char** argv) {
     uint64_t seed = 1337;
     int floor = 1;
     long ticks = 36000, every = 600;
-    std::string cls = "Warrior";
+    std::string cls = "Warrior", mode;
     bool map_dump = false;
     for (int i = 1; i < argc; i++) {
         std::string a = argv[i];
@@ -47,10 +47,12 @@ int main(int argc, char** argv) {
         else if (a == "--every") every = std::atol(next().c_str());
         else if (a == "--class") cls = next();
         else if (a == "--map") map_dump = true;
+        else if (a == "--mode") mode = next(); // ENDLESS, HARD, DAILY... (deep floors need ENDLESS)
         else { std::fprintf(stderr, "unknown option %s\n", a.c_str()); return 1; }
     }
     World w;
-    w.init_game(seed, cls, floor);
+    if (mode.empty()) w.init_game(seed, cls, floor);
+    else w.init_game(seed, cls, floor, mode);
     Bot bot;
     std::printf("seed %llu class %s start floor %d\n", (unsigned long long)seed, w.hero.cls.c_str(), floor);
     if (map_dump) for (int y = 0; y < w.map.h; y++) std::printf("%s\n", w.map.row(y).c_str());

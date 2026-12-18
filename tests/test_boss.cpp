@@ -156,3 +156,56 @@ TEST(warlord_special_is_a_charge) {
     CHECK(w.enemies[0].tele_t > 0);
     CHECK(w.enemies[0].chg_dx < -0.9f);
 }
+
+static int gear_on_ground(const World& w) {
+    int n = 0;
+    for (const Item& it : w.items) n += it.k == 'G' ? 1 : 0;
+    return n;
+}
+
+// a boss of that kind dies on the next tick
+static World slay(int kind) {
+    World w = arena();
+    Enemy b = boss(kind, 9.5f, 5.5f); b.hp = 0;
+    w.enemies.push_back(b);
+    w.tick(Input{});
+    return w;
+}
+
+// port: world.gd boss kinds (ARCHDEMON 11, elders 12 to 15, VOID_LORD 17). 7.0 counted the Gatekeeper of Hell
+// as the Archdemon and never counted Nhal'Zeth, and every boss left one piece
+TEST(the_lords_count_for_their_achievements_and_pay_their_loot) {
+    World w = slay(ARCHDEMON);
+    CHECK(w.stat("arch") == 1);
+    CHECK(w.stat("elder") == 0);
+    CHECK(gear_on_ground(w) == 5); // the lord of Hell pays five times
+    World g = slay(10);            // the Gatekeeper of Hell is no lord
+    CHECK(g.stat("arch") == 0);
+    CHECK(gear_on_ground(g) == 1);
+    World e = slay(15);            // The Last Star, the fourth elder
+    CHECK(e.stat("elder") == 1);
+    CHECK(gear_on_ground(e) == 2);
+    World v = slay(VOID_LORD);
+    CHECK(v.stat("unmaker") == 1);
+    CHECK(gear_on_ground(v) == 7);
+    CHECK(v.embers_waiting() == 1); // Nhal'Zeth always leaves a Soul Ember
+    CHECK(!v.ember_out.empty() && v.ember_out[0].kind == "boss" && v.ember_out[0].why == "Nhal'Zeth the Unmaker fell on floor 1");
+}
+
+// port: world.gd _heal_hero, the Eternal "heal" raises every heal, "care" only the hero's own, Wither halves them
+TEST(heals_follow_wither_and_the_eternal_healing_bonuses) {
+    World w = arena();
+    w.hero.hp = 100;
+    w.heal_hero(40);
+    CHECK(w.hero.hp == 140);
+    w.hero.wit_t = 3;
+    w.heal_hero(40);
+    CHECK(w.hero.hp == 160); // withered: half
+    w.hero.wit_t = 0;
+    w.et.heal = 50;
+    w.et.care = 50;
+    w.heal_hero(40);
+    CHECK(w.hero.hp == 220); // +50% healing taken
+    w.heal_hero(40, true);
+    CHECK(w.hero.hp == 300); // and +50% given, from the hero's own spell
+}

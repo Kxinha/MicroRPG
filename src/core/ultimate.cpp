@@ -42,8 +42,8 @@ int World::class_passive(Enemy& e, int dmg) {
         return (int)(dmg * (1.0f + 0.4f * clampf((d - 1.5f) / 5.0f, 0.0f, 1.0f)));
     } else if (c == "Paladin") {
         if (n % 4 == 0) {
-            heal_hero(std::max(1, (int)(hero.max_hp * 0.03f * deep_heal())));
-            slashes.push_back({e.x, e.y, 0.9f, 0.25f, false});
+            heal_hero(std::max(1, (int)(hero.max_hp * 0.03f * deep_heal())), true);
+            slashes.push_back({.x = e.x, .y = e.y, .rad = 0.9f, .t = 0.25f, .crit = false, .fx = 'h'});
             return dmg * 2;
         }
     } else if (c == "Shaman") {
@@ -60,7 +60,7 @@ int World::class_passive(Enemy& e, int dmg) {
             }
         }
     } else if (c == "Cleric") {
-        if (n % 3 == 0 && hero.hp < hero.max_hp) heal_hero(std::max(1, (int)(hero.max_hp * 0.04f * deep_heal())));
+        if (n % 3 == 0 && hero.hp < hero.max_hp) heal_hero(std::max(1, (int)(hero.max_hp * 0.04f * deep_heal())), true);
     }
     return dmg;
 }
@@ -68,7 +68,7 @@ int World::class_passive(Enemy& e, int dmg) {
 // port: fills with hits and kills, kept between floors; the ring power adds resonance
 void World::charge_ult(int amount) {
     int before = hero.ult;
-    float reso = (float)gpow("ring") + 30.0f * aug_n(6, AUG_QUICK); // Quick Empower on the ultimate
+    float reso = (float)gpow("ring") + et.ult + 30.0f * aug_n(6, AUG_QUICK); // Quick Empower on the ultimate
     if (reso > 0) {
         float f = hero.ult_f + amount * reso / 100.0f;
         amount += (int)f;
@@ -122,7 +122,7 @@ bool World::cast_ult() {
         if (found.size() > (size_t)(8 + more * 2)) found.resize((size_t)(8 + more * 2));
         for (auto& f : found) {
             V2 spot = f.second;
-            slashes.push_back({spot.x, spot.y, 1.6f * area, 0.45f, true});
+            slashes.push_back({.x = spot.x, .y = spot.y, .rad = 1.6f * area, .t = 0.45f, .crit = true, .fx = 'f'});
             for (Enemy& o : enemies)
                 if (o.hp > 0 && V2{o.x - spot.x, o.y - spot.y}.len() <= 1.6f * area && has_los(spot.x, spot.y, o.x, o.y)) {
                     ignite(o, 3.0f, 0.5f * m);
@@ -145,6 +145,7 @@ bool World::cast_ult() {
         for (int k = 0; k < 24; k++) {
             float a = k * TAU / 24;
             shots.push_back({hero.x, hero.y, std::cos(a) * 8.0f, std::sin(a) * 8.0f, 1.3f, (int)(hero.atk * 2.0f * m), true, true});
+            shots.back().look = 'a';
         }
         add_ground(GroundKind::Rain, at, 6.0f * lng, std::max(1, (int)(hero.atk * 1.2f * m)), 4.0f * area).nu = true; // then a storm of arrows
     } else if (c == "Shaman") {

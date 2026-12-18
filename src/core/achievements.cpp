@@ -192,7 +192,7 @@ std::vector<int> Achievements::check(const World& w, EternalTree* et, const std:
         if (has(a.id) || !done(a.id, w)) continue;
         got[a.id] = dt;
         unlocked.push_back(i);
-        if (et && a.embers > 0) et->grant(a.embers);
+        if (et && a.embers > 0) et->add(a.embers, std::string("Achievement: ") + a.name, "ach");
     }
     if (!unlocked.empty() && !path.empty()) save();
     return unlocked;

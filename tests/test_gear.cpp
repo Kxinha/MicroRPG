@@ -128,7 +128,9 @@ TEST(full_bag_leaves_gear_on_the_floor) {
 
 TEST(gear_attack_adds_to_every_hit) {
     World w = arena();
-    Enemy e; e.k = 'S'; e.name = "S"; e.x = 3.3f; e.y = 2.5f; e.hp = e.max_hp = 1000; e.nokb = true;
+    // a Hellhound (fire): neither weak nor hard against slash or pierce, so the blow is not scaled (foes.gd);
+    // stunned so it stays in front of the blade
+    Enemy e; e.k = 'F'; e.name = "Hellhound"; e.x = 3.3f; e.y = 2.5f; e.hp = e.max_hp = 1000; e.nokb = true; e.stun_t = 1000;
     w.enemies.push_back(e);
     w.hero.crit = 0;
     Input in; in.attack = true; in.aim_x = 1;

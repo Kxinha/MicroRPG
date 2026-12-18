@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include "arms.h"
 #include "world.h"
 
 // port: attrs.gd LIST
@@ -190,4 +191,29 @@ int World::attr_taken(int dmg, bool magic) const {
 
 float World::attr_threat() const {
     return std::max(0.4f, 1.0f - attr_val(AT_AGGRO) / 100.0f);
+}
+
+// port: _attr_hit. A basic attack (blow_wt) gets Strength or Agility and the monster's weakness to its
+// slash / pierce / blunt shares, plus Dexterity's poison and fire edges; a spell, ability or ground gets
+// its school's weakness and may crit with Precision (Intelligence is already in the spell's power)
+int World::attr_hit(Enemy& e, int dmg) {
+    if (!blow_wt.empty()) {
+        const WeaponDef* wd = weapon_def(blow_wt);
+        float m = attr_attack_mult(wd && wd->ranged) * weak_mult(e, foe_hit_mult(e, blow_wt, ""));
+        if (attr_rank(AT_POISON) > 0 && rng.randf() * 100.0f < attr_val(AT_POISON)) envenom(e, 4.0f, 0.5f);
+        if (attr_rank(AT_ELEM) > 0 && rng.randf() * 100.0f < attr_val(AT_ELEM)) ignite(e, 3.0f, 0.3f);
+        return m == 1.0f ? dmg : std::max(1, (int)std::lround((float)dmg * m));
+    }
+    float sm = hit_el.empty() ? 1.0f : weak_mult(e, foe_vs(e, hit_el));
+    if (ground_src == 0 && attr_rank(AT_CRIT) > 0 && !curse_no_crit() && rng.randf() < attr_val(AT_CRIT) / 100.0f) {
+        sm *= crit_mult() - 0.25f; // spells crit for 1.5x, Critical Damage adds on top
+        spawn_float(e.x, e.y - 0.5f, "CRIT", 1);
+    }
+    return sm == 1.0f ? dmg : std::max(1, (int)std::lround((float)dmg * sm));
+}
+
+float World::weak_mult(const Enemy& e, float m) {
+    if (m > 1.01f && rng.randf() < 0.06f) spawn_float(e.x, e.y - 0.7f, "WEAK", 4);
+    else if (m < 0.99f && rng.randf() < 0.06f) spawn_float(e.x, e.y - 0.7f, "RESISTS", 3);
+    return m;
 }

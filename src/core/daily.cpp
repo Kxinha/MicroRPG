@@ -91,3 +91,9 @@ std::string DailyState::status_text(const std::string& today) const {
     if (dead) return "Ranked run over on floor " + std::to_string(best) + ". Runs now are practice";
     return "Ranked run on floor " + std::to_string(best) + ", still alive";
 }
+
+bool daily_unlocked(int embers_spent) { return embers_spent >= DAILY_TALENT_COST; }
+std::string daily_locked_text(int embers_spent) {
+    return "Spend " + std::to_string(DAILY_TALENT_COST) + " Soul Embers on Eternal Talents (" + std::to_string(embers_spent) +
+           "/" + std::to_string(DAILY_TALENT_COST) + ")";
+}

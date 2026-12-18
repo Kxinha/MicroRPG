@@ -4,6 +4,10 @@
 #include "save.h"
 #include "world.h"
 
+#include <algorithm>
+#include <cctype>
+#include <cstdlib>
+
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <winsock2.h>
@@ -17,6 +21,8 @@
 #include <cerrno>
 #include <cstring>
 #include <fcntl.h>
+#include <ifaddrs.h>
+#include <netdb.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <sys/socket.h>
@@ -164,10 +170,17 @@ bool NetSession::join(const std::string& ip, uint16_t target_port) {
     sockaddr_in addr{};
     addr.sin_family = AF_INET;
     addr.sin_port = htons(target_port);
-    if (inet_pton(AF_INET, ip.c_str(), &addr.sin_addr) != 1) {
-        close_sock(fd);
-        error = "Invalid IP address";
-        return false;
+    if (inet_pton(AF_INET, ip.c_str(), &addr.sin_addr) != 1) { // a name ("mypc.local"): ask the resolver
+        addrinfo hints{}, *res = nullptr;
+        hints.ai_family = AF_INET;
+        hints.ai_socktype = SOCK_STREAM;
+        if (getaddrinfo(ip.c_str(), nullptr, &hints, &res) != 0 || !res) {
+            close_sock(fd);
+            error = "Could not find " + ip;
+            return false;
+        }
+        addr.sin_addr = reinterpret_cast<sockaddr_in*>(res->ai_addr)->sin_addr;
+        freeaddrinfo(res);
     }
     int r = connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr));
     if (r < 0 && !sock_would_block()) {
@@ -307,4 +320,93 @@ void NetSession::poll(float dt, World& w, const Input& local_in) {
             }
         }
     }
+}
+
+// ---------- addresses (port: main.gd _my_addresses, clean_addr, _join_go) ----------
+namespace {
+std::string lower(std::string s) {
+    for (char& c : s) c = (char)std::tolower((unsigned char)c);
+    return s;
+}
+bool starts(const std::string& s, const char* p) { return s.rfind(p, 0) == 0; }
+bool has(const std::string& s, const char* p) { return s.find(p) != std::string::npos; }
+} // namespace
+
+std::string net_addr_label(const std::string& iface_name, const std::string& ip) {
+    std::string nm = lower(iface_name);
+    if (starts(nm, "lo") || has(nm, "loopback") || has(nm, "docker") || has(nm, "veth") || has(nm, "virbr") ||
+        has(nm, "podman") || starts(nm, "br-"))
+        return "";
+    if (ip.empty() || has(ip, ":") || starts(ip, "127.") || starts(ip, "169.254.")) return "";
+    if (starts(nm, "zt") || has(nm, "zerotier")) return "ZeroTier";
+    if (has(nm, "radmin") || starts(ip, "26.")) return "Radmin VPN";
+    if (has(nm, "hamachi") || starts(nm, "ham")) return "Hamachi";
+    if (has(nm, "tailscale")) return "Tailscale";
+    return "LAN";
+}
+
+std::vector<NetAddr> net_local_addresses() {
+    std::vector<NetAddr> out;
+    auto add = [&](const std::string& name, const std::string& ip) {
+        std::string lbl = net_addr_label(name, ip);
+        if (lbl.empty()) return;
+        for (const NetAddr& a : out) if (a.ip == ip) return;
+        out.push_back({ip, lbl});
+    };
+#ifdef _WIN32
+    wsa_init(); // no interface names here: the address alone tells a Radmin VPN one (26.x)
+    char host[256] = {};
+    if (gethostname(host, sizeof host) == 0) {
+        addrinfo hints{}, *res = nullptr;
+        hints.ai_family = AF_INET;
+        if (getaddrinfo(host, nullptr, &hints, &res) == 0) {
+            for (addrinfo* p = res; p; p = p->ai_next) {
+                char buf[INET_ADDRSTRLEN] = {};
+                inet_ntop(AF_INET, &reinterpret_cast<sockaddr_in*>(p->ai_addr)->sin_addr, buf, sizeof buf);
+                add("", buf);
+            }
+            freeaddrinfo(res);
+        }
+    }
+#else
+    ifaddrs* list = nullptr;
+    if (getifaddrs(&list) == 0) {
+        for (ifaddrs* p = list; p; p = p->ifa_next) {
+            if (!p->ifa_addr || p->ifa_addr->sa_family != AF_INET || !p->ifa_name) continue;
+            char buf[INET_ADDRSTRLEN] = {};
+            inet_ntop(AF_INET, &reinterpret_cast<sockaddr_in*>(p->ifa_addr)->sin_addr, buf, sizeof buf);
+            add(p->ifa_name, buf);
+        }
+        freeifaddrs(list);
+    }
+#endif
+    std::stable_sort(out.begin(), out.end(), [](const NetAddr& a, const NetAddr& b) { return a.label != "LAN" && b.label == "LAN"; });
+    if (out.size() > 3) out.resize(3);
+    return out;
+}
+
+std::string net_clean_addr(const std::string& text) {
+    size_t a = text.find_first_not_of(" \t\r\n");
+    std::string s = a == std::string::npos ? "" : text.substr(a);
+    for (const char* pre : {"https://", "http://", "udp://", "enet://", "tcp://"})
+        if (starts(s, pre)) s = s.substr(std::strlen(pre));
+    s = s.substr(0, s.find_first_of("\n"));
+    a = s.find_first_not_of(" \t\r");
+    s = a == std::string::npos ? "" : s.substr(a);
+    s = s.substr(0, s.find_first_of(" \t\r/"));
+    std::string out;
+    for (char c : s)
+        if (std::isalnum((unsigned char)c) || c == '.' || c == '-' || c == ':' || c == '_') out += c;
+    return out.substr(0, 40);
+}
+
+void net_split_addr(const std::string& addr, std::string& ip, uint16_t& port) {
+    ip = addr;
+    port = NET_DEFAULT_PORT;
+    size_t c = addr.find(':');
+    if (c == std::string::npos || addr.find(':', c + 1) != std::string::npos) return;
+    std::string tail = addr.substr(c + 1);
+    if (tail.empty() || tail.find_first_not_of("0123456789") != std::string::npos || tail.size() > 5) return;
+    port = (uint16_t)std::clamp(std::atoi(tail.c_str()), 1, 65535);
+    ip = addr.substr(0, c);
 }

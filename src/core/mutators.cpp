@@ -33,6 +33,38 @@ bool World::has_mut(const char* k) const {
     return mutator == "Pandemonium" && (mut_sub[0] == k || mut_sub[1] == k);
 }
 
+// port: world.gd MUTATORS and mutators.gd LIST / text(), what a floor mutator does, for the floor banner
+std::string World::mutator_text() const {
+    static const char* const T[][2] = {
+        {"Darkness", "Torches burn low, 2 less sight. +30% XP"}, {"Swarm", "More monsters, each one weaker. +30% XP"},
+        {"Gold Rush", "Double gold from everything"}, {"Frenzy", "Monsters 25% faster. +40% XP"},
+        {"Cursed", "No life regeneration. Double gear drops of better rarity"}, {"Brittle", "Potions heal half. +50% XP"},
+        {"Ironhide", "Monsters 50% tougher. +50% gold and XP"},
+        {"Bloodmoon", "Monsters heal 20% of their life with every blow that lands. +60% XP"},
+        {"Vengeful", "Every slain monster sends a fast spirit that explodes on you. +50% XP"},
+        {"Splitter", "Monsters split in two smaller ones when they die. +40% XP and gold"},
+        {"Thorns", "Monsters hurt you back for a quarter of the damage you deal. +50% gold"},
+        {"Silence", "No spells, no class skill, no ultimate. Only plain attacks. Double gear drops"},
+        {"Drought", "Mana never comes back and fury never builds. +60% XP"},
+        {"Bleeding", "You lose 1% of your life every second, each kill gives 3% back. +50% XP"},
+        {"Glass Cannon", "Everyone deals double damage, you and the monsters. +70% XP"},
+        {"Hunted", "An unseen hunter stalks you, seen only up close. Slay it for a Legendary piece"},
+        {"Collapse", "The floor crumbles toward the stairs, out there you burn. +80% gold"},
+        {"Doom Clock", "The Reaper comes after 40 seconds. Much better gear"},
+        {"Leech Floor", "Stand still and the floor drains your life. +40% XP"},
+        {"Mirror", "Every monster has a shadow twin with half its life. +60% XP"},
+        {"No Retreat", "The stairs open only when every monster is dead. A chest for every hero then"},
+        {"Elite Pack", "Every room has a pack of three elites. Elites often drop strong gear"},
+        {"Pandemonium", "Two deadly mutators at once, and the pay of both"}};
+    auto of = [&](const std::string& m) -> std::string {
+        for (const auto& t : T) if (m == t[0]) return t[1];
+        return "";
+    };
+    if (mutator == "Pandemonium" && !mut_sub[0].empty() && !mut_sub[1].empty())
+        return mut_sub[0] + " and " + mut_sub[1] + " at once. " + of(mut_sub[0]) + " " + of(mut_sub[1]);
+    return of(mutator);
+}
+
 std::string World::mutator_desc() const {
     if (mutator.empty()) return "";
     if (mutator == "Pandemonium" && !mut_sub[0].empty()) return mut_sub[0] + " + " + mut_sub[1];
@@ -49,7 +81,10 @@ void World::roll_mutator() {
     if (is_safe) return;
 
     float chance = std::clamp(0.3f + (float)(floor_num - 100) * 0.003f, 0.3f, 0.6f);
-    if (floor_num >= 4 && !is_boss_floor(floor_num) && rng.randf() < chance) {
+    if (mode == "DAILY") { // port: every floor of the Daily has one of these
+        static const char* const DAILY_MUTS[5] = {"Darkness", "Frenzy", "Cursed", "Brittle", "Ironhide"};
+        mutator = DAILY_MUTS[rng.below(5)];
+    } else if (floor_num >= 4 && !is_boss_floor(floor_num) && rng.randf() < chance) {
         std::vector<const char*> pool(std::begin(BASE_MUTS), std::end(BASE_MUTS));
         if (floor_num >= 100) pool.insert(pool.end(), std::begin(DEEP_MUTS), std::end(DEEP_MUTS));
         if (floor_num >= 10) pool.insert(pool.end(), std::begin(DEADLY_MUTS), std::end(DEADLY_MUTS));
@@ -139,6 +174,7 @@ void World::true_damage_hero(float frac, const std::string& src) {
     spawn_float(hero.x, hero.y - 0.4f, "-" + std::to_string(dmg), 3);
     if (hero.hp <= 0) {
         if (hero.angel_t > 0) { hero.angel_t = 0; hero.hp = 1; hero.invuln = 1.5f; spawn_float(hero.x, hero.y - 0.8f, "ANGEL", 4); return; }
+        if (eternal_save()) return; // port: _true_damage, Second Wind and Undying
         hero.hp = 0; hero.alive = false;
         log_line = "Slain by " + src;
     }
@@ -261,6 +297,9 @@ bool World::mut_silenced() {
     }
     return true;
 }
+
+float World::mut_drop_mult() const { return has_mut("Silence") ? 2.0f : 1.0f; }
+float World::mut_luck() const { return has_mut("Doom Clock") ? 60.0f : 0.0f; } // DOOM_LUCK
 
 float World::mut_xp_mult() const {
     float m = 1.0f;

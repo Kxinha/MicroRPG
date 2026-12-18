@@ -2,6 +2,7 @@
 // port: main.gd (_draw_options, _vol_row) and controls.gd (draw, key).
 #pragma once
 #include <string>
+#include "render.h"
 #include "settings.h"
 
 enum OptAct {
@@ -29,8 +30,8 @@ struct ControlsUI {
 
 // Draws Options, handles volume slider drag/wheel, returns clicked OptAct (or OPT_NONE).
 // Sets changed = true when a volume slider was moved.
-int draw_options(Settings& s, OptionsUI& ui, int sw, int sh, bool& changed);
+int draw_options(const Art& art, Settings& s, OptionsUI& ui, int sw, int sh, bool& changed);
 
 // Draws Controls and handles key rebinding when waiting.
 // Returns false when the user clicks Back or presses Esc (while not waiting).
-bool draw_controls(Settings& s, ControlsUI& ui, int sw, int sh, bool& changed);
+bool draw_controls(const Art& art, Settings& s, ControlsUI& ui, int sw, int sh, bool& changed);

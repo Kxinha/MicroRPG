@@ -1,5 +1,7 @@
 #include "data.h"
 
+#include <algorithm>
+
 namespace {
 const ClassDef CLASSES[] = {
     {"Warrior",  24, 100, 4, 2, 3.5f, 0.10f, 0.05f, 5, false, "Whirlwind", 20},
@@ -118,13 +120,13 @@ const BossDef BOSSES[] = { // port: BOSS_KINDS (the Deep and Void lords come wit
     {"Obsidian Colossus", 'T', "shock", "slam"},      {"Magma Lord", 'W', "spiral", "meteor"},
     {"Flesh Titan", 'V', "charge", "slam"},           {"Abyss Herald", 'Z', "blink", "cross"},
     {"Gatekeeper of Hell", 'F', "spiral", "meteor"},  {"Archdemon Malgoroth", 'Y', "inferno", "slam"},
-    // Elder bosses (12..15, floors 195, 295, 395...)
-    {"World Serpent", 'i', "spiral", "ring"},         {"Lich Sovereign", 'm', "nova", "cross"},
-    {"Demon Emperor", 'l', "inferno", "meteor"},      {"The Last Star", 'q', "unmake", "slam"},
-    // Void Lords (16..21, voidrealm.gd LORDS)
-    {"Hollow Warden", 'y', "hollow", "cross"},        {"Nhal'Zeth", 'z', "unmake", "slam"},
-    {"The Choir", 'C', "choir", "ring"},              {"Star Eater", 'I', "devour", "meteor"},
-    {"Inverted Saint", 'M', "invert", "ring"},        {"Static King", 'P', "static", "cross"},
+    // the elders take turns on floors 195, 295, 395... (deep.gd)
+    {"Ysgarth the World Serpent", 'i', "coils", "wave"}, {"Mother of Eyes", 'a', "gaze", "cross"},
+    {"Kharvath, Storm King", 'e', "storm", "rain"},      {"The Last Star", 'n', "gravity", "wave"},
+    // the Void (VOID_WARDEN, VOID_LORD), voidrealm.gd LORDS
+    {"Warden of Nothing", 'y', "hollow", "cross"},       {"Nhal'Zeth the Unmaker", 'z', "unmake", "wave"},
+    {"The Choir Without Throats", 'C', "choir", "ring"}, {"Gnaw, Eater of Stars", 'I', "devour", "meteor"},
+    {"The Inverted Saint", 'M', "invert", "slam"},       {"Mother of Static", 'P', "static", "rain"},
 };
 } // namespace
 
@@ -141,7 +143,8 @@ const EnemyDef* enemy_def(char k) {
     return nullptr;
 }
 const BiomeDef& biome_def(int idx) { return BIOMES[idx]; }
-const BossDef& boss_def(int idx) { return BOSSES[idx]; }
+static_assert(sizeof(BOSSES) / sizeof(BOSSES[0]) == BOSS_KINDS_N);
+const BossDef& boss_def(int idx) { return BOSSES[std::clamp(idx, 0, BOSS_KINDS_N - 1)]; }
 int biome_count() { return (int)(sizeof(BIOMES) / sizeof(BIOMES[0])); }
 int class_count() { return (int)(sizeof(CLASSES) / sizeof(CLASSES[0])); }
 const ClassDef& class_at(int i) { return CLASSES[i]; }

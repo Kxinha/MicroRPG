@@ -53,6 +53,9 @@ const char* ESS_NAMES[VOID_LORDS_N] = {
 const char VOID_SERVANTS[VOID_LORDS_N] = {'y', 'z', 'C', 'I', 'M', 'P'};
 } // namespace
 
+bool deep_or_void_kind(char k) { return find_deep(k) || find_void(k); }
+bool void_kind(char k) { return find_void(k) != nullptr; }
+
 const char* void_essence_name(int idx) {
     return (idx >= 0 && idx < VOID_LORDS_N) ? ESS_NAMES[idx] : "Essence";
 }
@@ -110,26 +113,40 @@ char World::deep_pick(int fl) {
     return ks.back()->k;
 }
 
+// the first trick of a creature of the Deep or the Void comes a little early
 void World::deep_scale_enemy(Enemy& e) {
-    if (const DeepMeta* d = find_deep(e.k)) {
-        e.max_hp = std::max(1, (int)(e.max_hp * d->hm)); e.hp = e.max_hp;
-        e.atk = std::max(1, (int)(e.atk * d->am));
-        e.trick_t = d->every * 0.4f;
-    } else if (const VoidMeta* v = find_void(e.k)) {
-        e.max_hp = std::max(1, (int)(e.max_hp * v->hm)); e.hp = e.max_hp;
-        e.atk = std::max(1, (int)(e.atk * v->am));
-        e.trick_t = v->every * 0.5f;
-    }
-    // Veteran ranks (deep.gd RANKS: Dread 101+, Mythic 401+, Eternal 1001+)
-    if (!e.boss && floor_num >= 101 && rng.randf() < std::min(0.2f, 0.06f + floor_num * 0.0001f)) {
-        int rk = (floor_num >= 1001) ? 3 : (floor_num >= 401 ? 2 : 1);
-        const char* titles[3] = {"Dread ", "Mythic ", "Eternal "};
-        const float hms[3] = {1.5f, 1.8f, 2.2f};
-        const float ams[3] = {1.15f, 1.25f, 1.35f};
-        e.max_hp = std::max(1, (int)(e.max_hp * hms[rk - 1])); e.hp = e.max_hp;
-        e.atk = std::max(1, (int)(e.atk * ams[rk - 1]));
-        e.name = std::string(titles[rk - 1]) + e.name;
-    }
+    if (const DeepMeta* d = find_deep(e.k)) e.trick_t = d->every * 0.4f;
+    else if (const VoidMeta* v = find_void(e.k)) e.trick_t = v->every * 0.5f;
+}
+
+// port: the "hm" and "am" of a kind (1 for the plain ones). spawn_enemy uses them before the life cap
+float deep_hm(char k) {
+    if (const DeepMeta* d = find_deep(k)) return d->hm;
+    if (const VoidMeta* v = find_void(k)) return v->hm;
+    return 1.0f;
+}
+float deep_am(char k) {
+    if (const DeepMeta* d = find_deep(k)) return d->am;
+    if (const VoidMeta* v = find_void(k)) return v->am;
+    return 1.0f;
+}
+
+// port: deep.gd RANKS, veterans of the deep: Dread 101+, Mythic 401+, Eternal 1001+
+namespace {
+struct DeepRank { int from; const char* title; float hm, am; };
+const DeepRank RANKS[3] = {{101, "Dread ", 1.5f, 1.15f}, {401, "Mythic ", 1.8f, 1.25f}, {1001, "Eternal ", 2.2f, 1.35f}};
+} // namespace
+float deep_rank_hm(int rk) { return rk >= 1 && rk <= 3 ? RANKS[rk - 1].hm : 1.0f; }
+float deep_rank_am(int rk) { return rk >= 1 && rk <= 3 ? RANKS[rk - 1].am : 1.0f; }
+const char* deep_rank_title(int rk) { return rk >= 1 && rk <= 3 ? RANKS[rk - 1].title : ""; }
+
+// port: Deep.roll_rank, 0 = a plain one
+int World::deep_roll_rank() {
+    int fl = floor_num;
+    if (fl < 101 || rng.randf() > std::min(0.2f, 0.06f + (float)fl * 0.0001f)) return 0;
+    int n = 0;
+    for (const DeepRank& r : RANKS) if (fl >= r.from) n++;
+    return n;
 }
 
 bool World::deep_cheats_death(Enemy& e) {
@@ -238,6 +255,38 @@ void World::deep_act(Enemy& e, V2 dir, float dist) {
     }
 }
 
+// port: Deep._zone, a mark on the ground unless the floor already has too many
+void World::deep_zone(V2 at, float rad, float t, float dmg, bool slow) {
+    if ((int)zones.size() < ZONES_MAX) add_zone(at, rad, t, std::max(1, (int)dmg), slow);
+}
+
+// port: Deep.boss_special, the elder bosses
+void World::elder_boss_special(Enemy& e, const std::string& sp, V2 dir) {
+    V2 me{e.x, e.y};
+    float atk = (float)e.atk;
+    auto shot = [&](float a, float spd) { // Deep._shot
+        shots.push_back(Shot{e.x, e.y, std::cos(a) * spd, std::sin(a) * spd, 1.9f, e.atk, false, false});
+    };
+    auto rot = [](V2 v, float a) { return V2{v.x * std::cos(a) - v.y * std::sin(a), v.x * std::sin(a) + v.y * std::cos(a)}; };
+    if (sp == "gaze") { // three beams of eyes toward the hero
+        for (float s : {-0.6f, 0.0f, 0.6f})
+            for (int n = 0; n < 6; n++) deep_zone(me + rot(dir, s) * (1.2f + (float)n * 1.2f), 0.75f, 0.8f + (float)n * 0.06f, atk * 1.2f);
+    } else if (sp == "storm") { // a ring of lightning around the hero and a burst of bolts
+        if (hero.alive)
+            for (int n = 0; n < 5; n++) {
+                float a = (float)n * TAU_F / 5.0f;
+                deep_zone(V2{hero.x, hero.y} + V2{std::cos(a), std::sin(a)} * 1.8f, 0.9f, 0.9f + (float)n * 0.12f, atk * 1.2f);
+            }
+        for (int n = 0; n < 8; n++) shot((float)n * TAU_F / 8.0f, 6.0f);
+    } else if (sp == "gravity") { // it pulls the hero into a collapsing star
+        e.pull_t = 1.5f;
+        spawn_float(e.x, e.y - 0.8f, "COLLAPSE", 3);
+        deep_zone(me, 2.8f, 2.0f, atk * 1.6f);
+    } else if (sp == "coils") { // a turning double ring of scales
+        for (int n = 0; n < 12; n++) shot(time_s * 1.9f + (float)n * TAU_F / 12.0f, n % 2 == 0 ? 3.4f : 5.0f);
+    }
+}
+
 void World::void_boss_special(Enemy& e, const std::string& sp, V2 dir) {
     V2 me{e.x, e.y}, it{hero.x, hero.y};
     float dmg = (float)e.atk * 1.25f;
@@ -288,28 +337,61 @@ void World::void_boss_special(Enemy& e, const std::string& sp, V2 dir) {
     }
 }
 
-void World::tick_void_pulse() {
-    if (biome_idx() != VOID_BIOME || is_safe || !hero.alive) return;
-    void_t -= TICK_DT;
-    if (void_t > 0.0f) return;
-    void_t = VOID_PULSE;
-    // Safe within 5 tiles of any lit brazier
+// port: VoidR.boss_count. x5 and x9 (big): 2 lords, 3 from 3 heroes, 4 from 5. The other floors: 1, 2 from 4 heroes
+int void_boss_count(int heroes, bool big) {
+    if (!big) return 1 + (heroes >= 4 ? 1 : 0);
+    return 2 + (heroes >= 3 ? 1 : 0) + (heroes >= 5 ? 1 : 0);
+}
+
+// port: VoidR.pick_lords, all different; Nhal'Zeth only rules the end of the Void (x9) and comes first there
+std::vector<int> World::void_pick_lords(int n, bool last) {
+    std::vector<int> all, out;
+    for (int i = 0; i < VOID_LORDS_N; i++) if (VOID_WARDEN + i != VOID_LORD) all.push_back(VOID_WARDEN + i);
+    if (last) out.push_back(VOID_LORD);
+    while ((int)out.size() < n && !all.empty()) {
+        int i = rng.below((int)all.size());
+        out.push_back(all[(size_t)i]);
+        all.erase(all.begin() + i);
+    }
+    return out;
+}
+
+// port: in_light, within BRAZIER_RAD (5) + 0.5 of a lit brazier or a fallen star
+bool World::in_light(float x, float y) const {
     for (const V2i& b : lit)
-        if (std::hypot(hero.x - (b.x + 0.5f), hero.y - (b.y + 0.5f)) <= 5.5f) {
-            spawn_float(hero.x, hero.y - 0.6f, "SHELTERED", 2);
-            return;
-        }
+        if ((x - (b.x + 0.5f)) * (x - (b.x + 0.5f)) + (y - (b.y + 0.5f)) * (y - (b.y + 0.5f)) <= 5.5f * 5.5f) return true;
+    return false;
+}
+
+// port: _tick_void
+void World::tick_void_pulse() {
+    if (biome_idx() != VOID_BIOME || is_safe || won || !hero.alive) return;
+    float before = void_t;
+    void_t -= TICK_DT;
+    if (before > 3.0f && void_t <= 3.0f) {
+        log_line = "The Void stirs. Get to the light";
+        if (!in_light(hero.x, hero.y)) spawn_float(hero.x, hero.y - 0.9f, "THE DARK STIRS", 3);
+    }
+    if (void_t > 0.0f) return;
+    void_t = VOID_PULSE * (is_boss_floor(floor_num) ? 1.4f : 1.0f);
+    if (in_light(hero.x, hero.y)) { // a lit brazier or a fallen star shelters the hero
+        spawn_float(hero.x, hero.y - 0.6f, "SHELTERED", 2);
+        return;
+    }
     true_damage_hero(VOID_PULSE_DMG, "the dark of the Void");
 }
 
 void World::void_on_kill(const Enemy& e) {
     int li = void_lord_of_minion(e.k);
-    if (li >= 0 && rng.randf() < ESS_DROP) {
+    if (li >= 0 && !e.boss && rng.randf() < ESS_DROP * (1.0f + et.drop / 100.0f)) {
         hero.ve[(size_t)li]++;
         spawn_float(e.x, e.y - 0.5f, std::string("+1 ") + void_essence_name(li), 1);
     }
-    if (e.boss && e.boss_kind >= 16 && e.boss_kind <= 21) {
-        float odds = (e.boss_kind == 17) ? 0.40f : 0.10f; // Nhal'Zeth pays 40%
+    if (e.boss && e.boss_kind >= VOID_WARDEN && e.boss_kind <= VOID_WARDEN + VOID_LORDS_N - 1) {
+        int lord = e.boss_kind - VOID_WARDEN;
+        hero.ve[(size_t)lord] += 2; // every lord leaves two of its Essences
+        spawn_float(e.x, e.y - 0.5f, std::string("+2 ") + void_essence_name(lord), 1);
+        float odds = (e.boss_kind == VOID_LORD ? 0.40f : 0.10f) * (1.0f + (et.luck + (float)gear_extra_mod("luck")) / 100.0f); // Nhal'Zeth pays 40%
         if (rng.randf() < odds) {
             Gear vg = make_item(rng.below(SLOT_N), VOID_T);
             give_gear(vg);

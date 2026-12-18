@@ -243,8 +243,48 @@ Order agreed with the user: core first (world, combat, enemies, loot) with text 
 - Cross-platform networking (`#ifdef _WIN32` Winsock2 in `net.cpp`, portable `std::filesystem` + `gmtime_s`/`localtime_s`) and `tools/package.sh` + `packaging/` recipes for AppImage, `.deb`, `.rpm`, Arch `.pkg.tar.zst`, portable Linux, and Windows 64-bit & 32-bit zips.
 - **243 tests, 0 failures**, 0 warnings in debug & release.
 
+## Done (step 14, 2026-12-18, not committed) Polish against the real Godot 6.8.0, and what the logic was missing
+Every screen compared at 1920x1080 with pictures of the real 6.8.0 running in an isolated podman (`/mnt/Samsung980Pro/ArchLinux/DESENVOLVIMENTO/microrpg-ref`, `run/ctl.sh`).
+
+Screens
+- Text spaced like Godot: `tools/gen_font_metrics.py` (fontTools) makes `src/game/font_metrics.h`, the advances and GPOS kerning of Source Sans 3 and Cinzel. raylib cut every advance to a whole pixel and finds no GPOS kerning in Source Sans 3 (extension lookups), so lines came out about 2% narrower and wrapped at other words. `ui.cpp` now places each letter with those numbers, on a whole pixel of the window.
+- Line height of `multiline` = ceil(ascent x size) + ceil(descent x size), what Godot measures (20 for size 13, it was 18.5).
+- A text wider than its box keeps the words that fit (Godot trims; 7.0 spilled over the panel edge).
+- Item icons and the brick wall behind the menus drawn crisp (main.gd draws with TEXTURE_FILTER_NEAREST); the dungeon ground and the actors stay smooth.
+- Inventory rewritten as a port of `bag.gd`: Drop gold box (N), the hero's name and class, lower box Forge / Gems / Aspects / Sets (G), the detail (weapon lines, damage types, staff spells, armor weight and resist, sockets, power, aspect and set boxes, IF YOU WEAR IT), Equip / Off hand / Lock / Drop / Sell / Catalog, and C opens the catalog at the piece. Starter pieces count as a Sword or their slot, like `Items.kind_of`.
+- Ports of their Godot screens: Item Catalog, Achievements, Ranking (3 tabs), Multiplayer and Join (addresses with Copy, Paste), big map (every mark), the hero's name on the HUD and the bag. Menu: Ranking says "this PC, online, daily".
+- Toasts over every screen like Godot and hidden while the victory card is up; run goals only in sanctuaries.
+- Graphics AUTO like Godot: starts on Low without a real GPU (llvmpipe, SwiftShader, Basic Render) or on a GPU already found slow, and turns Low on after 6 s under 40 FPS (`auto_low_gpu` in settings.json). Pictures (`--shot`) always draw High.
+
+Logic that was missing or wrong (each one has a test that failed before)
+- Bosses deeper than the Archdemon all fought with the Archdemon's attacks (`boss_phase` clamped the kind to 11); elders and Void lords now have their own Godot data, specials (gaze, storm, gravity, coils) and the wave zone; Archdemon and elders get their life and attack bonus.
+- Every Void floor has its lords, their servants and the stars to rest under; the Void pulse warns at 3 s and waits 1.4x longer on lord floors.
+- Deep ranks (Dread, Mythic, Eternal) and the deep life bonus come before the life cap; no plain monster has more than half a boss's life.
+- Daily: every floor has a daily mutator; the Daily Challenge opens after 25 Soul Embers spent on Eternal Talents; it has its own save (`save_daily.json`) and goes on where it stopped on the same day.
+- Elite Pack (3 elites a room), Swarm (+1 monster) and Sigil of the Horde (10x monsters) at floor generation; pacts and party size scale monsters at spawn.
+- The catalog remembers every Void creature seen (its list was wrong).
+- Masteries (`m_atk`, `m_def`) were missing: +1 damage per attack level (m_atk x 15 blows a level), +1 defense per defense level (m_def x 12 blows taken), saved.
+- Monsters' weakness and resistance to slash / pierce / blunt and to each school never applied: now a blow goes by its weapon's shares and a spell by its school, with "WEAK" / "RESISTS" now and then.
+- Only basic attacks bleed, shred and stagger (spells and minions did too); Strength / Agility multiply the whole blow with the gear's attack; Precision makes spells crit; Iron uncrits every hit.
+- The off hand blow is its weapon's value x 0.45 with its own powers and damage type (it used the main gear's attack).
+- Glass Cannon doubles every hit of the hero, spells and abilities too (only blows before).
+- Hosting a game no longer overwrites a solo slot.
+
+TEMP (still differs from Godot)
+- Online ranking: no HTTP client, the online tabs say so.
+- One multiplayer save, Godot has three (MPSLOTS). No map pings. No separate character picker screen (characters are picked on the Multiplayer screen).
+- The firewall line says TCP port 7777 (7.0 plays over TCP, Godot over UDP).
+- The off hand lands on the targets of the main blow (Godot swings it as a second blow with the off weapon's reach and arc).
+- Intelligence is in the power of spells and abilities, not applied again on ground fire and ultimates as Godot's `_attr_hit` does.
+- Low graphics keep the logic at 60 Hz and draw at full size (Godot drops to 30 ticks and draws 800x560).
+- Revive and revhp have no effect yet.
+- The bag detail has no line for a two handed weapon held in one hand while dual wielding.
+- 7.0 additions kept: F5 saves and F9 loads the last save (Godot uses them as debug keys); the catalog's "Used by" line shrinks to fit instead of being cut.
+
+**271 tests, 0 failures.** Bot batch (8 classes x 3 seeds x 4 start floors) 96/96 with no sanitizer error.
+
 ## Status
-MicroRPG 7.0 C++20 + Raylib 6.2 port is **100% complete** and packaged for Linux (AppImage, `.deb`, `.rpm`, `.pkg.tar.zst`, zip) and Windows (64-bit & 32-bit zips).
+The whole game plays and is packaged for Linux (AppImage, `.deb`, `.rpm`, `.pkg.tar.zst`, zip) and Windows (64-bit and 32-bit zips). Step 14 found real gaps against Godot 6.8.0; the TEMP list above is what still differs. Compare against the real Godot (podman rig) before calling anything finished.
 
 ## Notes
 - Raylib 6.2 also has `OPENGL_VERSION=Software` (built in software renderer, seen in its CMakeOptions.txt). Candidate for PCs with no usable GPU; not tried yet.

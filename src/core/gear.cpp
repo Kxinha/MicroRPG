@@ -96,17 +96,19 @@ Gear World::make_item(int slot, int tier, std::string kind) {
 }
 
 bool World::try_gear_drop(Source src, V2 at) {
-    bool early_src = src == Source::Enemy || src == Source::Elite || src == Source::Chest;
+    bool early_src = (src == Source::Enemy || src == Source::Elite || src == Source::Chest) && mode != "DAILY";
     float early = early_src ? early_loot(floor_num) : 1.0f;
     float ev_m = (event.k == "moon") ? 2.0f : 1.0f;
-    if (rng.randf() >= items::drop_chance(src) * early * curse_drop_mult() * pylon_drop_mult() * pact_drop_mult() * ev_m) return false;
+    float chance = items::drop_chance(src, mutator == "Cursed", biome_idx() == HELL_BIOME, biome_idx() == VOID_BIOME) * early *
+                   (1.0f + et.drop / 100.0f) * ev_m * pylon_drop_mult() * pact_drop_mult() * curse_drop_mult() * mut_drop_mult();
+    if (rng.randf() >= chance) return false;
     roll_gear_drop(src, at);
     return true;
 }
 
 void World::roll_gear_drop(Source src, V2 at) {
-    float luck = 1.0f + (float)gear_extra_mod("luck") / 100.0f;
-    int tier = items::pick(items::odds(src, floor_num, luck), rng.randf());
+    float luck = 1.0f + (et.luck + (float)gear_extra_mod("luck") + curse_luck() + mut_luck()) / 100.0f;
+    int tier = items::pick(items::odds(src, floor_num, luck, mutator == "Cursed", biome_idx() == HELL_BIOME, biome_idx() == VOID_BIOME), rng.randf());
     int slot = pick_slot(rng);
     Gear g = make_item(slot, tier);
     if (tier >= 4) {

@@ -379,7 +379,9 @@ void World::try_gem_drop(Source src) {
     else if (src == Source::Boss) odds = 0.45f;
     else if (src == Source::Ancient) odds = 0.80f;
     else if (src == Source::Prize) odds = 0.25f;
-    odds *= 1.0f + (float)asp("jeweler") / 100.0f;
+    odds *= (biome_idx() == VOID_BIOME ? 3.0f : biome_idx() == HELL_BIOME ? 2.0f : 1.0f) * (1.0f + (et.drop + (float)gear_extra_mod("luck")) / 100.0f);
+    if (event.k == "moon") odds *= 2.0f;
+    odds *= (1.0f + (float)asp("jeweler") / 100.0f) * pact_drop_mult() * curse_drop_mult();
     if (rng.randf() >= odds) return;
     int bi = biome_idx();
     int kind = (bi >= 0 && bi < GEM_KIND_N) ? bi : rng.below(GEM_KIND_N);

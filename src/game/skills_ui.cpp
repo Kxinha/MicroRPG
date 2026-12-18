@@ -1,367 +1,320 @@
+// The screen of key T. port: skills.gd (draw, _abilities, _aug_chips, _talents, _book, key), drawn with
+// the ui kit on Godot's 800 x 560 canvas. Clicks work like main.gd _click: the last button drawn under
+// the mouse wins, so an Empower chip wins over its ability row.
 #include "skills_ui.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
+#include "hud.h"
 #include "menus.h"
+#include "ui.h"
 
 namespace {
-const Color UI_BG{15, 14, 18, 245}, UI_CARD{28, 26, 33, 245}, UI_HOVER{51, 41, 31, 250}, UI_LINE{82, 69, 51, 255};
-const Color UI_TEXT{242, 237, 224, 255}, UI_DIM{173, 163, 145, 255};
-const Color UI_GOLD{255, 209, 82, 255}, UI_GREEN{102, 235, 140, 255}, UI_RED{255, 102, 107, 255};
-const Color AUG_COL{199, 140, 255, 255};
+using ui::UI_DIM, ui::UI_GOLD, ui::UI_GREEN, ui::UI_LINE, ui::UI_NONE, ui::UI_RED, ui::UI_TEXT;
 
-constexpr float W = 720.0f, H = 520.0f;
+constexpr float W = 720, H = 520;
+constexpr int TABS[3] = {1, 0, 2};                // the order of the tab buttons
+const Color AUG_COL{199, 140, 255, 255};          // world.gd AUG_COL (0.78, 0.55, 1)
 
-Color alpha(Color c, float a) { c.a = (unsigned char)std::clamp(a * 255.0f, 0.0f, 255.0f); return c; }
-bool hovered(Rectangle r) { return CheckCollisionPointRec(GetMousePosition(), r); }
-bool clicked(Rectangle r) { return hovered(r) && IsMouseButtonReleased(MOUSE_BUTTON_LEFT); }
+Color fc(float r, float g, float b, float a = 1) {
+    return {(unsigned char)std::lround(r * 255), (unsigned char)std::lround(g * 255), (unsigned char)std::lround(b * 255),
+            (unsigned char)std::lround(a * 255)};
+}
+Vector2 at(Rectangle r, float x, float y) { return {r.x + x, r.y + y}; }
+Vector2 mid(Rectangle r) { return {r.x + r.width * 0.5f, r.y + r.height * 0.5f}; }
+std::string points(int n) { return std::to_string(n) + (n == 1 ? " point" : " points"); }
+std::string upper(std::string s) {
+    for (char& c : s) c = (char)std::toupper((unsigned char)c);
+    return s;
+}
+Color school_col(int s) { return {MAGIC_SCHOOLS[s].r, MAGIC_SCHOOLS[s].g, MAGIC_SCHOOLS[s].b, 255}; }
+Color group_col(int g) { return {ATTR_GROUPS[g].r, ATTR_GROUPS[g].g, ATTR_GROUPS[g].b, 255}; }
 
-void txt(float x, float y, const std::string& s, int sz, Color c, float w = -1, int al = 0) {
-    int tw = MeasureText(s.c_str(), sz);
-    float tx = (w > 0 && al == 1) ? x + (w - (float)tw) * 0.5f : (w > 0 && al == 2) ? x + w - (float)tw : x;
-    DrawText(s.c_str(), (int)tx, (int)y, sz, c);
+// what a click asks for; drawing order decides, the last one under the mouse is kept
+enum ClickKind { CL_NONE, CL_TAB, CL_ABILITY, CL_AUG, CL_ATTR_PICK, CL_ATTR, CL_SPELL_PICK, CL_SLOT };
+struct Click { ClickKind kind = CL_NONE; int arg = 0; };
+
+// port: main.gd _btn, and the click goes in c when the mouse is released over it
+bool button(Click& c, Rectangle r, ClickKind kind, int arg, bool sel, Color accent) {
+    bool hov = ui::btn(r, sel, accent);
+    if (hov && IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) c = {kind, arg};
+    return hov;
 }
 
-void box(Rectangle r, Color bg, Color line = {0, 0, 0, 0}, float rad = 5, float bw = 1) {
-    float k = std::min(1.0f, rad * 2.0f / std::max(1.0f, std::min(r.width, r.height)));
-    if (bg.a) DrawRectangleRounded(r, k, 4, bg);
-    if (line.a) DrawRectangleRoundedLinesEx(r, k, 4, bw, line);
-}
-
-void key_cap(float x, float y, const std::string& k, float min_w = 22.0f) {
-    float w = std::max(min_w, (float)MeasureText(k.c_str(), 11) + 10.0f);
-    Rectangle r{x, y, w, 18};
-    box(r, Color{40, 36, 44, 255}, UI_LINE, 4);
-    txt(r.x, r.y + 4, k, 11, UI_GOLD, w, 1);
-}
-
-bool btn(Rectangle r, bool sel, Color col) {
-    bool h = hovered(r);
-    box(r, (h || sel) ? UI_HOVER : UI_CARD, (h || sel) ? col : UI_LINE, 5, (h || sel) ? 2.0f : 1.0f);
-    return clicked(r);
-}
-
-std::string icon_of(const std::string& cls, int i) {
-    if (i == 0) return "sp_e_" + cls;
-    if (i == 6) return "sp_f_" + cls;
-    return spell_icon(cls, i - 1);
-}
-
-const char* skill_desc(const std::string& c) {
-    if (c == "Warrior") return "Spin and cut everyone around, then taunt them to you";
-    if (c == "Rogue") return "Dash through the shadows with a deadly stab that poisons";
-    if (c == "Mage") return "Arcane bolts fly in every direction, one more per rank";
-    if (c == "Paladin") return "Heal yourself and your friends, take no damage for a moment";
-    if (c == "Ranger") return "Three arrows at once, five from rank 5";
-    if (c == "Shaman") return "A totem that shoots, heals friends and makes them hit 15% harder";
-    if (c == "Summoner") return "Raise a skeleton that fights until it is slain, 6 at most";
-    return "Heal every friend nearby, now and for 4 more seconds";
-}
-
-const char* ult_desc(const std::string& c) {
-    if (c == "Warrior") return "Split the earth and crush everyone near";
-    if (c == "Rogue") return "Strike the 10 closest enemies, even behind walls, and poison all";
-    if (c == "Mage") return "Meteors fall on the 8 closest enemies and leave burning ground";
-    if (c == "Paladin") return "Raise the fallen, heal 60% and shield the whole party";
-    if (c == "Ranger") return "Arrows fly in every direction, then rain around you for 6 s";
-    if (c == "Shaman") return "Four spirit totems rise around you";
-    if (c == "Summoner") return "Six more skeletons rise and fight until slain";
-    return "Raise the fallen, heal everyone fully, Rage and Renew for all";
-}
-
-const char* passive_line(const std::string& c) {
-    if (c == "Warrior") return "Always on   Blood Rage: +40% damage as life drops";
-    if (c == "Rogue") return "Always on   Backstab: +60% to stunned/unaware, +35% to poisoned";
-    if (c == "Mage") return "Always on   Shatter: +50% to burning, frozen or slowed; hits ignite";
-    if (c == "Paladin") return "Always on   Righteous Blow: every 4th hit doubles and heals";
-    if (c == "Ranger") return "Always on   Long Shot: up to +40% damage at range";
-    if (c == "Shaman") return "Always on   Static: every 5th hit arcs lightning to two foes";
-    if (c == "Summoner") return "Always on   Soul Eater: every kill restores 6% mana";
-    return "Always on   Grace: every 3rd hit heals";
-}
-
-std::string aug_text(const World& w, int i) {
-    std::string out;
-    for (int k = 0; k < AUG_N; k++) {
-        int n = w.aug_n(i, k);
-        if (n <= 0) continue;
-        if (!out.empty()) out += ", ";
-        out += AUGS[k].name;
-        if (n > 1) out += " x" + std::to_string(n);
+// port: skills.gd _aug_chips, the Empower pick of a row
+void aug_chips(SkillsUI& st, Click& c, Rectangle b, int i) {
+    for (int k = 0; k < aug_choices(i); k++) {
+        Rectangle cr{b.x + 58 + (float)k * 79, b.y + 29, 75, 20};
+        bool hov = button(c, cr, CL_AUG, i * 10 + k, false, AUG_COL);
+        ui::box(cr, UI_NONE, AUG_COL, 5, 1);
+        ui::t(at(cr, 0, 14), AUGS[k].name, 11, WHITE, cr.width, 1);
+        if (hov) st.aug_hint = std::string(AUGS[k].name) + ": " + AUGS[k].text + ". Picking it again later stacks it.";
     }
-    return out;
 }
 
-std::string rank_line(int up) {
-    char b[128];
-    std::snprintf(b, sizeof b, "Now +%d%% power, +%d%% area, +%d%% time, -%d%% wait, -%d%% cost",
-                  (int)std::lround((ab_pow_of(up) - 1) * 100), (int)std::lround((ab_area_of(up) - 1) * 100),
-                  (int)std::lround((ab_time_of(up) - 1) * 100), (int)std::lround((1 - ab_wait_of(up)) * 100),
-                  (int)std::lround((1 - ab_cost_of(up)) * 100));
-    return b;
-}
-
-void draw_abilities_tab(World& w, const Art& art, const Settings& cfg, SkillsUI& ui, Rectangle r) {
+// port: skills.gd _abilities, the 7 abilities with their ranks
+void abilities(const World& w, const Art& art, const Settings& cfg, SkillsUI& st, Click& c, Rectangle r) {
     const std::string& cls = w.hero.cls;
     float x = r.x + 18, y = r.y + 50;
-    ui.aug_hint.clear();
     for (int i = 0; i < AB_N; i++) {
-        Rectangle b{x, y + (float)i * 56.0f, W - 36.0f, 52};
+        Rectangle b{x, y + (float)i * 56, W - 36, 52};
         int up = w.ab_up(i);
         bool known = w.ab_known(i), can = w.ab_can(i);
-        int pend = known ? w.aug_pending(i) : 0;
-
-        // check Empower chips first so clicking a chip does not also trigger row rank-up
-        bool chip_hit = false;
-        if (pend > 0) {
-            int ch_n = aug_choices(i);
-            for (int c = 0; c < ch_n; c++) {
-                Rectangle cr{b.x + 58 + (float)c * 78.0f, b.y + 28, 74, 20};
-                if (hovered(cr)) {
-                    ui.aug_hint = std::string(AUGS[c].name) + ": " + AUGS[c].text + ". Picking it again stacks it.";
-                    if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) { w.pick_aug(i * 10 + c); chip_hit = true; }
-                }
-            }
-        }
-        bool row_hov = hovered(b);
-        if (row_hov) ui.ab_sel = i;
-        box(b, (row_hov || ui.ab_sel == i) ? UI_HOVER : UI_CARD, can ? UI_GOLD : ((row_hov || ui.ab_sel == i) ? UI_GOLD : UI_LINE), 5, (can || ui.ab_sel == i) ? 2.0f : 1.0f);
-        if (!chip_hit && row_hov && IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) w.upgrade_ability(i);
-
+        button(c, b, CL_ABILITY, i, can, can ? UI_GOLD : UI_LINE);
         Rectangle ic{b.x + 5, b.y + 4, 44, 44};
-        DrawRectangleGradientV((int)ic.x, (int)ic.y, (int)ic.width, (int)ic.height, Color{50, 43, 52, 255}, Color{13, 13, 18, 255});
-        draw_actor(art, icon_of(cls, i).c_str(), {ic.x + 22, ic.y + 22}, 40.0f, known ? WHITE : Color{52, 52, 62, 255});
-        box(ic, {0, 0, 0, 0}, known ? UI_GOLD : UI_LINE, 5, 2);
-
-        std::string ks = cfg.key_name(BAR_ACTS[i]);
-        key_cap(b.x + 58, b.y + 6, ks);
-        float nx = b.x + std::max(86.0f, 70.0f + (float)MeasureText(ks.c_str(), 11));
-        txt(nx, b.y + 8, w.ab_name(i), 14, known ? UI_TEXT : UI_DIM);
-
-        if (!known) {
-            txt(b.x, b.y + 10, "learned at level " + std::to_string(spell_level(i - 1)), 12, UI_RED, b.width - 12, 2);
-            txt(b.x + 58, b.y + 28, spell_text(cls, i - 1), 10, UI_DIM);
-            continue;
+        ui::grad(ic, fc(0.2f, 0.17f, 0.2f), fc(0.05f, 0.05f, 0.07f));
+        draw_actor(art, icon_of(cls, i).c_str(), mid(ic), 40, known ? WHITE : fc(0.2f, 0.2f, 0.24f));
+        ui::box(ic, UI_NONE, known ? UI_GOLD : UI_LINE, 5, 2);
+        std::string key = cfg.key_name(BAR_ACTS[i]);
+        ui::key(at(b, 58, 6), key, std::max(22.0f, 10.0f + (float)key.size() * 7));
+        ui::t(at(b, std::max(86.0f, 74.0f + (float)key.size() * 7), 21), w.ab_name(i), 15, known ? UI_TEXT : UI_DIM);
+        if (!known) ui::t(at(b, 0, 20), "learned at level " + std::to_string(spell_level(i - 1)), 12, UI_RED, b.width - 12, 2);
+        int pend = known ? w.aug_pending(i) : 0;
+        if (pend <= 0) {
+            const char* text = i == 0 ? skill_text(cls) : i == 6 ? ult_text(cls) : spell_text(cls, i - 1);
+            ui::t(at(b, 58, 36), text, 11, UI_DIM, 392);
         }
+        if (!known) continue;
         std::string tag = aug_text(w, i);
-        if (pend > 0) tag = (tag.empty() ? "" : tag + "  ") + "PICK AN EMPOWER";
-        if (!tag.empty()) txt(b.x + 58, b.y + 8, tag, 10, AUG_COL, 392, 2);
-
-        if (pend > 0) {
-            int ch_n = aug_choices(i);
-            for (int c = 0; c < ch_n; c++) {
-                Rectangle cr{b.x + 58 + (float)c * 78.0f, b.y + 28, 74, 20};
-                box(cr, hovered(cr) ? Color{85, 52, 120, 255} : Color{36, 26, 48, 255}, AUG_COL, 4, 1);
-                txt(cr.x, cr.y + 5, AUGS[c].name, 10, WHITE, cr.width, 1);
-            }
-        } else {
-            const char* desc = (i == 0) ? skill_desc(cls) : (i == 6) ? ult_desc(cls) : spell_text(cls, i - 1);
-            txt(b.x + 58, b.y + 25, desc, 10, UI_DIM);
-            txt(b.x + 58, b.y + 38, up > 0 ? rank_line(up) : "Each rank: +12% power, +5% area, +6% time, -3.5% wait, -3% cost",
-                10, up > 0 ? UI_GREEN : alpha(UI_DIM, 0.7f));
-        }
-        // 10 rank pips
-        for (int k = 0; k < 10; k++) {
-            Rectangle pr{b.x + 458 + (float)k * 11, b.y + 13, 9, 11};
-            box(pr, k <= up ? UI_GOLD : Color{8, 8, 10, 255}, Color{128, 97, 36, 255}, 3);
-        }
-        txt(b.x + 458, b.y + 30, "Rank " + std::to_string(up + 1) + " of 10", 11, UI_TEXT);
-
+        if (pend > 0) tag = (tag.empty() ? "" : tag + "   ") + "PICK AN EMPOWER";
+        if (!tag.empty()) ui::t(at(b, 58, 21), tag, 11, AUG_COL, 392, 2);
+        if (pend > 0) aug_chips(st, c, b, i);
+        else
+            ui::t(at(b, 58, 48), up > 0 ? "Now " + rank_text(up) : "Each rank: +12% power, +5% area, +6% time, -3.5% wait, -3% cost",
+                  10, up > 0 ? UI_GREEN : ui::alpha(UI_DIM, 0.7f), 392);
+        // ten ranks
+        for (int k = 0; k < 10; k++)
+            ui::box({b.x + 458 + (float)k * 11, b.y + 13, 9, 11}, k <= up ? UI_GOLD : fc(0.03f, 0.03f, 0.04f), fc(0.5f, 0.38f, 0.14f), 3);
+        ui::t(at(b, 458, 42), "Rank " + std::to_string(up + 1) + " of 10", 11, UI_TEXT);
         if (up >= AB_MAX) {
-            txt(b.x, b.y + 19, "MAX", 14, UI_GOLD, b.width - 26, 2);
+            ui::t(at(b, 0, 32), "MAX", 14, UI_GOLD, b.width - 34, 2);
         } else {
-            int c = ab_cost(up);
-            Rectangle pb{b.x + b.width - 106, b.y + 9, 96, 34};
-            DrawRectangleGradientV((int)pb.x, (int)pb.y, (int)pb.width, (int)pb.height,
-                                   can ? Color{158, 110, 26, 255} : Color{36, 33, 38, 255},
-                                   can ? Color{82, 51, 8, 255} : Color{20, 20, 23, 255});
-            box(pb, {0, 0, 0, 0}, can ? UI_GOLD : UI_LINE, 5, 1);
-            txt(pb.x, pb.y + 11, "+ " + std::to_string(c) + (c == 1 ? " pt" : " pts"), 12, can ? WHITE : UI_DIM, pb.width, 1);
+            int cost = ab_cost(up);
+            Rectangle pb{b.x + b.width - 108, b.y + 9, 98, 34};
+            ui::grad(pb, can ? fc(0.62f, 0.43f, 0.1f) : fc(0.14f, 0.13f, 0.15f), can ? fc(0.32f, 0.2f, 0.03f) : fc(0.08f, 0.08f, 0.09f));
+            ui::box(pb, UI_NONE, can ? UI_GOLD : UI_LINE, 5, 1);
+            ui::t(at(pb, 0, 22), "+ " + points(cost), 13, can ? WHITE : UI_DIM, 98, 1);
         }
     }
-    float fy = y + 7 * 56.0f + 4;
-    txt(x, fy, passive_line(cls), 11, class_color(cls), W - 36.0f, 1);
-    std::string hint = ui.aug_hint.empty()
-        ? "1 point/level, ranks 6-10 cost 2. Ranks 4, 7, 10: Empower. Ranks 5, 10: +1 minion/totem."
-        : ui.aug_hint;
-    txt(x, fy + 18, hint, 11, ui.aug_hint.empty() ? UI_DIM : AUG_COL, W - 36.0f, 1);
+    y += 7 * 56;
+    auto ps = passive_of(cls);
+    ui::t({x, y + 10}, std::string("Always on   ") + ps.first + ": " + ps.second, 11, class_color(cls), W - 36, 1);
+    // port: world.gd AURAS
+    const char* aura = cls == "Cleric"    ? "Aura of Life: Friends within 5 steps heal 1% of their life per second"
+                       : cls == "Shaman"  ? "Aura of Wind: Friends within 5 steps attack 10% faster"
+                       : cls == "Paladin" ? "Aura of Protection: Friends within 5 steps take 10% less damage"
+                                          : nullptr;
+    if (aura) ui::t({x, y + 25}, std::string("Aura   ") + aura, 11, UI_GREEN, W - 36, 1);
+    if (!st.aug_hint.empty()) ui::t({x, y + 40}, st.aug_hint, 12, AUG_COL, W - 36, 1);
+    else
+        ui::t({x, y + 40}, "A point per level, ranks 6 to 10 cost two. Ranks 4, 7, 10: pick an Empower. Ranks 5, 10: one more minion.", 11,
+              UI_DIM, W - 36, 1);
+    st.aug_hint.clear();
 }
 
-void draw_attributes_tab(World& w, SkillsUI& ui, Rectangle r) {
+// port: skills.gd _talents, the attributes on the left and the sub skills of the chosen one on the right
+void attributes(const World& w, SkillsUI& st, Click& c, Rectangle r) {
     float x = r.x + 18, y = r.y + 50;
-    float step = std::min(56.0f, 408.0f / (float)ATTR_GROUP_N);
+    float step = std::min(56.0f, 404.0f / ATTR_GROUP_N);
     for (int ai = 0; ai < ATTR_GROUP_N; ai++) {
         const AttrGroupDef& a = ATTR_GROUPS[ai];
-        Color col{a.r, a.g, a.b, 255};
-        Rectangle b{x, y + (float)ai * step, 208, step - 4.0f};
-        if (btn(b, ui.attr == ai, col)) { ui.attr = ai; ui.sub = 0; }
-        key_cap(b.x + 8, b.y + 6, std::to_string(ai + 1), 20);
-        txt(b.x + 34, b.y + 7, a.name, 14, col);
-        int pts = w.attr_points_in(ai);
-        txt(b.x, b.y + 7, std::to_string(pts), 14, pts > 0 ? UI_TEXT : UI_DIM, 196, 2);
-        txt(b.x + 34, b.y + step - 19, a.words, 10, UI_DIM);
+        Color col = group_col(ai);
+        Rectangle b{x, y + (float)ai * step, 206, step - 4};
+        button(c, b, CL_ATTR_PICK, ai, st.attr == ai, col);
+        ui::key(at(b, 10, 6), std::to_string(ai + 1), 20);
+        ui::t(at(b, 38, 20), a.name, 15, col);
+        int n = w.attr_points_in(ai);
+        ui::t(at(b, 0, 20), std::to_string(n), 15, n > 0 ? UI_TEXT : UI_DIM, 194, 2);
+        ui::t(at(b, 38, step - 13), a.words, 10, UI_DIM, 160);
     }
-
-    const AttrGroupDef& at = ATTR_GROUPS[ui.attr];
-    Color acol{at.r, at.g, at.b, 255};
-    ui.sub = std::clamp(ui.sub, 0, at.count - 1);
-    float rx = x + 222.0f, rw = r.x + r.width - 18.0f - rx;
-    std::string title = at.name;
-    for (char& ch : title) ch = (char)std::toupper((unsigned char)ch);
-    txt(rx + 4, y + 4, title, 16, acol);
-    std::string pstr = std::to_string(w.hero.tp) + (w.hero.tp == 1 ? " point to spend" : " points to spend");
-    txt(rx, y + 6, pstr, 13, w.hero.tp > 0 ? UI_GOLD : UI_DIM, rw - 4, 2);
-
-    float rh = std::min(46.0f, 368.0f / (float)at.count);
-    for (int si = 0; si < at.count; si++) {
-        int id = at.first + si;
-        const AttrSubDef& s = ATTR_SUBS[id];
+    const AttrGroupDef& g = ATTR_GROUPS[st.attr];
+    Color gcol = group_col(st.attr);
+    st.sub = std::clamp(st.sub, 0, g.count - 1);
+    float rx = x + 220, rw = r.x + r.width - 18 - rx;
+    int pts = w.hero.tp;
+    ui::t({rx + 4, y + 18}, upper(g.name), 17, gcol);
+    ui::t({rx, y + 18}, points(pts) + " to spend", 13, pts > 0 ? UI_GOLD : UI_DIM, rw - 4, 2);
+    float rh = std::min(46.0f, 362.0f / (float)g.count);
+    for (int si = 0; si < g.count; si++) {
+        int id = g.first + si;
         int rk = w.attr_rank(id);
         bool can = w.attr_can(id);
-        Rectangle b{rx, y + 28 + (float)si * rh, rw, rh - 4.0f};
-        if (hovered(b)) ui.sub = si;
-        if (btn(b, ui.sub == si, can ? acol : UI_LINE)) w.spend_attr(id);
-        txt(b.x + 10, b.y + 5, s.name, 13, rk > 0 ? UI_TEXT : UI_DIM);
+        Rectangle b{rx, y + 30 + (float)si * rh, rw, rh - 4};
+        if (button(c, b, CL_ATTR, id, si == st.sub, can ? gcol : UI_LINE)) st.sub = si;
+        ui::t(at(b, 12, 17), ATTR_SUBS[id].name, 13, rk > 0 ? UI_TEXT : UI_DIM);
         std::string now = rk > 0 ? attr_words(id, rk) : "Rank 1: " + attr_words(id, 1);
-        txt(b.x + 10, b.y + rh - 18, now, 10, rk > 0 ? UI_GREEN : alpha(UI_DIM, 0.8f));
-        for (int k = 0; k < ATTR_MAX; k++) {
-            Rectangle pr{b.x + rw - 178 + (float)k * 9, b.y + 7, 7, 9};
-            box(pr, k < rk ? acol : Color{8, 8, 10, 255}, alpha(acol, 0.45f), 2);
-        }
-        if (rk >= ATTR_MAX) txt(b.x, b.y + 9, "MAX", 13, UI_GOLD, rw - 10, 2);
-        else txt(b.x, b.y + 9, "+ " + std::to_string(attr_cost(rk)), 13, can ? WHITE : UI_DIM, rw - 10, 2);
+        ui::t(at(b, 12, rh - 10), now, 10, rk > 0 ? UI_GREEN : ui::alpha(UI_DIM, 0.8f), rw - 56);
+        for (int k = 0; k < ATTR_MAX; k++)
+            ui::box({b.x + rw - 216 + (float)k * 9, b.y + 8, 7, 9}, k < rk ? gcol : fc(0.03f, 0.03f, 0.04f), ui::alpha(gcol, 0.45f), 2);
+        if (rk >= ATTR_MAX) ui::t(at(b, 0, 21), "MAX", 13, UI_GOLD, rw - 10, 2);
+        else ui::t(at(b, 0, 21), "+ " + std::to_string(attr_cost(rk)), 13, can ? WHITE : UI_DIM, rw - 10, 2);
     }
-    txt(rx, r.y + r.height - 42, "1 point/level. Ranks 5-8 cost 2, ranks 9-10 cost 3.", 10, UI_DIM, rw, 1);
+    ui::t({rx, r.y + r.height - 34}, "A point per level, 3 per ascension. Ranks 5 to 8 cost 2, ranks 9 and 10 cost 3.", 10, UI_DIM, rw, 1);
 }
 
-void draw_spellbook_tab(World& w, const Art& art, SkillsUI& ui, Rectangle r) {
-    float x = r.x + 16.0f, y = r.y + 50.0f;
-    // Top row: current 5 spell keys
-    txt(x, y + 4.0f, "KEYS 1-5:", 11, UI_DIM);
-    for (int i = 0; i < 5; i++) {
-        Rectangle kb{x + 70.0f + (float)i * 124.0f, y, 118.0f, 32.0f};
-        const std::string& sid = w.hero.sl[(size_t)i];
-        std::string nm = sid.empty() ? std::string(spell_name(w.hero.cls, i))
-                       : (sid == "-") ? "(empty)"
-                       : (magic_find(sid) >= 0 ? std::string(MAGIC_SPELLS[magic_find(sid)].name) : sid);
-        Color col = sid.empty() ? UI_DIM : (sid == "-" ? UI_LINE : UI_GOLD);
-        if (btn(kb, false, UI_GOLD)) {
-            int sel_idx = std::clamp(ui.sb_sel, 0, SCHOOL_SPELL_N - 1);
-            if (w.knows_school_spell(MAGIC_SPELLS[sel_idx].id)) w.set_spell_slot(i * 64 + sel_idx);
-        }
-        key_cap(kb.x + 4.0f, kb.y + 7.0f, std::to_string(i + 1), 18.0f);
-        txt(kb.x + 26.0f, kb.y + 10.0f, nm, 10, col);
-    }
-
-    // 7 schools x 4 spells grid
-    float gy = y + 42.0f;
+// port: skills.gd _book, every school spell in 7 rows; on the right the one picked, the 5 keys and the staff
+void spellbook(const World& w, const Art& art, const Settings& cfg, SkillsUI& st, Click& c, Rectangle r) {
+    float x = r.x + 18, y = r.y + 52;
+    const auto& sl = w.hero.sl;
+    auto on_key = [&](const std::string& id) {
+        for (int k = 0; k < 5; k++)
+            if (sl[(size_t)k] == id) return k;
+        return -1;
+    };
     for (int s = 0; s < SCHOOL_N; s++) {
-        const SchoolDef& sc = MAGIC_SCHOOLS[s];
-        Color scol{sc.r, sc.g, sc.b, 255};
-        float ry = gy + (float)s * 44.0f;
-        txt(x, ry + 12.0f, sc.name, 12, scol);
-        char rk[16];
-        std::snprintf(rk, sizeof rk, "R%d", w.attr_rank(sc.attr_sub));
-        txt(x + 56.0f, ry + 13.0f, rk, 10, UI_DIM);
-        for (int t = 0; t < 4; t++) {
-            int idx = s * 4 + t;
+        Color col = school_col(s);
+        float ry = y + (float)s * 52;
+        ui::t({x, ry + 20}, MAGIC_SCHOOLS[s].name, 14, col);
+        int rk = w.attr_rank(MAGIC_SCHOOLS[s].attr_sub);
+        ui::t({x, ry + 38}, rk > 0 ? "rank " + std::to_string(rk) : "no ranks", 10, rk > 0 ? UI_TEXT : UI_DIM);
+        for (int n = 0; n < 4; n++) {
+            int idx = s * 4 + n;
             const SchoolSpellDef& sp = MAGIC_SPELLS[idx];
+            Rectangle cr{x + 84 + (float)n * 52, ry, 48, 48};
             bool known = w.knows_school_spell(sp.id);
-            bool sel = (ui.sb_sel == idx);
-            Rectangle cb{x + 84.0f + (float)t * 150.0f, ry, 144.0f, 38.0f};
-            if (btn(cb, sel, known ? scol : UI_LINE)) ui.sb_sel = idx;
-            draw_actor(art, sp.icon, {cb.x + 20.0f, cb.y + 19.0f}, 26.0f, known ? WHITE : Color{60, 60, 70, 180});
-            txt(cb.x + 38.0f, cb.y + 6.0f, sp.name, 11, known ? scol : UI_DIM);
-            char req[24];
-            if (known) std::snprintf(req, sizeof req, "%.0f mp  %.1fs", (double)w.school_spell_cost(sp.id), (double)w.school_spell_wait(sp.id));
-            else std::snprintf(req, sizeof req, "Rank %d or scroll", MAGIC_LEARN_AT[t]);
-            txt(cb.x + 38.0f, cb.y + 22.0f, req, 9, UI_DIM);
+            button(c, cr, CL_SPELL_PICK, idx, st.book_sel == idx, col);
+            draw_actor(art, sp.icon, mid(cr), 40, known ? WHITE : fc(0.22f, 0.22f, 0.26f));
+            if (!known) ui::t(at(cr, 0, 44), "R" + std::to_string(MAGIC_LEARN_AT[n]), 10, ui::alpha(col, 0.7f), 44, 2);
+            int k = on_key(sp.id);
+            if (k >= 0) ui::key(at(cr, 2, 2), cfg.key_name(BAR_ACTS[k + 1]), 18);
         }
     }
-
-    // Selected spell footer info
-    int sel_idx = std::clamp(ui.sb_sel, 0, SCHOOL_SPELL_N - 1);
-    const SchoolSpellDef& sp = MAGIC_SPELLS[sel_idx];
-    const SchoolDef& sc = MAGIC_SCHOOLS[sp.school];
-    Color scol{sc.r, sc.g, sc.b, 255};
-    float fy = r.y + r.height - 96.0f;
-    box({x, fy, W - 32.0f, 44.0f}, UI_CARD, scol, 5, 1);
-    txt(x + 10.0f, fy + 6.0f, std::string(sp.name) + " (" + sc.name + ")", 13, scol);
-    txt(x + 10.0f, fy + 24.0f, sp.words, 11, UI_TEXT);
-    txt(x, fy + 8.0f, w.knows_school_spell(sp.id) ? "Press 1-5 to equip, C for class spell" : "Locked (learn via School rank or scroll)", 10, UI_GOLD, W - 44.0f, 2);
+    // the picked spell
+    float rx = x + 300, rw = r.x + r.width - 18 - rx;
+    int sel = std::clamp(st.book_sel, 0, SCHOOL_SPELL_N - 1);
+    const SchoolSpellDef& sp = MAGIC_SPELLS[sel];
+    Color col = school_col(sp.school);
+    bool known = w.knows_school_spell(sp.id);
+    ui::box({rx, y, rw, 148}, fc(0.05f, 0.045f, 0.06f, 0.9f), ui::alpha(col, 0.6f), 6, 1);
+    draw_actor(art, sp.icon, {rx + 34, y + 34}, 52, known ? WHITE : fc(0.35f, 0.35f, 0.4f));
+    ui::t({rx + 68, y + 24}, upper(sp.name), 16, col);
+    char info[96]; // port: magic.gd info
+    std::snprintf(info, sizeof info, "%s school, %d %s, every %.1f s", MAGIC_SCHOOLS[sp.school].name, (int)std::ceil(w.school_spell_cost(sp.id)),
+                  w.uses_fury() ? "fury" : "mana", (double)w.school_spell_wait(sp.id));
+    ui::t({rx + 68, y + 44}, info, 11, UI_TEXT, rw - 76);
+    ui::multiline({rx + 12, y + 82}, std::string(sp.words) + ".", ui::fs(12), rw - 24, 3, UI_TEXT);
+    std::string how = known ? "KNOWN FOR GOOD"
+                            : std::string("Learn it with a scroll, or ") + MAGIC_SCHOOLS[sp.school].name + " rank " +
+                                  std::to_string(MAGIC_LEARN_AT[sp.tier]) + " in Attributes";
+    ui::t({rx + 12, y + 136}, how, 11, known ? UI_GREEN : UI_RED, rw - 24);
+    // the five keys
+    float ky = y + 162;
+    ui::t({rx, ky + 12}, "SPELL KEYS", 13, UI_GOLD);
+    ui::t({rx, ky + 12}, known ? std::string("click a key to put ") + sp.name + " there" : "pick a known spell first", 10, UI_DIM, rw, 2);
+    float kw = (rw - 4 * 6) / 5;
+    for (int i = 0; i < 5; i++) {
+        float kx = rx + (float)i * (kw + 6);
+        Rectangle b{kx, ky + 22, kw, 70};
+        const std::string& cur = sl[(size_t)i];
+        button(c, b, CL_SLOT, known ? i * 64 + sel : -1, cur == sp.id, col);
+        ui::key({mid(b).x - 14, b.y + 4}, cfg.key_name(BAR_ACTS[i + 1]), 28);
+        if (cur == "-") {
+            ui::t(at(b, 0, 50), "EMPTY", 11, UI_DIM, kw, 1);
+        } else if (cur.empty()) {
+            bool ck = w.ab_known(i + 1);
+            draw_actor(art, icon_of(w.hero.cls, i + 1).c_str(), {mid(b).x, mid(b).y + 8}, 34, ck ? WHITE : fc(0.25f, 0.25f, 0.3f));
+            ui::t(at(b, 0, 66), "class", 9, UI_DIM, kw, 1);
+        } else {
+            int ci = magic_find(cur);
+            if (ci >= 0) {
+                draw_actor(art, MAGIC_SPELLS[ci].icon, {mid(b).x, mid(b).y + 8}, 34, WHITE);
+                ui::t(at(b, 0, 66), MAGIC_SPELLS[ci].name, 9, school_col(MAGIC_SPELLS[ci].school), kw, 1);
+            }
+        }
+        Rectangle cb{kx, ky + 96, kw, 20}, eb{kx, ky + 120, kw, 20};
+        button(c, cb, CL_SLOT, i * 64 + MAGIC_CLASS_SPELL, cur.empty(), UI_LINE);
+        ui::t(at(cb, 0, 14), "Class", 11, !cur.empty() ? UI_TEXT : UI_DIM, kw, 1);
+        button(c, eb, CL_SLOT, i * 64 + MAGIC_EMPTY_SLOT, cur == "-", UI_LINE);
+        ui::t(at(eb, 0, 14), "Empty", 11, cur != "-" ? UI_TEXT : UI_DIM, kw, 1);
+    }
+    // the staff (keys 6, 7, 8 in this build)
+    float sy = ky + 156;
+    const Gear& wp = w.hero.gear[WEAPON];
+    std::vector<std::string> sps = magic_is_staff(wp.kind) ? magic_staff_spells(wp) : std::vector<std::string>{};
+    if (sps.empty()) {
+        ui::t({rx, sy + 12}, "A Staff, Wand or Scepter in hand adds its 3 spells on 6, 7, 8, 20% stronger.", 11, UI_DIM, rw);
+    } else {
+        int ss = magic_staff_school(wp);
+        ui::t({rx, sy + 12}, "YOUR " + upper(wp.kind) + "  (6, 7, 8)", 12, ss >= 0 ? school_col(ss) : UI_GOLD);
+        std::string names;
+        for (const std::string& id : sps) {
+            int k = magic_find(id);
+            if (k < 0) continue;
+            if (!names.empty()) names += ", ";
+            names += MAGIC_SPELLS[k].name;
+        }
+        ui::t({rx, sy + 30}, names, 11, UI_TEXT, rw);
+    }
+    ui::multiline({rx, sy + 56},
+                  "Scrolls drop from bosses, elites and chests, and the Market sells them. Read one and the spell is yours for good. "
+                  "Schools ranks teach at 1, 4, 7 and 10.",
+                  ui::fs(10), rw, 4, UI_DIM);
 }
 } // namespace
 
-bool draw_skills_screen(World& w, const Art& art, const Settings& cfg, SkillsUI& ui, int sw, int sh, bool just_opened) {
+bool draw_skills_screen(World& w, const Art& art, const Settings& cfg, SkillsUI& st, int sw, int sh, bool just_opened) {
+    // port: skills.gd key; the T key that opened the screen does not close it on the same frame
     if (!just_opened) {
         if (IsKeyPressed(KEY_ESCAPE) || cfg.pressed(ACT_SKILLS)) return false;
-        if (IsKeyPressed(KEY_TAB)) ui.tab = (ui.tab + 1) % 3;
-        if (ui.tab == 0) {
-            if (IsKeyPressed(KEY_LEFT) || IsKeyPressed(KEY_RIGHT)) ui.tab = (ui.tab + 1) % 3;
-            for (int k = 0; k < ATTR_GROUP_N; k++)
-                if (IsKeyPressed(KEY_ONE + k)) { ui.attr = k; ui.sub = 0; }
-            const AttrGroupDef& at = ATTR_GROUPS[ui.attr];
-            if (IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_W)) ui.sub = std::max(0, ui.sub - 1);
-            if (IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_S)) ui.sub = std::min(at.count - 1, ui.sub + 1);
-            if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER) || IsKeyPressed(KEY_SPACE))
-                w.spend_attr(at.first + ui.sub);
-        } else if (ui.tab == 1) {
-            if (IsKeyPressed(KEY_LEFT) || IsKeyPressed(KEY_RIGHT)) ui.tab = (ui.tab + 1) % 3;
-            if (IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_W)) ui.ab_sel = std::max(0, ui.ab_sel - 1);
-            if (IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_S)) ui.ab_sel = std::min(AB_N - 1, ui.ab_sel + 1);
-            if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER) || IsKeyPressed(KEY_KP_ADD))
-                w.upgrade_ability(ui.ab_sel);
-            // Empower picks with 1..5 when pending on selected ability, else bound ability keys raise rank
-            if (w.aug_pending(ui.ab_sel) > 0) {
-                for (int c = 0; c < aug_choices(ui.ab_sel); c++)
-                    if (IsKeyPressed(KEY_ONE + c)) w.pick_aug(ui.ab_sel * 10 + c);
-            } else {
-                for (int i = 0; i < AB_N; i++)
-                    if (cfg.pressed(BAR_ACTS[i])) { ui.ab_sel = i; w.upgrade_ability(i); }
-            }
+        int ti = st.tab == 1 ? 0 : st.tab == 0 ? 1 : 2;
+        if (IsKeyPressed(KEY_TAB) || IsKeyPressed(KEY_RIGHT)) st.tab = TABS[(ti + 1) % 3];
+        else if (IsKeyPressed(KEY_LEFT)) st.tab = TABS[(ti + 2) % 3];
+        else if (st.tab == 2) {
+            for (int k = 1; k <= 5; k++)
+                if (cfg.pressed(BAR_ACTS[k])) w.set_spell_slot((k - 1) * 64 + st.book_sel);
+            bool upk = IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_W), downk = IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_S);
+            if (upk || downk) st.book_sel = ((st.book_sel + (upk ? -4 : 4)) % SCHOOL_SPELL_N + SCHOOL_SPELL_N) % SCHOOL_SPELL_N;
+        } else if (st.tab == 0) {
+            for (int k = 0; k < ATTR_GROUP_N && k < 9; k++)
+                if (IsKeyPressed(KEY_ONE + k)) { st.attr = k; st.sub = 0; }
+            const AttrGroupDef& g = ATTR_GROUPS[st.attr];
+            if (IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_W)) st.sub = std::max(0, st.sub - 1);
+            else if (IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_S)) st.sub = std::min(g.count - 1, st.sub + 1);
+            else if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER) || IsKeyPressed(KEY_SPACE)) w.spend_attr(g.first + st.sub);
         } else {
-            if (IsKeyPressed(KEY_LEFT) || IsKeyPressed(KEY_A)) ui.sb_sel = (ui.sb_sel + SCHOOL_SPELL_N - 1) % SCHOOL_SPELL_N;
-            if (IsKeyPressed(KEY_RIGHT) || IsKeyPressed(KEY_D)) ui.sb_sel = (ui.sb_sel + 1) % SCHOOL_SPELL_N;
-            if (IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_W)) ui.sb_sel = (ui.sb_sel + SCHOOL_SPELL_N - 4) % SCHOOL_SPELL_N;
-            if (IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_S)) ui.sb_sel = (ui.sb_sel + 4) % SCHOOL_SPELL_N;
-            for (int k = 0; k < 5; k++) {
-                if (IsKeyPressed(KEY_ONE + k)) w.set_spell_slot(k * 64 + ui.sb_sel);
-            }
-            if (IsKeyPressed(KEY_C)) {
-                for (int k = 0; k < 5; k++) w.set_spell_slot(k * 64 + MAGIC_CLASS_SPELL);
-            }
+            for (int i = 0; i < AB_N; i++)
+                if (cfg.pressed(BAR_ACTS[i])) w.upgrade_ability(i);
         }
     }
 
-    DrawRectangle(0, 0, sw, sh, Color{0, 0, 0, 145});
+    // port: skills.gd draw
     Rectangle r{(float)sw * 0.5f - W * 0.5f, (float)sh * 0.5f - H * 0.5f, W, H};
-    box(r, UI_BG, UI_GOLD, 6, 2);
-    txt(r.x + 18, r.y + 13, ui.tab == 1 ? "ABILITIES" : ui.tab == 0 ? "ATTRIBUTES" : "SPELLBOOK", 20, UI_GOLD);
-
+    const char* names[3] = {"ATTRIBUTES", "ABILITIES", "SPELLBOOK"};
+    ui::panel(r, names[st.tab], UI_GOLD, 0.55f);
+    Click c;
     int ap = w.ab_points(), tp = w.hero.tp;
-    int kn = 0;
-    for (int i = 0; i < SCHOOL_SPELL_N; i++) if (w.knows_school_spell(MAGIC_SPELLS[i].id)) kn++;
-    const char* tnames[3] = {"Abilities", "Attributes", "Spellbook"};
-    const int tvals[3] = {1, 0, 2};
-    const int tpts[3] = {ap, tp, kn};
+    int known = 0;
+    for (int i = 0; i < SCHOOL_SPELL_N; i++) known += w.knows_school_spell(MAGIC_SPELLS[i].id) ? 1 : 0;
+    const char* labels[3] = {"Abilities", "Attributes", "Spellbook"};
     for (int i = 0; i < 3; i++) {
-        Rectangle tb{r.x + r.width - 432 + (float)i * 140, r.y + 9, 134, 30};
-        if (btn(tb, ui.tab == tvals[i], UI_GOLD)) ui.tab = tvals[i];
-        txt(tb.x + 8, tb.y + 8, tnames[i], 12, UI_TEXT);
-        std::string note = (i == 2) ? (std::to_string(kn) + "/28") : (std::to_string(tpts[i]) + (tpts[i] == 1 ? " pt" : " pts"));
-        txt(tb.x, tb.y + 9, note, 11, (i < 2 && tpts[i] > 0) ? UI_GOLD : UI_DIM, 126, 2);
+        Rectangle b{r.x + r.width - 498 + (float)i * 164, r.y + 9, 156, 30};
+        int t = TABS[i];
+        button(c, b, CL_TAB, t, st.tab == t, UI_GOLD);
+        ui::t(at(b, 10, 20), labels[i], 14, UI_TEXT);
+        int n = i == 0 ? ap : tp;
+        std::string note = i < 2 ? points(n) : std::to_string(known) + " known";
+        ui::t(at(b, 0, 20), note, 12, i < 2 && n > 0 ? UI_GOLD : UI_DIM, 146, 2);
     }
+    if (st.tab == 1) abilities(w, art, cfg, st, c, r);
+    else if (st.tab == 2) spellbook(w, art, cfg, st, c, r);
+    else attributes(w, st, c, r);
+    std::string foot = st.tab == 0   ? "1 to " + std::to_string(ATTR_GROUP_N) + " attribute, Up Down and Enter, or click"
+                       : st.tab == 1 ? "Click or the ability keys raise a rank"
+                                     : "Click a spell, then a key. Spell keys put it there too";
+    ui::t({r.x, r.y + r.height - 12}, foot + "   |   TAB changes page   |   " + cfg.key_name(ACT_SKILLS) + " or ESC closes", 11, UI_DIM, W, 1);
 
-    if (ui.tab == 1) draw_abilities_tab(w, art, cfg, ui, r);
-    else if (ui.tab == 0) draw_attributes_tab(w, ui, r);
-    else draw_spellbook_tab(w, art, ui, r);
-
-    std::string foot = (ui.tab == 0)
-        ? "1-8 attribute, Up/Down + Enter or click   |   TAB switches page   |   " + cfg.key_name(ACT_SKILLS) + " or ESC closes"
-        : (ui.tab == 2)
-        ? "Arrows pick spell, 1-5 equip, C reset to class   |   TAB switches page   |   " + cfg.key_name(ACT_SKILLS) + " or ESC closes"
-        : "Click or ability keys raise rank   |   TAB switches page   |   " + cfg.key_name(ACT_SKILLS) + " or ESC closes";
-    txt(r.x, r.y + r.height - 20, foot, 11, UI_DIM, W, 1);
+    // the click of this frame (main.gd _click)
+    switch (c.kind) {
+    case CL_TAB: st.tab = c.arg; break;
+    case CL_ABILITY: w.upgrade_ability(c.arg); break;
+    case CL_AUG: w.pick_aug(c.arg); break;
+    case CL_ATTR_PICK: st.attr = std::clamp(c.arg, 0, ATTR_GROUP_N - 1); st.sub = 0; break;
+    case CL_ATTR: w.spend_attr(c.arg); break;
+    case CL_SPELL_PICK: st.book_sel = c.arg; break;
+    case CL_SLOT: if (c.arg >= 0) w.set_spell_slot(c.arg); break;
+    case CL_NONE: break;
+    }
     return true;
 }

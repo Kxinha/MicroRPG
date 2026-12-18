@@ -29,9 +29,20 @@ std::string enemy_affix_tag(const Enemy& e);
 int elites_melee_atk(const Enemy& e);
 bool is_deadly_mutator(const std::string& m); // mutators.cpp
 bool is_elder_floor(int fl); // deep.cpp
+char shot_look(const std::string& wt, const std::string& cls); // world.cpp, the picture of a weapon shot (only drawn)
+struct CurseInfo { bool known = false; std::string name, desc; bool is_void = false, is_wish = false; };
+CurseInfo curse_info(const std::string& k); // curses.cpp, the words of a sigil for the screens
 int elder_boss_kind(int fl);
 float deep_share(int fl);
+int void_boss_count(int heroes, bool big); // lords on a floor of the Void
+float deep_hm(char k);           // life of a kind of the Deep or the Void, x (1 for the rest)
+float deep_am(char k);           // its attack, x
+float deep_rank_hm(int rk);      // veterans of the deep: life x
+float deep_rank_am(int rk);      // attack x
+const char* deep_rank_title(int rk); // "Dread ", "Mythic ", "Eternal "
 const char* void_essence_name(int idx);
+bool deep_or_void_kind(char k); // a creature of the Deep or of the Void (the Eternal elite bonus hits them too)
+bool void_kind(char k);         // a creature of the Void (VoidR.DEFS in Godot)
 int void_lord_of_minion(char k);
 
 struct World {
@@ -39,7 +50,9 @@ struct World {
     std::string mode = "ENDLESS"; // "TRIAL" (50), "HARD" (100), "ENDLESS" (0), "DAILY" (30)
     bool won = false;             // goal floor reached: run complete
     bool daily_ranked = false;    // first Daily run of the day
-    int ember_out = 0;            // Soul Embers earned in this run waiting to be claimed by main.cpp
+    std::string daily_day;        // the UTC day of a Daily Challenge run, "" for the other modes
+    std::vector<EmberGain> ember_out; // Soul Embers earned and not yet handed to the Eternal tree (main.cpp)
+    int embers_waiting() const;      // their sum
     int gambles = 0;              // wagers made in the current sanctuary (gamble.gd)
     bool hell_pot = false;        // drank a potion during the current Hell stretch (for Teetotaler)
     std::vector<std::string> curses; // active curse sigil keys (curses.gd)
@@ -79,6 +92,10 @@ struct World {
     std::vector<Rune> runes;
     std::vector<Portal> portals;
     int ground_src = 0;          // 0 a blow or spell, 1 burning ground or a cloud, 2 ground left by an ultimate
+    bool off_blow = false;       // port: _off_blow, the blow hit_enemy is landing comes from the off hand weapon
+    std::string blow_wt;         // port: _blow_wt, the weapon of the basic attack hit_enemy is landing ("" spells, skills, minions)
+    std::string hit_el;          // port: _hit_el, the school of the spell or bolt landing ("" none)
+    bool minion_src = false;     // port: _minion_src, a minion lands this hit (no attributes, no aspect procs)
     std::vector<Float> floats;
     std::vector<Rect> rooms;     // kept for tests and the debug view
     V2i spawn{3, 8};
@@ -111,7 +128,8 @@ struct World {
     int biome_idx() const;
     std::string biome_name() const;
     bool is_safe_floor(int fl) const { return fl > 0 && fl % 10 == 0; }
-    bool is_boss_floor(int fl) const { return fl % 10 == 5 || fl % 10 == 9; }
+    // port: x5 and x9, right before the sanctuary (Hell ends on x9); every floor of the Void has its lords
+    bool is_boss_floor(int fl) const { return is_void(fl) || fl % 10 == 5 || fl % 10 == 9; }
 
     // --- rules (world.cpp) ---
     void tick(const Input& in);
@@ -182,7 +200,9 @@ struct World {
     void spell_effect(int i);
     void tick_spells();          // cooldowns, channel, buffs, auras, healing over time
     void tick_grounds();
-    void heal_hero(int amount);
+    void heal_hero(int amount, bool care = false); // care: from the hero's own skill, spells or passive
+    float crit_mult() const; // how much a critical blow multiplies (Eternal Talents and Precision)
+    bool eternal_save();     // Second Wind and Undying: a deadly blow does not kill, each once per floor
     void stun_enemy(Enemy& e, float t);
     V2 reach(V2 from, V2 dir, float dist) const;
     float aimed(float dist, float far = 0) const;
@@ -251,10 +271,15 @@ struct World {
     float biome_pay() const;
     char deep_pick(int fl);
     void deep_scale_enemy(Enemy& e);
+    int deep_roll_rank();
+    std::vector<int> void_pick_lords(int n, bool last);
+    bool in_light(float x, float y) const;
     bool deep_cheats_death(Enemy& e);
     void deep_pull(Enemy& e);
     void deep_act(Enemy& e, V2 dir, float dist);
     void void_boss_special(Enemy& e, const std::string& sp, V2 dir);
+    void elder_boss_special(Enemy& e, const std::string& sp, V2 dir);
+    void deep_zone(V2 at, float rad, float t, float dmg, bool slow = false);
     void tick_void_pulse();
     void void_on_kill(const Enemy& e);
 
@@ -317,6 +342,7 @@ struct World {
     // --- mutators & reaper (mutators.cpp) ---
     bool has_mut(const char* k) const;
     std::string mutator_desc() const;
+    std::string mutator_text() const; // what the mutator does, "" when none (world.gd MUTATORS)
     void roll_mutator();
     void mut_on_spawn(Enemy& e);
     void mut_after_spawn();
@@ -330,11 +356,15 @@ struct World {
     bool mut_silenced();
     float mut_xp_mult() const;
     float mut_gold_mult() const;
+    float mut_drop_mult() const; // port: mutators.gd drop_mult, Silence doubles the gear drops
+    float mut_luck() const;      // port: mutators.gd luck, Doom Clock: much better gear
 
     // --- attributes (attrs.cpp) ---
     int attr_rank(int sub) const;
     float attr_val(int sub) const;
     float attr_mult(int sub) const;
+    int attr_hit(Enemy& e, int dmg);          // port: _attr_hit, attributes and the monster's weakness on a hit
+    float weak_mult(const Enemy& e, float m); // port: _weak_mult, "WEAK" / "RESISTS" now and then
     float attr_cut(int sub) const;
     int attr_points_in(int group) const;
     bool attr_can(int sub) const;
@@ -405,6 +435,7 @@ struct World {
     // --- curses (curses.cpp) ---
     bool curse_has(const std::string& k) const;
     int curse_heat() const;
+    std::vector<std::string> curse_names_held() const; // short names, for the floor banner
     bool curse_wish_on() const;
     float curse_gold_mult() const;
     float curse_xp_mult() const;
@@ -500,6 +531,9 @@ struct World {
     void toggle_auto_equip();
     void toggle_bag_rule(bool sell);   // true Sell when full, false Swap the worst
 
+    // every hit of the hero on a monster goes through here (blow_wt, hit_el, off_blow, minion_src say what lands it)
+    void hit_enemy(Enemy& e, int dmg, bool crit, V2 kb);
+
 private:
     // floor_gen.cpp
     void carve_room(const Rect& r);
@@ -517,12 +551,16 @@ private:
     V2i rand_floor_in(const Rect& r);
     V2i find_free_near(V2i c, int offset) const;
     std::vector<char> enemy_pool() const;
-    void spawn_enemy(V2i ep, bool boss);
+    void spawn_enemy(V2i ep, bool boss, char force = 0);
+    void place_stars(const Rect& r, V2i stairs_at);
+    float party_hp() const { return 1.0f + 0.45f * (float)party.size(); }
+    float party_atk() const { return 1.0f + 0.06f * (float)party.size(); }
+    std::vector<int> void_lords; // the lords of this floor of the Void (boss kinds), picked at floor start
+    int force_elite = 0;         // Elite Pack: elites this room still owes
 
     // world.cpp
     void move_body(float& x, float& y, float dx, float dy);
     void hero_attack();
-    void hit_enemy(Enemy& e, int dmg, bool crit, V2 kb);
     void award_kill(const Enemy& e);
     void award_boss_relic();
     void tick_enemies();

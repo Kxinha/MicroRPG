@@ -47,14 +47,15 @@ bool World::spell_known(int i) const { return hero.lv >= LEVELS[i]; }
 // port: spells.gd cost
 float World::spell_cost(int i) const {
     if (pylon_free_cast()) return 0.0f;
-    float hat = (1.0f - gpow("Hat") / 100.0f) * ab_c(i + 1); // rank and the Thrifty Empower
+    float hat = (1.0f - gpow("Hat") / 100.0f) * (1.0f - et.mpcost / 100.0f) * ab_c(i + 1); // Spellweaver, Overflow, rank and Thrifty
     if (uses_fury()) return FURY_COST[i] * hat;
     return (float)spell_of(hero.cls, i).mana * hat * (1.0f + hero.lv * 0.02f);
 }
 
 // port: spells.gd cooldown
 float World::spell_wait(int i) const {
-    return spell_of(hero.cls, i).cd * (uses_fury() ? FURY_WAIT : 1.0f) * (1.0f - gpow("Tome") / 100.0f) * ab_w(i + 1) * attr_cut(AT_CAST);
+    return spell_of(hero.cls, i).cd * (uses_fury() ? FURY_WAIT : 1.0f) * (1.0f - gpow("Tome") / 100.0f) * (1.0f - et.cdr / 100.0f) * ab_w(i + 1) *
+           attr_cut(AT_CAST);
 }
 
 // port: the farthest free spot along a line, never through walls
@@ -80,8 +81,10 @@ void World::stun_enemy(Enemy& e, float t) {
     e.stun_t = std::max(e.stun_t, t);
 }
 
-// port: _heal_hero (also washes Doom away)
-void World::heal_hero(int amount) {
+// port: _heal_hero (also washes Doom away). The Eternal "heal" raises every heal, "care" the heals of the
+// hero's own skill, spells and passive (Godot _healer), and Wither halves them (6.6.0)
+void World::heal_hero(int amount, bool care) {
+    amount = (int)((float)amount * (1.0f + (et.heal + (care ? et.care : 0.0f)) / 100.0f) * (hero.wit_t > 0.0f ? 0.5f : 1.0f));
     if (!hero.alive) return;
     soothe(amount);
     if (hero.hp >= hero.max_hp) return;
@@ -130,7 +133,7 @@ void World::spell_effect(int i) {
     int up = ab_up(i + 1); // the rank of this ability
     float m = ab_m(i + 1), area = ab_a(i + 1), lng = ab_t(i + 1);
     int more = ab_more_of(up);
-    int atk = (int)(hero.atk * m * (uses_fury() ? FURY_POWER : 1.0f));
+    int atk = (int)(hero.atk * m * (uses_fury() ? FURY_POWER : 1.0f) * (1.0f + et.spell / 100.0f)); // Focus, Archmage...
     V2 at{hero.x, hero.y};
     V2 face = V2{hero.fx, hero.fy}.norm();
     if (face.len() < 0.5f) face = {1, 0};
@@ -185,10 +188,10 @@ void World::spell_effect(int i) {
         slashes.push_back({at.x, at.y, 2.2f, 0.45f, false});
         add_ground(GroundKind::Toxic, at, 6.0f * lng, std::max(1, (int)(atk * 0.7f)), 2.4f * area).m = m; // the smoke is poison
     } else if (n == "Fan of Knives") {
-        for (int k = 0; k < 16; k++) shot(from_angle(k * TAU / 16), 9.0f, (int)(atk * 1.9f), 0.7f * area, false).psn = m;
+        for (int k = 0; k < 16; k++) { Shot& kn = shot(from_angle(k * TAU / 16), 9.0f, (int)(atk * 1.9f), 0.7f * area, false); kn.psn = m; kn.look = 'b'; }
     } else if (n == "Frost Nova") {
         for (Enemy* e : around(at, 3.0f * area)) { stun_enemy(*e, 2.5f); hit(*e, (int)(atk * 1.8f), away(*e, at)); }
-        slashes.push_back({at.x, at.y, 3.0f, 0.35f, false});
+        slashes.push_back({.x = at.x, .y = at.y, .rad = 3.0f, .t = 0.35f, .crit = false, .fx = 'i'});
     } else if (n == "Flame Wave") { // four patches of fire in a line up to the cursor
         V2 end = reach(at, face, std::max(2.2f, aimed(4.5f, 5.5f)));
         float ln = std::max(1.2f, V2{end.x - at.x, end.y - at.y}.len());
@@ -196,7 +199,7 @@ void World::spell_effect(int i) {
         for (int k = 0; k < 4; k++) {
             V2 spot = at + face * (0.9f + (ln - 0.9f) * k / 3.0f);
             add_ground(GroundKind::Fire, spot, 6.0f * lng, std::max(1, (int)(atk * 0.45f)), 1.05f * area);
-            slashes.push_back({spot.x, spot.y, 1.0f * area, 0.35f, true});
+            slashes.push_back({.x = spot.x, .y = spot.y, .rad = 1.0f * area, .t = 0.35f, .crit = true, .fx = 'f'});
             for (Enemy* e : around(spot, 1.05f * area)) {
                 if (std::find(done.begin(), done.end(), e->id) != done.end()) continue;
                 done.push_back(e->id);
@@ -211,15 +214,15 @@ void World::spell_effect(int i) {
             if (!b) break;
             done.push_back(b->id);
             V2 to{b->x, b->y};
-            slashes.push_back({to.x, to.y, 0.7f, 0.3f, true});
+            slashes.push_back({.x = to.x, .y = to.y, .rad = 0.7f, .t = 0.3f, .crit = true, .bolt = true, .bx = from.x, .by = from.y});
             stun_enemy(*b, 0.4f);
             hit(*b, (int)(atk * 2.6f), (to - from).norm());
             from = to;
         }
         if (done.empty()) spawn_float(hero.x, hero.y - 0.6f, "NO TARGET", 0);
     } else if (n == "Judgment") {
-        shot(face, 8.5f, (int)(atk * 2.6f), 1.2f, true);
-        heal_hero(std::max(2, (int)(hero.max_hp * 0.06f * m)));
+        shot(face, 8.5f, (int)(atk * 2.6f), 1.2f, true).look = 's'; // a hammer of light
+        heal_hero(std::max(2, (int)(hero.max_hp * 0.06f * m)), true);
     } else if (n == "Consecrate" || n == "Sanctuary") { // one circle per hero, it walks with you
         std::erase_if(grounds, [](const Ground& g) { return g.kind == GroundKind::Holy; });
         Ground& g = add_ground(GroundKind::Holy, at, 8.0f * lng, std::max(1, (int)(atk * 0.7f)), 3.5f * ha);
@@ -237,15 +240,15 @@ void World::spell_effect(int i) {
         Ground& g = add_ground(GroundKind::Trap, tp, 25.0f, atk * 3, 1.9f * area);
         g.st = 2.2f * lng;
     } else if (n == "Piercing Shot") {
-        shot(face, 12.0f, (int)(atk * 3.2f), 1.1f, true);
+        shot(face, 12.0f, (int)(atk * 3.2f), 1.1f, true).look = 'a';
     } else if (n == "Rain of Arrows") {
         add_ground(GroundKind::Rain, reach(at, face, aimed(4.0f, 6.5f)), 5.0f * lng, std::max(1, (int)(atk * 1.3f)), 2.3f * area);
     } else if (n == "Lightning Bolt") {
-        shot(face, 11.0f, (int)(atk * 1.8f), 0.9f, false).stun = 0.8f;
+        { Shot& lb = shot(face, 11.0f, (int)(atk * 1.8f), 0.9f, false); lb.stun = 0.8f; lb.look = 'r'; }
     } else if (n == "Healing Wave") {
-        heal_hero(std::max(4, (int)(hero.max_hp * 0.22f * hm)));
+        heal_hero(std::max(4, (int)(hero.max_hp * 0.22f * hm)), true);
         hero.haste_t = 5.0f * lng;
-        slashes.push_back({at.x, at.y, 7.0f * ha, 0.45f, false});
+        slashes.push_back({.x = at.x, .y = at.y, .rad = 7.0f * ha, .t = 0.45f, .crit = false, .fx = 'h'});
     } else if (n == "Earthquake") {
         for (Enemy* e : around(at, 3.6f * area)) { stun_enemy(*e, 1.2f); hit(*e, atk * 2, away(*e, at)); }
         slashes.push_back({at.x, at.y, 3.8f, 0.4f, true});
@@ -262,10 +265,10 @@ void World::spell_effect(int i) {
             slashes.push_back({e->x, e->y, 0.6f, 0.3f, false});
             got++;
         }
-        if (got > 0) heal_hero(std::max(2, (int)(hero.max_hp * 0.05f * m * std::min(got, 10))));
+        if (got > 0) heal_hero(std::max(2, (int)(hero.max_hp * 0.05f * m * std::min(got, 10))), true);
     } else if (n == "Smite") {
-        shot(face, 10.0f, atk * 2, 1.0f, false);
-        if (hero.hp < hero.max_hp) heal_hero(std::max(2, (int)(hero.max_hp * 0.07f * hm * (1.0f + gpow("Scepter") / 100.0f))));
+        shot(face, 10.0f, atk * 2, 1.0f, false).look = 'r';
+        if (hero.hp < hero.max_hp) heal_hero(std::max(2, (int)(hero.max_hp * 0.07f * hm * (1.0f + gpow("Scepter") / 100.0f))), true);
     } else if (n == "Guardian Angel") {
         hero.angel_t = 10.0f * lng; hero.ward_t = 10.0f * lng;
         spawn_float(hero.x, hero.y - 0.5f, "ANGEL", 4);
@@ -312,27 +315,28 @@ void World::spell_effect(int i) {
         }
     } else if (n == "Meteor") {
         V2 spot = reach(at, face, aimed(5.0f, 6.5f));
-        slashes.push_back({spot.x, spot.y, 2.6f, 0.5f, true});
+        slashes.push_back({.x = spot.x, .y = spot.y, .rad = 2.6f, .t = 0.5f, .crit = true, .fx = 'f'});
         for (Enemy* e : around(spot, 2.6f * area)) { ignite(*e, 3.0f, 0.5f * m); hit(*e, (int)(atk * 4.5f), away(*e, spot)); }
         add_ground(GroundKind::Fire, spot, 10.0f * lng, std::max(1, (int)(atk * 0.6f)), 2.4f * area); // the crater burns
     } else if (n == "Blizzard") {
         add_ground(GroundKind::Frost, reach(at, face, aimed(3.0f, 5.5f)), 7.0f * lng, std::max(1, (int)(atk * 0.9f)), 3.2f * area);
     } else if (n == "Lay on Hands") {
-        heal_hero(hero.max_hp);
+        heal_hero(hero.max_hp, true);
         hero.poison_t = 0; hero.doom_t = 0;
-        slashes.push_back({hero.x, hero.y, 1.4f, 0.45f, false});
+        slashes.push_back({.x = hero.x, .y = hero.y, .rad = 1.4f, .t = 0.45f, .crit = false, .fx = 'h'});
         spawn_float(hero.x, hero.y - 0.7f, "LAY ON HANDS", 4);
     } else if (n == "Last Stand") {
         hero.guard_t = 8.0f * lng;
-        heal_hero(std::max(4, (int)(hero.max_hp * 0.25f * m)));
+        heal_hero(std::max(4, (int)(hero.max_hp * 0.25f * m)), true);
         spawn_float(hero.x, hero.y - 0.5f, "LAST STAND", 4);
-        slashes.push_back({at.x, at.y, 3.5f, 0.45f, false});
+        slashes.push_back({.x = at.x, .y = at.y, .rad = 3.5f, .t = 0.45f, .crit = false, .fx = 'h'});
     } else if (n == "Explosive Arrow") {
         Shot& s = shot(face, 11.0f, atk * 2, 1.1f, false);
+        s.look = 'a';
         s.boom = 2.0f * area; s.boom_dmg = (int)(atk * 3.6f);
         s.bf_t = 5.0f * lng; s.bf_dmg = std::max(1, (int)(atk * 0.5f)); s.bf_r = 1.7f * area; // the ground keeps burning
     } else if (n == "Chain Heal") {
-        heal_hero(std::max(4, (int)(hero.max_hp * 0.3f * hm))); // alone: one jump, on the hero
+        heal_hero(std::max(4, (int)(hero.max_hp * 0.3f * hm)), true); // alone: one jump, on the hero
         hero.ward_t = std::max(hero.ward_t, 4.0f * lng);
     } else if (n == "Storm Totem") {
         Ground& g = add_ground(GroundKind::StormTotem, reach(at, face, 0.8f), 12.0f * lng, (int)(atk * 1.6f), 5.0f * area);
@@ -350,18 +354,18 @@ void World::spell_effect(int i) {
         spawn_float(hero.x, hero.y - 0.6f, "BONE GOLEM", 2);
     } else if (n == "Summon Demon") {
         raise_minion("demon", reach(at, face, 1.0f), 20.0f * lng, std::max(12, (int)(atk * 5.2f)), 1 + (more > 1), m);
-        slashes.push_back({at.x + face.x, at.y + face.y, 1.8f, 0.5f, true});
+        slashes.push_back({.x = at.x + face.x, .y = at.y + face.y, .rad = 1.8f, .t = 0.5f, .crit = true, .fx = 'f'});
         spawn_float(hero.x, hero.y - 0.6f, "DEMON SUMMONED", 1);
     } else if (n == "Holy Nova") {
         for (Enemy* e : around(at, 3.2f * area)) hit(*e, (int)(atk * 2.2f), away(*e, at));
-        heal_hero(std::max(3, (int)(hero.max_hp * 0.15f * hm)));
-        slashes.push_back({at.x, at.y, 5.0f * ha, 0.4f, false});
+        heal_hero(std::max(3, (int)(hero.max_hp * 0.15f * hm)), true);
+        slashes.push_back({.x = at.x, .y = at.y, .rad = 5.0f * ha, .t = 0.4f, .crit = false, .fx = 'h'});
     } else if (n == "Divine Hymn") {
-        heal_hero(std::max(6, (int)(hero.max_hp * 0.5f * hm)));
+        heal_hero(std::max(6, (int)(hero.max_hp * 0.5f * hm)), true);
         hero.invuln = std::max(hero.invuln, 2.5f * lng); hero.rage_t = std::max(hero.rage_t, 8.0f * lng);
         hero.poison_t = 0; hero.slow_t = 0; hero.doom_t = 0;
         spawn_float(hero.x, hero.y - 0.5f, "HYMN", 4);
-        slashes.push_back({at.x, at.y, 10.0f * ha, 0.6f, false});
+        slashes.push_back({.x = at.x, .y = at.y, .rad = 10.0f * ha, .t = 0.6f, .crit = false, .fx = 'h'});
     }
     sweep_dead();
 }
@@ -433,7 +437,7 @@ void World::tick_grounds() {
             each(g.r, [&](Enemy& e) { hit(e, g.dmg, {0, 0}); });
             if (V2{hero.x - c.x, hero.y - c.y}.len() <= g.r) {
                 hero.ward_t = std::max(hero.ward_t, 1.0f);
-                if (hero.hp < hero.max_hp) heal_hero(std::max(1, (int)(hero.max_hp * 0.03f * g.m)));
+                if (hero.hp < hero.max_hp) heal_hero(std::max(1, (int)(hero.max_hp * 0.03f * g.m)), true);
             }
             break;
         case GroundKind::Storm:

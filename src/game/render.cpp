@@ -1,5 +1,7 @@
-#include "render.h"
+#include "render_util.h"
+#include "hud.h"
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -9,24 +11,30 @@ bool Art::load(const std::string& dir) {
     std::string t = dir + "/tiles.png", a = dir + "/actors.png", i = dir + "/items.png";
     if (!FileExists(t.c_str()) || !FileExists(a.c_str()) || !FileExists(i.c_str())) return false;
     tiles = LoadTexture(t.c_str());
+    tiles_px = LoadTexture(t.c_str());
     actors = LoadTexture(a.c_str());
     icons = LoadTexture(i.c_str());
-    SetTextureFilter(icons, TEXTURE_FILTER_BILINEAR);
-    SetTextureFilter(tiles, TEXTURE_FILTER_POINT);
+    // port: main.gd draws with TEXTURE_FILTER_NEAREST (crisp item icons and menu bricks); the ground layer
+    // (_ground) is LINEAR and the HD actors are a CanvasTexture with linear filtering
+    SetTextureFilter(icons, TEXTURE_FILTER_POINT);
+    SetTextureFilter(tiles_px, TEXTURE_FILTER_POINT);
+    SetTextureFilter(tiles, TEXTURE_FILTER_BILINEAR);
     SetTextureFilter(actors, TEXTURE_FILTER_BILINEAR);
-    return tiles.id != 0 && actors.id != 0;
+    return tiles.id != 0 && tiles_px.id != 0 && actors.id != 0;
 }
 
 void Art::unload() {
     UnloadTexture(tiles);
+    UnloadTexture(tiles_px);
     UnloadTexture(actors);
     UnloadTexture(icons);
 }
 
 // rarity colors of the Godot item cards
 Color rarity_color(int tier) {
-    const Color c[RARITY_N] = {{200, 200, 200, 255}, {90, 220, 90, 255}, {80, 150, 255, 255}, {190, 90, 255, 255},
-                               {255, 160, 40, 255}, {255, 70, 70, 255}, {255, 230, 120, 255}, {170, 80, 255, 255}};
+    // port: main.gd _rarity_col (Void is starlight)
+    const Color c[RARITY_N] = {{209, 214, 224, 255}, {89, 230, 115, 255}, {89, 166, 255, 255}, {191, 102, 255, 255},
+                               {255, 166, 38, 255}, {255, 64, 115, 255}, {255, 235, 89, 255}, {140, 255, 235, 255}};
     return c[std::clamp(tier, 0, RARITY_N - 1)];
 }
 
@@ -40,8 +48,7 @@ void View::follow(const World& w, int sw, int sh) {
 }
 
 // tiles.png: 34 px cells with a 1 px border, a row per biome (12 = sanctuary), row 13 the special tiles
-static Rectangle tile_cell(int col, int row) { return {(float)(col * 34 + 1), (float)(row * 34 + 1), 32, 32}; }
-constexpr int SPECIAL_ROW = 13;
+Rectangle tile_cell(int col, int row) { return {(float)(col * 34 + 1), (float)(row * 34 + 1), 32, 32}; }
 
 static int actor_idx(const char* name) {
     for (const ActorCell& c : ACTOR_CELLS)
@@ -59,13 +66,23 @@ void draw_actor(const Art& art, const char* name, Vector2 c, float size, Color t
     DrawTexturePro(art.actors, src, {c.x - size / 2, c.y - size / 2, size, size}, {0, 0}, 0, tint);
 }
 
-static uint32_t hash2(int x, int y) {
-    uint32_t h = (uint32_t)x * 374761393u + (uint32_t)y * 668265263u;
-    h = (h ^ (h >> 13)) * 1274126177u;
-    return h ^ (h >> 16);
+// port: main.gd _draw_ground_real hs, a fixed number per tile (which floor art, torch, decal)
+// the same, stretched and turned around its middle (port: a sprite under draw_set_transform)
+void draw_actor_ex(const Art& art, const char* name, Vector2 c, float wd, float ht, float rot_deg, Color tint, bool flip) {
+    int i = actor_idx(name);
+    if (i < 0) return;
+    Rectangle src{(float)(i % ACTOR_COLS * (ACTOR_PX + 2) + 1), (float)(i / ACTOR_COLS * (ACTOR_PX + 2) + 1), (float)ACTOR_PX, (float)ACTOR_PX};
+    if (flip) src.width = -src.width;
+    DrawTexturePro(art.actors, src, {c.x, c.y, wd, ht}, {wd / 2, ht / 2}, rot_deg, tint);
 }
 
-static Color shade(Color c, float k) {
+uint32_t hash2(int x, int y) {
+    uint32_t h = (uint32_t)x * 374761393u + (uint32_t)y * 668265263u;
+    h = ((h ^ (h >> 13)) * 1274126177u) & 0x7fffffffu;
+    return (h ^ (h >> 16)) & 0xffffffu;
+}
+
+Color shade(Color c, float k) {
     k = std::clamp(k, 0.0f, 1.5f);
     return {(unsigned char)std::min(255.0f, c.r * k), (unsigned char)std::min(255.0f, c.g * k),
             (unsigned char)std::min(255.0f, c.b * k), c.a};
@@ -74,7 +91,7 @@ static Color shade(Color c, float k) {
 // How lit a point is. port: main.gd _draw_map light and _dark_near / _fire_at.
 // Unexplored tiles are not drawn at all. Lit floors: seen tiles bright, remembered ones dim.
 // Dark floors: a soft circle around the hero plus the light of lit braziers, remembered tiles almost black.
-static float fire_at(const World& w, float x, float y) {
+float fire_at(const World& w, float x, float y) {
     float best = 0;
     for (V2i q : w.lit) {
         float d = std::sqrt((x - q.x - 0.5f) * (x - q.x - 0.5f) + (y - q.y - 0.5f) * (y - q.y - 0.5f));
@@ -82,7 +99,7 @@ static float fire_at(const World& w, float x, float y) {
     }
     return best;
 }
-static float light_at(const World& w, float x, float y) {
+float light_at(const World& w, float x, float y) {
     bool vis = w.is_visible((int)x, (int)y);
     if (!w.dark) return vis ? 1.0f : 0.55f;
     if (!vis) return 0.07f;
@@ -91,384 +108,422 @@ static float light_at(const World& w, float x, float y) {
     float near = std::pow(std::clamp(1.0f - d / (r + 0.6f), 0.0f, 1.0f), 1.3f);
     return std::min(1.0f, 0.07f + std::max(near, fire_at(w, x, y)) * 1.5f);
 }
-static bool seen(const World& w, float x, float y) { return w.is_visible((int)x, (int)y); }
+bool seen(const World& w, float x, float y) { return w.is_visible((int)x, (int)y); }
 
-void draw_world(const World& w, const Art& art, const View& v, int sw, int sh) {
-    const float T = v.tile();
-    int row = w.is_safe ? SANCTUARY_ROW : w.biome_idx();
-    int x0 = std::max(0, (int)std::floor(-v.off.x / T) - 1), x1 = std::min(w.map.w, (int)std::ceil((sw - v.off.x) / T) + 1);
-    int y0 = std::max(0, (int)std::floor(-v.off.y / T) - 1), y1 = std::min(w.map.h, (int)std::ceil((sh - v.off.y) / T) + 1);
-    const char* liquid_names[] = {"ACID", "TAR", "FROST", "LAVA", "VOID"};
-    int liquid_col = 7; // lava when the biome has none
+// ---------- the ground ----------
+// port: main.gd _draw_ground_real. Tiles take the Godot light: seen tiles of a lit floor are drawn
+// brighter than the art (x1.2 to x1.7 near the hero), remembered ones at 0.6; on a dark floor only the
+// hero's torch and the lit braziers show anything. Walls get a dark face with a lit top edge, the floor
+// a soft shade at the foot of the walls, lit floors torches on the walls, every biome its bones and moss.
+namespace {
+// port: main.gd DECALS, a list per tiles row (biome)
+const char* const DECALS[12][4] = {{"d_bone", "blood0", "d_moss1", nullptr}, {"d_moss1", "d_moss2", "d_bone", nullptr},
+    {"d_moss3", "d_moss4", "d_mold1", nullptr}, {"d_bone", "d_bone", "blood2", nullptr}, {"d_bone", "d_moss2", nullptr, nullptr},
+    {"d_mold2", "d_mold3", "d_moss1", nullptr}, {"d_bone", "blood3", nullptr, nullptr}, {"d_bone", "blood1", "d_mold4", nullptr},
+    {"blood4", "blood5", "d_mold1", "goo1"}, {"d_bone", "blood0", "blood6", nullptr}, {"d_bone", "blood2", "blood5", "d_bone"},
+    {"d_bone", "d_mold4", "d_bone", "blood6"}};
+struct Liquid { const char* name; int col; Color glow; };
+const Liquid LIQUIDS[5] = {{"ACID", 4, {102, 255, 77, 255}}, {"TAR", 5, {191, 153, 89, 255}}, {"FROST", 6, {128, 217, 255, 255}},
+                           {"LAVA", 7, {255, 140, 38, 255}}, {"VOID", 8, {153, 89, 255, 255}}};
+struct Anim { Vector2 at; float rad, speed; Color col; bool soft; };
+Color lc_col(float r, float g, float b, float k) { // a light color for the x2 shader (1.0 = the art as it is)
+    auto c = [k](float v) { return (unsigned char)std::lround(std::clamp(v * k * 0.5f, 0.0f, 1.0f) * 255); };
+    return {c(r), c(g), c(b), 255};
+}
+} // namespace
+Shader mod2x_shader() {
+    static Shader sh{};
+    static bool tried = false;
+    if (!tried) {
+        tried = true;
+        const char* fs =
+#if defined(GRAPHICS_API_OPENGL_ES2)
+            "#version 100\nprecision mediump float;\n"
+#else
+            "#version 120\n"
+#endif
+            "varying vec2 fragTexCoord;\nvarying vec4 fragColor;\nuniform sampler2D texture0;\nuniform vec4 colDiffuse;\n"
+            "void main() {\n    vec4 t = texture2D(texture0, fragTexCoord);\n"
+            "    gl_FragColor = vec4(t.rgb * fragColor.rgb * 2.0, t.a * fragColor.a) * colDiffuse;\n}\n";
+        sh = LoadShaderFromMemory(nullptr, fs);
+    }
+    return sh;
+}
+
+static void draw_ground(const World& w, const Art& art, const View& v, int x0, int x1, int y0, int y1) {
+    const float T = v.tile(), k = T / 36.0f; // Godot draws the world in 36 px tiles, here k canvas units each
+    const int row = w.is_safe ? SANCTUARY_ROW : w.biome_idx();
+    const bool dark = w.dark, hi = v.hi;
+    const bool vd_stars = w.biome_idx() == VOID_BIOME && hi; // stardust only on the high graphics
+    const float px = std::floor(w.hero.x) + 0.5f, py = std::floor(w.hero.y) + 0.5f, rad = (float)w.sight(); // port: w_center
+    // every realm of 100 floors tints the stone its own way
+    static const float REALM_TINT[5][3] = {{1, 1, 1}, {1.12f, 0.86f, 0.94f}, {0.84f, 1.1f, 0.92f}, {1.14f, 1.04f, 0.78f}, {0.86f, 0.94f, 1.2f}};
+    const float* tint = REALM_TINT[((w.floor_num - 1) / 100) % 5];
+    const Liquid* liq = &LIQUIDS[3];
     std::string_view lq = biome_def(w.biome_idx()).liquid;
-    for (int i = 0; i < 5; i++) if (lq == liquid_names[i]) liquid_col = 4 + i;
-
+    for (const Liquid& l : LIQUIDS) if (lq == l.name) liq = &l;
+    struct Shade { Rectangle r; ui::DotPart part; Color col; bool flip; };
+    struct Over { char kind; int x, y; uint32_t hs; Color col; };
+    static std::vector<Shade> shades;
+    static std::vector<Over> over;
+    static std::vector<Anim> anims;
+    struct Torch { Rectangle r; bool lit; };
+    static std::vector<Torch> torches;
+    shades.clear(); over.clear(); anims.clear(); torches.clear();
+    const Shader sh = mod2x_shader();
+    const bool shader_on = sh.id > 0;
+    if (shader_on) BeginShaderMode(sh);
+    auto wallish = [&](int x, int y) { char c = w.map.at(x, y); return c == tile::WALL || c == tile::SECRET; };
     for (int y = y0; y < y1; y++) {
         for (int x = x0; x < x1; x++) {
             if (!w.is_explored(x, y)) continue; // never seen: black
-            char c = w.map.at(x, y);
-            Rectangle dst{v.off.x + x * T, v.off.y + y * T, T, T};
-            float lit = light_at(w, x + 0.5f, y + 0.5f);
-            Color tint = shade(WHITE, lit);
-            uint32_t hs = hash2(x, y);
-            if (c == tile::WALL) {
-                // a wall only shows when it borders the floor, the rest stays black
-                bool edge = false;
-                for (int oy = -1; oy <= 1 && !edge; oy++)
-                    for (int ox = -1; ox <= 1; ox++)
-                        if (w.map.at(x + ox, y + oy) != tile::WALL && w.map.inside(x + ox, y + oy)) { edge = true; break; }
-                if (edge) DrawTexturePro(art.tiles, tile_cell(6 + (int)(hs % 19 < 17 ? hs % 3 : 3), row), dst, {0, 0}, 0, shade(WHITE, lit * 0.8f));
+            const Vector2 pos{v.off.x + (float)x * T, v.off.y + (float)y * T};
+            const Vector2 mid{pos.x + T * 0.5f, pos.y + T * 0.5f};
+            const bool vis = w.is_visible(x, y);
+            const float ax = (float)x + 0.5f, ay = (float)y + 0.5f;
+            float light = 0.6f, warm = 0.0f;
+            if (dark) {
+                light = 0.05f; // remembered but unseen: almost black
+                if (vis) { // port: _dark_near, the hero's torch and the lit braziers
+                    float d = std::hypot(ax - px, ay - py);
+                    float near = std::max(std::pow(std::clamp(1.0f - d / (rad + 0.6f), 0.0f, 1.0f), 1.3f), fire_at(w, ax, ay));
+                    light = 0.07f + near * 1.5f;
+                    warm = near * 0.3f;
+                }
+            } else if (vis) light = std::clamp(1.75f - std::hypot(ax - px, ay - py) / (rad + 1.0f) * 0.5f, 1.2f, 1.7f);
+            const float lr = light * (1.0f + warm * 0.5f) * tint[0], lg = light * tint[1], lb = light * (1.0f - warm) * tint[2];
+            const Color lc = shader_on ? lc_col(lr, lg, lb, 1.0f) : shade(WHITE, std::min(light, 1.0f));
+            const char ch = w.map.at(x, y);
+            const uint32_t hs = hash2(x, y);
+            const Rectangle rc{pos.x, pos.y, T, T};
+            if (ch == tile::WALL || ch == tile::SECRET) {
+                Color wc = shader_on ? lc_col(lr, lg, lb, 0.8f) : shade(WHITE, std::min(light, 1.0f) * 0.8f);
+                DrawTexturePro(art.tiles, tile_cell(6 + (int)(hs % 19 < 17 ? hs % 3 : 3), row), rc, {0, 0}, 0, wc);
+                bool front = y + 1 < w.map.h && !wallish(x, y + 1);
+                if (front) { // the face of the wall: darker, with a lit edge on top, so walls stand up from the floor
+                    shades.push_back({{pos.x, pos.y + T - 12 * k, T, 12 * k}, ui::DOT_SOLID, Color{0, 0, 0, 128}, false});
+                    auto e = [](float c) { return (unsigned char)std::lround(std::clamp(c, 0.0f, 1.0f) * 255); };
+                    shades.push_back({{pos.x, pos.y + T - 13 * k, T, 1.5f * k}, ui::DOT_SOLID, Color{e(lr), e(lg), e(lb), 56}, false});
+                    if (!dark && !w.is_safe && hs % 9 == 0 && ch == tile::WALL && w.is_explored(x, y + 1)) { // torches on lit floors
+                        torches.push_back({rc, vis});
+                        anims.push_back({{mid.x, mid.y + 6 * k}, 62, 9, Color{255, 153, 51, (unsigned char)(vis ? 66 : 26)}, true});
+                    }
+                }
+                if (ch == tile::SECRET && vis) over.push_back({'%', x, y, hs, lc});
                 continue;
             }
-            int fcol = hs % 10 < 8 ? (int)(hs % 3) : 3 + (int)(hs % 3);
-            DrawTexturePro(art.tiles, tile_cell(fcol, row), dst, {0, 0}, 0, tint);
-            Vector2 mid{dst.x + T / 2, dst.y + T / 2};
-            switch (c) {
-            case tile::DOOR: DrawTexturePro(art.tiles, tile_cell(0, SPECIAL_ROW), dst, {0, 0}, 0, tint); break;
-            case tile::DOOR_OPEN: DrawTexturePro(art.tiles, tile_cell(1, SPECIAL_ROW), dst, {0, 0}, 0, tint); break;
+            Rectangle cell = tile_cell(hs % 17 < 14 ? (int)(hs % 3) : 3 + (int)(hs % 3), row);
+            if (ch == tile::POOL) {
+                cell = tile_cell(liq->col, SPECIAL_ROW);
+                if (vis && hs % 3 == 0) anims.push_back({mid, 30, 2, ui::alpha(liq->glow, 0.22f), true});
+                else if (vis) anims.push_back({{pos.x + T * 0.3f, pos.y + T * 0.6f}, 2.5f, 3, ui::alpha(liq->glow, 0.5f), false});
+            }
+            DrawTexturePro(art.tiles, cell, rc, {0, 0}, 0, lc);
+            if (ch == tile::DOOR) DrawTexturePro(art.tiles, tile_cell(0, SPECIAL_ROW), rc, {0, 0}, 0, lc);
+            else if (ch == tile::DOOR_OPEN) DrawTexturePro(art.tiles, tile_cell(1, SPECIAL_ROW), rc, {0, 0}, 0, lc);
+            else if (ch == tile::STAIRS) {
+                bool open = w.stairs_unlocked();
+                float m = std::max(light, 0.7f);
+                Color sc = !open ? lc : shader_on ? lc_col(1.2f, 1.0f, 0.45f, m) : Color{255, 230, 120, 255};
+                DrawTexturePro(art.tiles, tile_cell(open ? 2 : 3, SPECIAL_ROW), rc, {0, 0}, 0, sc);
+            }
+            // the walls around throw a soft shade on the floor
+            if (y > 0 && wallish(x, y - 1)) shades.push_back({{pos.x, pos.y, T, 16 * k}, ui::DOT_FADE_DOWN, Color{0, 0, 0, 140}, false});
+            if (x > 0 && wallish(x - 1, y)) shades.push_back({{pos.x, pos.y, 12 * k, T}, ui::DOT_FADE_RIGHT, Color{0, 0, 0, 102}, false});
+            if (x + 1 < w.map.w && wallish(x + 1, y)) shades.push_back({{pos.x + T - 12 * k, pos.y, 12 * k, T}, ui::DOT_FADE_RIGHT, Color{0, 0, 0, 102}, true});
+            // bones, mould and moss lie around, the kind follows the biome
+            if (ch == tile::FLOOR && hi && hs % 100 < 7 && !w.is_safe) over.push_back({'d', x, y, hs, lc});
+            switch (ch) {
             case tile::STAIRS:
-                DrawTexturePro(art.tiles, tile_cell(w.stairs_unlocked() ? 2 : 3, SPECIAL_ROW), dst, {0, 0}, 0,
-                               w.stairs_unlocked() ? Color{255, 230, 120, 255} : tint);
+                if (w.stairs_unlocked()) anims.push_back({mid, 34, 3, Color{255, 217, 77, 77}, true});
+                over.push_back({'>', x, y, hs, lc});
                 break;
-            case tile::POOL: DrawTexturePro(art.tiles, tile_cell(liquid_col, SPECIAL_ROW), dst, {0, 0}, 0, tint); break;
-            case tile::TRAP: draw_actor(art, "spikes", mid, T, tint); break;
-            case tile::SHRINE: draw_actor(art, "shrine", mid, T, tint); break;
-            case tile::SPRING: draw_actor(art, "spring", mid, T, tint); break;
-            case tile::BRAZIER: draw_actor(art, "brazier", mid, T, tint); break;
-            case tile::BRAZIER_LIT: draw_actor(art, "brazier", mid, T, tint); draw_actor(art, "fire0", mid, T, WHITE); break;
+            case tile::TRAP: if (vis) over.push_back({ch, x, y, hs, lc}); break;
+            case tile::SHRINE: over.push_back({ch, x, y, hs, lc}); anims.push_back({mid, 30, 4.5f, Color{64, 230, 242, 89}, true}); break;
+            case tile::SPRING: over.push_back({ch, x, y, hs, lc}); anims.push_back({mid, 30, 3.8f, Color{77, 140, 255, 102}, true}); break;
+            case tile::BRAZIER: over.push_back({ch, x, y, hs, lc}); break;
+            case tile::BRAZIER_LIT: over.push_back({ch, x, y, hs, lc}); anims.push_back({mid, 120, 7, Color{255, 140, 46, 77}, true}); break;
+            case tile::STAR: // port: a fallen star of the Void, cold light that breathes
+                over.push_back({ch, x, y, hs, lc});
+                anims.push_back({mid, 150, 2.2f + (float)(hs % 5) * 0.3f, Color{140, 217, 255, 77}, true});
+                anims.push_back({mid, 46, 6, Color{242, 250, 255, 140}, true});
+                break;
+            case tile::FLOOR: // stardust twinkles on the floor around the stars
+                if (vd_stars && vis && hs % 4 == 0 && fire_at(w, ax, ay) > 0.4f)
+                    anims.push_back({{pos.x + ((float)(hs % 28) + 2) * k, pos.y + ((float)((hs >> 5) % 28) + 2) * k},
+                                     1.2f + (float)(hs % 3) * 0.5f, 4.0f + (float)(hs % 7), Color{204, 242, 255, 217}, false});
+                break;
             default: break;
             }
         }
     }
-
-    // runes (floor 25+) and portals (floor 40+)
-    for (const Rune& ru : w.runes) {
-        if (!seen(w, ru.x, ru.y)) continue;
-        Vector2 c = v.to_screen(ru.x, ru.y);
-        Color col = ru.st == 2 ? Color{102, 235, 140, 220} : ru.st == 1 ? Color{255, 120, 80, 220} : Color{160, 120, 255, 220};
-        Color fill = col; fill.a = 55;
-        DrawCircleV(c, T * 0.55f, fill);
-        DrawCircleLinesV(c, T * 0.55f, col);
-        if (ru.st == 0 && ru.chg > 0) DrawCircleV(c, T * 0.55f * (ru.chg / 1.5f), Color{220, 190, 255, 120});
+    if (shader_on) EndShaderMode();
+    // the Godot order: tiles, shades, torches, then what lies on top
+    for (const Shade& sd : shades) ui::dot(sd.part, sd.r, sd.col, sd.flip);
+    for (const Torch& tc : torches) DrawTexturePro(art.tiles, tile_cell(9, SPECIAL_ROW), tc.r, {0, 0}, 0, tc.lit ? WHITE : Color{153, 153, 153, 255});
+    if (shader_on) BeginShaderMode(sh); // decals keep the light of their tile, brighter than the art near the hero
+    for (const Over& o : over) {
+        if (o.kind != 'd') continue;
+        const auto& dl = DECALS[row % 12];
+        int n = 0;
+        while (n < 4 && dl[n]) n++;
+        const char* dn = dl[(o.hs >> 8) % (uint32_t)n];
+        Color dc = o.col;
+        if (std::strncmp(dn, "d_mold", 6) == 0) { // it glows a little
+            unsigned char lo = (unsigned char)(shader_on ? 77 : 153);
+            dc = {std::max(dc.r, lo), std::max(dc.g, lo), std::max(dc.b, lo), 255};
+        }
+        Vector2 at{v.off.x + ((float)o.x + 0.5f) * T + ((float)((o.hs >> 4) % 9) - 4.0f) * k,
+                   v.off.y + ((float)o.y + 0.5f) * T + ((float)((o.hs >> 12) % 9) - 4.0f) * k};
+        draw_actor(art, dn, at, 30 * k, dc, (o.hs & 1) == 1);
     }
-    const Color PCOLS[3] = {{90, 190, 255, 230}, {210, 120, 255, 230}, {100, 240, 200, 230}};
-    for (const Portal& pt : w.portals) {
-        if (!seen(w, pt.x, pt.y)) continue;
-        Vector2 c = v.to_screen(pt.x, pt.y);
-        Color col = PCOLS[pt.pair % 3];
-        Color fill = col; fill.a = 65;
-        DrawCircleV(c, T * 0.48f, fill);
-        DrawCircleLinesV(c, T * 0.48f, col);
-        DrawCircleLinesV(c, T * 0.28f, WHITE);
-    }
-
-    for (const Item& it : w.items) {
-        if (!seen(w, it.x, it.y)) continue;
-        Vector2 c = v.to_screen(it.x, it.y);
-        Color tint = shade(WHITE, light_at(w, it.x, it.y));
-        if (it.k == 'G') {
-            Color rc = rarity_color(it.gear.tier);
-            if (it.gear.tier >= 2) { // a beam of the rarity color over good loot
-                Color beam = rc; beam.a = 70;
-                DrawRectangleV({c.x - 3, c.y - T * 1.2f}, {6, T * 1.2f}, beam);
-            }
-            DrawCircleV(c, T * 0.32f, Color{0, 0, 0, 120});
-            draw_icon(art, it.gear.tier, items::icon_row(it.gear.kind), c, T * 0.62f, tint);
+    if (shader_on) EndShaderMode();
+    for (const Over& o : over) {
+        const Vector2 pos{v.off.x + (float)o.x * T, v.off.y + (float)o.y * T};
+        const Vector2 mid{pos.x + T * 0.5f, pos.y + T * 0.5f};
+        switch (o.kind) {
+        case '%': { // a hint for the attentive player
+            Color ck{0, 0, 0, 191};
+            auto P = [&](float a, float b) { return Vector2{pos.x + a * k, pos.y + b * k}; };
+            DrawLineEx(P(9, 3), P(16, 11), 3 * k, ck);
+            DrawLineEx(P(16, 11), P(12, 18), 3 * k, ck);
+            DrawLineEx(P(12, 18), P(21, 30), 3 * k, ck);
+            DrawLineEx(P(16, 11), P(27, 8), 2 * k, ck);
+            break;
         }
-        else if (it.k == 'J') {
-            DrawCircleV(c, T * 0.45f, Color{255, 200, 60, 55});
-            draw_actor(art, "trophy", c, T * 0.85f, Color{255, 210, 70, 255});
-            if (std::hypot(it.x - w.hero.x, it.y - w.hero.y) < 1.4f) {
-                std::string lbl = "Gambler (R) " + std::to_string(w.gambler_cost()) + "G";
-                int tw = MeasureText(lbl.c_str(), 14);
-                DrawText(lbl.c_str(), (int)c.x - tw / 2, (int)(c.y - T * 0.85f), 14, Color{255, 220, 90, 255});
+        case '>':
+            if (!w.stairs_unlocked()) ui::t_em({pos.x + 12 * k, pos.y + 26 * k}, "X", 20 * k, Color{255, 115, 102, 255});
+            break;
+        case tile::TRAP: draw_actor(art, "spikes", mid, 36 * k, WHITE); break;
+        case tile::SHRINE: draw_actor(art, "shrine", {mid.x, mid.y - 4 * k}, 38 * k, WHITE); break;
+        case tile::SPRING: draw_actor(art, "spring", {mid.x, mid.y - 2 * k}, 38 * k, WHITE); break;
+        case tile::BRAZIER: draw_actor(art, "brazier", mid, 34 * k, Color{191, 191, 204, 255}); break;
+        case tile::STAR: { // an eight point star with a white heart
+            Vector2 pts[9];
+            pts[0] = mid;
+            for (int i = 0; i < 8; i++) {
+                float a = (float)i * 2.0f * PI / 8.0f - PI * 0.5f, rr = (i % 2 == 0 ? 14.0f : 4.0f) * k;
+                pts[i + 1] = {mid.x + std::cos(a) * rr, mid.y + std::sin(a) * rr};
             }
-        } else if (it.k == 'H') {
-            const char* spr = it.mk == "archer" ? "A0" : it.mk == "imp" ? "m_demon" : "m_golem";
-            const char* nm = it.mk == "archer" ? "Archer" : it.mk == "imp" ? "Bound Imp" : "Guard";
-            DrawCircleV(c, T * 0.42f, Color{255, 215, 140, 45});
-            draw_actor(art, spr, c, T * 0.85f, Color{255, 235, 195, 255});
-            if (std::hypot(it.x - w.hero.x, it.y - w.hero.y) < 1.4f) {
-                std::string lbl = std::string("Hire ") + nm + " (R) " + std::to_string(w.merc_cost()) + "G";
-                int tw = MeasureText(lbl.c_str(), 14);
-                DrawText(lbl.c_str(), (int)c.x - tw / 2, (int)(c.y - T * 0.85f), 14, Color{255, 225, 150, 255});
-            }
+            for (int i = 0; i < 8; i++) DrawTriangle(mid, pts[(i + 1) % 8 + 1], pts[i + 1], Color{191, 235, 255, 242});
+            DrawCircleV(mid, 4 * k, WHITE);
+            break;
         }
-        else if (it.k == 'T') {
-            DrawCircleV(c, T * 0.42f, Color{191, 217, 255, 55});
-            DrawCircleLinesV(c, T * 0.42f, Color{191, 217, 255, 220});
-            if (std::hypot(it.x - w.hero.x, it.y - w.hero.y) < 1.4f) {
-                std::string lbl = "Bat Familiar (R) " + std::to_string(w.pet_cost()) + "G";
-                int tw = MeasureText(lbl.c_str(), 13);
-                DrawText(lbl.c_str(), (int)c.x - tw / 2, (int)(c.y - T * 0.85f), 13, Color{191, 217, 255, 255});
-            }
-        } else if (it.k == 'B') {
-            DrawCircleV(c, T * 0.44f, Color{255, 225, 110, 75});
-            DrawCircleLinesV(c, T * 0.44f, Color{255, 225, 110, 240});
+        case tile::BRAZIER_LIT: {
+            static const char* const FIRE[3] = {"fire0", "fire1", "fire2"};
+            draw_actor(art, FIRE[(o.x + o.y) % 3], {mid.x, mid.y - 4 * k}, 36 * k, WHITE);
+            break;
         }
-        else if (it.k == 'P') {
-            DrawCircleV(c, T * 0.46f, Color{150, 220, 255, 70});
-            DrawCircleLinesV(c, T * 0.46f, Color{150, 220, 255, 220});
-            if (std::hypot(it.x - w.hero.x, it.y - w.hero.y) < 1.8f && !w.event.offer_sold) {
-                std::string lbl = "Ghost Merchant (R)";
-                if (w.event.has_offer) lbl = w.event.offer_gear.name + " (R) " + std::to_string(w.event.offer_price) + "G";
-                int tw = MeasureText(lbl.c_str(), 13);
-                DrawText(lbl.c_str(), (int)c.x - tw / 2, (int)(c.y - T * 0.85f), 13, Color{170, 235, 255, 255});
-            }
-        }
-        else if (it.k == 'M') {
-            Color bg = it.sec ? Color{60, 60, 65, 110} : Color{115, 230, 191, 65};
-            DrawCircleV(c, T * 0.42f, bg);
-            if (!it.sec) {
-                if (!it.mk.empty()) draw_actor(art, "sp_flame_wave", c, T * 0.52f, Color{242, 217, 140, 255});
-                else draw_icon(art, it.gear.tier, items::icon_row(it.gear.kind), c, T * 0.58f, tint);
-                if (std::hypot(it.x - w.hero.x, it.y - w.hero.y) < 0.95f) {
-                    std::string nm = !it.mk.empty() ? (it.mk + " Scroll") : it.gear.name;
-                    std::string lbl = nm + " (R) " + std::to_string(it.v) + "G";
-                    int tw = MeasureText(lbl.c_str(), 13);
-                    DrawText(lbl.c_str(), (int)c.x - tw / 2, (int)(c.y - T * 0.85f), 13, Color{115, 230, 191, 255});
-                }
-            }
-        }
-        else if (it.k == 'K') {
-            bool wish = (it.mk == "deathwish" || it.mk == "lifeless");
-            bool red = (it.mk == "famine" || it.mk == "gloom" || it.mk == "sloth" || it.mk == "ruin" || it.mk == "betrayal");
-            Color col = wish ? Color{255, 68, 25, 230} : (red ? Color{255, 56, 46, 230} : Color{148, 76, 255, 230});
-            Color fill = col; fill.a = 55;
-            DrawCircleV(c, T * 0.48f, fill);
-            DrawCircleLinesV(c, T * 0.48f, col);
-            if (std::hypot(it.x - w.hero.x, it.y - w.hero.y) < 1.4f) {
-                std::string lbl = "Bind " + it.mk + " (R)";
-                int tw = MeasureText(lbl.c_str(), 14);
-                DrawText(lbl.c_str(), (int)c.x - tw / 2, (int)(c.y - T * 0.85f), 14, col);
-            }
-        } else if (it.k == 'Y') {
-            Color col = it.mk == "fortune" ? Color{255, 217, 64, 230} : it.mk == "aegis" ? Color{115, 191, 255, 230}
-                      : it.mk == "conduit" ? Color{178, 217, 255, 230} : it.mk == "arcane" ? Color{204, 115, 255, 230}
-                      : Color{255, 90, 64, 230};
-            Color fill = col; fill.a = 70;
-            DrawCircleV(c, T * 0.42f, fill);
-            DrawCircleLinesV(c, T * 0.42f, col);
-        } else if (it.k == 'A') {
-            Color col{217, 38, 64, 235};
-            DrawCircleV(c, T * 0.46f, Color{217, 38, 64, 65});
-            DrawCircleLinesV(c, T * 0.46f, col);
-            if (std::hypot(it.x - w.hero.x, it.y - w.hero.y) < 1.4f) {
-                std::string lbl = "Pact of " + it.mk + " (R)";
-                int tw = MeasureText(lbl.c_str(), 14);
-                DrawText(lbl.c_str(), (int)c.x - tw / 2, (int)(c.y - T * 0.85f), 14, col);
-            }
-        }
-        else if (it.k == 'S') {
-            DrawCircleV(c, T * 0.34f, Color{242, 217, 140, 75});
-            draw_actor(art, "sp_flame_wave", c, T * 0.55f, Color{242, 217, 140, 255});
-        }
-        else if (it.k == '!') draw_icon(art, 0, items::MISC_ROW, c, T * 0.6f, tint);
-        else if (it.k == 'C') draw_icon(art, 2, items::MISC_ROW, c, T * 0.8f, tint);
-        else draw_icon(art, 1, items::MISC_ROW, c, T * 0.55f, tint);
-    }
-
-    for (const Enemy& e : w.enemies) {
-        if (!seen(w, e.x, e.y) || w.hunter_hidden(e)) continue; // out of sight or unseen Hunter
-        float lit = light_at(w, e.x, e.y);
-        Vector2 c = v.to_screen(e.x, e.y);
-        char name[8];
-        if (e.boss) std::snprintf(name, sizeof name, "B%d", e.boss_kind);
-        else std::snprintf(name, sizeof name, "%c0", e.k);
-        float size = T * (e.boss ? 1.6f : 1.05f);
-        Color tint = e.flash > 0 ? Color{255, 120, 120, 255} : shade(WHITE, lit);
-        draw_actor(art, name, c, size, tint, e.x > w.hero.x);
-        if (e.elite) DrawCircleLinesV(c, size * 0.45f, Color{255, 200, 60, 160});
-        if (e.wanted) DrawCircleLinesV(c, size * 0.55f, Color{255, 190, 90, 230});
-        if (e.nem > 0) DrawCircleLinesV(c, size * 0.60f, Color{255, 76, 64, 240});
-        if (e.hp < e.max_hp || e.shd > 0) {
-            float bw = size * 0.8f;
-            DrawRectangleV({c.x - bw / 2, c.y - size / 2 - 6}, {bw, 4}, Color{40, 0, 0, 200});
-            DrawRectangleV({c.x - bw / 2, c.y - size / 2 - 6}, {bw * e.hp / (float)e.max_hp, 4}, Color{220, 40, 40, 230});
-            if (e.shd > 0) {
-                float sk = std::clamp((float)e.shd / std::max(1.0f, (float)e.max_hp * 0.3f), 0.0f, 1.0f);
-                DrawRectangleV({c.x - bw / 2, c.y - size / 2 - 11}, {bw * sk, 3}, Color{90, 220, 255, 235});
-            }
-        }
-    }
-
-    // spell ground: fire, poison, frost, holy circles, traps, rain, storms
-    for (const Ground& g : w.grounds) {
-        if (!seen(w, g.x, g.y)) continue;
-        Vector2 c = v.to_screen(g.x, g.y);
-        Color col{255, 140, 40, 70};
-        switch (g.kind) {
-        case GroundKind::Toxic: col = {110, 220, 80, 70}; break;
-        case GroundKind::Frost: col = {150, 210, 255, 70}; break;
-        case GroundKind::Holy: col = {255, 235, 140, 45}; break;
-        case GroundKind::Trap: col = {200, 200, 200, 90}; break;
-        case GroundKind::Rain: col = {200, 220, 255, 45}; break;
-        case GroundKind::StormTotem: col = {120, 160, 255, 50}; break;
-        case GroundKind::Storm: case GroundKind::Bones: col = {230, 230, 230, 40}; break;
         default: break;
         }
-        float r = g.kind == GroundKind::Trap ? 0.35f : g.r;
-        DrawCircleV(c, r * T, col);
-        col.a = 160;
-        DrawCircleLinesV(c, r * T, col);
     }
+    // the living lights: they breathe on the high graphics; the low ones keep only the soft glows, still
+    for (const Anim& an : anims) {
+        if (!hi) {
+            if (an.soft) ui::glow(an.at, an.rad * k, an.col);
+            continue;
+        }
+        float wob = std::sin(w.time_s * an.speed + (an.at.x - v.off.x) / k);
+        if (an.soft) ui::glow(an.at, (an.rad + wob * 4) * k, an.col);
+        else ui::circ(an.at, (an.rad + wob * 1.6f) * k, an.col);
+    }
+}
 
-    // boss ground attacks: the ring warns, the fill grows until it hits; Burden is gold
-    for (const Zone& z : w.zones) {
-        Vector2 c = v.to_screen(z.x, z.y);
-        float k = 1.0f - z.t / std::max(0.01f, z.max);
-        Color edge = z.soak ? Color{255, 210, 80, 230} : z.slow ? Color{120, 200, 255, 220} : Color{255, 60, 40, 220};
-        Color fill = edge; fill.a = (unsigned char)(50 + 90 * k);
-        DrawCircleV(c, z.rad * T * k, fill);
-        DrawCircleLinesV(c, z.rad * T, edge);
+// ---------- marks on the floor ----------
+// port: main.gd _draw, the boss ground attacks, the portals, the runes and the Trial Altar
+static void draw_marks(const Pen& P) {
+    const World& w = P.w;
+    const float k = P.k, t = P.time, TT = 36.0f, PI_F = 3.14159265f, TAU = 6.2831853f;
+    for (const Zone& z : w.zones) { // the circle fills up and hits when it is full
+        if (!w.is_explored((int)z.x, (int)z.y)) continue;
+        Vector2 zc = P.at(z.x, z.y);
+        float zr = z.rad * TT, zf = std::clamp(1.0f - z.t / std::max(0.01f, z.max), 0.0f, 1.0f);
+        if (z.soak) {
+            P.circ(zc, zr, gcol(1.0f, 0.82f, 0.3f, 0.22f));
+            P.ring(zc, zr, ui::UI_GOLD, 3);
+            P.ring(zc, zr * (1.0f - zf), gcol(1, 1, 1, 0.8f), 2);
+            P.words({zc.x - 70 * k, zc.y - (zr + 6) * k}, "SHARE THE BURDEN", 17, ui::UI_GOLD, 140, 1);
+            continue;
+        }
+        Color zcol = z.slow ? gcol(0.4f, 0.8f, 1.0f) : gcol(1.0f, 0.25f, 0.15f);
+        P.circ(zc, zr, ui::alpha(zcol, 0.16f));
+        P.circ(zc, zr * zf, ui::alpha(zcol, 0.32f));
+        P.ring(zc, zr, ui::alpha(zcol, 0.95f), 2);
     }
-    if (w.has_mut("Collapse") && w.col_r0 > 0) {
-        Vector2 sc = v.to_screen((float)w.stairs.x + 0.5f, (float)w.stairs.y + 0.5f);
-        DrawCircleLinesV(sc, w.collapse_radius() * T, Color{255, 70, 50, 220});
-    }
-    if (w.reaper.active && w.reaper.on) {
-        Vector2 rc = v.to_screen(w.reaper.x, w.reaper.y);
-        DrawCircleV(rc, T * 0.85f, Color{200, 20, 40, 80});
-        draw_actor(art, "reaper", rc, T * 1.45f, Color{255, 190, 200, 255}, w.reaper.x > w.hero.x);
-    }
-    for (const Enemy& e : w.enemies) // Crush wind up: a closing ring on the hero
-        if (e.cr_t > 0) DrawCircleLinesV(v.to_screen(w.hero.x, w.hero.y), T * (0.6f + e.cr_t * 0.5f), Color{255, 40, 40, 230});
-    if (w.hero.chan_t > 0) { // casting: a bar over the hero
-        Vector2 c = v.to_screen(w.hero.x, w.hero.y);
-        float k = 1.0f - w.hero.chan_t / std::max(0.01f, w.hero.chan_max);
-        DrawRectangle((int)(c.x - T * 0.5f), (int)(c.y - T * 0.95f), (int)T, 4, Color{30, 30, 60, 220});
-        DrawRectangle((int)(c.x - T * 0.5f), (int)(c.y - T * 0.95f), (int)(T * k), 4, Color{150, 170, 255, 255});
-    }
-    if (w.hero.hide_t > 0) DrawCircleLinesV(v.to_screen(w.hero.x, w.hero.y), T * 0.6f, Color{160, 160, 160, 160});
-    if (w.hero.doom_t > 0) DrawCircleV(v.to_screen(w.hero.x, w.hero.y), T * 0.75f, Color{140, 40, 200, 70});
-
-    // minions of the hero: sprites from Godot main.gd (size in Godot pixels / 34 per tile)
-    for (const Minion& t : w.minions) {
-        Vector2 c = v.to_screen(t.x, t.y);
-        const char* spr = t.mk == "archer" ? "A0" : (t.mk == "golem" || t.mk == "fgolem" || t.mk == "igolem") ? "m_golem"
-                        : (t.mk == "demon" || t.mk == "imp") ? "m_demon"
-                        : (t.mk == "wolf" || t.mk == "plague") ? "m_wolf"
-                        : (t.mk == "totem" || t.mk == "sprite" || t.mk == "seraph") ? "totem" : "skel";
-        float sz = T * (t.mk == "golem" ? 50.0f : t.mk == "demon" ? 88.0f : t.mk == "wolf" ? 34.0f : 36.0f) / 34.0f;
-        float fade = t.mhp > 0 ? 1.0f : std::min(1.0f, t.t / 1.5f);
-        Color tint = (t.mk == "skel" || t.mk == "archer" || t.mk == "golem") ? Color{217, 255, 224, 255} : WHITE;
-        if (t.hit_t > 0) tint = Color{255, 140, 140, 255};
-        tint.a = (unsigned char)(255 * fade);
-        if (t.mk == "demon") DrawCircleV(c, sz * 0.4f, Color{255, 100, 25, 60});
-        draw_actor(art, spr, c, sz, tint, false);
-        if (t.mhp > 0 && t.hp < t.mhp) {
-            float bw = sz * 0.7f;
-            DrawRectangleV({c.x - bw / 2, c.y - sz / 2 - 5}, {bw, 3}, Color{0, 30, 0, 200});
-            DrawRectangleV({c.x - bw / 2, c.y - sz / 2 - 5}, {bw * t.hp / (float)t.mhp, 3}, Color{80, 220, 90, 230});
+    for (const Portal& po : w.portals) {
+        if (!w.is_explored((int)po.x, (int)po.y)) continue;
+        Vector2 pp = P.at(po.x, po.y);
+        const Color PCOL[3] = {gcol(0.3f, 0.8f, 1.0f), gcol(1.0f, 0.6f, 0.2f), gcol(0.85f, 0.4f, 1.0f)};
+        Color pc = PCOL[po.pair % 3];
+        P.glow(pp, 30, ui::alpha(pc, 0.45f));
+        P.sprite("portal", pp, 36, false, ui::lighter(pc, 0.35f));
+        for (int i = 0; i < 2; i++) {
+            float a0 = t * (3.0f - (float)i) + (float)i;
+            P.arc(pp, 10.0f + (float)i * 5.0f, a0, a0 + 3.0f, pc, 2);
         }
     }
-
-    // trial altar (world.gd)
-    if (w.trial.present && seen(w, w.trial.x, w.trial.y)) {
-        Vector2 tc = v.to_screen(w.trial.x, w.trial.y);
-        Color col = w.trial.wave > 0 ? Color{255, 80, 60, 230} : Color{255, 195, 70, 230};
-        Color fill = col; fill.a = 55;
-        DrawCircleV(tc, T * 0.6f, fill);
-        DrawCircleLinesV(tc, T * 0.6f, col);
-        if (w.trial.wave == 0 && w.trial.chg > 0.0f)
-            DrawCircleV(tc, T * 0.6f * (w.trial.chg / 1.5f), Color{255, 210, 90, 120});
-    }
-    // bat familiar pet
-    if (w.hero.has_pet && (w.is_safe || !w.curse_has("betrayal"))) {
-        Vector2 pc = v.to_screen(w.hero.pet_x, w.hero.pet_y);
-        DrawCircleV(pc, T * 0.24f, Color{160, 190, 255, 210});
-        DrawCircleLinesV(pc, T * 0.24f, WHITE);
-    }
-
-    // LAN party allies (up to 5 guests in the same room)
-    for (const PartyHero& ph : w.party) {
-        if (!seen(w, ph.x, ph.y)) continue;
-        Vector2 c = v.to_screen(ph.x, ph.y);
-        Color tint = ph.flash > 0 ? Color{255, 130, 130, 255} : (ph.alive ? WHITE : Color{120, 120, 120, 255});
-        draw_doll_gear(art, ph.cls, ph.gear, c, T * 1.1f, ph.fx < 0, tint);
-        int tw = MeasureText(ph.name.c_str(), 12);
-        DrawText(ph.name.c_str(), (int)c.x - tw / 2, (int)(c.y - T * 0.9f), 12, Color{140, 220, 255, 255});
-        if (ph.hp < ph.max_hp && ph.max_hp > 0) {
-            float bw = T * 0.8f;
-            DrawRectangleV({c.x - bw / 2, c.y - T * 0.65f}, {bw, 4}, Color{40, 0, 0, 200});
-            DrawRectangleV({c.x - bw / 2, c.y - T * 0.65f}, {bw * ph.hp / (float)ph.max_hp, 4}, Color{80, 220, 110, 235});
+    for (const Rune& ru : w.runes) {
+        if (!w.is_explored((int)ru.x, (int)ru.y)) continue;
+        Vector2 rc = P.at(ru.x, ru.y);
+        Color rcol = ru.st == 1 ? gcol(1.0f, 0.3f, 0.3f) : ru.st == 2 ? gcol(0.35f, 1.0f, 0.85f) : gcol(0.45f, 0.62f, 0.85f);
+        P.glow(rc, 26, ui::alpha(rcol, ru.st == 0 ? 0.35f : 0.6f));
+        P.sprite("rune", {rc.x, rc.y - 6 * k}, 40, false, ui::lighter(rcol, 0.4f));
+        P.ring({rc.x, rc.y + 10 * k}, 15, ui::alpha(rcol, 0.7f), 2);
+        if (ru.st == 0) {
+            if (ru.chg > 0) P.arc(rc, 21, -PI_F * 0.5f, -PI_F * 0.5f + TAU * ru.chg / 1.5f, ui::UI_GOLD, 3); // events.cpp RUNE_CHARGE
+            else if (seen(w, ru.x, ru.y)) P.words({rc.x - 80 * k, rc.y - 24 * k}, "Stand here to wake", 15, rcol, 160, 1);
         }
     }
-
-    // the hero: a paper doll of base body, head and weapon
-    {
-        const Hero& h = w.hero;
-        Vector2 c = v.to_screen(h.x, h.y);
-        Color tint = h.flash > 0 ? Color{255, 130, 130, 255} : WHITE;
-        if (!h.alive) tint = Color{120, 120, 120, 255};
-        bool flip = h.fx < 0;
-        draw_doll_gear(art, h.cls, h.gear, c, T * 1.1f, flip, tint);
-        int seer = w.gpow("Amulet");
-        if (seer > 0 && !w.enemies.empty() && (int)w.enemies.size() <= seer) {
-            for (const Enemy& e : w.enemies) {
-                if (e.hp <= 0) continue;
-                V2 d = V2{e.x - h.x, e.y - h.y}.norm();
-                Vector2 tip{c.x + d.x * T * 1.15f, c.y + d.y * T * 1.15f};
-                Vector2 b1{tip.x - d.x * 8 - d.y * 5, tip.y - d.y * 8 + d.x * 5};
-                Vector2 b2{tip.x - d.x * 8 + d.y * 5, tip.y - d.y * 8 - d.x * 5};
-                DrawTriangle(tip, b1, b2, Color{255, 215, 85, 210});
-            }
+    if (w.trial.present && w.is_explored((int)w.trial.x, (int)w.trial.y)) {
+        Vector2 ac = P.at(w.trial.x, w.trial.y);
+        bool active = w.trial.wave > 0;
+        Color acol = active ? gcol(1.0f, 0.3f, 0.3f) : gcol(0.78f, 0.5f, 1.0f);
+        P.glow(ac, 30 + std::sin(t * 4) * 2, ui::alpha(acol, 0.5f));
+        P.sprite("trial", {ac.x, ac.y - 5 * k}, 40, false, ui::lighter(acol, 0.5f));
+        if (!active && seen(w, w.trial.x, w.trial.y)) {
+            float chg = w.trial.chg / 1.5f;
+            if (chg > 0) P.arc(ac, 22, -PI_F * 0.5f, -PI_F * 0.5f + TAU * chg, gcol(1.0f, 0.9f, 0.4f), 4);
+            std::string tx = "TRIAL OF " + std::to_string(w.trial_waves()) + " WAVES, stand here";
+            ui::t_ol({ac.x - 140 * k, ac.y - 26 * k}, tx, 18 * k, gcol(0.9f, 0.75f, 1.0f), 2 * k, 280 * k, 1);
         }
     }
+}
 
-    for (const Shot& shot : w.shots) { // arrows and bolts: a short streak along the flight
-        if (!seen(w, shot.x, shot.y)) continue;
-        Vector2 c = v.to_screen(shot.x, shot.y);
-        V2 d = V2{shot.vx, shot.vy}.norm();
-        Color col = shot.from_hero ? (shot.crit ? Color{255, 220, 90, 255} : Color{170, 220, 255, 255}) : Color{255, 90, 60, 255};
-        DrawLineEx({c.x - d.x * T * 0.35f, c.y - d.y * T * 0.35f}, c, T * 0.08f, col);
-        DrawCircleV(c, T * 0.07f, col);
-    }
-    for (const Enemy& e : w.enemies) { // a charge about to start: a red line where it will run
-        if (e.tele_t <= 0) continue;
-        Vector2 a = v.to_screen(e.x, e.y), b = v.to_screen(e.x + e.chg_dx * 2.0f, e.y + e.chg_dy * 2.0f);
-        DrawLineEx(a, b, T * 0.12f, Color{255, 40, 40, 140});
-    }
+// port: main.gd _draw_pets, the bat flaps over the hero
+static void draw_pet(const Pen& P) {
+    const World& w = P.w;
+    const Hero& h = w.hero;
+    if (!h.has_pet || (!w.is_safe && w.curse_has("betrayal"))) return;
+    Vector2 c = P.at(h.pet_x, h.pet_y);
+    float flap = 1.0f + std::sin(P.time * 18.0f) * 0.06f;
+    P.shadow({c.x, c.y + 16 * P.k}, 10);
+    P.sprite("pet_bat", c, 26 * flap, h.x < h.pet_x);
+}
 
-    for (const Slash& s : w.slashes) {
-        Vector2 c = v.to_screen(s.x, s.y);
-        DrawCircleLinesV(c, s.rad * T * 0.55f, s.crit ? Color{255, 210, 80, 220} : Color{230, 230, 255, 180});
-    }
+void draw_world(const World& w, const Art& art, const View& v, int sw, int sh) {
+    const float T = v.tile();
+    int x0 = std::max(0, (int)std::floor(-v.off.x / T) - 1), x1 = std::min(w.map.w, (int)std::ceil((sw - v.off.x) / T) + 1);
+    int y0 = std::max(0, (int)std::floor(-v.off.y / T) - 1), y1 = std::min(w.map.h, (int)std::ceil((sh - v.off.y) / T) + 1);
+    draw_ground(w, art, v, x0, x1, y0, y1);
+    // port: the order of main.gd _draw: marks, items, pets, shots and slashes, monsters, minions, heroes, numbers
+    const Pen P{w, art, v, T / 36.0f, T, w.time_s};
+    draw_marks(P);
+    draw_items(P);
+    draw_pet(P);
+    draw_blows(P);
+    draw_bodies(P);
+    draw_numbers(P);
+}
 
-    for (const Float& f : w.floats) {
-        Vector2 c = v.to_screen(f.x, f.y);
-        Color col = f.kind == 1 ? Color{255, 210, 60, 255} : f.kind == 2 ? Color{90, 230, 110, 255}
-                  : f.kind == 3 ? Color{255, 80, 80, 255} : f.kind == 4 ? Color{240, 220, 120, 255} : RAYWHITE;
-        int fs = f.kind == 1 ? 22 : 18;
-        int tw = MeasureText(f.text.c_str(), fs);
-        Color a = col; a.a = (unsigned char)(255 * std::clamp(f.t / 0.5f, 0.0f, 1.0f));
-        DrawText(f.text.c_str(), (int)c.x - tw / 2 + 1, (int)c.y + 1, fs, Color{0, 0, 0, a.a});
-        DrawText(f.text.c_str(), (int)c.x - tw / 2, (int)c.y, fs, a);
+// ---------- over the world, under the HUD ----------
+
+// port: main.gd _draw_boss_bar, a long bar under the objective for every boss found
+void draw_boss_bar(const World& w, int sw, int) {
+    int row = 0;
+    for (const Enemy& e : w.enemies) {
+        if (!e.boss || !w.is_explored((int)e.x, (int)e.y)) continue;
+        float bw = (float)sw - 216.0f - 210.0f;
+        Vector2 pos{216.0f, 62.0f + (float)row * 34.0f};
+        row++;
+        float ratio = std::clamp((float)e.hp / std::max(1.0f, (float)e.max_hp), 0.0f, 1.0f);
+        ui::dot(ui::DOT_SOLID, {pos.x - 2, pos.y - 2, bw + 4, 16}, gcol(0, 0, 0, 0.8f));
+        ui::dot(ui::DOT_SOLID, {pos.x, pos.y, bw, 12}, gcol(0.25f, 0.05f, 0.08f));
+        ui::dot(ui::DOT_SOLID, {pos.x, pos.y, bw * ratio, 12}, e.enr ? gcol(1.0f, 0.2f, 0.2f) : gcol(0.8f, 0.2f, 0.55f));
+        DrawLineEx({pos.x + bw * 0.5f, pos.y}, {pos.x + bw * 0.5f, pos.y + 12}, 1, gcol(1, 1, 1, 0.5f));
+        std::string line = e.name + (e.enr ? "  Enraged" : "") + "  " + short_num(e.hp) + "/" + short_num(e.max_hp) + "   " + type_words(e);
+        ui::t_em({pos.x + 4, pos.y + 28}, line, 15, gcol(1.0f, 0.85f, 0.85f));
+        std::string tag = enemy_affix_tag(e);
+        for (char& ch : tag) ch = (char)std::toupper((unsigned char)ch);
+        if (!tag.empty()) ui::t_em({pos.x + 4, pos.y + 28}, tag, 14, gcol(1.0f, 0.8f, 0.25f), bw - 8, 2);
+    }
+}
+
+// port: main.gd _draw_floor_banner, "FLOOR 12 | Frozen Depths" for three seconds on a new floor
+void draw_floor_banner(const World& w, int sw, int sh) {
+    static int shown = -1;
+    static double start = 0;
+    double now = GetTime();
+    if (w.floor_num != shown) { shown = w.floor_num; start = now; }
+    float age = (float)(now - start);
+    if (age > 3.2f) return;
+    float a = std::clamp(std::min(age * 4.0f, (3.2f - age) * 2.0f), 0.0f, 1.0f);
+    const int fl = w.floor_num;
+    bool is_boss = w.is_boss_floor(fl) && !w.is_safe;
+    std::string title = "FLOOR " + std::to_string(fl) + "  |  " + w.biome_name();
+    if (!w.layout.empty()) title += "  |  " + w.layout;
+    std::string sub = is_boss ? "Boss floor" : (w.is_safe ? "Sanctuary. Life and mana restored" : "");
+    Color tcol = is_boss ? gcol(1.0f, 0.35f, 0.4f, a) : gcol(0.9f, 0.95f, 1.0f, a);
+    if (fl == 31 || fl == 51 || fl == 101) sub = "The deep weakens potions and life steal. Bring a tank and a healer";
+    if (w.dark) sub = "Dark floor. Light the braziers";
+    if (fl > 1 && fl % 10 == 1) {
+        if (sub.empty()) sub = "A new region. Its monsters are tougher";
+        tcol = gcol(1.0f, 0.85f, 0.4f, a);
+    }
+    if (w.is_hell(fl)) { // the bad luck of the deep
+        sub = w.is_hell_end(fl) ? "The Archdemon Malgoroth waits for you"
+            : fl % 10 == 1 ? "You fell into Hell. Brutal demons, the best loot there is" : "Brutal demons, the best loot there is";
+        tcol = gcol(1.0f, 0.28f, 0.12f, a);
+    }
+    if (w.is_void(fl)) { // even worse luck
+        sub = w.is_void_end(fl) ? "Nhal'Zeth the Unmaker waits in the dark"
+            : fl % 10 == 1 ? "The Void. Stay near a lit brazier or the dark eats you" : "Stay in the light. Potions are weak, nothing heals you here";
+        tcol = gcol(0.7f, 0.4f, 1.0f, a);
+    }
+    if (!w.mutator.empty() && !w.is_hell_end(fl) && !w.is_void_end(fl)) {
+        sub = w.mutator + ". " + w.mutator_text();
+        tcol = gcol(1.0f, 0.75f, 0.3f, a);
+    }
+    if (w.mode == "TRIAL" && fl == 50 && w.goal_floor() > 50) {
+        sub = "This is not the end. The gate of Hell opened below you";
+        tcol = gcol(1.0f, 0.28f, 0.12f, a);
+        if (w.is_void(51)) { sub = "This is not the end. The Void opened below you"; tcol = gcol(0.7f, 0.4f, 1.0f, a); }
+    }
+    if (w.won) { sub = w.mode_name() + " complete"; tcol = gcol(1.0f, 0.85f, 0.35f, a); }
+    std::string curse;
+    if (w.curse_heat() > 0 && !w.is_safe) {
+        std::vector<std::string> cn = w.curse_names_held();
+        for (size_t i = 0; i < cn.size(); i++) curse += (i == 0 ? "" : i + 1 == cn.size() ? " and " : ", ") + cn[i];
+        if (!curse.empty()) curse = "Cursed by " + curse;
+    }
+    float y = (float)sh * 0.32f, W = (float)sw;
+    ui::dot(ui::DOT_SOLID, {0, y - 34, W, (sub.empty() ? 44.0f : 62.0f) + (curse.empty() ? 0.0f : 22.0f)}, gcol(0, 0, 0, 0.55f * a));
+    ui::t_ol({0, y}, title, 26, tcol, 2.5f, W, 1);
+    if (!sub.empty()) ui::t_em({0, y + 22}, sub, 16, gcol(1.0f, 0.88f, 0.6f, a), W, 1);
+    if (!curse.empty()) ui::t_em({0, y + (sub.empty() ? 22.0f : 44.0f)}, curse, 16, gcol(0.85f, 0.6f, 1.0f, a), W, 1);
+}
+
+// port: main.gd _draw_enemy_radar, with a Seer's amulet arrows at the edge of the screen point at the last foes
+void draw_enemy_radar(const World& w, int sw, int sh) {
+    if (w.is_safe || w.enemies.empty()) return;
+    int n = w.gpow("Amulet");
+    int left = w.enemies_left();
+    if (n <= 0 || !((int)w.enemies.size() <= n || (left > 0 && left <= n))) return;
+    std::vector<const Enemy*> hidden;
+    for (const Enemy& e : w.enemies) if (!w.is_visible((int)e.x, (int)e.y)) hidden.push_back(&e);
+    auto d2 = [&](const Enemy* e) { return (e->x - w.hero.x) * (e->x - w.hero.x) + (e->y - w.hero.y) * (e->y - w.hero.y); };
+    std::sort(hidden.begin(), hidden.end(), [&](const Enemy* a, const Enemy* b) { return d2(a) < d2(b); });
+    if ((int)hidden.size() > n) hidden.resize((size_t)n);
+    Vector2 center{(float)sw * 0.5f, (float)sh * 0.5f};
+    float pulse = 0.6f + std::sin(w.time_s * 5.0f) * 0.4f;
+    for (const Enemy* e : hidden) {
+        Vector2 d{e->x - w.hero.x, e->y - w.hero.y};
+        float len = std::max(0.001f, std::hypot(d.x, d.y));
+        Vector2 dir{d.x / len, d.y / len};
+        float r = std::min((float)sw * 0.5f - 30.0f, (float)sh * 0.5f - 60.0f);
+        Vector2 edge{center.x + dir.x * r, center.y + dir.y * r};
+        Vector2 tip{edge.x + dir.x * 12, edge.y + dir.y * 12};
+        Vector2 side{-dir.y * 8, dir.x * 8};
+        auto tri = [](Vector2 a, Vector2 b, Vector2 c, Color col) {
+            if ((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x) > 0) std::swap(b, c);
+            DrawTriangle(a, b, c, col);
+        };
+        tri({tip.x + dir.x * 2, tip.y + dir.y * 2}, {edge.x - side.x * 1.3f, edge.y - side.y * 1.3f}, {edge.x + side.x * 1.3f, edge.y + side.y * 1.3f}, gcol(0, 0, 0, 0.8f));
+        tri(tip, {edge.x - side.x, edge.y - side.y}, {edge.x + side.x, edge.y + side.y}, gcol(0.45f, 1.0f, 0.85f, pulse));
+        ui::t_ol({edge.x - dir.x * 18 - 8, edge.y - dir.y * 18 + 5}, std::to_string((int)len) + "m", 14, gcol(0.75f, 1.0f, 0.9f), 1.5f);
     }
 }
 
 // ---------- shop and bag ----------
-
-void draw_shop(const World& w, int sw, int sh) {
-    if (!w.is_safe) return;
-    const char* names[6] = {"+2 ATK", "+6 LIFE", "+1 DEF", "SPEED+SIGHT", "POTION", "BAG +5"};
-    int bw = 150, gap = 8, total = 6 * bw + 5 * gap;
-    int x0 = sw / 2 - total / 2, y0 = sh - 160; // over the ability bar (main.gd SHOP_Y)
-    DrawText("SANCTUARY SHOP  (keys 1 to 6)", x0, y0 - 22, 18, Color{235, 210, 160, 255});
-    for (int i = 0; i < 6; i++) {
-        int cost = w.shop_cost(i + 1);
-        bool can = w.hero.gold >= cost && cost < 999999;
-        Rectangle r{(float)(x0 + i * (bw + gap)), (float)y0, (float)bw, 54};
-        DrawRectangleRec(r, Color{18, 14, 10, 225});
-        DrawRectangleLinesEx(r, 1, can ? Color{200, 160, 80, 255} : Color{90, 70, 50, 255});
-        char buf[64];
-        std::snprintf(buf, sizeof buf, "%d  %s", i + 1, names[i]);
-        DrawText(buf, (int)r.x + 8, (int)r.y + 7, 16, can ? RAYWHITE : Color{130, 120, 110, 255});
-        if (cost >= 999999) std::snprintf(buf, sizeof buf, "MAX");
-        else std::snprintf(buf, sizeof buf, "%dG", cost);
-        DrawText(buf, (int)r.x + 8, (int)r.y + 30, 16, can ? Color{255, 210, 90, 255} : Color{150, 90, 80, 255});
-    }
-}
 
 // port: main.gd _doll, the layers of a hero from back to front ("~" = mirrored off hand weapon)
 std::vector<std::string> doll_layers(const std::string& cls, const std::array<Gear, SLOT_N>& g) {

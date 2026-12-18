@@ -24,6 +24,9 @@ int version_cmp(const std::string& a, const std::string& b); // <0, 0, >0
 bool parse_update_manifest(const std::string& json_text, UpdateManifest& out);
 std::string updater_kind(const std::string& cur_ver, int cur_build, const UpdateManifest& m); // "none", "pack", "build"
 
+// port: main.gd soft_gpu, a "GPU" that is really the processor painting (llvmpipe, SwiftShader, Basic Render)
+bool soft_gpu(const std::string& name);
+
 std::string sha256_hex(const uint8_t* data, size_t len);
 std::string sha256_hex(const std::string& data);
 std::string sha256_file(const std::string& path);

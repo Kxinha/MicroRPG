@@ -60,12 +60,6 @@ int Catalog::gear_total_count() const {
     return items_data::NAMES_N * RARITY_N;
 }
 
-static bool is_void_enemy_char(char k) {
-    static const char* VK = "bkstuvwxMNOPQR";
-    for (const char* p = VK; *p; p++) if (*p == k) return true;
-    return false;
-}
-
 void Catalog::watch(float dt, const World& w) {
     if (has_card) {
         card.t -= dt;
@@ -104,10 +98,11 @@ void Catalog::watch(float dt, const World& w) {
     if (w.biome_idx() == VOID_BIOME) {
         for (const Enemy& e : w.enemies) {
             if (!w.is_visible((int)e.x, (int)e.y)) continue;
-            if (e.boss && e.boss_kind >= 15) {
+            // port: any boss of the Void is a lord, the rest by VoidR.DEFS
+            if (e.boss) {
                 std::string id = "v:B" + std::to_string(e.boss_kind);
                 if (!found.count(id)) { found[id] = w.floor_num; dirty = true; }
-            } else if (is_void_enemy_char(e.k)) {
+            } else if (void_kind(e.k)) {
                 std::string id = std::string("v:") + e.k;
                 if (!found.count(id)) { found[id] = w.floor_num; dirty = true; }
             }

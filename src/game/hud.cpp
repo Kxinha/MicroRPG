@@ -1,3 +1,4 @@
+#include "ui.h"
 #include "hud.h"
 
 #include <algorithm>
@@ -34,18 +35,8 @@ Vector2 mid(Rectangle r) { return {r.x + r.width / 2, r.y + r.height / 2}; }
 
 // Godot draw_string: p is the baseline, w the box for align 1 (center) and 2 (right)
 void txt(Vector2 p, const std::string& s, int size, Color col, float w = -1, int al = 0, bool outline = false) {
-    int tw = MeasureText(s.c_str(), size);
-    float x = p.x;
-    if (w > 0 && al == 1) x += (w - (float)tw) / 2;
-    if (w > 0 && al == 2) x += w - (float)tw;
-    int ix = (int)x, iy = (int)(p.y - (float)size * 0.8f);
-    if (outline) {
-        Color o{0, 0, 0, (unsigned char)(col.a * 0.85f)};
-        for (int dx = -1; dx <= 1; dx++)
-            for (int dy = -1; dy <= 1; dy++)
-                if (dx || dy) DrawText(s.c_str(), ix + dx, iy + dy, size, o);
-    }
-    DrawText(s.c_str(), ix, iy, size, col);
+    if (outline) ui::to(p, s, size, col, w, al);
+    else ui::t(p, s, size, col, w, al);
 }
 void to(Vector2 p, const std::string& s, int size, Color col, float w = -1, int al = 0) { txt(p, s, size, col, w, al, true); }
 
@@ -173,6 +164,9 @@ bool slot(Ctx& x, Rectangle r, const char* icon, const std::string& key, float l
     return hov;
 }
 
+} // namespace
+
+// the ability texts and looks, shared with the T screen (hud.h)
 const char* skill_text(const std::string& c) { // port: hud.gd SKILL_TEXT
     if (c == "Warrior") return "Spin and cut everyone around, then taunt them to you";
     if (c == "Rogue") return "Dash through the shadows with a deadly stab that poisons";
@@ -198,8 +192,11 @@ std::string icon_of(const std::string& cls, int i) {
     if (i == 6) return "sp_f_" + cls;
     return spell_icon(cls, i - 1);
 }
+namespace {
 float wait_of(const World& w, int i) { return i == 0 ? w.skill_wait() : w.spell_wait(i - 1); }
 float cost_of(const World& w, int i) { return i == 6 ? 0.0f : i == 0 ? w.skill_cost() : w.spell_cost(i - 1); }
+
+} // namespace
 
 // port: hud.gd aug_text, "Fierce x2, Quick"
 std::string aug_text(const World& w, int i) {
@@ -223,6 +220,8 @@ std::string rank_text(int up) {
                   (int)std::lround((1 - ab_cost_of(up)) * 100));
     return b;
 }
+
+namespace {
 
 // port: hud.gd _ability_tip
 void ability_tip(Ctx& x, int i, Rectangle r) {
@@ -507,11 +506,11 @@ void card(Ctx& x) {
     box({12, 12, 40, 40}, darker(col, 0.6f), col, 5, 2);
     draw_doll_gear(x.art, h.cls, h.gear, {32, 31}, 38, false, WHITE);
     box({40, 40, 22, 15}, rgba(0.06f, 0.05f, 0.06f), UI_GOLD, 4);
-    txt({40, 52}, std::to_string(h.lv), 10, UI_GOLD, 22, 1);
-    txt({68, 26}, h.cls, 12, col, 76);
+    txt({40, 52}, std::to_string(h.lv), 11, UI_GOLD, 22, 1);
+    txt({68, 26}, h.name.substr(0, 14), 13, col, 76); // port: the name, in the class color
     draw_actor(x.art, "sp_i_gold", {152, 21}, 18, WHITE);
-    txt({162, 26}, short_num(h.gold), 11, UI_GOLD);
-    txt({68, 46}, "ATK " + short_num(h.atk + x.w.gear_stat("atk")) + "   DEF " + short_num(h.def + x.w.gear_stat("def")), 10, UI_DIM);
+    txt({162, 26}, short_num(h.gold), 12, UI_GOLD);
+    txt({68, 46}, "ATK " + short_num(h.atk + x.w.gear_stat("atk")) + "   DEF " + short_num(h.def + x.w.gear_stat("def")), 11, UI_DIM);
 }
 
 std::string compass(float dx, float dy) { // port: main.gd _compass
@@ -570,7 +569,7 @@ void objective(Ctx& x, int sw) {
     if (!tags.empty()) {
         float tx = x0;
         for (const auto& tg : tags) {
-            float tw = (float)MeasureText(tg.first.c_str(), 10) + 14;
+            float tw = ui::tw(tg.first, 10) + 14;
             if (tx + tw > x0 + wd) break;
             box({tx, sub_y, tw, 18}, rgba(0.06f, 0.05f, 0.08f, 0.88f), tg.second, 4);
             txt({tx + 7, sub_y + 13}, tg.first, 10, tg.second);
@@ -584,7 +583,7 @@ void draw_tip(Hud& h, int sw) {
     if (!h.tip_on) return;
     const float w = 270;
     float hh = 34;
-    for (const TipLine& l : h.tip_lines) hh += 14 * (1 + (float)(MeasureText(l.text.c_str(), 10) / (int)(w - 24))) + 3;
+    for (const TipLine& l : h.tip_lines) hh += 14 * (1 + (float)((int)ui::tw(l.text, 10) / (int)(w - 24))) + 3;
     float px = std::clamp(h.tip_at.x - w * 0.5f, 6.0f, (float)sw - w - 6), py = std::max(6.0f, h.tip_at.y - hh);
     Rectangle r{px, py, w, hh};
     box(grow(r, 3), rgba(0, 0, 0, 0.55f), {0, 0, 0, 0}, 9);
@@ -600,7 +599,7 @@ void draw_tip(Hud& h, int sw) {
             char c = i < l.text.size() ? l.text[i] : ' ';
             if (c != ' ') { word += c; continue; }
             std::string next = line.empty() ? word : line + " " + word;
-            if (!line.empty() && MeasureText(next.c_str(), 10) > (int)(w - 24)) { flush(); line = word; }
+            if (!line.empty() && ui::tw(next, 10) > w - 24) { flush(); line = word; }
             else line = next;
             word.clear();
         }
@@ -618,23 +617,27 @@ std::string short_num(int n) { // port: main.gd _short
     return b;
 }
 
+// port: goals.gd draw_box, the run goals read in every sanctuary under the minimap (main.gd draws it only there)
 void draw_goals_box(const RunGoals& goals, const World& w, int sw) {
-    if (!goals.rolled) return;
-    float bw = 228, bh = 86;
-    float bx = (float)sw - bw - 12, by = 46;
-    box({bx, by, bw, bh}, rgba(0.05f, 0.05f, 0.08f, 0.86f), UI_GOLD, 6);
-    txt({bx + 10, by + 16}, "RUN GOALS (Rank " + std::to_string(goals.rank()) + ")", 11, UI_GOLD);
+    if (!goals.rolled || w.mode == "DAILY") return;
+    const Color COL = rgba(0.55f, 0.85f, 1.0f);
+    Rectangle r{(float)sw - 312.0f, 30.0f + (float)std::min(w.map.h, 42) * 3.0f, 300, 82};
+    box(r, rgba(0.03f, 0.05f, 0.08f, 0.88f), COL, 8);
+    txt({r.x + 10, r.y + 16}, "RUN GOALS  rank " + std::to_string(goals.rank()), 11, COL);
+    txt({r.x, r.y + 16}, "+1 Soul Ember each, +" + std::to_string(GOAL_BONUS_EMBERS) + " all  ", 10, UI_DIM, r.width - 8, 2);
     for (int i = 0; i < 3; i++) {
-        int cur = RunGoals::progress(goals.ids[(size_t)i], w);
         int nd = goals.need[(size_t)i];
-        bool ok = goals.done[(size_t)i] || cur >= nd;
-        std::string line = RunGoals::text(goals.ids[(size_t)i], nd);
-        if (line.size() > 26) line = line.substr(0, 25) + ".";
-        char pr[24];
-        std::snprintf(pr, sizeof pr, "%d/%d", std::min(cur, nd), nd);
-        float ry = by + 34 + (float)i * 18;
-        txt({bx + 10, ry}, line, 10, ok ? UI_GREEN : UI_TEXT);
-        txt({bx + 10, ry}, pr, 10, ok ? UI_GREEN : UI_DIM, bw - 20, 2);
+        bool done = goals.done[(size_t)i];
+        int have = std::min(nd, RunGoals::progress(goals.ids[(size_t)i], w));
+        std::string line = RunGoals::text(goals.ids[(size_t)i], nd) + (done ? "" : "  " + std::to_string(have) + "/" + std::to_string(nd));
+        float y = r.y + 36 + (float)i * 16;
+        float x = r.x + 12;
+        if (done) { // the check mark of the Godot line, drawn (the font has no such glyph)
+            DrawLineEx({x, y - 4}, {x + 3, y - 1}, 1.6f, UI_GREEN);
+            DrawLineEx({x + 3, y - 1}, {x + 8, y - 8}, 1.6f, UI_GREEN);
+            x += 12;
+        }
+        txt({x, y}, line, 11, done ? UI_GREEN : UI_TEXT, r.width - 20);
     }
 }
 
@@ -643,9 +646,10 @@ void draw_hud(const World& w, const Art& art, const Settings& cfg, Hud& hud, int
     hud.tip_on = false; hud.over = false; hud.click = HUD_NONE;
     card(x);
     objective(x, sw);
-    char b[64];
-    std::snprintf(b, sizeof b, "%d FPS%s", GetFPS(), auto_play ? "  AUTO" : "");
-    txt({(float)sw - (float)MeasureText(b, 12) - 12, (float)(w.is_safe ? 24 : 24 + std::min(w.map.h, 42) * 3 + 12)}, b, 12, rgba(0.63f, 0.86f, 0.63f)); // under the minimap
+    if (auto_play) { // F1 bot (a port test tool): Godot shows no frame counter, only this mark
+        const char* b = "AUTO";
+        txt({(float)sw - ui::tw(b, 12) - 12, (float)(w.is_safe ? 24 : 24 + std::min(w.map.h, 42) * 3 + 12)}, b, 12, rgba(0.63f, 0.86f, 0.63f));
+    }
     if (in_menu || !w.hero.alive) return;
     // the log line fades after LOG_T seconds
     double now = GetTime();

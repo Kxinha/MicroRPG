@@ -18,12 +18,12 @@ bool World::is_explored(int x, int y) const {
     return map.inside(x, y) && (size_t)(y * map.w + x) < explored.size() && explored[(size_t)(y * map.w + x)];
 }
 
-// port: every lit brazier on the map
+// port: every lit brazier and fallen star on the map
 void World::find_lit() {
     lit.clear();
     for (int y = 0; y < map.h; y++)
         for (int x = 0; x < map.w; x++)
-            if (map.at(x, y) == tile::BRAZIER_LIT) lit.push_back({x, y});
+            if (map.at(x, y) == tile::BRAZIER_LIT || map.at(x, y) == tile::STAR) lit.push_back({x, y});
 }
 
 // port: recomputes only when the hero enters another tile, its sight changed or a tile changed

@@ -1,6 +1,6 @@
 // The tile grid of a floor. One char per tile, same letters as the Godot version:
 // '#' wall, '.' floor, '+' closed door, '/' open door, '>' stairs, '=' liquid pool,
-// '^' spike trap, '&' shrine, '~' mana spring, 'b' unlit brazier, 'B' lit brazier.
+// '^' spike trap, '&' shrine, '~' mana spring, 'b' unlit brazier, 'B' lit brazier, '*' fallen star (Void arenas).
 #pragma once
 #include <string>
 #include <vector>
@@ -8,7 +8,8 @@
 
 namespace tile {
 constexpr char WALL = '#', FLOOR = '.', DOOR = '+', DOOR_OPEN = '/', STAIRS = '>', POOL = '=',
-               TRAP = '^', SHRINE = '&', SPRING = '~', BRAZIER = 'b', BRAZIER_LIT = 'B', SECRET = '%';
+               TRAP = '^', SHRINE = '&', SPRING = '~', BRAZIER = 'b', BRAZIER_LIT = 'B', SECRET = '%',
+               STAR = '*'; // walkable, shines like a lit brazier
 // Bodies cannot stand here
 inline bool solid(char c) { return c == WALL || c == '%' || c == DOOR; }
 // A path may go through here once the door is opened (used by reachability and the bot)

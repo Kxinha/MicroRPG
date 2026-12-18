@@ -148,13 +148,13 @@ int RunGoals::check(const World& w, EternalTree* et) {
             done[(size_t)i] = true;
             total++;
             paid++;
-            if (et) et->grant(1);
+            if (et) et->add(1, "Run goal: " + text(ids[(size_t)i], need[(size_t)i]), "goal");
         }
     }
     if (paid > 0) {
         if (done[0] && done[1] && done[2]) {
             paid += GOAL_BONUS_EMBERS;
-            if (et) et->grant(GOAL_BONUS_EMBERS);
+            if (et) et->add(GOAL_BONUS_EMBERS, "All three run goals", "goal");
         }
         if (!path.empty()) save();
     }

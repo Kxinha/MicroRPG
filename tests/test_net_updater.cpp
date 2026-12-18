@@ -74,3 +74,42 @@ TEST(updater_semver_manifest_and_sha256) {
     CHECK(sha256_hex("") == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
     CHECK(sha256_hex("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
 }
+
+// port: main.gd _my_addresses labels, clean_addr and the "ip:port" of _join_go
+TEST(net_addresses_for_friends_and_pasted_addresses) {
+    CHECK(net_addr_label("lo", "127.0.0.1").empty());
+    CHECK(net_addr_label("docker0", "172.17.0.1").empty());
+    CHECK(net_addr_label("podman1", "10.88.0.1").empty());
+    CHECK(net_addr_label("enp5s0", "169.254.3.3").empty());
+    CHECK(net_addr_label("enp5s0", "192.168.0.20") == "LAN");
+    CHECK(net_addr_label("ztks5abc", "10.147.17.4") == "ZeroTier");
+    CHECK(net_addr_label("Radmin VPN", "26.10.20.30") == "Radmin VPN");
+    CHECK(net_addr_label("", "26.10.20.30") == "Radmin VPN");
+    CHECK(net_addr_label("tailscale0", "100.64.1.2") == "Tailscale");
+    std::vector<NetAddr> mine = net_local_addresses();
+    CHECK(mine.size() <= 3);
+    for (const NetAddr& a : mine) CHECK(a.ip.rfind("127.", 0) != 0 && !a.label.empty());
+
+    CHECK(net_clean_addr("  26.1.2.3  ") == "26.1.2.3");
+    CHECK(net_clean_addr("https://26.1.2.3:7777/play\nsecond line") == "26.1.2.3:7777");
+    CHECK(net_clean_addr("26.1.2.3 is my ip") == "26.1.2.3");
+    CHECK(net_clean_addr("") == "");
+    std::string ip; uint16_t port = 0;
+    net_split_addr("26.1.2.3:7780", ip, port);
+    CHECK(ip == "26.1.2.3" && port == 7780);
+    net_split_addr("192.168.0.9", ip, port);
+    CHECK(ip == "192.168.0.9" && port == NET_DEFAULT_PORT);
+    net_split_addr("mypc.local:abc", ip, port);
+    CHECK(ip == "mypc.local:abc" && port == NET_DEFAULT_PORT);
+}
+
+// port: main.gd soft_gpu, Auto graphics start on Low when the processor paints every pixel
+TEST(auto_graphics_knows_a_software_gpu) {
+    CHECK(soft_gpu("Mesa llvmpipe (LLVM 19.1.7, 256 bits)"));
+    CHECK(soft_gpu("Microsoft Basic Render Driver"));
+    CHECK(soft_gpu("Google SwiftShader"));
+    CHECK(soft_gpu("Mesa softpipe"));
+    CHECK(!soft_gpu("NVIDIA Corporation NVIDIA GeForce RTX 4070/PCIe/SSE2"));
+    CHECK(!soft_gpu("AMD Radeon RX 6600 (radeonsi, navi23, LLVM 19.1.7, DRM 3.61)"));
+    CHECK(!soft_gpu(""));
+}

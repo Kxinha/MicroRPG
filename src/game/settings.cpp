@@ -5,6 +5,7 @@
 #include <fstream>
 #include <sstream>
 #include "../core/json.h"
+#include "../core/updater.h"
 
 // port: controls.gd ACTIONS (the actions that exist in the C++ port so far)
 const ActionDef ACTIONS[ACT_N] = {
@@ -139,19 +140,35 @@ std::string Settings::bind(ActId a, int raw) {
     return note;
 }
 
-const char* Settings::gfx_name() const {
+const char* Settings::gfx_name() const { // port: _gfx_name
     if (gfx_mode == 1) return "HIGH";
     if (gfx_mode == 2) return "LOW (30 FPS)";
-    return "AUTO";
+    return gfx_high() ? "AUTO (HIGH)" : "AUTO (LOW)";
 }
 
-void Settings::cycle_gfx() { gfx_mode = (gfx_mode + 1) % 3; }
+bool Settings::starts_low() const { return !gpu.empty() && (gpu == auto_low_gpu || soft_gpu(gpu)); }
+
+// Auto: six seconds in a row under 40 FPS during play turn the low graphics on (and stay on for this GPU)
+bool Settings::watch_fps(float dt, int fps, bool focused) {
+    if (gfx_mode != 0 || gfx_low || !focused) return false;
+    slow_t = fps < 40 ? slow_t + dt : 0.0f;
+    if (slow_t <= 6.0f) return false;
+    gfx_low = true;
+    auto_low_gpu = gpu;
+    return true;
+}
+
+void Settings::cycle_gfx() {
+    gfx_mode = (gfx_mode + 1) % 3;
+    gfx_low = starts_low();
+    slow_t = 0;
+}
 
 void Settings::apply_video(bool is_shot) const {
     if (is_shot) { SetTargetFPS(0); return; }
     if (vsync) SetWindowState(FLAG_VSYNC_HINT);
     else ClearWindowState(FLAG_VSYNC_HINT);
-    if (gfx_mode == 2) SetTargetFPS(30);
+    if (!gfx_high()) SetTargetFPS(30);
     else SetTargetFPS(0);
     bool is_fs = IsWindowFullscreen();
     if (fullscreen != is_fs) ToggleFullscreen();
@@ -167,9 +184,10 @@ bool load_settings(const std::string& path, Settings& s) {
     if (const Json* v = root.get("vsync"); v && v->type == Json::BOOL) s.vsync = v->b;
     if (const Json* v = root.get("gfx_mode"); v && v->type == Json::NUM) s.gfx_mode = std::clamp((int)v->n, 0, 2);
     if (const Json* v = root.get("fullscreen"); v && v->type == Json::BOOL) s.fullscreen = v->b;
-    if (const Json* v = root.get("zoom"); v && v->type == Json::NUM) s.zoom = std::clamp((float)v->n, 0.6f, 3.0f);
+    if (const Json* v = root.get("zoom"); v && v->type == Json::NUM) s.zoom = v->n > 1.01 ? 0.7f : std::clamp((float)v->n, 0.65f, 1.0f); // > 1: the old 32 px scale
     if (const Json* v = root.get("music_vol"); v && v->type == Json::NUM) s.music_vol = std::clamp((int)v->n, 0, 100);
     if (const Json* v = root.get("sound_vol"); v && v->type == Json::NUM) s.sound_vol = std::clamp((int)v->n, 0, 100);
+    if (const Json* v = root.get("auto_low_gpu"); v && v->type == Json::STR) s.auto_low_gpu = v->s;
     s.reset_keys();
     if (const Json* kj = root.get("keys"); kj && kj->type == Json::OBJ) {
         for (int i = 0; i < ACT_N; i++) {
@@ -200,6 +218,7 @@ bool save_settings(const std::string& path, const Settings& s) {
     root.o["zoom"] = Json::num((double)s.zoom);
     root.o["music_vol"] = Json::num(s.music_vol);
     root.o["sound_vol"] = Json::num(s.sound_vol);
+    if (!s.auto_low_gpu.empty()) root.o["auto_low_gpu"] = Json::str(s.auto_low_gpu);
     Json kj = Json::object();
     for (int i = 0; i < ACT_N; i++) kj.o[ACTIONS[i].id] = Json::num(s.keys[i]);
     root.o["keys"] = std::move(kj);

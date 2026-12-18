@@ -61,8 +61,9 @@ std::string_view base_name(std::string_view kind, int tier);
 const PowerDef* power_def(std::string_view kind);
 int first_power(std::string_view kind);
 int power(std::string_view kind, int tier);       // 0 when that rarity has none
-std::array<float, RARITY_N> odds(Source s, int fl, float extra = 1.0f);
-float drop_chance(Source s);
+// chance of each rarity once something drops; cursed = the Cursed floor, hell and void_ = those biomes
+std::array<float, RARITY_N> odds(Source s, int fl, float extra = 1.0f, bool cursed = false, bool hell = false, bool void_ = false);
+float drop_chance(Source s, bool cursed = false, bool hell = false, bool void_ = false);
 int pick(const std::array<float, RARITY_N>& list, float roll);
 int base_value(int fl, int tier);
 float slot_scale(int slot);
@@ -70,5 +71,14 @@ int slot_weight(int slot);
 float score(const Gear& g);                        // item_score
 int sell_value(const Gear& g);
 int icon_row(std::string_view kind);              // row in assets/items.png (column = rarity)
+// port: KINDS and GROUPS, the 42 kinds in the order the catalog shows them, in 5 groups
+constexpr int CAT_KIND_N = 42, CAT_GROUP_N = 5;
+extern const std::string_view CAT_KINDS[CAT_KIND_N];
+struct CatGroup { const char* name; int from, to; };
+extern const CatGroup CAT_GROUPS[CAT_GROUP_N];
+int cat_group_of(int idx);
+std::string users_text(std::string_view kind);    // "Ranger", "Every class, found most by Warrior, Paladin"
+std::string_view stat_text(std::string_view stat); // STAT_TEXT, what the strength of a non weapon does
+const char* source_name(Source s);                 // SOURCES name
 constexpr int MISC_ROW = 34;                       // potion, gold, chest
 } // namespace items

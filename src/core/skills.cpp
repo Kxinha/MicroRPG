@@ -24,7 +24,7 @@ void World::gain_fury(float secs, int n, bool crit) {
     if (n <= 0 || !uses_fury() || has_mut("Drought")) return;
     bool was_full = fury_full();
     float g = FURY_HIT * secs * (1.0f + 0.25f * std::min(4, n - 1)) * (crit ? 1.5f : 1.0f);
-    g *= 1.0f + std::min(100.0f, (float)gear_stat("mana")) / 100.0f; // no mana mod on items yet
+    g *= 1.0f + std::min(100.0f, (float)gear_stat("mana")) / 100.0f + (et.mana + (float)gear_extra_mod("mana")) / 100.0f;
     hero.mp = std::min(FURY_MAX, hero.mp + g);
     if (fury_full() && !was_full) spawn_float(hero.x, hero.y - 0.8f, "FURY FULL!", 1);
 }
@@ -34,10 +34,12 @@ float World::skill_cost() const {
     const ClassDef* c = class_def(hero.cls);
     if (pylon_free_cast()) return 0.0f;
     float lvc = hero.cls == "Summoner" ? 1.0f + hero.lv * 0.02f : 1.0f; // raising the dead stays costly
-    return (float)(c ? c->mp_cost : 20) * lvc * (1.0f - gpow("Hat") / 100.0f) * ab_c(0);
+    return (float)(c ? c->mp_cost : 20) * lvc * (1.0f - gpow("Hat") / 100.0f) * (1.0f - et.mpcost / 100.0f) * ab_c(0);
 }
-float World::skill_wait() const { return 2.8f * ab_w(0) * (1.0f - gpow("Tome") / 100.0f) * attr_cut(AT_CAST); }
-float World::dash_cd_full() const { return DASH_CD * (1.0f - gpow("Boots") / 100.0f) * attr_cut(AT_DASHCD); }
+float World::skill_wait() const { return 2.8f * ab_w(0) * (1.0f - gpow("Tome") / 100.0f) * (1.0f - et.cdr / 100.0f) * attr_cut(AT_CAST); }
+float World::dash_cd_full() const {
+    return DASH_CD * (1.0f - gpow("Boots") / 100.0f) * (1.0f - et.dash / 100.0f) * (1.0f + armor_weight_fx("dash") / 100.0f) * attr_cut(AT_DASHCD);
+}
 float World::dash_cost() const { return DASH_COST * attr_cut(AT_DASHST); }
 
 // port: stamina.gd tick, once per hero tick before the move
@@ -72,7 +74,7 @@ void World::try_dash(V2 feet) {
     hero.sta_t = STA_DELAY;
     hero.dash_cd = dash_cd_full();
     hero.dash_t = 0.16f;
-    hero.invuln = std::max(hero.invuln, 0.22f);
+    hero.invuln = std::max(hero.invuln, 0.22f + et.phase); // Phantom
     V2 go = feet.len() < 0.1f ? V2{hero.fx, hero.fy} : feet;
     go = go.norm();
     hero.ddx = go.x; hero.ddy = go.y;
@@ -127,14 +129,14 @@ void World::cast_class_skill() {
         for (int k = 0; k < bolts; k++) {
             float a = k * TAU / bolts;
             shots.push_back({hero.x, hero.y, std::cos(a) * 6.0f, std::sin(a) * 6.0f, 1.1f, (int)(hero.atk * 1.8f * m) + 2, true, false, 0});
+            shots.back().look = 'r';
         }
     } else if (c == "Paladin") { // Holy Aegis: heal and 2 s without damage
         int heal = (int)(std::max(6 + hero.lv * 2, (int)(hero.max_hp * 0.15f)) * m);
         hero.hp = std::min(hero.max_hp, hero.hp + heal);
-        soothe(heal);
         hero.invuln = 2.0f * lng;
         taunt_area(up, 4.0f * lng);
-        slashes.push_back({hero.x, hero.y, 6.0f * area, 0.4f, false});
+        slashes.push_back({.x = hero.x, .y = hero.y, .rad = 6.0f * area, .t = 0.4f, .crit = false, .fx = 'h'});
         spawn_float(hero.x, hero.y, "AEGIS +" + std::to_string(heal), 2);
     } else if (c == "Ranger") { // Volley: three strong arrows
         float base = std::atan2(hero.fy, hero.fx);
@@ -142,17 +144,14 @@ void World::cast_class_skill() {
         for (float s : fan) {
             float a = base + s;
             shots.push_back({hero.x, hero.y, std::cos(a) * 7.8f, std::sin(a) * 7.8f, 1.3f, (int)(hero.atk * 2.4f * m) + 2, true, false, 0});
+            shots.back().look = 'a';
         }
     } else if (c == "Cleric") { // Mass Heal: heals and cures (renew comes with the spells)
         int heal = (int)(std::max(6 + hero.lv * 2, (int)(hero.max_hp * 0.22f)) * heal_pow(up) * hfierce * (1.0f + gpow("Relic") / 100.0f));
-        soothe(heal);
-        if (hero.hp < hero.max_hp) {
-            hero.hp = std::min(hero.max_hp, hero.hp + heal);
-            spawn_float(hero.x, hero.y, "+" + std::to_string(heal) + " HP", 2);
-        }
+        heal_hero(heal, true);
         hero.poison_t = 0; hero.slow_t = 0;
         hero.renew_t = std::max(hero.renew_t, 4.0f * lng);
-        slashes.push_back({hero.x, hero.y, 8.0f * heal_area(up) * hwide, 0.45f, false});
+        slashes.push_back({.x = hero.x, .y = hero.y, .rad = 8.0f * heal_area(up) * hwide, .t = 0.45f, .crit = false, .fx = 'h'});
     } else if (c == "Shaman") { // Spirit Totem
         plant_totem(m, lng, more, heal_area(up) * hwide, heal_pow(up) * hfierce);
     } else { // Summoner: Raise Skeleton, six at most
