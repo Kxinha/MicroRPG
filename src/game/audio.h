@@ -91,6 +91,9 @@ struct GameAudio {
     UiAudioState old_ui{};
 
     void init(bool enabled, const std::string& data_dir);
+    // where a pack file is (the game's data folder, or a Godot 6.x copy), empty when nowhere
+    static std::string find_pack(const std::string& data_dir, const std::string& file);
+    void add_pack(const std::string& path);
     void shutdown();
     void set_volumes(int mvol, int svol);
     void play(const std::string& name, float db = 0.0f, float pitch = 1.0f);

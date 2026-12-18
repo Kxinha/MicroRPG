@@ -15,6 +15,7 @@ Requires:       libXext.so.6()(64bit)
 Requires:       libXrandr.so.2()(64bit)
 Requires:       libXrender.so.1()(64bit)
 Requires:       libXi.so.6()(64bit)
+Recommends:     curl
 
 %global debug_package %{nil}
 %global __os_install_post %{nil}

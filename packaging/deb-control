@@ -4,6 +4,7 @@ Architecture: amd64
 Maintainer: Kxinha <110578985+Kxinha@users.noreply.github.com>
 Installed-Size: @SIZE@
 Depends: libc6 (>= 2.28), libgl1, libx11-6, libxcursor1, libxinerama1, libxext6, libxrandr2, libxrender1, libxi6
+Recommends: curl | wget
 Section: games
 Priority: optional
 Homepage: https://github.com/Kxinha/MicroRPG

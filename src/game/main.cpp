@@ -24,6 +24,7 @@
 #include "../core/world.h"
 #include "ach_ui.h"
 #include "audio.h"
+#include "../core/audio_pack.h"
 #include "bag_ui.h"
 #include "catalog_ui.h"
 #include "eternal_ui.h"
@@ -32,6 +33,7 @@
 #include "multi_ui.h"
 #include "hud.h"
 #include "options_ui.h"
+#include "pack_fetch.h"
 #include "ranking_ui.h"
 #include "render.h"
 #include "settings.h"
@@ -203,6 +205,18 @@ int main(int argc, char** argv) {
     GameAudio audio;
     audio.init(can_save, sdir);
     audio.set_volumes(cfg.music_vol, cfg.sound_vol);
+    // port: game_audio.gd _find_pack/_download, the recorded music comes once from GitHub or GitLab
+    // (never in pictures, never while both volumes are 0)
+    PackFetch fetch;
+    bool packs_checked = false;
+    auto want_packs = [&]() {
+        if (!can_save || packs_checked || fetch.started() || cfg.music_vol + cfg.sound_vol == 0) return;
+        packs_checked = true;
+        std::vector<int> missing;
+        for (int i = 0; i < AUDIO_PACK_N; i++)
+            if (GameAudio::find_pack(sdir, AUDIO_PACKS[i].file).empty()) missing.push_back(i);
+        fetch.start(sdir + "/audio", missing);
+    };
     std::string spath = slot_path(sdir, slot);
     const std::string last_file = sdir + "/last_slot.txt";
     if (can_save) { std::ifstream f(sdir + "/last_ip.txt"); std::getline(f, multi_ui.addr); } // port: the last host joined
@@ -381,6 +395,8 @@ int main(int argc, char** argv) {
             cfg.apply_video(!can_save);
             save_cfg();
         }
+        want_packs();
+        for (const std::string& pack : fetch.take_ready()) audio.add_pack(pack);
         int click = -1;
         BeginDrawing();
         ClearBackground(Color{8, 10, 15, 255}); // port: main.gd _gfx_setup clear color (0.03, 0.04, 0.06)
@@ -401,6 +417,7 @@ int main(int argc, char** argv) {
             mi.ach_got = (int)ach.got.size();
             mi.ach_total = ACH_N;
             mi.version = std::string("v") + MRPG_VERSION;
+            mi.note = fetch.status();
             click = draw_main_menu(art, menu_sel, mi, cw, ch);
             move_sel(menu_sel, ret ? MENU_RETURN : MENU_SOLO, MENU_QUIT);
             int act = click;
@@ -805,6 +822,7 @@ int main(int argc, char** argv) {
         }
         if (shot.empty()) frame++;
     }
+    fetch.stop();
     audio.shutdown();
     minimap.unload();
     ui::unload();
