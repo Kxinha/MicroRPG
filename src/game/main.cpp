@@ -180,6 +180,7 @@ int main(int argc, char** argv) {
     bool near_boss = false;         // --boss: debug, a sturdy hero starts next to the boss (boss screenshots)
     bool shot_pings = false;        // --pings: pictures of the party marks (one near, one on a monster, one far away)
     bool shot_low = false;          // --low: pictures with the Low graphics (they draw High otherwise)
+    bool shot_fps = false;          // --fps: show the FPS & ping pill in pictures
     for (int i = 1; i < argc; i++) {
         std::string a = argv[i];
         auto next = [&]() { return i + 1 < argc ? std::string(argv[++i]) : std::string(); };
@@ -198,6 +199,7 @@ int main(int argc, char** argv) {
         else if (a == "--bigmap") open_map_at_start = true;
         else if (a == "--pings") { shot_pings = true; direct = true; }
         else if (a == "--low") shot_low = true;
+        else if (a == "--fps") shot_fps = true;
         else if (a == "--slot") slot = std::clamp(std::atoi(next().c_str()), 1, MAX_SLOTS);
         else if (a == "--load") { load_slot = std::clamp(std::atoi(next().c_str()), 1, MAX_SLOTS); slot = load_slot; direct = true; }
         else if (a == "--boss") { near_boss = true; direct = true; }
@@ -264,6 +266,7 @@ int main(int argc, char** argv) {
         cfg.gfx_low = cfg.starts_low();
     }
     if (shot_low) cfg.gfx_mode = 2;
+    if (shot_fps) cfg.show_fps = true;
     cfg.apply_video(!can_save);
     EternalTree eternal;
     if (can_save) load_eternal(et_path, eternal);
@@ -760,7 +763,7 @@ int main(int argc, char** argv) {
             int act = draw_options(art, cfg, opt_ui, cw, ch, changed);
             move_sel(opt_ui.sel, 0, OPT_N - 1);
             if (key_any({KEY_ENTER, KEY_KP_ENTER})) act = opt_ui.sel;
-            for (int k = 0; k < 6; k++) if (IsKeyPressed(KEY_ONE + k)) act = k;
+            for (int k = 0; k < OPT_BACK; k++) if (IsKeyPressed(KEY_ONE + k)) act = k;
             if (IsKeyPressed(KEY_ESCAPE)) act = OPT_BACK;
             // left/right arrows adjust music/sound volume when that row is selected
             if (opt_ui.sel == OPT_MUSIC || opt_ui.sel == OPT_SOUND) {
@@ -777,6 +780,7 @@ int main(int argc, char** argv) {
             else if (act == OPT_MUSIC) { cfg.music_vol = (cfg.music_vol + 20) % 120; if (cfg.music_vol > 100) cfg.music_vol = 0; changed = true; }
             else if (act == OPT_SOUND) { cfg.sound_vol = (cfg.sound_vol + 20) % 120; if (cfg.sound_vol > 100) cfg.sound_vol = 0; changed = true; }
             else if (act == OPT_WINDOW) { cfg.fullscreen = !cfg.fullscreen; cfg.apply_video(!can_save); changed = true; }
+            else if (act == OPT_FPS) { cfg.show_fps = !cfg.show_fps; changed = true; }
             else if (act == OPT_BACK) screen = opt_back;
             if (changed) {
                 audio.set_volumes(cfg.music_vol, cfg.sound_vol);
@@ -1093,6 +1097,7 @@ int main(int argc, char** argv) {
         upd.check_if_stale(0); // port: _recheck_t, a silent look every 15 minutes
         if (screen == Screen::Play && upd.view().state == UpdState::Needed) // port: main.gd _draw, the in-run line
             ui::to({10, 18}, "MicroRPG " + upd.view().m.version + " is out. It installs from the main menu.", 12, ui::UI_GOLD, (float)cw - 20, 1);
+        if (cfg.show_fps) draw_perf_hud(GetFPS(), net.running, net.ping_ms(), screen == Screen::Play);
         // F12 is Raylib's own screenshot (screenshot000.png in the working folder)
         ui::end_frame();
         bool take = !shot.empty() && ++frame >= frames;

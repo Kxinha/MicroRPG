@@ -11,10 +11,11 @@ struct World;
 #if defined(MRPG_TEST_VERSION) // tests/update_e2e.sh builds a fake newer game
 constexpr const char* MRPG_VERSION = MRPG_TEST_VERSION;
 #else
-constexpr const char* MRPG_VERSION = "7.3.0";
+constexpr const char* MRPG_VERSION = "7.3.1";
 #endif
 constexpr uint16_t NET_DEFAULT_PORT = 7777;
 constexpr float NET_SYNC_INTERVAL = 0.05f; // 20 Hz
+constexpr float NET_RTT_INTERVAL = 1.0f;   // 1 Hz latency probe
 
 struct NetPeer {
     int fd = -1;
@@ -26,6 +27,9 @@ struct NetPeer {
     std::vector<uint8_t> rx;
     std::vector<uint8_t> tx;
     Input last_in{};
+    int rtt_ms = -1;         // last measured round-trip time in ms (-1 = unknown yet)
+    uint32_t rtt_seq = 0;    // sequence of in-flight RTT probe
+    int64_t rtt_sent_ms = 0; // steady_clock ms when probe was sent (0 = none in flight)
 };
 
 struct NetSession {
@@ -44,6 +48,7 @@ struct NetSession {
     std::vector<NetPeer> peers; // host: connected guests
     NetPeer server{};           // guest: link to host
     float sync_acc = 0.0f;
+    float rtt_acc = 0.0f;
     int snapshots_rx = 0;
 
     ~NetSession() { close(); }
@@ -56,6 +61,9 @@ struct NetSession {
     void poll(float dt, World& w, const Input& local_in);
 
     int guest_count() const;
+    // Current multiplayer ping in ms (-1 if not running or not yet measured).
+    // Guest: RTT to host. Host: highest RTT across greeted guests (0 if hosting solo).
+    int ping_ms() const;
 
     // port: net.gd send_ping / send_callout. The host applies them at once, a guest asks the host.
     void send_ping(World& w, float x, float y, const std::string& k);

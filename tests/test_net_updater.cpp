@@ -144,3 +144,24 @@ TEST(auto_graphics_knows_a_software_gpu) {
     CHECK(!soft_gpu("AMD Radeon RX 6600 (radeonsi, navi23, LLVM 19.1.7, DRM 3.61)"));
     CHECK(!soft_gpu(""));
 }
+
+TEST(net_loopback_measures_rtt_ping) {
+    World wh, wg;
+    wh.init_game(1003, "Rogue", 1);
+    NetSession host, guest;
+    CHECK(host.ping_ms() == -1);
+    CHECK(guest.ping_ms() == -1);
+    CHECK(host.host(0));
+    CHECK(host.ping_ms() == 0);
+    CHECK(guest.join("127.0.0.1", host.port));
+
+    Input in{};
+    for (int i = 0; i < 60 && (guest.ping_ms() < 0 || host.ping_ms() < 0); i++) {
+        host.poll(0.05f, wh, in);
+        guest.poll(0.05f, wg, in);
+        usleep(2000);
+    }
+    CHECK(guest.connected);
+    CHECK(guest.ping_ms() >= 0 && guest.ping_ms() < 1000);
+    CHECK(host.ping_ms() >= 0 && host.ping_ms() < 1000);
+}

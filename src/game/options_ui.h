@@ -13,8 +13,9 @@ enum OptAct {
     OPT_MUSIC = 3,
     OPT_SOUND = 4,
     OPT_WINDOW = 5,
-    OPT_BACK = 6,
-    OPT_N = 7,
+    OPT_FPS = 6,
+    OPT_BACK = 7,
+    OPT_N = 8,
 };
 
 struct OptionsUI {

@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cstdlib>
 
 #ifdef _WIN32
@@ -103,6 +104,26 @@ bool pump_rx(NetPeer& p) {
     return true;
 }
 
+int64_t steady_now_ms() {
+    using namespace std::chrono;
+    return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
+}
+
+void send_rtt_probe(NetPeer& p, int64_t now) {
+    if (p.rtt_sent_ms > 0 && now - p.rtt_sent_ms < 3000) return; // wait for in-flight probe (3s timeout)
+    p.rtt_seq++;
+    p.rtt_sent_ms = now;
+    queue_msg(p, "RTT " + std::to_string(p.rtt_seq));
+}
+
+void handle_rtt_ack(NetPeer& p, const std::string& tail, int64_t now) {
+    if (p.rtt_sent_ms <= 0) return;
+    uint32_t seq = (uint32_t)std::strtoul(tail.c_str(), nullptr, 10);
+    if (seq != p.rtt_seq) return;
+    p.rtt_ms = (int)std::clamp<int64_t>(now - p.rtt_sent_ms, 0, 9999);
+    p.rtt_sent_ms = 0;
+}
+
 bool pop_msg(NetPeer& p, std::string& out) {
     if (p.rx.size() < 4) return false;
     uint32_t len = ((uint32_t)p.rx[0] << 24) | ((uint32_t)p.rx[1] << 16) | ((uint32_t)p.rx[2] << 8) | (uint32_t)p.rx[3];
@@ -125,6 +146,7 @@ void NetSession::close() {
     is_host = false;
     port = 0;
     sync_acc = 0.0f;
+    rtt_acc = 0.0f;
 }
 
 bool NetSession::host(uint16_t listen_port) {
@@ -228,8 +250,19 @@ int NetSession::guest_count() const {
     return n;
 }
 
+int NetSession::ping_ms() const {
+    if (!running) return -1;
+    if (!is_host) return connected ? server.rtt_ms : -1;
+    if (guest_count() == 0) return 0;
+    int hi = -1;
+    for (const NetPeer& p : peers)
+        if (p.greeted && p.rtt_ms >= 0 && p.rtt_ms > hi) hi = p.rtt_ms;
+    return hi;
+}
+
 void NetSession::poll(float dt, World& w, const Input& local_in) {
     if (!running) return;
+    int64_t now_ms = steady_now_ms();
     if (is_host) {
         for (;;) {
             int cfd = (int)accept(listen_fd, nullptr, nullptr);
@@ -243,6 +276,9 @@ void NetSession::poll(float dt, World& w, const Input& local_in) {
         sync_acc += dt;
         bool send_snap = (sync_acc >= NET_SYNC_INTERVAL);
         if (send_snap) sync_acc = 0.0f;
+        rtt_acc += dt;
+        bool send_rtt = (rtt_acc >= NET_RTT_INTERVAL);
+        if (send_rtt) rtt_acc = 0.0f;
 
         for (size_t i = peers.size(); i-- > 0;) {
             NetPeer& p = peers[i];
@@ -259,12 +295,17 @@ void NetSession::poll(float dt, World& w, const Input& local_in) {
                         queue_msg(p, "OK");
                         w.party_join(p.pid, "Ally" + std::to_string(p.pid), "Warrior");
                         queue_msg(p, "SNAP " + save_text(w));
+                        send_rtt_probe(p, now_ms);
                     } else {
                         queue_msg(p, "VERSION " + version);
                         flush_tx(p);
                         drop = true;
                         break;
                     }
+                } else if (msg.rfind("RTT ", 0) == 0) {
+                    queue_msg(p, "RTTACK " + msg.substr(4));
+                } else if (msg.rfind("RTTACK ", 0) == 0) {
+                    handle_rtt_ack(p, msg.substr(7), now_ms);
                 } else if (msg.rfind("JOIN ", 0) == 0) {
                     Json j;
                     if (Json::parse(msg.substr(5), j) && j.type == Json::OBJ) {
@@ -299,6 +340,7 @@ void NetSession::poll(float dt, World& w, const Input& local_in) {
         for (size_t i = peers.size(); i-- > 0;) {
             NetPeer& p = peers[i];
             if (send_snap && p.greeted && !snap_payload.empty()) queue_msg(p, snap_payload);
+            if (send_rtt && p.greeted) send_rtt_probe(p, now_ms);
             if (!flush_tx(p)) {
                 if (p.greeted) w.party_leave(p.pid, p.joined);
                 close_sock(p.fd); peers.erase(peers.begin() + (ptrdiff_t)i);
@@ -318,7 +360,13 @@ void NetSession::poll(float dt, World& w, const Input& local_in) {
                 jj.o["name"] = Json::str(local_name);
                 jj.o["cls"] = Json::str(local_cls);
                 queue_msg(server, "JOIN " + jj.dump());
+                send_rtt_probe(server, now_ms);
                 flush_tx(server);
+            } else if (msg.rfind("RTT ", 0) == 0) {
+                queue_msg(server, "RTTACK " + msg.substr(4));
+                flush_tx(server);
+            } else if (msg.rfind("RTTACK ", 0) == 0) {
+                handle_rtt_ack(server, msg.substr(7), now_ms);
             } else if (msg.rfind("VERSION ", 0) == 0) {
                 error = "Version mismatch: host runs " + msg.substr(8) + ", you run " + version;
                 close();
@@ -337,6 +385,12 @@ void NetSession::poll(float dt, World& w, const Input& local_in) {
             return;
         }
         if (connected) {
+            rtt_acc += dt;
+            if (rtt_acc >= NET_RTT_INTERVAL) {
+                rtt_acc = 0.0f;
+                send_rtt_probe(server, now_ms);
+                flush_tx(server);
+            }
             sync_acc += dt;
             if (sync_acc >= NET_SYNC_INTERVAL) {
                 sync_acc = 0.0f;

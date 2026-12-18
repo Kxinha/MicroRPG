@@ -196,6 +196,7 @@ bool load_settings(const std::string& path, Settings& s) {
     if (const Json* v = root.get("vsync"); v && v->type == Json::BOOL) s.vsync = v->b;
     if (const Json* v = root.get("gfx_mode"); v && v->type == Json::NUM) s.gfx_mode = std::clamp((int)v->n, 0, 2);
     if (const Json* v = root.get("fullscreen"); v && v->type == Json::BOOL) s.fullscreen = v->b;
+    if (const Json* v = root.get("show_fps"); v && v->type == Json::BOOL) s.show_fps = v->b;
     if (const Json* v = root.get("zoom"); v && v->type == Json::NUM) s.zoom = v->n > 1.01 ? 0.7f : std::clamp((float)v->n, 0.65f, 1.0f); // > 1: the old 32 px scale
     if (const Json* v = root.get("music_vol"); v && v->type == Json::NUM) s.music_vol = std::clamp((int)v->n, 0, 100);
     if (const Json* v = root.get("sound_vol"); v && v->type == Json::NUM) s.sound_vol = std::clamp((int)v->n, 0, 100);
@@ -228,6 +229,7 @@ bool save_settings(const std::string& path, const Settings& s) {
     root.o["vsync"] = Json::boolean(s.vsync);
     root.o["gfx_mode"] = Json::num(s.gfx_mode);
     root.o["fullscreen"] = Json::boolean(s.fullscreen);
+    root.o["show_fps"] = Json::boolean(s.show_fps);
     root.o["zoom"] = Json::num((double)s.zoom);
     root.o["music_vol"] = Json::num(s.music_vol);
     root.o["sound_vol"] = Json::num(s.sound_vol);
