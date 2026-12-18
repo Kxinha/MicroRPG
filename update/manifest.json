@@ -1,31 +1,29 @@
 {
-  "version": "7.3.0",
+  "version": "7.3.1",
   "date": "2026-12-18",
   "notes": [
-    "Updates install from the game again",
-    "Windows with no graphics driver draws with every core",
-    "Faster drawing on weak PCs"
+    "Options: compact FPS counter and multiplayer ping indicator"
   ],
   "files": {
     "windows": {
-      "file": "MicroRPG-7.3.0-windows-x86_64.zip",
-      "sha256": "1e383abd92470269e6e2010e6956c9f4f63350153e61e12af854136e88ff5491",
-      "size": 7905113
+      "file": "MicroRPG-7.3.1-windows-x86_64.zip",
+      "sha256": "41166e672253635775b4b8d6983f97395924eb6180ec220780d0ec34ac9eb279",
+      "size": 7909395
     },
     "windows32": {
-      "file": "MicroRPG-7.3.0-windows-x86_32.zip",
-      "sha256": "b8adcad1e46433c708508bbf0303b243f6e2ee9807a9f484c05b7777616292d2",
-      "size": 7968884
+      "file": "MicroRPG-7.3.1-windows-x86_32.zip",
+      "sha256": "5dd418aea6236e5db1dd6b625a399cbbab748c44d2e897c9804655d4412a97f5",
+      "size": 7972670
     },
     "linux": {
-      "file": "MicroRPG-7.3.0-linux-x86_64.zip",
-      "sha256": "938b8daa40adad455acae2f2b473f4101a0b623fb4f75264a802f67b6798d1a3",
-      "size": 5202141
+      "file": "MicroRPG-7.3.1-linux-x86_64.zip",
+      "sha256": "3324e8729abbd778c7eb076f3dbca1fb4315530f9d10b072d12b5c4faef62713",
+      "size": 5201400
     },
     "linux32": {
-      "file": "MicroRPG-7.3.0-linux-x86_32.zip",
-      "sha256": "b6970b2f3a49eadfc9511dcaec6dd5b73a294618d63e210a4006635dba3856b7",
-      "size": 5293040
+      "file": "MicroRPG-7.3.1-linux-x86_32.zip",
+      "sha256": "25a11e78055a543c2c70336bbe0b4d5de948b6f2858f5fe5e3d1aafe6655de2f",
+      "size": 5295055
     }
   }
 }
