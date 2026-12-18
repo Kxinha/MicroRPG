@@ -22,8 +22,12 @@ constexpr ActId BAR_ACTS[7] = {ACT_SKILL, ACT_SP1, ACT_SP2, ACT_SP3, ACT_SP4, AC
 struct Settings {
     bool vsync = true;
     int gfx_mode = 0;        // 0 = Auto, 1 = High, 2 = Low (30 FPS cap)
+    std::string auto_low_gpu; // port: video/auto_low_gpu, the GPU Auto already found too slow on this PC
+    std::string gpu;          // the GPU this session draws with (not saved)
+    bool gfx_low = false;     // what Auto decided (not saved)
+    float slow_t = 0;         // seconds in a row under 40 FPS while Auto watches
     bool fullscreen = false;
-    float zoom = 1.5f;
+    float zoom = 0.7f;       // port: main.gd zoom, 0.65 to 1.0 of a 36 unit tile
     int music_vol = 60;      // 0..100
     int sound_vol = 80;      // 0..100
     int keys[ACT_N]{};
@@ -38,6 +42,9 @@ struct Settings {
     // gives key k to action a; swaps if another action had it. Returns status note.
     std::string bind(ActId a, int k);
     const char* gfx_name() const;
+    bool gfx_high() const { return gfx_mode == 1 || (gfx_mode == 0 && !gfx_low); } // port: main.gd gfx_high
+    bool starts_low() const; // port: _starts_low, Auto begins on Low without a real GPU or on one already too slow
+    bool watch_fps(float dt, int fps, bool focused); // port: _gfx_watch, true when Auto just turned Low on
     void cycle_gfx();
     void apply_video(bool is_shot) const;
 };

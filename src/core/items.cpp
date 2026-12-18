@@ -132,10 +132,12 @@ int power(std::string_view kind, int tier) {
     int v = p->vals[std::min(tier, 6) - first_power(kind)];
     return tier >= VOID_T ? (int)std::lround(v * 1.5) : v;
 }
-// Chance of each rarity once something drops there (no Hell, Void or cursed luck yet)
-std::array<float, RARITY_N> odds(Source s, int fl, float extra) {
+// port: odds, chance of each rarity once something drops there. Hell and the Void bring the best gear
+constexpr float HELL_LUCK = 2.6f, HELL_DROPS = 3.0f, VOID_LUCK = 3.4f, VOID_DROPS = 4.0f;
+std::array<float, RARITY_N> odds(Source s, int fl, float extra, bool cursed, bool hell, bool void_) {
     const SourceDef& d = SOURCES[(int)s];
-    float luck = d.luck * (1.0f + 0.5f * std::min((float)fl, 100.0f) / 100.0f) * extra;
+    float luck = d.luck * (1.0f + 0.5f * std::min((float)fl, 100.0f) / 100.0f) * (cursed ? 1.25f : 1.0f) *
+                 (void_ ? VOID_LUCK : hell ? HELL_LUCK : 1.0f) * extra;
     std::array<float, RARITY_N> out{};
     float total = 0;
     for (int i = 0; i < RARITY_N; i++) {
@@ -146,7 +148,9 @@ std::array<float, RARITY_N> odds(Source s, int fl, float extra) {
     for (float& o : out) o /= total;
     return out;
 }
-float drop_chance(Source s) { return std::min(1.0f, SOURCES[(int)s].chance); }
+float drop_chance(Source s, bool cursed, bool hell, bool void_) {
+    return std::min(1.0f, SOURCES[(int)s].chance * (cursed ? 2.0f : 1.0f) * (void_ ? VOID_DROPS : hell ? HELL_DROPS : 1.0f));
+}
 int pick(const std::array<float, RARITY_N>& list, float roll) {
     for (int i = 0; i < RARITY_N; i++) {
         roll -= list[(size_t)i];
@@ -164,6 +168,37 @@ float score(const Gear& g) {
     return sc;
 }
 int sell_value(const Gear& g) { return std::max(2, (int)std::lround((double)score(g) * 2.0 * (1.0 + g.tier * 0.5))); }
+const std::string_view CAT_KINDS[CAT_KIND_N] = {
+    "Sword", "Axe", "Spear", "Dagger", "Hammer", "Bow", "Crossbow", "Staff",
+    "Greatsword", "Katana", "Wand", "Flail", "Longbow", "Club", "Scythe", "Scepter",
+    "armor", "Leather", "Robe", "Helm", "Hood", "Hat", "Boots", "Cloak",
+    "ring", "Amulet", "Talisman", "Shield", "Buckler", "Quiver", "Tome", "Fetish", "Phylactery", "Relic",
+    "Battleaxe", "Maul", "Poleaxe", "Halberd", "Mace", "Knuckles", "Shortsword", "Throwing"};
+const CatGroup CAT_GROUPS[CAT_GROUP_N] = {{"Weapons", 0, 8}, {"Class weapons", 8, 16}, {"Armor", 16, 24}, {"Jewels, off hand", 24, 34}, {"Arsenal", 34, 42}};
+int cat_group_of(int idx) {
+    for (int g = 0; g < CAT_GROUP_N; g++)
+        if (idx < CAT_GROUPS[g].to) return g;
+    return 0;
+}
+std::string users_text(std::string_view kind) {
+    std::string_view u = FIND(USERS, kind, "");
+    if (u.empty()) return "Every class";
+    std::string list;
+    for (std::string_view w : words(u)) list += (list.empty() ? "" : ", ") + std::string(w);
+    return is_open(kind) ? "Every class, found most by " + list : list;
+}
+std::string_view stat_text(std::string_view stat) {
+    static const KV TXT[] = {{"atk", "Its strength is added to your damage."}, {"def", "Its strength is added to your defense."},
+                             {"crit", "Every point of strength is worth 1.5% crit."}, {"xp", "Every point is worth 1% more XP, up to 100%."},
+                             {"gold", "Every point is worth 1% more gold, up to 100%."},
+                             {"mana", "Every point is worth 2% faster mana, up to 300%. Fury classes gain 1% more fury, up to 100%."},
+                             {"spd", "Every point is worth 1% speed, up to 35%."}};
+    return FIND(TXT, stat, "");
+}
+const char* source_name(Source s) {
+    static const char* const N[] = {"Enemy", "Elite", "Chest", "Hidden chest", "Goblin, mimic, trial", "Boss", "Boss of floor 25, 50..."};
+    return N[(int)s];
+}
 int icon_row(std::string_view kind) {
     struct R { std::string_view k; int r; };
     static const R ROWS[] = {{"Sword", 0}, {"Axe", 1}, {"Spear", 2}, {"Dagger", 3}, {"Hammer", 4}, {"Bow", 5}, {"Crossbow", 6}, {"Staff", 7}, {"armor", 8}, {"ring", 9}, {"Leather", 10}, {"Robe", 11}, {"Helm", 12}, {"Hood", 13}, {"Hat", 14}, {"Boots", 15}, {"Amulet", 16}, {"Talisman", 17}, {"Greatsword", 18}, {"Katana", 19}, {"Wand", 20}, {"Flail", 21}, {"Longbow", 22}, {"Club", 23}, {"Scythe", 24}, {"Scepter", 25}, {"Buckler", 26}, {"Cloak", 27}, {"Tome", 28}, {"Shield", 29}, {"Quiver", 30}, {"Fetish", 31}, {"Phylactery", 32}, {"Relic", 33}, {"Battleaxe", 36}, {"Maul", 37}, {"Poleaxe", 38}, {"Halberd", 39}, {"Mace", 40}, {"Knuckles", 41}, {"Shortsword", 42}, {"Throwing", 43}};

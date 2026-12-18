@@ -18,6 +18,8 @@
 #include "rlgl.h"
 #include "../core/bot.h"
 #include "../core/goals.h"
+#include "../core/achievements.h"
+#include "../core/net.h"
 #include "../core/save.h"
 #include "../core/world.h"
 #include "ach_ui.h"
@@ -34,6 +36,8 @@
 #include "render.h"
 #include "settings.h"
 #include "skills_ui.h"
+#include "ui.h"
+#include "sanctuary_ui.h"
 
 static std::string assets_dir() {
     if (const char* env = std::getenv("MRPG_ASSETS")) return env;
@@ -59,6 +63,22 @@ static std::string save_dir() {
     return d;
 }
 
+// port: main.gd gpu_id, the name of the GPU the game draws with (vendor and renderer of the GL context)
+#if defined(_WIN32)
+#define MRPG_GLAPI __stdcall
+#else
+#define MRPG_GLAPI
+#endif
+extern "C" const unsigned char* MRPG_GLAPI glGetString(unsigned int name);
+static std::string gpu_id() {
+    const unsigned char* v = glGetString(0x1F00); // GL_VENDOR
+    const unsigned char* r = glGetString(0x1F01); // GL_RENDERER
+    std::string id = std::string(v ? (const char*)v : "") + " " + (r ? (const char*)r : "");
+    while (!id.empty() && id.back() == ' ') id.pop_back();
+    while (!id.empty() && id.front() == ' ') id.erase(id.begin());
+    return id;
+}
+
 static bool key_any(std::initializer_list<int> keys) {
     for (int k : keys) if (IsKeyPressed(k)) return true;
     return false;
@@ -81,6 +101,7 @@ int main(int argc, char** argv) {
     bool open_sb_at_start = false;  // --spellbook: spellbook tab of T
     bool open_map_at_start = false; // --bigmap: same for the big map (M)
     int start_lv = 1;               // --lv: debug, the hero starts at this level (spell screenshots)
+    int shot_page = 0;              // --page: the page of a screen in a picture (catalog, multi)
     bool near_boss = false;         // --boss: debug, a sturdy hero starts next to the boss (boss screenshots)
     for (int i = 1; i < argc; i++) {
         std::string a = argv[i];
@@ -92,6 +113,7 @@ int main(int argc, char** argv) {
         else if (a == "--shot") shot = next();
         else if (a == "--screen") shot_screen = next();
         else if (a == "--frames") frames = std::atoi(next().c_str());
+        else if (a == "--page") shot_page = std::atoi(next().c_str());
         else if (a == "--bag") open_bag_at_start = true;
         else if (a == "--talents") open_tal_at_start = true;
         else if (a == "--attrs") open_attr_at_start = true;
@@ -114,7 +136,7 @@ int main(int argc, char** argv) {
     if (!shot.empty()) SetTargetFPS(0);
     SetExitKey(KEY_NULL); // Esc goes back a screen, never closes the game by accident
     Art art;
-    if (!art.load(assets_dir())) {
+    if (!art.load(assets_dir()) || !ui::load(assets_dir())) {
         std::fprintf(stderr, "art not found in %s (set MRPG_ASSETS)\n", assets_dir().c_str());
         CloseWindow();
         return 1;
@@ -132,6 +154,10 @@ int main(int argc, char** argv) {
     const std::string chars_path = can_save ? sdir + "/characters.json" : "";
     Settings cfg;
     if (can_save) load_settings(cfg_path, cfg);
+    if (can_save) { // port: _starts_low, pictures (--shot) always draw the high graphics
+        cfg.gpu = gpu_id();
+        cfg.gfx_low = cfg.starts_low();
+    }
     cfg.apply_video(!can_save);
     EternalTree eternal;
     if (can_save) load_eternal(et_path, eternal);
@@ -151,6 +177,8 @@ int main(int argc, char** argv) {
     NetSession net;
     MultiUI multi_ui;
     EternalUI et_ui;
+    EmberToast ember_toast; // port: eternal.gd toast, the Soul Ember card on any screen
+    RankUI rank_ui;
     AchUI ach_ui;
     CatalogUI cat_ui;
     GameAudio audio;
@@ -158,6 +186,7 @@ int main(int argc, char** argv) {
     audio.set_volumes(cfg.music_vol, cfg.sound_vol);
     std::string spath = slot_path(sdir, slot);
     const std::string last_file = sdir + "/last_slot.txt";
+    if (can_save) { std::ifstream f(sdir + "/last_ip.txt"); std::getline(f, multi_ui.addr); } // port: the last host joined
     auto save_cfg = [&]() { if (can_save) save_settings(cfg_path, cfg); };
     SaveMeta metas[MAX_SLOTS];
     auto read_metas = [&]() {
@@ -179,8 +208,9 @@ int main(int argc, char** argv) {
     Screen screen = direct ? Screen::Play : Screen::Menu;
     Screen help_back = Screen::Menu, opt_back = Screen::Menu, cat_back = Screen::Menu;
     bool pause_open = false, victory_hidden = false;
-    int menu_sel = MENU_SOLO, slot_sel = 1, mode_sel = 0, class_sel = 0, pause_sel = 0;
+    int menu_sel = MENU_SOLO, slot_sel = 1, mode_sel = 0, class_sel = 0, pause_sel = -1, pause_drag = 0;
     std::string pending_mode = "ENDLESS";
+    std::string mp_kind; // "HOST" or "JOIN" while the mode and class screens serve a multiplayer game
     OptionsUI opt_ui;
     ControlsUI ctl_ui;
     std::string status;
@@ -193,6 +223,7 @@ int main(int argc, char** argv) {
     MiniMap minimap;
     bool map_open = false;
     Hud hud;
+    int shop_click = 0; // sanctuary shop slot clicked on the strip, bought on the next tick
     float dash_hold = 0; // seconds Shift is held: past 0.22 s the hero runs
 
     auto use_slot = [&](int s) {
@@ -203,7 +234,7 @@ int main(int argc, char** argv) {
     auto save_now = [&]() {
         if (!can_save) return false;
         bool ok = save_file(w, spath);
-        status = ok ? "Saved to slot " + std::to_string(slot) : "Save failed";
+        status = !ok ? "Save failed" : w.mode == "DAILY" ? std::string("Saved the Daily Challenge") : "Saved to slot " + std::to_string(slot);
         return ok;
     };
     auto enter_play = [&]() {
@@ -217,18 +248,57 @@ int main(int argc, char** argv) {
         uint64_t rseed = (pending_mode == "DAILY") ? daily_seed(today)
                        : ((uint64_t)std::time(nullptr) ^ ((uint64_t)GetRandomValue(0, 1 << 30) << 20));
         w.init_game(rseed, c, 1, pending_mode);
-        if (pending_mode == "DAILY" && can_save) w.daily_ranked = daily.begin(daily_path, today, c);
-        if (pending_mode != "DAILY") save_now(); // the slot is taken at once, so Return finds it
+        w.hero.name = net.running && net.is_host ? net.local_name : (roster.user.size() >= 2 ? roster.user : std::string("Hero"));
+        if (pending_mode == "DAILY") { // port: start_solo on SaveMgr.DAILY_SLOT
+            w.daily_day = today;
+            spath = daily_save_path(sdir);
+            if (can_save) w.daily_ranked = daily.begin(daily_path, today, c);
+        }
+        save_now(); // the slot is taken at once, so Return finds it
         enter_play();
+    };
+    // the class of the hero that plays a multiplayer game: the chosen character, or a new one made now
+    auto mp_hero = [&](const std::string& hcls) {
+        if (const RosterChar* rc = multi_ui.chosen(roster)) return *rc;
+        RosterChar nc;
+        nc.name = roster.user.size() >= 2 ? roster.user : "Hero";
+        nc.cls = hcls;
+        std::string cid = roster.create(nc.name, hcls); // kept for the next game when the name is free
+        if (!cid.empty()) multi_ui.sel_char = roster.find(cid);
+        return nc;
+    };
+    auto start_host = [&](const std::string& hcls) { // port: hosting a new game, its own save (never a solo slot)
+        RosterChar hc = mp_hero(hcls);
+        mp_kind.clear();
+        if (!net.host(NET_DEFAULT_PORT)) { multi_ui.error = net.error.empty() ? "Could not open port 7777" : net.error; multi_ui.page = 0; screen = Screen::Multi; return; }
+        net.local_name = hc.name; net.local_cls = hc.cls;
+        spath = sdir + "/save_mp_1.json"; // TEMP: one multiplayer save, Godot has three (MPSLOTS)
+        new_run(hc.cls);
+    };
+    auto start_join = [&](const std::string& hcls) { // port: _join_go
+        RosterChar hc = mp_hero(hcls);
+        mp_kind.clear();
+        net.local_name = hc.name; net.local_cls = hc.cls;
+        std::string ip; uint16_t port = NET_DEFAULT_PORT;
+        net_split_addr(multi_ui.addr, ip, port);
+        if (can_save) { std::ofstream f(sdir + "/last_ip.txt"); f << multi_ui.addr; }
+        if (!net.join(ip, port)) { multi_ui.error = "Could not connect to " + ip; multi_ui.page = 1; screen = Screen::Multi; return; }
+        multi_ui.error.clear();
+        enter_play();
+    };
+    auto load_path_now = [&](const std::string& path) { // port: _resume_solo
+        World fresh;
+        if (!load_file(path, fresh)) return false;
+        fresh.set_eternal(eternal.bonuses());
+        w = std::move(fresh);
+        spath = path;
+        if (w.mode == "DAILY" && can_save) daily.load_day(daily_path, w.daily_day);
+        enter_play();
+        return true;
     };
     auto load_slot_now = [&](int s) {
         use_slot(s);
-        World fresh;
-        if (!load_file(spath, fresh)) return false;
-        fresh.set_eternal(eternal.bonuses());
-        w = std::move(fresh);
-        enter_play();
-        return true;
+        return load_path_now(spath);
     };
 
     if (direct) {
@@ -261,7 +331,7 @@ int main(int argc, char** argv) {
     else if (shot_screen == "controls") screen = Screen::Controls;
     else if (shot_screen == "eternal") { eternal.embers = 25; screen = Screen::Eternal; }
     else if (shot_screen == "achievements") { ach.got["first_blood"] = "2026-12-17"; ach.got["f10"] = "2026-12-17"; screen = Screen::Achievements; }
-    else if (shot_screen == "catalog") { catalog.found["Sword:0"] = 1; catalog.found["Sword:4"] = 18; screen = Screen::Catalog; }
+    else if (shot_screen == "catalog") { catalog.found["Sword:0"] = 1; catalog.found["Sword:4"] = 18; cat_ui.page = std::clamp(shot_page, 0, 2); screen = Screen::Catalog; }
     else if (shot_screen == "ranking") {
         ranking.top = {
             {"1", "Hero", "Paladin", 100, 74, 4120, 19, 1, "ENDLESS", false, "2026-12-17"},
@@ -271,6 +341,8 @@ int main(int argc, char** argv) {
     } else if (shot_screen == "multi") {
         roster.create("Aldric", "Paladin");
         roster.create("Lyra", "Mage");
+        multi_ui.page = std::clamp(shot_page, 0, 1); // --page 1: Join a game
+        if (multi_ui.page == 1) { multi_ui.sel_char = 0; multi_ui.addr = "26.12.34.56:7777"; }
         screen = Screen::Multi;
     }
     else if (shot_screen == "pause" || shot_screen == "dead" || shot_screen == "victory") {
@@ -290,17 +362,27 @@ int main(int argc, char** argv) {
             cfg.apply_video(!can_save);
             save_cfg();
         }
-        int cw = GetScreenWidth(), ch = GetScreenHeight();
         int click = -1;
         BeginDrawing();
-        ClearBackground(BLACK);
+        ClearBackground(Color{8, 10, 15, 255}); // port: main.gd _gfx_setup clear color (0.03, 0.04, 0.06)
+        ui::begin_frame(); // every screen is laid out on Godot's 800 x 560 canvas, stretched to the window
+        int cw = ui::LW, ch = ui::LH;
 
         if (screen == Screen::Menu) {
             int ret = last_slot();
             if (ret == 0 && menu_sel == MENU_RETURN) menu_sel = MENU_SOLO;
             std::string label;
             if (ret) label = metas[ret - 1].cls + " LV " + std::to_string(metas[ret - 1].lv) + ", floor " + std::to_string(metas[ret - 1].floor);
-            click = draw_main_menu(art, menu_sel, ret != 0, label, eternal.embers, cw, ch);
+            MenuInfo mi;
+            mi.can_return = ret != 0;
+            mi.return_label = label;
+            mi.embers = eternal.embers;
+            mi.cat_found = catalog.gear_found_count();
+            mi.cat_total = catalog.gear_total_count();
+            mi.ach_got = (int)ach.got.size();
+            mi.ach_total = ACH_N;
+            mi.version = std::string("v") + MRPG_VERSION;
+            click = draw_main_menu(art, menu_sel, mi, cw, ch);
             move_sel(menu_sel, ret ? MENU_RETURN : MENU_SOLO, MENU_QUIT);
             int act = click;
             if (key_any({KEY_ENTER, KEY_KP_ENTER, KEY_SPACE})) act = menu_sel;
@@ -313,19 +395,21 @@ int main(int argc, char** argv) {
             if (IsKeyPressed(KEY_R)) act = MENU_RANKING;
             if (IsKeyPressed(KEY_H)) act = MENU_HELP;
             if (IsKeyPressed(KEY_O)) act = MENU_OPTIONS;
-            if (key_any({KEY_Q, KEY_ESCAPE})) act = MENU_QUIT;
+            if (IsKeyPressed(KEY_Q)) act = MENU_QUIT;
+            if (IsKeyPressed(KEY_ESCAPE)) menu_sel = MENU_QUIT; // port: lands on Quit, Enter closes the game
             if (act == MENU_RETURN && ret) load_slot_now(ret);
             else if (act == MENU_SOLO) { read_metas(); today = daily_utc_date(); if (can_save) daily.load_day(daily_path, today); screen = Screen::Slots; }
-            else if (act == MENU_MULTI) { screen = Screen::Multi; }
+            else if (act == MENU_MULTI) { multi_ui.page = 0; multi_ui.error.clear(); screen = Screen::Multi; }
             else if (act == MENU_ETERNAL) { et_ui = EternalUI{}; screen = Screen::Eternal; }
             else if (act == MENU_ACH) { ach_ui.scroll = 0; screen = Screen::Achievements; }
             else if (act == MENU_CATALOG) { cat_back = Screen::Menu; cat_ui.fl = 1; screen = Screen::Catalog; }
-            else if (act == MENU_RANKING) { screen = Screen::Ranking; }
+            else if (act == MENU_RANKING) { rank_ui = RankUI{}; screen = Screen::Ranking; }
             else if (act == MENU_HELP) { help_back = Screen::Menu; screen = Screen::Help; }
             else if (act == MENU_OPTIONS) { opt_back = Screen::Menu; opt_ui = OptionsUI{}; screen = Screen::Options; }
             else if (act == MENU_QUIT) quit = true;
         } else if (screen == Screen::Slots) {
-            click = draw_slots(metas, slot_sel, today, daily.status_text(today), cw, ch);
+            bool daily_open = daily_unlocked(eternal.spent());
+            click = draw_slots(art, metas, slot_sel, today, daily_open ? daily.status_text(today) : daily_locked_text(eternal.spent()), cw, ch);
             move_sel(slot_sel, 1, MAX_SLOTS + 1);
             int pick = click;
             if (key_any({KEY_ENTER, KEY_KP_ENTER})) pick = slot_sel;
@@ -337,25 +421,30 @@ int main(int argc, char** argv) {
                 }
             if (IsKeyPressed(KEY_FOUR)) pick = 4;
             if (IsKeyPressed(KEY_ESCAPE)) screen = Screen::Menu;
-            if (pick == 4) {
-                pending_mode = "DAILY";
-                screen = Screen::Class;
-            } else if (pick >= 1) {
+            if (pick == 4 && daily_open) { // port: _pick_daily, today's unfinished Daily goes on where it stopped
+                std::string dtext;
+                SaveMeta dm = can_save && read_file(daily_save_path(sdir), dtext) ? read_meta(dtext) : SaveMeta{};
+                if (!(dm.ok && dm.day == today && !dm.won && load_path_now(daily_save_path(sdir)))) {
+                    pending_mode = "DAILY";
+                    screen = Screen::Class;
+                }
+            } else if (pick >= 1 && pick <= MAX_SLOTS) {
                 use_slot(pick);
                 if (!metas[pick - 1].ok || metas[pick - 1].won || !load_slot_now(pick)) { mode_sel = 0; screen = Screen::Mode; }
             }
         } else if (screen == Screen::Mode) {
-            click = draw_mode_select(mode_sel, cw, ch);
+            click = draw_mode_select(art, mode_sel, cw, ch);
             if (key_any({KEY_RIGHT, KEY_D})) mode_sel = (mode_sel + 1) % 3;
             if (key_any({KEY_LEFT, KEY_A})) mode_sel = (mode_sel + 2) % 3;
             int pick = click;
             if (key_any({KEY_ENTER, KEY_KP_ENTER})) pick = mode_sel;
             for (int k = 0; k < 3; k++) if (IsKeyPressed(KEY_ONE + k)) pick = k;
-            if (IsKeyPressed(KEY_ESCAPE)) screen = Screen::Slots;
+            if (IsKeyPressed(KEY_ESCAPE)) { screen = mp_kind == "HOST" ? Screen::Multi : Screen::Slots; mp_kind.clear(); }
             if (pick >= 0) {
                 const char* mkeys[3] = {"TRIAL", "HARD", "ENDLESS"};
                 pending_mode = mkeys[pick];
-                screen = Screen::Class;
+                if (mp_kind == "HOST" && multi_ui.chosen(roster)) start_host(multi_ui.chosen(roster)->cls);
+                else screen = Screen::Class;
             }
         } else if (screen == Screen::Class) {
             click = draw_class_select(art, class_sel, cw, ch);
@@ -367,15 +456,23 @@ int main(int argc, char** argv) {
             int pick = click;
             if (key_any({KEY_ENTER, KEY_KP_ENTER})) pick = class_sel;
             for (int k = 0; k < n; k++) if (IsKeyPressed(KEY_ONE + k)) pick = k;
-            if (IsKeyPressed(KEY_ESCAPE)) screen = Screen::Mode;
-            if (pick >= 0) new_run(std::string(class_at(pick).name));
+            if (IsKeyPressed(KEY_ESCAPE)) {
+                if (mp_kind == "JOIN") { mp_kind.clear(); multi_ui.page = 1; screen = Screen::Multi; }
+                else screen = Screen::Mode;
+            }
+            if (pick >= 0) {
+                std::string c(class_at(pick).name);
+                if (mp_kind == "HOST") start_host(c);
+                else if (mp_kind == "JOIN") start_join(c);
+                else new_run(c);
+            }
         } else if (screen == Screen::Help) {
-            draw_help(cfg, cw, ch);
+            draw_help(art, cfg, help_back == Screen::Play, cw, ch);
             if (key_any({KEY_ESCAPE, KEY_H, KEY_ENTER})) screen = help_back;
         } else if (screen == Screen::Options) {
             int old_sv = cfg.sound_vol;
             bool changed = false;
-            int act = draw_options(cfg, opt_ui, cw, ch, changed);
+            int act = draw_options(art, cfg, opt_ui, cw, ch, changed);
             move_sel(opt_ui.sel, 0, OPT_N - 1);
             if (key_any({KEY_ENTER, KEY_KP_ENTER})) act = opt_ui.sel;
             for (int k = 0; k < 6; k++) if (IsKeyPressed(KEY_ONE + k)) act = k;
@@ -403,11 +500,11 @@ int main(int argc, char** argv) {
             }
         } else if (screen == Screen::Controls) {
             bool changed = false;
-            if (!draw_controls(cfg, ctl_ui, cw, ch, changed)) screen = Screen::Options;
+            if (!draw_controls(art, cfg, ctl_ui, cw, ch, changed)) screen = Screen::Options;
             if (changed) save_cfg();
         } else if (screen == Screen::Eternal) {
             bool changed = false;
-            if (!draw_eternal_screen(eternal, et_ui, cw, ch, changed)) screen = Screen::Menu;
+            if (!draw_eternal_screen(eternal, et_ui, art, cw, ch, changed)) screen = Screen::Menu;
             if (changed && can_save) save_eternal(et_path, eternal);
         } else if (screen == Screen::Achievements) {
             if (!draw_achievements_screen(ach, art, ach_ui, cw, ch)) screen = Screen::Menu;
@@ -415,20 +512,14 @@ int main(int argc, char** argv) {
             std::string hcls = (cat_back == Screen::Play) ? w.hero.cls : "";
             if (!draw_catalog_screen(catalog, art, cat_ui, hcls, cw, ch)) screen = cat_back;
         } else if (screen == Screen::Ranking) {
-            if (!draw_ranking_screen(ranking, cw, ch)) screen = Screen::Menu;
+            if (!draw_ranking_screen(ranking, art, rank_ui, roster.user, cw, ch)) screen = Screen::Menu;
         } else if (screen == Screen::Multi) {
-            int ma = draw_multi_screen(roster, multi_ui, net, cw, ch);
-            if (ma == -1) { net.close(); screen = Screen::Menu; }
-            else if (ma == 1) {
-                std::string hc = (!roster.list.empty() && multi_ui.sel_char < (int)roster.list.size()) ? roster.list[(size_t)multi_ui.sel_char].cls : "Warrior";
-                pending_mode = "ENDLESS";
-                if (net.host((uint16_t)multi_ui.port)) new_run(hc);
-            } else if (ma == 2) {
-                if (!roster.list.empty() && multi_ui.sel_char < (int)roster.list.size()) {
-                    net.local_name = roster.list[(size_t)multi_ui.sel_char].name;
-                    net.local_cls = roster.list[(size_t)multi_ui.sel_char].cls;
-                }
-                if (net.join(multi_ui.ip, (uint16_t)multi_ui.port)) enter_play();
+            int ma = draw_multi_screen(roster, multi_ui, art, cw, ch);
+            if (ma == -1) { net.close(); multi_ui.error.clear(); screen = Screen::Menu; }
+            else if (ma == 1) { mp_kind = "HOST"; multi_ui.error.clear(); mode_sel = 0; screen = Screen::Mode; } // you pick the mode
+            else if (ma == 2) {
+                if (const RosterChar* rc = multi_ui.chosen(roster)) start_join(rc->cls);
+                else { mp_kind = "JOIN"; screen = Screen::Class; } // no character yet: the class of a new one
             }
         } else { // Play
             view.follow(w, cw, ch);
@@ -470,8 +561,16 @@ int main(int argc, char** argv) {
                     // the bag pauses the game; the clicks of the last frame and the keys go to World calls
                     in = Input{};
                     if (!bag_now) bag_open = bag_keys(w, bag);
+                    if (bag.want_catalog) { // port: bag.gd act "catalog", the catalog opens at the piece and goes back to the bag
+                        bag.want_catalog = false;
+                        cat_ui.page = 0;
+                        cat_ui.sel_x = std::clamp(bag.cat_tier, 0, RARITY_N - 1);
+                        cat_ui.sel_y = 0;
+                        for (int k = 0; k < items::CAT_KIND_N; k++) if (items::CAT_KINDS[k] == bag.cat_kind) cat_ui.sel_y = k;
+                        cat_back = Screen::Play; cat_ui.fl = w.floor_num; screen = Screen::Catalog;
+                    }
                 } else {
-                    if (IsKeyPressed(KEY_ESCAPE) || hc == HUD_PAUSE) { pause_open = true; pause_sel = 0; status.clear(); esc_used = true; }
+                    if (IsKeyPressed(KEY_ESCAPE) || hc == HUD_PAUSE) { pause_open = true; pause_sel = -1; pause_drag = 0; status.clear(); esc_used = true; }
                     // Godot keys (all rebindable in Options > Controls)
                     in.door = in.door || cfg.pressed(ACT_DOOR);
                     in.potion = in.potion || cfg.pressed(ACT_POTION) || hc == HUD_POTION;
@@ -491,6 +590,7 @@ int main(int argc, char** argv) {
                     }
                     if (w.is_safe) {
                         for (int k = 0; k < 7; k++) if (IsKeyPressed(KEY_ONE + k)) in.buy = k + 1;
+                        if (shop_click) { in.buy = shop_click; shop_click = 0; } // clicked on the strip last frame
                     } else if (!auto_play) {
                         if (hc > HUD_CAST && hc < HUD_CAST + 6) in.spell = hc - HUD_CAST; // clicked: aims where the hero faces
                         for (int k = 0; k < 5; k++)
@@ -512,14 +612,14 @@ int main(int argc, char** argv) {
                 if (IsKeyPressed(KEY_F1)) auto_play = !auto_play;
                 // port: games save on every new floor; F5 saves now, F9 goes back to the last save
                 if (IsKeyPressed(KEY_F5)) { save_now(); w.log_line = status; }
-                if (IsKeyPressed(KEY_F9) && can_save) {
-                    if (load_slot_now(slot)) w.log_line = "Loaded slot " + std::to_string(slot);
-                    else w.log_line = "No save in slot " + std::to_string(slot);
+                if (IsKeyPressed(KEY_F9) && can_save) { // the save of this run: its slot, the Daily or the multiplayer one
+                    if (load_path_now(spath)) w.log_line = "Loaded the last save";
+                    else w.log_line = "No save to load";
                 }
                 if (IsKeyPressed(KEY_PAGE_DOWN)) w.next_floor();
                 float wheel = GetMouseWheelMove();
                 if (wheel != 0) {
-                    view.zoom = std::max(0.6f, std::min(3.0f, view.zoom + wheel * 0.1f));
+                    view.zoom = std::clamp(view.zoom + (wheel > 0 ? 0.05f : -0.05f), 0.65f, 1.0f); // port: _unhandled_input zoom
                     cfg.zoom = view.zoom;
                     save_cfg();
                 }
@@ -538,12 +638,17 @@ int main(int argc, char** argv) {
                 acc -= TICK_DT;
             }
             if (net.running) net.poll(std::min(GetFrameTime(), 0.1f), w, in);
-            if (w.ember_out > 0) {
-                eternal.grant(w.ember_out);
-                w.ember_out = 0;
+            if (!w.ember_out.empty()) { // port: net embers_won, each with its reason for the history
+                for (const EmberGain& g : w.ember_out) eternal.add(g.n, g.why, g.kind);
+                w.ember_out.clear();
                 if (can_save) save_eternal(et_path, eternal);
             }
             float fdt = std::min(GetFrameTime(), 0.1f);
+            if (can_save && !frozen && cfg.watch_fps(fdt, GetFPS(), IsWindowFocused())) { // port: _gfx_watch
+                w.log_line = "Low graphics on for this PC";
+                cfg.apply_video(false);
+                save_cfg();
+            }
             ach_ui.check_t += fdt;
             if (ach_ui.check_t >= 1.0f) {
                 ach_ui.check_t = 0.0f;
@@ -560,32 +665,54 @@ int main(int argc, char** argv) {
             if (w.floor_num != last_floor && w.hero.alive) {
                 last_floor = w.floor_num;
                 if (can_save) ranking.submit(Ranking::entry_for(w));
-                if (w.mode != "DAILY") save_now();
+                save_now();
             }
-            if (!shot.empty() && open_bag_at_start && frame + 1 >= frames) bag_open = true;
+            if (!shot.empty() && open_bag_at_start && frame + 1 >= frames) { // --page N (1 to 4): the weapon picked, lower box Forge, Gems, Aspects, Sets
+                bag_open = true;
+                if (shot_page > 0 && shot_page <= 4) { bag.sel = 100 + WEAPON; bag.tab = (shot_page - 1) % 4; }
+                if (shot_page >= 5) { // --page 5: three pieces in the bag, the first picked (pictures only)
+                    w.hero.inv.push_back(w.make_item(WEAPON, 4, "Axe"));
+                    w.hero.inv.push_back(w.make_item(ARMOR, 3, "Leather"));
+                    w.hero.inv.push_back(w.make_item(RING, 2, "ring"));
+                    bag.sel = 0;
+                }
+            }
             if (!shot.empty() && open_tal_at_start && frame + 1 >= frames) { tal_open = true; skills_ui.tab = 1; }
             if (!shot.empty() && open_attr_at_start && frame + 1 >= frames) { tal_open = true; skills_ui.tab = 0; }
             if (!shot.empty() && open_sb_at_start && frame + 1 >= frames) { tal_open = true; skills_ui.tab = 2; }
             if (!shot.empty() && open_map_at_start && frame + 1 >= frames) map_open = true;
 
             view.follow(w, cw, ch);
+            view.hi = cfg.gfx_high(); // port: gfx_high
             draw_world(w, art, view, cw, ch);
-            draw_shop(w, cw, ch);
-            if (!w.is_safe && !w.curse_no_map()) draw_minimap(w, minimap, cw, ch);
-            if (map_open && !bag_open && !tal_open && !w.curse_no_map()) draw_big_map(w, minimap, cw, ch);
-            if (bag_open) draw_bag_screen(w, art, bag, cw, ch);
-            if (tal_open) tal_open = draw_skills_screen(w, art, cfg, skills_ui, cw, ch, tal_now);
+            if (view.hi) ui::vignette(); // port: _draw, the dark edges come before the minimap and the HUD
+            if (!w.curse_no_map()) draw_minimap(w, minimap, cw, ch); // port: _draw, Gloom takes the map (the sanctuary shows it too)
+            draw_boss_bar(w, cw, ch); // port: _draw, boss bar, floor banner and radar come between the map and the HUD
+            draw_floor_banner(w, cw, ch);
+            draw_enemy_radar(w, cw, ch);
             draw_hud(w, art, cfg, hud, cw, ch, auto_play, bag_open || tal_open || pause_open || map_open);
-            if ((w.is_safe || pause_open) && !bag_open && !tal_open && !map_open) draw_goals_box(goals, w, cw);
-            draw_achievement_toast(art, ach_ui, fdt, cw);
+            if (!(bag_open || tal_open || pause_open || map_open) && w.hero.alive) { // port: _draw_hud, shop strip, stand card, door prompt
+                bool over_shop = false;
+                if (int sc = draw_shop(w, cw, ch, over_shop)) shop_click = sc;
+                if (over_shop) hud.over = true; // a click on the shop is not an attack
+                draw_info_card(w, cw, ch);
+                draw_door_prompt(w, cw, ch);
+            }
+            // the big screens cover the HUD in the Godot order: skills, the big map, the bag
+            if (tal_open) tal_open = draw_skills_screen(w, art, cfg, skills_ui, cw, ch, tal_now);
+            if (map_open && !bag_open && !tal_open && !w.curse_no_map()) draw_big_map(w, minimap, cfg.key_name(ACT_MAP), cw, ch);
+            if (bag_open) draw_bag_screen(w, art, bag, cw, ch);
+            if (w.is_safe && !w.won && !bag_open && !tal_open && !map_open) draw_goals_box(goals, w, cw); // port: main.gd, read in every sanctuary
             draw_catalog_card(catalog, art, cw, ch);
 
             if (win_up) {
-                int act = draw_victory(w, cw, ch);
+                int act = draw_victory(w, eternal.embers, cw, ch);
+                if (IsKeyPressed(KEY_T)) act = 3;
                 if (IsKeyPressed(KEY_M)) act = 0;
                 if (IsKeyPressed(KEY_Q)) act = 1;
                 if (IsKeyPressed(KEY_ESCAPE)) act = 2;
-                if (act == 0) { save_now(); read_metas(); screen = Screen::Menu; }
+                if (act == 3) { save_now(); read_metas(); et_ui = EternalUI{}; screen = Screen::Eternal; }
+                else if (act == 0) { save_now(); read_metas(); screen = Screen::Menu; }
                 else if (act == 1) { save_now(); quit = true; }
                 else if (act == 2) victory_hidden = true;
             } else if (!w.hero.alive) { // port: _draw_dead, Again keeps the class and the slot
@@ -598,18 +725,38 @@ int main(int argc, char** argv) {
                 else if (act == 2) quit = true;
             } else if (pause_open) { // port: _draw_pause
                 move_sel(pause_sel, 0, P_N - 1);
-                int act = draw_pause(pause_sel, slot, status, cw, ch);
-                if (key_any({KEY_ENTER, KEY_KP_ENTER})) act = pause_sel;
+                PauseInfo pinfo;
+                pinfo.slot = slot;
+                pinfo.daily = w.mode == "DAILY";
+                pinfo.status = status;
+                pinfo.cat_found = catalog.gear_found_count();
+                pinfo.cat_total = catalog.gear_total_count();
+                bool vol_changed = false;
+                int act = draw_pause(pause_sel, pinfo, cfg, pause_drag, vol_changed, cw, ch);
+                if (vol_changed) { audio.set_volumes(cfg.music_vol, cfg.sound_vol); save_cfg(); }
+                if (key_any({KEY_ENTER, KEY_KP_ENTER}) && pause_sel >= 0) act = pause_sel;
                 if (IsKeyPressed(KEY_ESCAPE) && !esc_used) act = P_RESUME;
                 if (IsKeyPressed(KEY_H)) act = P_HELP;
-                if (IsKeyPressed(KEY_O)) act = P_OPTIONS;
+                if (IsKeyPressed(KEY_C)) act = P_CATALOG;
+                if (IsKeyPressed(KEY_V)) act = P_VSYNC;
+                if (IsKeyPressed(KEY_G)) act = P_GFX;
+                if (IsKeyPressed(KEY_N)) act = P_MUSIC;
+                if (IsKeyPressed(KEY_B)) act = P_SOUND;
                 if (IsKeyPressed(KEY_S)) act = P_SAVE;
-                if (IsKeyPressed(KEY_N)) act = P_RESTART;
+                if (IsKeyPressed(KEY_R)) act = P_RESTART;
                 if (IsKeyPressed(KEY_M)) act = P_MENU;
                 if (IsKeyPressed(KEY_Q)) act = P_QUIT;
                 if (act == P_RESUME) pause_open = false;
                 else if (act == P_HELP) { help_back = Screen::Play; screen = Screen::Help; }
-                else if (act == P_OPTIONS) { opt_back = Screen::Play; opt_ui = OptionsUI{}; screen = Screen::Options; }
+                else if (act == P_CATALOG) { cat_back = Screen::Play; cat_ui.fl = w.floor_num; screen = Screen::Catalog; }
+                else if (act == P_VSYNC) { cfg.vsync = !cfg.vsync; cfg.apply_video(!can_save); save_cfg(); }
+                else if (act == P_GFX) { cfg.cycle_gfx(); cfg.apply_video(!can_save); save_cfg(); }
+                else if (act == P_MUSIC || act == P_SOUND) { // port: N and B, +20 and around
+                    int& v = act == P_MUSIC ? cfg.music_vol : cfg.sound_vol;
+                    v = v >= 100 ? 0 : std::min(100, (v / 20 + 1) * 20);
+                    audio.set_volumes(cfg.music_vol, cfg.sound_vol);
+                    save_cfg();
+                }
                 else if (act == P_SAVE) save_now();
                 else if (act == P_RESTART) new_run(w.hero.cls);
                 else if (act == P_MENU) { save_now(); read_metas(); screen = Screen::Menu; pause_open = false; }
@@ -623,7 +770,12 @@ int main(int argc, char** argv) {
         UiAudioState uis{(int)screen, menu_sel, bag_open, map_open, tal_open, pause_open, bag.sel};
         audio.update(std::min(GetFrameTime(), 0.1f), w, in_game_screen, uis);
 
+        if (!(screen == Screen::Play && w.won && !victory_hidden)) { // port: main.gd _draw, over every screen; the victory card already shows the prize
+            draw_ember_toast(ember_toast, eternal, cw);
+            draw_achievement_toast(art, ach_ui, std::min(GetFrameTime(), 0.1f), cw);
+        }
         // F12 is Raylib's own screenshot (screenshot000.png in the working folder)
+        ui::end_frame();
         bool take = !shot.empty() && ++frame >= frames;
         if (take) rlDrawRenderBatchActive(); // read the picture before the buffers swap
         bool ok = take && save_shot(shot);
@@ -636,6 +788,7 @@ int main(int argc, char** argv) {
     }
     audio.shutdown();
     minimap.unload();
+    ui::unload();
     art.unload();
     CloseWindow();
     return 0;

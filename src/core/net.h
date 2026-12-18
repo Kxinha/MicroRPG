@@ -52,3 +52,14 @@ struct NetSession {
 
     int guest_count() const;
 };
+
+// An IPv4 address of this PC a friend can reach, with what it is ("LAN", "Radmin VPN", "ZeroTier"...)
+struct NetAddr { std::string ip, label; };
+// port: main.gd _my_addresses, VPNs first, 3 at most, no loopback, docker or link local ones
+std::vector<NetAddr> net_local_addresses();
+// the label of one interface address, "" when a friend cannot use it (exposed for the tests)
+std::string net_addr_label(const std::string& iface_name, const std::string& ip);
+// port: main.gd clean_addr, the first address in pasted text, without links, spaces or paths
+std::string net_clean_addr(const std::string& text);
+// "26.1.2.3:7777" -> ip and port; a plain address keeps the default port
+void net_split_addr(const std::string& addr, std::string& ip, uint16_t& port);

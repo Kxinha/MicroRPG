@@ -56,7 +56,7 @@ if(MRPG_GAME)
     GIT_SHALLOW TRUE)
   FetchContent_MakeAvailable(raylib)
 
-  add_executable(microrpg src/game/main.cpp src/game/render.cpp src/game/menus.cpp src/game/bag_ui.cpp src/game/minimap.cpp src/game/hud.cpp src/game/settings.cpp src/game/options_ui.cpp src/game/skills_ui.cpp src/game/eternal_ui.cpp src/game/ach_ui.cpp src/game/catalog_ui.cpp src/game/ranking_ui.cpp src/game/multi_ui.cpp src/game/zip_pack.cpp src/game/audio.cpp)
+  add_executable(microrpg src/game/main.cpp src/game/ui.cpp src/game/render.cpp src/game/render_actors.cpp src/game/render_items.cpp src/game/sanctuary_ui.cpp src/game/menus.cpp src/game/bag_ui.cpp src/game/minimap.cpp src/game/hud.cpp src/game/settings.cpp src/game/options_ui.cpp src/game/skills_ui.cpp src/game/eternal_ui.cpp src/game/ach_ui.cpp src/game/catalog_ui.cpp src/game/ranking_ui.cpp src/game/multi_ui.cpp src/game/zip_pack.cpp src/game/audio.cpp)
   target_link_libraries(microrpg PRIVATE mrpg_core raylib)
   target_compile_options(microrpg PRIVATE ${MRPG_WARN})
   if(WIN32)

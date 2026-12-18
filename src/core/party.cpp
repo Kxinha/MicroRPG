@@ -76,8 +76,11 @@ void World::party_input(int pid, const Input& in) {
             if (f.len() < 0.1f) f = {1.0f, 0.0f};
             if (wd->ranged) {
                 shots.push_back({ph.x + f.x * 0.4f, ph.y + f.y * 0.4f, f.x * wd->pspd, f.y * wd->pspd, wd->life, dmg, true, false, 0.0f});
+                shots.back().look = shot_look(ph.gear[WEAPON].kind, ph.cls);
             } else {
-                slashes.push_back({ph.x + f.x * wd->reach, ph.y + f.y * wd->reach, wd->rad, 0.15f, false});
+                Slash blade{ph.x + f.x * wd->reach, ph.y + f.y * wd->reach, wd->rad, 0.15f, false};
+                blade.ox = ph.x; blade.oy = ph.y; blade.swing = ph.gear[WEAPON].kind == "Spear" ? 's' : 'w';
+                slashes.push_back(blade);
                 for (Enemy& e : enemies) {
                     if (e.hp <= 0) continue;
                     if (std::hypot(e.x - ph.x, e.y - ph.y) <= wd->reach + wd->rad && has_los(ph.x, ph.y, e.x, e.y)) {

@@ -1,102 +1,143 @@
+// port: main.gd _draw_multi, _draw_join, _my_addresses, _copy_ip, _paste_ip and the MULTI and JOIN keys.
+// 7.0 talks over TCP (Godot used ENet over UDP), so the firewall line says TCP.
 #include "multi_ui.h"
-#include "menus.h"
 
 #include <algorithm>
-#include <cstdio>
+#include <cmath>
 #include <string>
+#include "menus.h"
+#include "render_util.h"
+#include "ui.h"
+
+using namespace ui;
 
 namespace {
-const Color UI_BG{15, 14, 18, 245}, UI_CARD{26, 24, 32, 245}, UI_HOVER{48, 42, 34, 250}, UI_LINE{82, 69, 51, 255};
-const Color UI_TEXT{242, 237, 224, 255}, UI_DIM{168, 158, 140, 255};
-const Color UI_GOLD{255, 209, 82, 255}, UI_GREEN{102, 235, 140, 255}, UI_RED{255, 102, 107, 255}, UI_BLUE{110, 180, 255, 255};
+const Color WARM{255, 184, 115, 255}; // Color(1.0, 0.72, 0.45)
 
-void txt(float x, float y, const std::string& s, int sz, Color c, float w = -1, int al = 0) {
-    int tw = MeasureText(s.c_str(), sz);
-    float tx = (w > 0 && al == 1) ? x + (w - (float)tw) * 0.5f : (w > 0 && al == 2) ? x + w - (float)tw : x;
-    DrawText(s.c_str(), (int)tx, (int)y, sz, c);
+std::string upper(std::string s) {
+    for (char& c : s) c = (char)std::toupper((unsigned char)c);
+    return s;
 }
-bool hovered(Rectangle r) { return CheckCollisionPointRec(GetMousePosition(), r); }
-bool clicked(Rectangle r) { return hovered(r) && IsMouseButtonReleased(MOUSE_BUTTON_LEFT); }
-void box(Rectangle r, Color bg, Color line, float rad = 5, float bw = 1) {
-    float k = std::min(1.0f, rad * 2.0f / std::max(1.0f, std::min(r.width, r.height)));
-    if (bg.a) DrawRectangleRounded(r, k, 4, bg);
-    if (line.a) DrawRectangleRoundedLinesEx(r, k, 4, bw, line);
+
+void info_box(Rectangle ib, const char* where, float w) {
+    box(ib, gcol(0.12f, 0.08f, 0.03f, 0.85f), UI_GOLD, 6);
+    t({ib.x + 12, ib.y + 20}, "LOCAL NETWORK ONLY", 13, UI_GOLD);
+    t({ib.x + 12, ib.y + 41}, where, 12, UI_TEXT, w - 24);
+    t({ib.x + 12, ib.y + 61}, "The host needs TCP port 7777 open in the firewall.", 12, WARM, w - 24);
+}
+
+void copy_ip(MultiUI& st, const std::string& ip) {
+    if (ip.empty()) return;
+    SetClipboardText(ip.c_str());
+    st.copied_ip = ip;
+    st.copied_t = GetTime();
+}
+
+void paste_ip(MultiUI& st) {
+    const char* clip = GetClipboardText();
+    std::string out = net_clean_addr(clip ? clip : "");
+    if (out.empty()) st.error = "The clipboard has no address. Copy the host's IP first";
+    else { st.addr = out; st.error.clear(); }
+}
+
+// port: _draw_join
+int join_page(const CharRoster& roster, MultiUI& st, const Art& art, int sw, int sh) {
+    bool ctrl = IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL);
+    if (IsKeyPressed(KEY_ESCAPE)) { st.page = 0; st.error.clear(); return 0; }
+    bool go = IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER);
+    if (IsKeyPressed(KEY_BACKSPACE) || IsKeyPressedRepeat(KEY_BACKSPACE)) {
+        if (ctrl) st.addr.clear();
+        else if (!st.addr.empty()) st.addr.pop_back();
+    }
+    if (IsKeyPressed(KEY_DELETE)) st.addr.clear();
+    if (ctrl && IsKeyPressed(KEY_V)) paste_ip(st);
+    for (int c = GetCharPressed(); c > 0; c = GetCharPressed())
+        if (!ctrl && st.addr.size() < 40 && c < 128 && (std::isalnum(c) || c == '.' || c == '-' || c == ':' || c == '_')) st.addr += (char)c;
+
+    menu_back(art);
+    Rectangle r{(float)sw * 0.5f - 250, (float)sh * 0.5f - 200, 500, 400};
+    panel(r, "JOIN A GAME");
+    float x = r.x + 24, w = r.width - 48, y = r.y;
+    const RosterChar* rc = st.chosen(roster);
+    t({x, y + 64}, "Joining as", 12, UI_DIM);
+    t({x + 74, y + 64}, rc ? rc->name : std::string("a new hero"), 14, gcol(1.0f, 0.9f, 0.55f));
+    t({x, y + 64}, "Change it in Multiplayer", 11, UI_DIM, w, 2);
+    t({x, y + 92}, "HOST ADDRESS", 11, UI_DIM);
+    Rectangle b{x, y + 100, w - 116, 40};
+    box(b, gcol(0.03f, 0.04f, 0.07f), UI_BLUE, 6, 2);
+    bool blink = (int)(GetTime() * 2.0) % 2 == 0;
+    if (st.addr.empty()) t({b.x + 12, b.y + 26}, std::string("26.12.34.56") + (blink ? "_" : ""), 17, alpha(UI_DIM, 0.5f));
+    else t({b.x + 12, b.y + 26}, st.addr + (blink ? "_" : ""), 17, UI_TEXT);
+    if (btn_text({x + w - 108, y + 100, 108, 40}, "^V", "Paste", false, UI_GOLD)) paste_ip(st);
+    t({x, y + 158}, "IP or IP:port.  Ctrl+V pastes, Delete clears", 11, UI_DIM);
+    if (btn_text({x, y + 170, w, 42}, "ENT", "Join", false, UI_GREEN, rc ? "continue your hero" : "pick the class of your hero")) go = true;
+    if (!st.error.empty()) multiline({x, y + 234}, st.error, fs(15), w, 2, UI_RED);
+    info_box({x, y + 266, w, 78}, "Same house, or a virtual LAN like Radmin VPN or ZeroTier.", w);
+    t({x, r.y + r.height - 16}, "ESC back", 12, UI_DIM, w, 2);
+    if (go) { // port: _join_go
+        size_t a = st.addr.find_first_not_of(' '), e = st.addr.find_last_not_of(' ');
+        st.addr = a == std::string::npos ? "" : st.addr.substr(a, e - a + 1);
+        if (st.addr.empty()) { st.error = "Type or paste the host's address first"; return 0; }
+        return 2;
+    }
+    return 0;
 }
 } // namespace
 
-int draw_multi_screen(CharRoster& roster, MultiUI& ui, const NetSession& net, int sw, int sh) {
-    if (IsKeyPressed(KEY_ESCAPE)) {
-        if (ui.edit_ip) { ui.edit_ip = false; return 0; }
-        return -1;
+const RosterChar* MultiUI::chosen(const CharRoster& r) const {
+    if (sel_char >= 0 && sel_char < (int)r.list.size()) return &r.list[(size_t)sel_char];
+    int a = r.find(r.auto_cid);
+    return a >= 0 ? &r.list[(size_t)a] : nullptr;
+}
+
+// port: _draw_multi
+int draw_multi_screen(const CharRoster& roster, MultiUI& st, const Art& art, int sw, int sh) {
+    if (st.page == 1) return join_page(roster, st, art, sw, sh);
+    double now = GetTime();
+    if (now - st.addr_t > 5.0) { st.addrs = net_local_addresses(); st.addr_t = now; }
+    int act = 0;
+    bool change = false;
+    if (IsKeyPressed(KEY_ONE) || IsKeyPressed(KEY_H)) act = 1;
+    if (IsKeyPressed(KEY_TWO) || IsKeyPressed(KEY_J)) { st.page = 1; st.error.clear(); return 0; }
+    if (IsKeyPressed(KEY_N) || IsKeyPressed(KEY_TAB)) change = true;
+    if (IsKeyPressed(KEY_C)) copy_ip(st, st.addrs.empty() ? "" : st.addrs[0].ip);
+    if (IsKeyPressed(KEY_THREE) || IsKeyPressed(KEY_ESCAPE)) return -1;
+
+    menu_back(art);
+    Rectangle r{(float)sw * 0.5f - 260, (float)sh * 0.5f - 262, 520, 524};
+    panel(r, "MULTIPLAYER");
+    float x = r.x + 24, w = r.width - 48, y = r.y;
+    // the character that plays: N or a click takes the next one of the roster
+    t({x, y + 62}, roster.user.empty() ? std::string("YOUR CHARACTER") : "CHARACTER OF " + upper(roster.user), 11, UI_DIM);
+    t({x, y + 62}, roster.list.empty() ? "" : "N or click to change", 11, UI_DIM, w, 2);
+    Rectangle nb{x, y + 68, w, 38};
+    btn(nb, false, UI_GOLD);
+    if (clicked(nb)) change = true;
+    const RosterChar* rc = st.chosen(roster);
+    if (!rc) t({nb.x + 12, nb.y + 25}, "You choose one when you host or join (up to 6)", 14, UI_DIM);
+    else {
+        t({nb.x + 12, nb.y + 25}, rc->name, 17, class_color(rc->cls));
+        t({nb.x, nb.y + 25}, rc->cls + " LV " + std::to_string(rc->lv) + (rc->cid == roster.auto_cid ? ", always" : ""), 12, UI_DIM, nb.width - 12, 2);
     }
-    if (ui.edit_ip) {
-        int ch = GetCharPressed();
-        while (ch > 0) {
-            if (((ch >= '0' && ch <= '9') || ch == '.') && ui.ip.size() < 20) ui.ip.push_back((char)ch);
-            ch = GetCharPressed();
-        }
-        if (IsKeyPressed(KEY_BACKSPACE) && !ui.ip.empty()) ui.ip.pop_back();
-        if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER)) ui.edit_ip = false;
+    if (btn_text({x, y + 116, w, 46}, "1", "Host a game", false, UI_GREEN, "up to 6 heroes, you pick the mode")) act = 1;
+    if (btn_text({x, y + 170, w, 46}, "2", "Join by IP", false, UI_BLUE, "type or paste the address")) { st.page = 1; st.error.clear(); }
+    info_box({x, y + 228, w, 78}, "Works in the same house or on a virtual LAN like Radmin VPN or ZeroTier.", w);
+    // the addresses of this PC, to send to friends
+    t({x, y + 328}, "YOUR ADDRESS FOR FRIENDS (when you host)", 11, UI_DIM);
+    if (st.addrs.empty()) t({x, y + 354}, "No network found on this PC", 13, UI_RED);
+    for (size_t i = 0; i < st.addrs.size(); i++) {
+        float ay = y + 336 + (float)i * 36;
+        box({x, ay, w - 104, 30}, UI_CARD, UI_LINE, 5);
+        t({x + 10, ay + 20}, st.addrs[i].ip, 15, UI_TEXT);
+        t({x + 10, ay + 20}, st.addrs[i].label, 11, UI_BLUE, w - 124, 2);
+        bool copied = st.copied_ip == st.addrs[i].ip && now - st.copied_t < 1.5;
+        if (btn_text({x + w - 96, ay, 96, 30}, i == 0 ? "C" : "", copied ? "Copied" : "Copy", copied, UI_GREEN)) copy_ip(st, st.addrs[i].ip);
     }
-
-    constexpr float W = 680.0f, H = 480.0f;
-    Rectangle r{(float)sw * 0.5f - W * 0.5f, (float)sh * 0.5f - H * 0.5f, W, H};
-    box(r, UI_BG, UI_BLUE, 6, 2);
-    txt(r.x + 18, r.y + 14, "MULTIPLAYER   LAN CO-OP", 20, UI_BLUE);
-    txt(r.x, r.y + 18, std::string("Version ") + MRPG_VERSION, 12, UI_DIM, W - 18, 2);
-
-    // Left: Character Roster
-    float lx = r.x + 18, ly = r.y + 56, lw = 300;
-    txt(lx, ly, "CHARACTER ROSTER (up to 6)", 11, UI_DIM);
-    for (size_t i = 0; i < roster.list.size(); i++) {
-        const RosterChar& rc = roster.list[i];
-        Rectangle cb{lx, ly + 18 + (float)i * 44, lw, 38};
-        bool on = ((int)i == ui.sel_char);
-        box(cb, (on || hovered(cb)) ? UI_HOVER : UI_CARD, on ? UI_GOLD : UI_LINE, 5, on ? 1.5f : 1.0f);
-        txt(cb.x + 10, cb.y + 6, rc.name, 13, UI_TEXT);
-        char sub[48];
-        std::snprintf(sub, sizeof sub, "%s  LV %d  F%d", rc.cls.c_str(), rc.lv, rc.fl);
-        txt(cb.x + 10, cb.y + 22, sub, 10, class_color(rc.cls));
-        if (clicked(cb)) ui.sel_char = (int)i;
+    if (btn_text({x, r.y + r.height - 62, w, 36}, "ESC", "Back", false, UI_RED)) return -1;
+    if (!st.error.empty()) t({r.x, r.y + r.height - 10}, st.error, 11, UI_RED, r.width, 1);
+    if (change && !roster.list.empty()) {
+        int cur = rc ? (int)(rc - roster.list.data()) : -1;
+        st.sel_char = (cur + 1) % (int)roster.list.size();
     }
-    if ((int)roster.list.size() < CHARS_MAX) {
-        Rectangle nb{lx, ly + 18 + (float)roster.list.size() * 44, lw, 36};
-        box(nb, hovered(nb) ? UI_HOVER : UI_CARD, UI_GREEN, 5);
-        txt(nb.x, nb.y + 11, "+ Create Warrior", 12, UI_GREEN, lw, 1);
-        if (clicked(nb)) {
-            std::string nm = "Hero" + std::to_string(roster.list.size() + 1);
-            roster.create(nm, "Warrior");
-            ui.sel_char = std::max(0, (int)roster.list.size() - 1);
-        }
-    }
-
-    // Right: Host / Join LAN controls
-    float rx = r.x + 340, ry = r.y + 56, rw = 320;
-    txt(rx, ry, "HOST A LAN GAME", 11, UI_GOLD);
-    Rectangle hb{rx, ry + 18, rw, 48};
-    box(hb, hovered(hb) ? UI_HOVER : UI_CARD, UI_GOLD, 6, 1.5f);
-    txt(hb.x + 14, hb.y + 8, "Host LAN Game (Port 7777)", 14, UI_GOLD);
-    txt(hb.x + 14, hb.y + 28, "Authoritative host, 20 Hz snapshot sync", 10, UI_DIM);
-    if (clicked(hb) || (!ui.edit_ip && IsKeyPressed(KEY_H))) return 1;
-
-    txt(rx, ry + 92, "JOIN A LAN HOST", 11, UI_BLUE);
-    Rectangle ipb{rx, ry + 110, rw, 34};
-    box(ipb, ui.edit_ip ? UI_HOVER : UI_CARD, ui.edit_ip ? UI_BLUE : UI_LINE, 5, ui.edit_ip ? 1.5f : 1.0f);
-    txt(ipb.x + 10, ipb.y + 10, "Host IP:  " + ui.ip + (ui.edit_ip ? "_" : ""), 13, UI_TEXT);
-    if (clicked(ipb)) ui.edit_ip = !ui.edit_ip;
-
-    Rectangle jb{rx, ry + 154, rw, 48};
-    box(jb, hovered(jb) ? UI_HOVER : UI_CARD, UI_BLUE, 6, 1.5f);
-    txt(jb.x + 14, jb.y + 8, "Join LAN Game", 14, UI_BLUE);
-    txt(jb.x + 14, jb.y + 28, "Click IP box above to edit address", 10, UI_DIM);
-    if (clicked(jb) || (!ui.edit_ip && IsKeyPressed(KEY_J))) return 2;
-
-    std::string msg = !net.error.empty() ? net.error : (!ui.note.empty() ? ui.note : net.status);
-    if (!msg.empty()) txt(rx, ry + 220, msg, 12, !net.error.empty() ? UI_RED : UI_GREEN);
-
-    Rectangle back{r.x + W * 0.5f - 90.0f, r.y + H - 40.0f, 180.0f, 28.0f};
-    box(back, hovered(back) ? Color{60, 26, 26, 245} : UI_CARD, UI_RED, 5, 1.5f);
-    txt(back.x, back.y + 7.0f, "ESC   Back", 13, UI_RED, back.width, 1);
-    if (clicked(back)) return -1;
-    return 0;
+    return act;
 }

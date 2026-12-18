@@ -1,4 +1,5 @@
 #include "bot.h"
+#include <cstring>
 #include "data.h"
 #include <cmath>
 #include <deque>
@@ -233,7 +234,12 @@ Input Bot::think(const World& w) {
 
     // where to go: the stairs once open, otherwise the nearest enemy, then loot
     V2i step{-1, -1};
-    auto wanted = [&](const Item& it) { return it.k != 'G' || w.gear_fits(it.gear); }; // a full bag cannot take it
+    auto wanted = [&](const Item& it) {
+        // the Gambler, mercs, sigils, altars, market, Ghost Merchant and pet perch are used with R, never picked up
+        if (it.k && std::strchr("JHKAMPT", it.k)) return false;
+        if (it.k == 'S') return !w.knows_school_spell(it.mk); // a known scroll stays on the floor
+        return it.k != 'G' || w.gear_fits(it.gear);           // a full bag cannot take it
+    };
     auto on_item = [&](int x, int y) {
         for (const Item& it : w.items) if ((int)it.x == x && (int)it.y == y && wanted(it)) return true;
         return false;

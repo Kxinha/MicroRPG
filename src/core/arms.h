@@ -9,6 +9,8 @@
 bool arms_two_handed(std::string_view wt);
 int arms_weight_of(std::string_view kind); // 0 Light, 1 Medium, 2 Heavy, -1 none
 bool dual_fits_off(const Gear& g);
+std::string arms_dt_text(std::string_view wt); // port: Arms.text, "Slash 60%, Pierce 40%" ("" for a weapon with no type)
+std::string arms_dt_fx(std::string_view wt);   // port: Arms.fx_text, "bleeding, opens armor"
 
 std::string foe_type(const Enemy& e);
 bool foe_is_magic(std::string_view t);

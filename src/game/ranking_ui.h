@@ -1,7 +1,13 @@
-// Local Ranking screen (menu key R, --screen ranking). port: ranking.gd + main.gd.
+// Ranking screen (menu key R, --screen ranking). port: main.gd _draw_rank, ranking.gd.
 #pragma once
+#include <string>
 #include "../core/ranking.h"
-#include "raylib.h"
+#include "render.h"
 
-// Draws the Ranking leaderboard screen; returns false when Esc or Back is clicked.
-bool draw_ranking_screen(const Ranking& rk, int sw, int sh);
+struct RankUI {
+    int tab = 0; // 0 This PC, 1 Online deepest, 2 Today's Daily
+};
+
+// Draws the Ranking screen; returns false when it closes (Esc, Enter, Space, R).
+// user: the name this PC shows online (chars.user)
+bool draw_ranking_screen(const Ranking& rk, const Art& art, RankUI& st, const std::string& user, int sw, int sh);

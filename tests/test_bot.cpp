@@ -48,3 +48,26 @@ TEST(bot_takes_the_short_way_over_a_trap_not_a_long_detour) {
     Input in = bot.think(w);
     CHECK_MSG(in.dy > 0.5f && in.dx < 0.5f, "mv %.2f %.2f", (double)in.dx, (double)in.dy);
 }
+
+// every class, seeds 11/222/3333, floor 10 Sanctuary: the bot stood on the Gambler for good, waiting to
+// pick it up like loot. The Gambler, mercs, market, sigils, altars, perch and Ghost Merchant are used with R.
+TEST(bot_walks_past_the_sanctuary_stands_to_the_stairs) {
+    World w = empty_world("Warrior", 14, 9);
+    for (int y = 1; y < 8; y++) for (int x = 1; x < 13; x++) w.map.set(x, y, tile::FLOOR);
+    w.map.set(11, 4, tile::STAIRS);
+    w.stairs = {11, 4};
+    w.is_safe = true;
+    w.hero.gold = 0;
+    w.hero.inv.clear();
+    w.hero.x = 5.5f; w.hero.y = 4.5f;
+    for (char k : {'J', 'H', 'K', 'A', 'M', 'P', 'T'}) {
+        w.items.clear();
+        Item it; it.k = k; it.x = 5.51f; it.y = 4.5f; // right under the hero
+        w.items.push_back(it);
+        Item far; far.k = k; far.x = 3.5f; far.y = 2.5f; // and one more a few steps away
+        w.items.push_back(far);
+        Bot bot;
+        Input in = bot.think(w);
+        CHECK_MSG(in.dx > 0.5f, "%c: mv %.2f %.2f", k, (double)in.dx, (double)in.dy);
+    }
+}

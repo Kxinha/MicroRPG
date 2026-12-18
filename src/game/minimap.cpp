@@ -1,4 +1,6 @@
+#include "ui.h"
 #include "minimap.h"
+#include "render_util.h"
 
 #include <algorithm>
 #include <cmath>
@@ -25,21 +27,56 @@ Color map_px(const World& w, int x, int y, Color liquid) {
     case tile::POOL: return liquid;
     case tile::BRAZIER: return {191, 128, 51, 255};
     case tile::BRAZIER_LIT: return {255, 191, 64, 255};
+    case tile::STAR: return {191, 242, 255, 255};
     default: return w.is_visible(x, y) ? Color{77, 94, 122, 255} : Color{41, 48, 66, 255};
     }
 }
 
 struct Mark { float x, y, size; Color c; };
-// port: _draw_map_marks (the marks of systems this port has: stairs, chests, monsters in sight, the hero)
+// port: _draw_map_marks. Pings are left out: 7.0 has no ping yet
 void draw_marks(const World& w, Vector2 o, Rectangle view, float s, float m) {
     std::vector<Mark> marks;
+    auto explored = [&](float x, float y) { return w.is_explored((int)x, (int)y); };
     if (w.is_explored(w.stairs.x, w.stairs.y))
-        marks.push_back({w.stairs.x + 0.5f, w.stairs.y + 0.5f, 2.2f, w.stairs_unlocked() ? Color{242, 204, 64, 255} : Color{153, 153, 166, 255}});
-    for (const Item& it : w.items)
-        if (it.k == 'C' && w.is_explored((int)it.x, (int)it.y)) marks.push_back({it.x, it.y, 1.6f, {255, 217, 51, 255}});
-    for (const Enemy& e : w.enemies)
-        if (e.hp > 0 && w.is_visible((int)e.x, (int)e.y)) marks.push_back({e.x, e.y, 1.6f, {242, 64, 77, 255}});
-    marks.push_back({w.hero.x, w.hero.y, 2.2f, {77, 191, 255, 255}});
+        marks.push_back({w.stairs.x + 0.5f, w.stairs.y + 0.5f, 2.2f, w.stairs_unlocked() ? gcol(0.95f, 0.8f, 0.25f) : gcol(0.6f, 0.6f, 0.65f)});
+    for (const Item& it : w.items) {
+        if (!explored(it.x, it.y)) continue;
+        if (it.k == 'C') marks.push_back({it.x, it.y, 1.6f, gcol(1.0f, 0.85f, 0.2f)});
+        if (it.k == 'Y') { // a pylon, in its own color
+            Color pc = WHITE;
+            if (it.mk == "power") pc = gcol(1.0f, 0.35f, 0.25f);
+            else if (it.mk == "fortune") pc = gcol(1.0f, 0.85f, 0.25f);
+            else if (it.mk == "aegis") pc = gcol(0.45f, 0.75f, 1.0f);
+            else if (it.mk == "conduit") pc = gcol(0.7f, 0.85f, 1.0f);
+            else if (it.mk == "arcane") pc = gcol(0.8f, 0.45f, 1.0f);
+            marks.push_back({it.x, it.y, 2.0f, pc});
+        } else if (it.k == 'B') marks.push_back({it.x, it.y, 2.2f, ui::UI_VIOLET}); // the vault shrine
+        else if (it.k == 'A') marks.push_back({it.x, it.y, 2.2f, gcol(0.85f, 0.15f, 0.25f)}); // an altar of pact
+    }
+    for (const Enemy& e : w.enemies) // the nemesis is always on the map
+        if (e.nem > 0) marks.push_back({e.x, e.y, 2.6f, gcol(1.0f, 0.3f, 0.25f)});
+    if (w.bounty_active() && w.bounty.k == "wanted") // and so is the bounty target
+        for (const Enemy& e : w.enemies)
+            if (e.wanted) marks.push_back({e.x, e.y, 2.4f, gcol(1.0f, 0.25f, 0.2f)});
+    const Color PORTAL[3] = {gcol(0.3f, 0.8f, 1.0f), gcol(1.0f, 0.6f, 0.2f), gcol(0.85f, 0.4f, 1.0f)};
+    for (const Portal& po : w.portals)
+        if (explored(po.x, po.y)) marks.push_back({po.x, po.y, 2.0f, PORTAL[std::abs(po.pair) % 3]});
+    if (w.reaper.on) { marks.push_back({w.reaper.x, w.reaper.y, 3.0f, BLACK}); marks.push_back({w.reaper.x, w.reaper.y, 1.8f, gcol(1, 0, 0)}); }
+    for (const Rune& ru : w.runes)
+        if (explored(ru.x, ru.y)) marks.push_back({ru.x, ru.y, 2.2f, ru.st == 2 ? gcol(0.35f, 1.0f, 0.85f) : gcol(0.5f, 0.7f, 1.0f)});
+    if (w.trial.present && explored(w.trial.x, w.trial.y)) marks.push_back({w.trial.x, w.trial.y, 2.0f, gcol(0.78f, 0.5f, 1.0f)});
+    int amulets = w.gpow("Amulet"), left = w.enemies_left(); // Hunter's Eye: the last foes show anywhere
+    bool radar = !w.is_safe && !w.enemies.empty() && amulets > 0 && ((int)w.enemies.size() <= amulets || (left > 0 && left <= amulets));
+    for (const Enemy& e : w.enemies) {
+        if (e.hp <= 0 || w.hunter_hidden(e)) continue; // Hunted: seen only up close
+        if (radar || w.is_visible((int)e.x, (int)e.y)) marks.push_back({e.x, e.y, 1.6f, gcol(0.95f, 0.25f, 0.3f)});
+    }
+    for (const Item& it : w.items) // gear lying on the floor
+        if (it.k == 'G' && explored(it.x, it.y)) marks.push_back({it.x, it.y, 1.5f, gcol(0.8f, 0.55f, 1.0f)});
+    for (const Item& it : w.items) // the ghost merchant
+        if (it.k == 'P' && explored(it.x, it.y)) marks.push_back({it.x, it.y, 2.4f, gcol(0.6f, 0.95f, 1.0f)});
+    for (const PartyHero& ph : w.party) marks.push_back({ph.x, ph.y, 2.2f, ph.alive ? gcol(0.35f, 1.0f, 0.55f) : gcol(0.6f, 0.6f, 0.6f)});
+    marks.push_back({w.hero.x, w.hero.y, 2.2f, gcol(0.3f, 0.75f, 1.0f)});
     for (const Mark& k : marks) {
         if (k.x < view.x || k.y < view.y || k.x >= view.x + view.width || k.y >= view.y + view.height) continue;
         float cx = o.x + (k.x - view.x) * s, cy = o.y + (k.y - view.y) * s, hs = k.size * m;
@@ -89,14 +126,14 @@ void draw_minimap(const World& w, MiniMap& m, int sw, int) {
 }
 
 // port: _draw_big_map (M)
-void draw_big_map(const World& w, MiniMap& m, int sw, int sh) {
+void draw_big_map(const World& w, MiniMap& m, const std::string& map_key, int sw, int sh) {
     m.update(w);
     if (m.tex.id == 0) return;
     float scale = std::min((sw - 120.0f) / w.map.w, (sh - 140.0f) / w.map.h);
     float mw = w.map.w * scale, mh = w.map.h * scale, ox = (sw - mw) / 2, oy = (sh - mh) / 2;
-    DrawRectangleV({ox - 12, oy - 30}, {mw + 24, mh + 44}, Color{8, 10, 18, 240});
-    DrawRectangleLinesEx({ox - 12, oy - 30, mw + 24, mh + 44}, 2, Color{77, 115, 166, 255});
-    DrawText(("FLOOR " + std::to_string(w.floor_num) + "  |  M to close").c_str(), (int)ox, (int)oy - 24, 16, Color{102, 209, 255, 255});
+    DrawRectangleV({ox - 12, oy - 30}, {mw + 24, mh + 44}, gcol(0.03f, 0.04f, 0.07f, 0.94f));
+    DrawRectangleLinesEx({ox - 12, oy - 30, mw + 24, mh + 44}, 2, gcol(0.3f, 0.45f, 0.65f));
+    ui::t({ox, oy - 10}, "FLOOR " + std::to_string(w.floor_num) + "  |  " + map_key + " to close", 16, gcol(0.4f, 0.82f, 1.0f));
     DrawTexturePro(m.tex, {0, 0, (float)w.map.w, (float)w.map.h}, {ox, oy, mw, mh}, {0, 0}, 0, WHITE);
     draw_marks(w, {ox, oy}, {0, 0, (float)w.map.w, (float)w.map.h}, scale, std::clamp(scale * 0.35f, 1.0f, 2.2f));
 }

@@ -11,6 +11,7 @@ struct SaveMeta {
     int floor = 1, lv = 1, gold = 0, goal = 0;
     bool won = false;
     std::string cls, biome, mode = "ENDLESS";
+    std::string day; // the UTC day of a Daily Challenge save
 };
 
 std::string save_text(const World& w);
@@ -20,3 +21,4 @@ bool save_file(const World& w, const std::string& path);
 bool read_file(const std::string& path, std::string& out);
 bool load_file(const std::string& path, World& w);
 std::string slot_path(const std::string& dir, int slot);
+std::string daily_save_path(const std::string& dir); // the one Daily Challenge save

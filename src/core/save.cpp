@@ -83,7 +83,8 @@ template <class T, class F> void io_list(Io& io, const char* k, std::vector<T>& 
 }
 
 void io_hero(Io& io, Hero& h) {
-    io.f("cls", h.cls);
+    io.f("cls", h.cls); io.f("hname", h.name);
+    io.f("m_atk", h.m_atk); io.f("m_def", h.m_def); io.f("m_atk_xp", h.m_atk_xp); io.f("m_def_xp", h.m_def_xp);
     if (Json* g = io.child("gear", Json::ARR)) {
         if (!io.rd) for (Gear& x : h.gear) { g->a.push_back(Json::object()); Io sub{false, &g->a.back()}; io_gear(sub, x); }
         else for (size_t i = 0; i < h.gear.size() && i < g->a.size(); i++) { Io sub{true, &g->a[i]}; io_gear(sub, h.gear[i]); }
@@ -100,7 +101,7 @@ void io_hero(Io& io, Hero& h) {
     for (int i = 0; i < AB_N; i++) io_ints(io, ("aug" + std::to_string(i)).c_str(), h.aug[(size_t)i].data(), AUG_N);
     io.f("combo", h.combo); io.f("combo_t", h.combo_t); io.f("relics", h.relics); io.f("best_fl", h.best_fl); io.f("boss_kills", h.boss_kills);
     io.f("u_atk", h.u_atk); io.f("u_hp", h.u_hp); io.f("u_def", h.u_def); io.f("u_spd", h.u_spd);
-    io.f("phx", h.phx); io.f("knuckle_n", h.knuckle_n); io.f("cd", h.cd); io.f("invuln", h.invuln); io.f("alive", h.alive); io.f("ported", h.ported);
+    io.f("phx", h.phx); io.f("swf", h.swf); io.f("udf", h.udf); io.f("knuckle_n", h.knuckle_n); io.f("cd", h.cd); io.f("invuln", h.invuln); io.f("alive", h.alive); io.f("ported", h.ported);
     io_ints(io, "ve", h.ve.data(), h.ve.size());
     if (Json* gm = io.child("gems", Json::OBJ)) {
         if (!io.rd) for (const auto& kv : h.gems) gm->o[kv.first] = Json::num(kv.second);
@@ -165,7 +166,7 @@ void io_enemy(Io& io, Enemy& e) {
     io.f("minion", e.minion); io.f("life", e.life); io.f("blk", e.blk); io.f("shred_t", e.shred_t); io.f("shred_m", e.shred_m);
     io.f("boss", e.boss); io.f("elite", e.elite); io.f("affix", e.affix); io.f("affix2", e.affix2);
     io.f("shd", e.shd); io.f("orb_t", e.orb_t); io.f("blink_t", e.blink_t); io.f("split", e.split); io.f("stk", e.stk); io.f("rune", e.rune); io.f("mim", e.mim); io.f("risen", e.risen);
-    io.f("asleep", e.asleep); io.f("nokb", e.nokb); io.f("boss_kind", e.boss_kind);
+    io.f("asleep", e.asleep); io.f("nokb", e.nokb); io.f("boss_kind", e.boss_kind); io.f("rk", e.rk);
     io.f("psn_t", e.psn_t); io.f("psn_tick", e.psn_tick); io.f("psn_d", e.psn_d); io.f("dtn_t", e.dtn_t); io.f("tnt_t", e.tnt_t);
     io.f("enr", e.enr); io.f("sp_t", e.sp_t); io.f("zn_t", e.zn_t); io.f("mech_t", e.mech_t); io.f("cr_t", e.cr_t); io.f("mech_n", e.mech_n);
     io.f("dw", e.dw); io.f("iron", e.iron); io.f("pk_drop", e.pk_drop); io.f("sg", e.sg); io.f("atk0", e.atk0); io.f("vg", e.vg);
@@ -220,7 +221,7 @@ void io_shot(Io& io, Shot& s) {
 }
 
 void io_world(Io& io, World& w) {
-    io.f("seed", w.map_seed); io.f("mode", w.mode); io.f("won", w.won); io.f("gambles", w.gambles); io.f("hell_pot", w.hell_pot);
+    io.f("seed", w.map_seed); io.f("mode", w.mode); io.f("won", w.won); io.f("day", w.daily_day); io.f("drk", w.daily_ranked); io.f("gambles", w.gambles); io.f("hell_pot", w.hell_pot);
     io.f("curse_won", w.curse_won); io.f("hell_wish", w.hell_wish); io.f("void_wish", w.void_wish); io.f("pact", w.pact); io.f("mkt_w", w.mkt_w);
     io.f("bn_k", w.bounty.k); io.f("bn_need", w.bounty.need); io.f("bn_have", w.bounty.have); io.f("bn_t0", w.bounty.t0);
     io.f("bn_lim", w.bounty.lim); io.f("bn_done", w.bounty.done); io.f("bn_fail", w.bounty.fail); io.f("bn_id", w.bounty.id);
@@ -291,6 +292,7 @@ std::string save_text(const World& w) {
     meta.o["mode"] = Json::str(w.mode);
     meta.o["goal"] = Json::num(w.goal_floor());
     meta.o["won"] = Json::boolean(w.won);
+    meta.o["day"] = Json::str(w.daily_day);
     root.o["meta"] = meta;
     root.o["world"] = Json::object();
     Io io{false, &root.o["world"]};
@@ -307,6 +309,8 @@ bool load_text(const std::string& text, World& w) {
     Io io{true, const_cast<Json*>(wj)};
     io_world(io, fresh);
     if (fresh.map.w <= 0 || fresh.map.t.size() != (size_t)(fresh.map.w * fresh.map.h)) return false;
+    if (fresh.mode != "DAILY") fresh.daily_day.clear(); // port: world.gd from_dict, the day belongs to a Daily run only
+    fresh.daily_ranked = fresh.daily_ranked && !fresh.daily_day.empty();
     w = std::move(fresh);
     w.vis_key.clear();
     w.refresh_visibility();
@@ -328,6 +332,7 @@ SaveMeta read_meta(const std::string& text) {
     if (auto p = mj->get("mode")) m.mode = p->s;
     if (auto p = mj->get("goal")) m.goal = (int)p->n;
     if (auto p = mj->get("won")) m.won = p->b;
+    if (auto p = mj->get("day")) m.day = p->s;
     return m;
 }
 
@@ -357,7 +362,8 @@ bool load_file(const std::string& path, World& w) {
     return read_file(path, text) && load_text(text, w);
 }
 
-// port: save_slot_1..3.json (no daily slot yet)
+// port: save_slot_1..3.json, the Daily Challenge in save_daily.json (SaveMgr.DAILY_SLOT)
 std::string slot_path(const std::string& dir, int slot) {
     return dir + "/save_slot_" + std::to_string(std::clamp(slot, 1, MAX_SLOTS)) + ".json";
 }
+std::string daily_save_path(const std::string& dir) { return dir + "/save_daily.json"; }

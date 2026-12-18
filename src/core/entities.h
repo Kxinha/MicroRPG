@@ -31,6 +31,7 @@ int ab_cost(int up);
 int aug_choices(int i);
 
 struct Hero {
+    std::string name = "Hero";        // shown on the bag and the HUD (the character's name)
     std::string cls = "Warrior";
     std::array<Gear, SLOT_N> gear{};  // what the hero wears, by Slot
     std::vector<Gear> inv;          // the bag
@@ -42,6 +43,9 @@ struct Hero {
     float fx = 1, fy = 0;        // facing
     int hp = 1, max_hp = 1;
     int atk = 1, def = 0;
+    // port: masteries (world.gd m_atk, m_def): every level past 1 is +1 damage on each blow / +1 defense.
+    // A level of attack takes m_atk x 15 blows landed, a level of defense m_def x 12 blows taken
+    int m_atk = 1, m_def = 1, m_atk_xp = 0, m_def_xp = 0;
     float spd = 3.5f, crit = 0.1f, ls = 0;  // ls = life steal share of damage dealt
     int vis = 5;
     int pot = 2, gold = 0, kills = 0, xp = 0, lv = 1;
@@ -56,6 +60,7 @@ struct Hero {
     int best_fl = 1;             // deepest floor reached by this hero
     int u_atk = 0, u_hp = 0, u_def = 0, u_spd = 0; // upgrades bought in the sanctuary shop
     int phx = 0;                 // floor where the Phoenix power was used (once per floor)
+    int swf = 0, udf = 0;        // floors where Second Wind and Undying (Eternal Talents) saved the hero
     int knuckle_n = 0;           // hits counted by the Knuckles power (Godot shared the kill combo, see PROGRESS)
     float cd = 0;                // weapon cooldown
     float invuln = 0;            // short time without damage after a hit
@@ -152,6 +157,7 @@ struct Enemy {
     bool asleep = false;         // port: "zz", checked every 12 ticks
     bool nokb = false;           // knockback does not move it
     int boss_kind = -1;
+    int rk = 0;                  // veteran of the deep (deep.gd RANKS): 1 Dread, 2 Mythic, 3 Eternal
     float psn_t = 0, psn_tick = 0; int psn_d = 0; // poisoned by the hero: damage every 0.8 s
     float dtn_t = 0;             // the Summoner's demon roared at it: it goes for the demon
     float tnt_t = 0;             // taunted by the hero: sees it from 12 tiles and ignores minions
@@ -191,7 +197,16 @@ struct Item {
 
 struct Rune { float x = 0, y = 0; int st = 0; float chg = 0; }; // st: 0 unlit, 1 wardens awake, 2 lit
 struct Portal { float x = 0, y = 0; int pair = 0; };
-struct Slash { float x, y, rad, t; bool crit; uint32_t seq = 0; };
+struct Slash {
+    float x, y, rad, t; bool crit; uint32_t seq = 0;
+    // only drawn, never read by the rules (port: the "ox"/"oy"/"wt"/"n", "bx"/"by" and "ice"/"heal"/"fire" keys of world.gd)
+    float ox = 0, oy = 0;        // a weapon blow: where the hero stood, the blade sweeps from there to (x, y)
+    char swing = 0;              // 0 = a blast, 'w' = a weapon swing, 's' = a spear thrust
+    int n = 0;                   // 1 = the off hand: it swings the other way
+    bool mine = false;           // the hero's own blow stays with the hero as it walks
+    char fx = 0;                 // 'i' ice, 'h' heal, 'f' fire, 0 plain
+    bool bolt = false; float bx = 0, by = 0; // lightning: a jagged line from (bx, by)
+};
 
 struct Shot {
     Shot() = default;
@@ -209,6 +224,7 @@ struct Shot {
     std::vector<int> hit_ids;    // pierce: who was already hit
     int el = -1;                 // school index 0..6 for school bolts (-1 = none)
     uint32_t seq = 0;
+    char look = 0;               // only drawn: 'a' arrow, 'b' bolt, 's' spirit, 'r' arc, 'i' ice, 0 flame
 };
 
 // port: a minion of the hero (world.gd totems of kind "skel" and the Shaman's Spirit Totem).

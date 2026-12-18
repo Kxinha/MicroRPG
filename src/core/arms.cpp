@@ -296,3 +296,24 @@ int World::foe_gear_cut(const std::string& t, int dmg) const {
     float pc = foe_is_magic(t) ? std::min(45.0f, m0 + m1) : std::min(45.0f, p0 + p1);
     return pc <= 0.0f ? dmg : std::max(1, (int)std::lround((float)dmg * (1.0f - pc / 100.0f)));
 }
+
+std::string arms_dt_text(std::string_view wt) {
+    const WeaponDT* d = dt_of(wt);
+    if (!d) return "";
+    std::string out;
+    auto part = [&](const char* name, float v) {
+        if (v <= 0) return;
+        out += (out.empty() ? "" : ", ") + std::string(name) + " " + std::to_string((int)std::lround(v * 100.0f)) + "%";
+    };
+    part("Slash", d->s); part("Pierce", d->p); part("Blunt", d->b);
+    return out;
+}
+
+std::string arms_dt_fx(std::string_view wt) {
+    const WeaponDT* d = dt_of(wt);
+    if (!d) return "";
+    std::string out;
+    auto part = [&](const char* fx, float v) { if (v > 0) out += (out.empty() ? "" : ", ") + std::string(fx); };
+    part("bleeding", d->s); part("opens armor", d->p); part("slows, may stun", d->b);
+    return out;
+}

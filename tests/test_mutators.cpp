@@ -104,3 +104,55 @@ TEST(pandemonium_combines_two_and_reaper_arrives_on_doom_clock) {
     CHECK(w2.has_mut("Bloodmoon") && w2.has_mut("Thorns"));
     CHECK(w2.reaper.active && w2.reaper.on);
 }
+
+// the floor banner said "Leech Floor. Leech Floor": the text of a mutator is what it does (world.gd MUTATORS)
+TEST(mutator_text_tells_what_the_floor_does) {
+    World w;
+    w.init_game(3, "Warrior", 1);
+    w.mutator = "Leech Floor";
+    CHECK(w.mutator_text() == "Stand still and the floor drains your life. +40% XP");
+    w.mutator = "Darkness";
+    CHECK(w.mutator_text() == "Torches burn low, 2 less sight. +30% XP");
+    w.mutator = "Pandemonium"; w.mut_sub[0] = "Thorns"; w.mut_sub[1] = "Mirror";
+    CHECK(w.mutator_text().rfind("Thorns and Mirror at once. Monsters hurt you back", 0) == 0);
+    w.mutator.clear();
+    CHECK(w.mutator_text().empty());
+}
+
+// bug: every floor of the Daily has one of its five mutators in Godot, the port rolled the normal ones
+TEST(daily_floors_always_have_a_daily_mutator) {
+    const std::string DAILY[5] = {"Darkness", "Frenzy", "Cursed", "Brittle", "Ironhide"};
+    for (int fl : {1, 2, 5, 9, 13}) {
+        World w; w.init_game(2024, "Warrior", fl, "DAILY");
+        bool ok = false;
+        for (const std::string& m : DAILY) ok = ok || w.mutator == m;
+        CHECK(ok);
+    }
+    World s; s.init_game(2024, "Warrior", 10, "DAILY");
+    CHECK(s.mutator.empty()); // never in the sanctuary
+}
+
+// bug: Elite Pack promised three elites in every room and did nothing
+TEST(elite_pack_puts_three_elites_in_every_room) {
+    bool seen = false;
+    for (uint64_t s = 1; s <= 600 && !seen; s++) {
+        World w; w.init_game(s, "Warrior", 14, "ENDLESS");
+        if (w.mutator != "Elite Pack") continue;
+        seen = true;
+        int elites = 0;
+        for (const Enemy& e : w.enemies) elites += e.elite && !e.boss;
+        CHECK(elites >= 3 * ((int)w.rooms.size() - 1));
+    }
+    CHECK(seen);
+}
+
+// bug: the Sigil of the Horde promised ten times as many monsters, the floors kept their count
+TEST(sigil_of_the_horde_brings_ten_times_the_monsters) {
+    World a; a.init_game(321, "Warrior", 11, "ENDLESS");
+    World b; b.init_game(321, "Warrior", 11, "ENDLESS");
+    b.curses = {"horde"};
+    b.gen_floor();
+    a.gen_floor();
+    CHECK(b.enemies.size() > a.enemies.size() * 5);
+    CHECK(b.enemies.size() <= 900 + 40); // the cap, plus what comes after the rooms
+}

@@ -11,7 +11,7 @@ int World::gpow(std::string_view kind) const {
     return 0;
 }
 
-int World::dot_power() const { return hero.atk + gear_stat("atk"); } // + m_atk (0 here)
+int World::dot_power() const { return hero.atk + gear_stat("atk") + hero.m_atk; } // port: dot_power with the attack mastery
 
 void World::ignite(Enemy& e, float secs, float mult) {
     int d = std::max(1, (int)(dot_power() * mult * attr_mult(AT_ELEMX)));

@@ -36,7 +36,7 @@ TEST(curses_place_bind_effects_and_tribute) {
     CHECK(w.curses.empty());
     CHECK(w.curse_won == 2);
     CHECK(w.hero.gold > g0);
-    CHECK(w.ember_out == 1);
+    CHECK(w.embers_waiting() == 1);
 }
 
 TEST(pylons_activate_buffs_and_conduit_zaps) {

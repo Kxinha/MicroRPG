@@ -27,6 +27,7 @@ void World::true_damage(float frac, const std::string& src) {
     hero.hp -= dmg;
     hero.flash = 0.16f;
     spawn_float(hero.x, hero.y, "-" + std::to_string(dmg), 3);
+    if (hero.hp <= 0 && eternal_save()) return;
     if (hero.hp <= 0) {
         hero.hp = 0;
         hero.alive = false;
@@ -46,7 +47,7 @@ void World::soothe(int amount) {
 
 // port
 void World::boss_phase(Enemy& e, V2 dir) {
-    const BossDef& kind = boss_def(std::clamp(e.boss_kind, 0, 11));
+    const BossDef& kind = boss_def(std::clamp(e.boss_kind, 0, BOSS_KINDS_N - 1));
     if (!e.enr && e.hp <= e.max_hp / 2) {
         e.enr = true;
         e.spd *= 1.3f;
@@ -66,13 +67,19 @@ void World::boss_phase(Enemy& e, V2 dir) {
     if (e.sp_t > 0) return;
     e.sp_t = e.enr ? 3.2f : 5.0f;
     int dmg = e.atk;
+    auto minion_n = [&]() { int n = 0; for (const Enemy& o : enemies) n += o.minion && o.hp > 0; return n; };
+    if (e.boss_kind >= VOID_WARDEN) { // the lords of the Void keep calling their servants
+        int mine = 0;
+        for (const Enemy& o : enemies) mine += o.minion && o.hp > 0 && o.k == kind.minion;
+        if (mine < 6)
+            for (int m = 0; m < (e.enr ? 2 : 1); m++) spawn_minion(kind.minion, e.x, e.y);
+    }
     auto ring = [&](int n, float base, float sp, float life, int d) {
         for (int k = 0; k < n; k++) {
             V2 v = from_angle(base + k * TAU / n) * sp;
             shots.push_back({e.x, e.y, v.x, v.y, life, d, false, false});
         }
     };
-    auto minion_n = [&]() { int n = 0; for (const Enemy& o : enemies) n += o.minion && o.hp > 0; return n; };
     if (kind.special == "summon") {
         if (minion_n() < 4) spawn_minion(kind.minion, e.x, e.y);
     } else if (kind.special == "charge") {
@@ -102,6 +109,8 @@ void World::boss_phase(Enemy& e, V2 dir) {
             V2 v = from_angle(a0 + s2) * 5.0f;
             shots.push_back({e.x, e.y, v.x, v.y, 1.6f, dmg, false, false});
         }
+    } else if (kind.special == "coils" || kind.special == "gaze" || kind.special == "storm" || kind.special == "gravity") {
+        elder_boss_special(e, std::string(kind.special), dir);
     } else {
         void_boss_special(e, std::string(kind.special), dir);
     }
@@ -186,6 +195,12 @@ void World::boss_zones(Enemy& e, std::string_view style, V2 dir) {
         for (int k = 0; k < 5; k++) add_zone(c + dir * (1.2f + k * 1.3f), 0.8f, warn * 0.7f + k * 0.14f, dmg);
     } else if (style == "ring") { // frozen ring: safe close to the boss or far away
         for (int k = 0; k < 10; k++) add_zone(c + from_angle(k * TAU / 10) * 2.8f, 0.85f, warn, dmg, true);
+    } else if (style == "wave") { // port: Deep.wave, rings that open one after the other: run through the gap behind each
+        for (int r = 0; r < 3; r++) {
+            int n = 6 + r * 4;
+            for (int k = 0; k < n; k++)
+                deep_zone(c + from_angle((float)k * TAU / (float)n + (float)r * 0.3f) * (1.4f + (float)r * 1.5f), 0.6f, warn + (float)r * 0.45f, (float)dmg);
+        }
     } else if (style == "cross") { // a cross through the boss, the diagonals are safe
         float tilt = rng.randf() < 0.5f ? 0.0f : PI * 0.25f;
         for (int k = 0; k < 4; k++)

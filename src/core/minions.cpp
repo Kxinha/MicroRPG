@@ -136,6 +136,7 @@ void World::tick_minions() {
             t.cd = 0.7f;
             V2 dir = V2{best->x - t.x, best->y - t.y}.norm();
             shots.push_back({t.x, t.y, dir.x * 6.0f, dir.y * 6.0f, 1.3f, t.dmg, true, false});
+            shots.back().look = 's'; // a spirit flies from the totem
             if (V2{hero.x - t.x, hero.y - t.y}.len() <= t.r) {
                 hero.spirit_t = std::max(hero.spirit_t, 1.5f);
                 int mend = std::max(1, (int)(hero.max_hp * 0.015f * t.m));
@@ -157,7 +158,7 @@ void World::tick_minions() {
                 }
                 t.roar = n > 0 ? DEMON_ROAR_EVERY : 1.0f;
                 if (n > 0) {
-                    slashes.push_back({t.x, t.y, DEMON_ROAR_R, 0.5f, false});
+                    slashes.push_back({.x = t.x, .y = t.y, .rad = DEMON_ROAR_R, .t = 0.5f, .crit = false, .fx = 'f'});
                     spawn_float(t.x, t.y - 0.9f, "ROAR! x" + std::to_string(n), 1);
                 }
             }
@@ -191,17 +192,17 @@ void World::tick_minions() {
                         for (Enemy& o : enemies)
                             if (o.hp > 0 && V2{o.x - c.x, o.y - c.y}.len() <= 1.6f && has_los(c.x, c.y, o.x, o.y)) {
                                 stun_enemy(o, 0.6f);
-                                hit_enemy(o, std::max(1, t.dmg), true, V2{o.x - pos.x, o.y - pos.y}.norm());
+                                { minion_src = true; hit_enemy(o, std::max(1, t.dmg), true, V2{o.x - pos.x, o.y - pos.y}.norm()); minion_src = false; } // port: _minion_src
                             }
                     } else if (t.mk == "demon") {
                         if (bd > 1.3f) shots.push_back({t.x, t.y, dir.x * 7.5f, dir.y * 7.5f, 1.0f, t.dmg, true, true}); // a fireball
                         else {
                             V2 c{e.x, e.y};
-                            slashes.push_back({c.x, c.y, 1.8f, 0.3f, true});
+                            slashes.push_back({.x = c.x, .y = c.y, .rad = 1.8f, .t = 0.3f, .crit = true, .fx = 'f'});
                             for (Enemy& o : enemies)
                                 if (o.hp > 0 && V2{o.x - c.x, o.y - c.y}.len() <= 1.8f && has_los(c.x, c.y, o.x, o.y)) {
                                     ignite(o, 3.0f, 0.5f);
-                                    hit_enemy(o, std::max(1, t.dmg), true, dir);
+                                    { minion_src = true; hit_enemy(o, std::max(1, t.dmg), true, dir); minion_src = false; } // port: _minion_src
                                 }
                         }
                     } else { // skeleton, wolf, and melee school summons
@@ -210,7 +211,7 @@ void World::tick_minions() {
                         if (t.mk == "wolf") e.slow_t = std::max(e.slow_t, 1.2f);
                         int sc = summon_school(t.mk);
                         if (sc >= 0) magic_touch(e, sc, std::max(1, t.dmg));
-                        hit_enemy(e, std::max(1, t.dmg), false, dir);
+                        { minion_src = true; hit_enemy(e, std::max(1, t.dmg), false, dir); minion_src = false; } // port: _minion_src
                     }
                 }
                 if (t.mk != "demon" || bd < 1.5f) continue;

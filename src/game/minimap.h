@@ -12,4 +12,4 @@ struct MiniMap {
     void unload();
 };
 void draw_minimap(const World& w, MiniMap& m, int sw, int sh);
-void draw_big_map(const World& w, MiniMap& m, int sw, int sh);
+void draw_big_map(const World& w, MiniMap& m, const std::string& map_key, int sw, int sh); // map_key: the key that closes it

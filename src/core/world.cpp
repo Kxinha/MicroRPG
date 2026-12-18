@@ -64,6 +64,12 @@ void World::grant_xp(int amount) {
     }
 }
 
+int World::embers_waiting() const {
+    int n = 0;
+    for (const EmberGain& g : ember_out) n += g.n;
+    return n;
+}
+
 // port: world.gd _award_boss_relic, one of four lasting gifts
 void World::award_boss_relic() {
     hero.relics++;
@@ -78,13 +84,14 @@ void World::award_boss_relic() {
 // port: world.gd _award_enemy_kill (no gear drops, mutators, curses, pacts or ascension yet)
 void World::award_kill(const Enemy& e) {
     bool is_b = e.boss, is_el = e.elite, is_min = e.minion, is_gob = e.k == 'Q';
+    if (et.onkill > 0 && hero.alive) hero.hp = std::min(hero.max_hp, hero.hp + std::max(1, (int)(hero.max_hp * et.onkill / 100.0f))); // Bloodthirst
     hero.kills++;
     if (is_b) {
         hero.boss_kills++;
         zones.clear();
-        if (e.boss_kind == 10) { stat_add("arch", 1); stat_add("arch_solo", 1); }
-        if (e.boss_kind >= 11 && e.boss_kind <= 14) stat_add("elder", 1);
-        if (e.boss_kind == 20) { stat_add("unmaker", 1); stat_add("unmaker_solo", 1); }
+        if (e.boss_kind == ARCHDEMON) { stat_add("arch", 1); stat_add("arch_solo", 1); }
+        if (e.boss_kind >= FIRST_ELDER && e.boss_kind < VOID_WARDEN) stat_add("elder", 1);
+        if (e.boss_kind == VOID_LORD) { stat_add("unmaker", 1); stat_add("unmaker_solo", 1); }
         if (!e.affix.empty() && !e.affix2.empty()) stat_add("boss2", 1);
     } // port: no unfair hits after the fight
     charge_ult(is_b ? 30 : is_min ? 2 : is_el ? 12 : 7);
@@ -107,23 +114,30 @@ void World::award_kill(const Enemy& e) {
     grant_xp(xp_gain);
     items.push_back({'$', e.x, e.y, g_gain});
     V2 at{e.x, e.y};
-    if (is_b) { // port: boss loot, one piece (+1% Soul Ember on floor ending in 9)
-        roll_gear_drop(floor_num % 25 == 0 ? Source::Ancient : Source::Boss, at);
-        if (et.bossdrop >= 1.0f) roll_gear_drop(Source::Boss, at);
-        try_gem_drop(floor_num % 25 == 0 ? Source::Ancient : Source::Boss);
-        maybe_scroll(at, 0.35f);
-        if (floor_num % 10 == 9 && rng.randf() < 0.01f * (1.0f + et.ember / 100.0f)) {
-            ember_out++;
-            spawn_float(e.x, e.y - 0.9f, "+1 SOUL EMBER!", 1);
+    if (!is_min) maybe_scroll(at, is_b ? 0.35f : is_el ? 0.04f : 0.004f); // port: 6.5.0 scrolls
+    if (is_b) { // port: boss loot, more from the lords and deep down, a Soul Ember from Nhal'Zeth and 1% on floors ending in 9
+        bool lord = e.boss_kind == ARCHDEMON, unmaker = e.boss_kind == VOID_LORD;
+        bool elder = e.boss_kind >= FIRST_ELDER && e.boss_kind < VOID_WARDEN;
+        int pieces = (unmaker ? 7 : lord ? 5 : biome_idx() == VOID_BIOME ? 3 : (elder || biome_idx() == HELL_BIOME) ? 2 : 1) + (int)et.bossdrop;
+        bool ancient = floor_num % 25 == 0 || lord || elder || cursed_stretch();
+        for (int n = 0; n < pieces; n++) roll_gear_drop(ancient ? Source::Ancient : Source::Boss, at);
+        try_gem_drop(floor_num % 25 == 0 || cursed_stretch() ? Source::Ancient : Source::Boss);
+        if (unmaker) {
+            ember_out.push_back({1, "Nhal'Zeth the Unmaker fell on floor " + std::to_string(floor_num), "boss"});
+            spawn_float(hero.x, hero.y - 1.6f, "SOUL EMBER!", 1);
         }
         award_boss_relic();
+        if (floor_num % 10 == 9 && rng.randf() < EMBER_CHANCE * (1.0f + et.ember / 100.0f)) {
+            ember_out.push_back({1, e.name + " dropped it on floor " + std::to_string(floor_num), "boss"});
+            spawn_float(hero.x, hero.y - 1.2f, "SOUL EMBER!", 1);
+            log_line = "You found a Soul Ember";
+        }
     } else if (is_gob) {
         roll_gear_drop(Source::Prize, at);
         try_gem_drop(Source::Prize);
     } else if (!is_min) {
         try_gear_drop(is_el ? Source::Elite : Source::Enemy, at);
         try_gem_drop(is_el ? Source::Elite : Source::Enemy);
-        if (is_el) maybe_scroll(at, 0.08f);
     }
     // Aspect on-kill effects
     if (int bb = asp("bloodbath"); bb > 0 && hero.alive)
@@ -203,15 +217,23 @@ void World::spawn_float(float x, float y, std::string text, int kind) {
 
 // ---------- hero ----------
 
+// port: main.gd _draw projectiles, which picture a weapon shot gets (only drawn)
+char shot_look(const std::string& wt, const std::string& cls) {
+    if (wt == "Bow" || wt == "Longbow") return 'a';
+    if (wt == "Crossbow" || wt == "Dagger" || wt == "Spear" || wt == "Throwing") return 'b';
+    if (wt == "Hammer" || cls == "Cleric") return 's';
+    return 'r';
+}
+
 // port: melee blow of world.gd _melee_blow, up to 3 nearest enemies (6.7.0 multihit)
 void World::hero_attack() {
     std::string wt = weapon_type();
     const WeaponDef* wd = weapon_def(wt);
     if (!wd) wd = weapon_def("Sword");
-    hero.cd = wd->cd * dual_cd_mult() * (hero.daz_t > 0.0f ? 1.25f : 1.0f) / (fury_full() ? 1.25f : 1.0f) / (hero.haste_t > 0 ? 1.25f : 1.0f) / (hero.wind_t > 0 ? 1.1f : 1.0f) / attr_speed_mult(wd->ranged);
-    float dmg = hero.atk * wd->mult * dual_main_mult() * attr_attack_mult(wd->ranged) * (has_mut("Glass Cannon") ? 2.0f : 1.0f);
+    hero.cd = wd->cd * dual_cd_mult() * (hero.daz_t > 0.0f ? 1.25f : 1.0f) / (fury_full() ? 1.25f : 1.0f) / (hero.haste_t > 0 ? 1.25f : 1.0f) / (hero.wind_t > 0 ? 1.1f : 1.0f) / attr_speed_mult(wd->ranged) / (1.0f + et.aspd / 100.0f);
+    float dmg = hero.atk * wd->mult * dual_main_mult(); // port: base_dmg; Strength / Agility and Glass Cannon come in hit_enemy
     bool crit = rng.randf() < eff_crit();
-    if (crit) dmg *= 1.75f * attr_mult(AT_CRITD);
+    if (crit) dmg *= crit_mult();
     V2 face = V2{hero.fx, hero.fy}.norm();
     if (wd->ranged) { // port: a bolt or an arrow flies from the hero
         V2 f = V2{hero.fx, hero.fy}.norm();
@@ -220,6 +242,7 @@ void World::hero_attack() {
             V2 d{std::cos(ang), std::sin(ang)};
             shots.push_back({hero.x + d.x * 0.4f, hero.y + d.y * 0.4f, d.x * wd->pspd, d.y * wd->pspd, wd->life,
                              (int)std::round(dmg), true, crit, wd->cd});
+            shots.back().look = shot_look(wt, hero.cls);
         };
         fire(base);
         if (weapon_type() == "Throwing" && gpow("Throwing") > 0 && rng.below(100) < gpow("Throwing")) {
@@ -237,7 +260,10 @@ void World::hero_attack() {
         if (map.solid((int)std::floor(nx), (int)std::floor(ny))) break;
         hx = nx; hy = ny;
     }
-    slashes.push_back({hx, hy, rad, 0.15f, crit});
+    Slash blade{hx, hy, rad, 0.15f, crit};
+    blade.ox = hero.x; blade.oy = hero.y; blade.swing = wt == "Spear" ? 's' : 'w'; blade.mine = true;
+    slashes.push_back(blade);
+    if (dual_active()) { blade.n = 1; slashes.push_back(blade); } // the off hand swings back the other way
     std::vector<std::pair<float, size_t>> near;
     for (size_t i = 0; i < enemies.size(); i++) {
         const Enemy& e = enemies[i];
@@ -255,12 +281,17 @@ void World::hero_attack() {
     std::sort(idx.rbegin(), idx.rend());
     V2 kb = face * (wt == "Hammer" || wt == "Maul" ? 1.8f : 1.0f);
     for (size_t i : idx) {
+        blow_wt = wt; // port: _melee_blow, a basic attack
         hit_enemy(enemies[i], std::max(1, (int)std::round(dmg)), crit, kb);
         if (dual_active() && enemies[i].hp > 0) {
-            float odmg = hero.atk * dual_off_mult() * attr_attack_mult(false) * (has_mut("Glass Cannon") ? 2.0f : 1.0f);
-            if (crit) odmg *= 1.75f * attr_mult(AT_CRITD);
+            float odmg = hero.atk * dual_off_mult();
+            if (crit) odmg *= crit_mult();
+            off_blow = true; // the off hand weapon lands this one: its value, powers and damage type
+            blow_wt = hero.gear[OFF].kind;
             hit_enemy(enemies[i], std::max(1, (int)std::round(odmg)), crit, kb * 0.5f);
+            off_blow = false;
         }
+        blow_wt.clear();
     }
     gain_fury(wd->cd, (int)idx.size(), crit);
     sweep_dead();
@@ -268,7 +299,11 @@ void World::hero_attack() {
 
 // port: world.gd _hit_enemy (knockback and life steal; burns, aspects and attributes later)
 void World::hit_enemy(Enemy& e, int dmg, bool crit, V2 kb) {
-    dmg += gear_stat("atk"); // port: eff_dmg = dmg + gear atk + m_atk - 1
+    if (crit && curse_no_crit()) { crit = false; dmg = std::max(1, (int)std::lround((float)dmg / crit_mult())); } // port: Iron, no blow is critical
+    const Gear& hand = off_blow ? hero.gear[OFF] : hero.gear[WEAPON];
+    // port: eff_dmg = dmg + (the off hand: its value x OFF_POWER x Dual x Ruin, else gear atk) + m_atk - 1
+    dmg += (off_blow ? (int)((float)hand.v * 0.45f * attr_mult(AT_DUAL) * curse_gear_mult()) : gear_stat("atk")) + hero.m_atk - 1;
+    if (!minion_src) dmg = attr_hit(e, dmg);
     if (hero.rage_t > 0) dmg = (int)(dmg * 1.3f);
     if (hero.spirit_t > 0) dmg = (int)(dmg * 1.15f);
     // Gem/Set +dmg% and Aspect damage multipliers
@@ -277,30 +312,32 @@ void World::hit_enemy(Enemy& e, int dmg, bool crit, V2 kb) {
     if (hero.mom_t > 0 && hero.mom_n > 0) dmg_pct += hero.mom_n * asp("momentum");
     if (hero.elix_t > 0) dmg_pct += asp("elixir");
     if (e.boss) dmg_pct += asp("kingslayer") + (int)et.boss;
-    if (e.elite) dmg_pct += (int)et.elite;
+    else if (e.elite || deep_or_void_kind(e.k)) dmg_pct += (int)et.elite;
+    if (et.exec > 0 && (float)e.hp < (float)e.max_hp * 0.25f) dmg_pct += (int)et.exec; // Executioner
     if (e.stun_t > 0 || e.slow_t > 0 || e.burn_t > 0) dmg_pct += asp("predator");
     if (dmg_pct > 0) dmg = (int)std::lround((float)dmg * (1.0f + (float)dmg_pct / 100.0f));
     if (hero.venom > 0) { hero.venom--; envenom(e, 4.0f, hero.venom_m); } // Poison Blade
     if (enemy_has_affix(e, "Armored")) dmg = std::max(1, (int)(dmg * 0.7f));
-    const Gear& hand = hero.gear[WEAPON];
     int pw = items::power(hand.kind, hand.tier);
     if (pw > 0) dmg = weapon_power(e, hand.kind, pw, dmg, crit);
     if (e.shred_t > 0) dmg = (int)std::round(dmg * (1.0f + e.shred_m)); // an open armor
-    dmg = arms_on_hit(e, hand.kind, dmg, crit);
+    if (!blow_wt.empty()) dmg = arms_on_hit(e, blow_wt, dmg, crit); // port: slash, pierce, blunt of a basic attack only
     dmg = class_passive(e, dmg);
     if (e.k == 'N' && e.face_x * e.face_x + e.face_y * e.face_y > 0.01f && kb.norm().dot(V2{e.face_x, e.face_y}) < -0.3f) {
         dmg = std::max(1, (int)(dmg * 0.2f)); // port: the Shield Knight blocks blows from the side it faces
         spawn_float(e.x, e.y - 0.3f, "BLOCK", 0);
     }
-    int real_dmg = elites_absorb(e, dmg);
+    dmg = elites_absorb(e, dmg);
+    if (has_mut("Glass Cannon")) dmg *= 2; // port: Muts.dmg_mult, every hit of the hero
+    int real_dmg = dmg;
     e.hp -= real_dmg;
     // Culling Edge: execute non-bosses below threshold
-    if (int cu = asp("cull"); cu > 0 && !e.boss && e.hp > 0 && e.hp * 100 < e.max_hp * cu) {
+    if (int cu = asp("cull"); cu > 0 && !minion_src && !e.boss && e.hp > 0 && e.hp * 100 < e.max_hp * cu) {
         e.hp = 0;
         spawn_float(e.x, e.y - 0.6f, "CULLED!", 1);
     }
     // Starfall: every 12th hit drops a star around
-    if (int sf = asp("starfall"); sf > 0 && ground_src == 0) {
+    if (int sf = asp("starfall"); sf > 0 && ground_src == 0 && !minion_src) { // port: _asp_procs, never for minions
         if (++hero.star_n >= 12) {
             hero.star_n = 0;
             int sd = std::max(1, (hero.atk + gear_stat("atk")) * sf / 100);
@@ -318,9 +355,8 @@ void World::hit_enemy(Enemy& e, int dmg, bool crit, V2 kb) {
     std::string wt = weapon_type();
     e.chase = true;
     e.mem_x = hero.x; e.mem_y = hero.y; e.mem_t = 5.0f;
+    if (ground_src == 0 && ++hero.m_atk_xp >= hero.m_atk * 15) { hero.m_atk_xp = 0; hero.m_atk++; } // port: mastery comes from blows, not from fire on the floor
     if (hero.cls == "Mage" || wt == "Staff" || wt == "Wand") ignite(e, 3.0f, hero.cls == "Mage" ? 0.3f : 0.1f); // port
-    if (attr_rank(AT_POISON) > 0 && rng.randf() < attr_val(AT_POISON) / 100.0f) envenom(e, 3.5f, 0.35f);
-    if (attr_rank(AT_ELEM) > 0 && rng.randf() < attr_val(AT_ELEM) / 100.0f) ignite(e, 3.0f, 0.3f);
     if (!e.nokb) {
         float kx = e.x + kb.x * 0.32f, ky = e.y + kb.y * 0.32f;
         if (can_stand(kx, e.y)) e.x = kx;
@@ -369,14 +405,37 @@ void World::sweep_dead() {
     std::erase_if(enemies, [](const Enemy& e) { return e.hp <= 0; });
 }
 
+// port: crit_mult, how much a critical blow multiplies: Eternal Talents and Precision
+float World::crit_mult() const { return 1.75f + (et.critd + attr_val(AT_CRITD)) / 100.0f; }
+
+// port: _eternal_save, Second Wind and Undying (Eternal Talents): each once per floor, a deadly blow does not kill
+bool World::eternal_save() {
+    if (et.cheat > 0 && hero.swf != floor_num) {
+        hero.swf = floor_num;
+        hero.invuln = 1.5f;
+        hero.hp = std::max(1, (int)((float)hero.max_hp * et.cheat / 100.0f));
+        spawn_float(hero.x, hero.y - 0.8f, "SECOND WIND!", 1);
+        return true;
+    }
+    if (et.undying > 0 && hero.udf != floor_num) {
+        hero.udf = floor_num;
+        hero.invuln = 3.0f;
+        hero.hp = hero.max_hp;
+        spawn_float(hero.x, hero.y - 0.8f, "UNDYING!", 4);
+        log_line = "You refused to die";
+        return true;
+    }
+    return false;
+}
+
 // port: world.gd _damage_player (dodge, armor, tank, Helm, Shield, Buckler, thorns, Phoenix;
 // no Robe mana shield, Eternal, aspects, attributes or damage types yet)
 void World::damage_hero(int raw, const std::string& src) {
     if (!hero.alive || hero.invuln > 0) return;
     raw = curse_blow(raw);
-    float dodge_ch = ((float)gpow("Leather") + armor_weight_fx("dodge")) / 100.0f + attr_dodge();
+    float dodge_ch = ((float)gpow("Leather") + et.dodge + armor_weight_fx("dodge")) / 100.0f + attr_dodge(); // Deflection, Slippery, Ghost
     if (dodge_ch > 0 && rng.randf() < std::min(0.65f, dodge_ch)) { hero.invuln = 0.2f; spawn_float(hero.x, hero.y, "DODGE", 2); return; }
-    int total_def = (int)std::lround((float)(hero.def + gear_stat("def")) * (hero.sun_t > 0.0f ? 0.5f : 1.0f)); // Sunder halves def
+    int total_def = (int)std::lround((float)(hero.def + gear_stat("def") + hero.m_def - 1) * (hero.sun_t > 0.0f ? 0.5f : 1.0f)); // Sunder halves def
     int dmg = std::max(1, std::max(raw - total_def, (int)std::ceil(raw * chip_damage())));
     float wdr = armor_weight_fx("dr");
     if (wdr > 0.0f) dmg = std::max(1, (int)std::lround((float)dmg * (1.0f - wdr / 100.0f)));
@@ -415,6 +474,7 @@ void World::damage_hero(int raw, const std::string& src) {
         if (soak > 0) { hero.mp -= (float)soak; dmg -= soak; }
     }
     hero.bul_t = 0.0f;
+    if (et.maxhit > 0) dmg = std::min(dmg, std::max(1, (int)(hero.max_hp * et.maxhit / 100.0f))); // Unbreakable
     hero.hp -= dmg;
     if (int fr = asp("frost"); fr > 0 && rng.below(100) < fr) {
         for (Enemy& e : enemies)
@@ -431,8 +491,9 @@ void World::damage_hero(int raw, const std::string& src) {
         hero.angel_t = 0; hero.hp = 1; hero.invuln = 1.5f;
         spawn_float(hero.x, hero.y - 0.8f, "ANGEL", 4);
     }
+    if (++hero.m_def_xp >= hero.m_def * 12) { hero.m_def_xp = 0; hero.m_def++; } // port: defense mastery, a blow taken at a time
     spawn_float(hero.x, hero.y - 0.4f, "-" + std::to_string(dmg), 3);
-    int thorns = gear_mod(M_THORNS);
+    int thorns = gear_mod(M_THORNS) + (int)(hero.atk * et.thorn / 100.0f); // Spiked Mail, Aegis Eternal
     if (thorns > 0)
         for (Enemy& e : enemies)
             if (V2{e.x - hero.x, e.y - hero.y}.len() < 1.3f) {
@@ -447,6 +508,7 @@ void World::damage_hero(int raw, const std::string& src) {
         hero.hp = std::max(1, hero.max_hp * px / 100);
         spawn_float(hero.x, hero.y - 0.8f, "PHOENIX!", 1);
     }
+    if (hero.hp <= 0 && eternal_save()) return;
     if (hero.hp <= 0) {
         nemesis_on_down(src);
         hero.hp = 0;
@@ -581,7 +643,8 @@ void World::tick(const Input& in) {
     if (!uses_fury() && !has_mut("Drought")) { // port: mana flows back, Mage x3.2 and Summoner x1.4
         float mflow = hero.cls == "Mage" ? 3.2f : hero.cls == "Summoner" ? 1.4f : 1.0f;
         hero.mp = std::min(hero.max_mp, hero.mp + (1.2f + hero.max_mp * 0.012f) * TICK_DT * mflow *
-                                                   (1.0f + std::min(300.0f, gear_stat("mana") * 2.0f) / 100.0f));
+                                                   (1.0f + std::min(300.0f, gear_stat("mana") * 2.0f) / 100.0f) *
+                                                   (1.0f + (et.mana + (float)gear_extra_mod("mana")) / 100.0f));
     }
     if (hero.poison_t > 0) { // port: 1 damage a second, never kills
         hero.poison_t = std::max(0.0f, hero.poison_t - TICK_DT);
@@ -598,8 +661,8 @@ void World::tick(const Input& in) {
         tick_doom();
         if (!hero.alive) return;
     }
-    if (attr_rank(AT_REGEN) > 0 && mutator != "Cursed" && !curse_no_regen() && hero.hp < hero.max_hp) {
-        hero.hot += (float)hero.max_hp * (attr_val(AT_REGEN) / 100.0f) * TICK_DT;
+    if ((et.regen > 0 || attr_rank(AT_REGEN) > 0) && mutator != "Cursed" && biome_idx() != VOID_BIOME && !curse_no_regen() && hero.hp < hero.max_hp) {
+        hero.hot += (float)hero.max_hp * (et.regen / 1000.0f + attr_val(AT_REGEN) / 100.0f) * TICK_DT * deep_heal();
         if (hero.hot >= 1.0f) {
             int g = (int)hero.hot; hero.hot -= (float)g;
             hero.hp = std::min(hero.max_hp, hero.hp + g);
@@ -625,8 +688,8 @@ void World::tick(const Input& in) {
     float sta_mult = tick_stamina(running);
     V2 go = hero.dash_t > 0 ? V2{hero.ddx, hero.ddy} : mv;
     if (go.len() > 0.01f) {
-        float gear_spd = 1.0f + std::min(25.0f, (float)(gear_mod(M_SPD) + gear_stat("spd") + gpow("Cloak"))) / 100.0f;
-        float spd = hero.spd * gear_spd * attr_mult(AT_WALK) * curse_speed_mult() * (hero.dash_t > 0 ? 2.5f : (hero.slow_t > 0 ? 0.6f : 1.0f) * sta_mult) *
+        float gear_spd = 1.0f + std::min(25.0f + et.spdcap, et.spd + (float)(gear_mod(M_SPD) + gear_stat("spd") + gpow("Cloak"))) / 100.0f;
+        float spd = std::min(hero.spd, spd_cap()) * gear_spd * attr_mult(AT_WALK) * curse_speed_mult() * (hero.dash_t > 0 ? 2.5f : (hero.slow_t > 0 ? 0.6f : 1.0f) * sta_mult) *
                     (hero.chan_t > 0 ? 0.45f : 1.0f) * (hero.haste_t > 0 ? 1.1f : 1.0f);
         move_body(hero.x, hero.y, go.x * spd * TICK_DT, go.y * spd * TICK_DT);
         if (hero.dash_t <= 0 && in.aim_x == 0 && in.aim_y == 0) { V2 f = mv.norm(); hero.fx = f.x; hero.fy = f.y; }

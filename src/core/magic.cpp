@@ -238,6 +238,7 @@ bool World::cast_school_spell(const std::string& id, bool staff) {
     int dmg = std::max(1, (int)school_spell_power(id, staff));
     float size = attr_mult(AT_SIZE);
     int sch = d.school;
+    hit_el = MAGIC_SCHOOLS[sch].key; // port: 6.6.0 monsters weak or hard against its school
 
     switch (d.kind) {
     case MagicKind::Bolt: {
@@ -263,9 +264,9 @@ bool World::cast_school_spell(const std::string& id, bool staff) {
             hit_enemy(e, dmg, false, to.norm());
         }
         if (drained > 0 && hero.alive)
-            heal_hero(std::min((int)((float)drained * 0.15f * deep_heal()), (int)((float)hero.max_hp * 0.2f)));
+            heal_hero(std::min((int)((float)drained * 0.15f * deep_heal()), (int)((float)hero.max_hp * 0.2f)), true);
         if (sch == 6 && hero.alive)
-            heal_hero(std::max(1, (int)((float)hero.max_hp * 0.08f * deep_heal())));
+            heal_hero(std::max(1, (int)((float)hero.max_hp * 0.08f * deep_heal())), true);
         break;
     }
     case MagicKind::Zone: {
@@ -315,6 +316,7 @@ bool World::cast_school_spell(const std::string& id, bool staff) {
         break;
     }
     }
+    hit_el.clear();
     hero.spell_n++;
     stat_add("school_casts", 1);
     return true;

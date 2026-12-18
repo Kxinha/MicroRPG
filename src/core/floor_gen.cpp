@@ -2,14 +2,23 @@
 // Not ported yet (see PROGRESS.md): Hell, Void, sanctuary market, mutators, runes, portals,
 // secret vaults, trial altar, pylons, pacts, bounties, nemesis, events, mimics, treasure goblin.
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include "world.h"
+
+namespace {
+constexpr float VOID_CROWD = 2.6f;      // port: how many more things crawl on a floor of the Void
+constexpr float VOID_LORD_PARTY = 0.5f; // each extra hero gives the lords of the Void half their life again
+constexpr float HORDE_X = 10.0f;        // Sigil of the Horde: ten times as many monsters
+constexpr int HORDE_CAP = 900;          // but never more than this on a floor
+constexpr int ELITE_PACK = 3;           // Elite Pack: every room owes three elites
+} // namespace
 
 void World::init_game(uint64_t seed, const std::string& cls, int start_floor, const std::string& run_mode) {
     map_seed = seed;
     mode = (run_mode == "TRIAL" || run_mode == "HARD" || run_mode == "ENDLESS" || run_mode == "DAILY") ? run_mode : "ENDLESS";
     won = false;
-    ember_out = 0;
+    ember_out.clear();
     floor_num = std::max(1, start_floor);
     time_s = 0;
     tick_n = 0;
@@ -31,6 +40,8 @@ void World::init_game(uint64_t seed, const std::string& cls, int start_floor, co
     hero.max_hp += (int)et.hp + (int)et.hplv * hero.lv;
     hero.hp = hero.max_hp;
     hero.def += (int)et.def;
+    hero.crit += et.crit / 100.0f; // port: set_eternal, Keen Eye, Cruelty, Deadeye
+    hero.ls += et.ls / 100.0f;     // Vampiric Soul
     hero.pot += (int)et.pot;
     gen_floor();
 }
@@ -72,8 +83,13 @@ void World::next_floor() {
     int g = goal_floor();
     if (g > 0 && floor_num >= g && !won) {
         won = true;
-        ember_out += mode_pay();
-        log_line = mode_name() + " complete! Reached floor " + std::to_string(floor_num);
+        int pay = mode_pay();
+        std::string kind = mode, big = mode_name();
+        for (char& c : kind) c = (char)std::tolower((unsigned char)c);
+        for (char& c : big) c = (char)std::toupper((unsigned char)c);
+        if (pay > 0) ember_out.push_back({pay, mode_name() + " complete, floors 1 to " + std::to_string(floor_num), kind});
+        spawn_float(hero.x, hero.y - 0.8f, big + " COMPLETE!", 1);
+        log_line = mode_name() + " complete. Every hero earns " + std::to_string(pay) + " Soul Ember" + (pay > 1 ? "s" : "");
     }
     check_milestone();
 }
@@ -310,10 +326,11 @@ std::vector<char> World::enemy_pool() const {
     return pool;
 }
 
-void World::spawn_enemy(V2i ep, bool boss) {
+// port: _spawn_enemy. force: a kind that must come (the servants each lord of the Void brings)
+void World::spawn_enemy(V2i ep, bool boss, char force) {
     int fl = floor_num;
-    char k = 'B';
-    if (!boss) {
+    char k = boss ? 'B' : force;
+    if (!boss && !force) {
         int bi = biome_idx();
         if (bi == VOID_BIOME) {
             const char vpool[11] = {'b', 'k', 's', 't', 'u', 'v', 'w', 'x', 'b', 's', 'w'};
@@ -333,17 +350,24 @@ void World::spawn_enemy(V2i ep, bool boss) {
     float grow = 1.0f + 0.65f * clampf((float)(fl - 1) / 24.0f, 0.0f, 1.0f);
     float elite_odds = fl <= 100 ? std::min(0.45f, (fl - 3) * 0.009f) : std::min(0.75f, 0.45f + (fl - 100) * 0.0005f);
     bool elite = !boss && fl >= 8 && rng.randf() < elite_odds;
-    int hp = round_i((d->hp + fl * 2.5) * (double)scale * (double)grow * (elite ? 1.8 : 1.0));
-    int atk = round_i(deep_atk((float)d->atk, 1.1f, 0.025f) * (elite ? 1.35f : 1.0f));
+    if (!boss && !elite && force_elite > 0) elite = true; // Elite Pack
+    if (elite && force_elite > 0) force_elite--;
+    int hp = round_i((d->hp + fl * 2.5) * (double)scale * (double)grow * (elite ? 1.8 : 1.0) * (double)party_hp());
+    int atk = round_i(deep_atk((float)d->atk, 1.1f, 0.025f) * (elite ? 1.35f : 1.0f) * party_atk());
     hp = round_i(hp * depth_hp());
     atk = round_i(atk * depth_atk());
-    if (fl < 20) { // many monsters on the first floors, but soft ones
+    if (fl < 20 && mode != "DAILY") { // many monsters on the first floors, but soft ones (EASY_FLOORS)
         float soft = clampf((float)(fl - 1) / 20.0f, 0.0f, 1.0f);
         atk = std::max(1, round_i(atk * (0.6f + 0.4f * soft)));
         if (!boss) hp = std::max(1, round_i(hp * (0.65f + 0.35f * soft)));
     }
+    // the kinds of the Deep and the Void, then the veterans of the deep: before the cap, as in Godot
+    hp = std::max(1, (int)(hp * deep_hm(k)));
+    atk = round_i(atk * deep_am(k));
+    int rk = boss ? 0 : deep_roll_rank();
+    if (rk > 0) { hp = (int)(hp * deep_rank_hm(rk)); atk = round_i(atk * deep_rank_am(rk)); }
     // Bosses are measured against a plain enemy of their floor; nothing else has more than half their life
-    float boss_hp = (9.0f + fl * 2.5f) * scale * grow * boss_life() * depth_hp();
+    float boss_hp = (9.0f + fl * 2.5f) * scale * grow * party_hp() * boss_life() * depth_hp();
     if (!boss) hp = std::min(hp, (int)(boss_hp * 0.5f));
     Enemy e;
     e.id = next_eid++;
@@ -352,19 +376,33 @@ void World::spawn_enemy(V2i ep, bool boss) {
     e.spd = d->spd;
     e.nokb = d->nokb || d->ai == Ai::Tank; // port: no_knockback (Relentless elites come later)
     e.elite = elite;
+    e.rk = rk;
     e.name = elite ? "Elite " + std::string(d->name) : std::string(d->name);
     if (boss) {
         hp = (int)boss_hp;
         atk = round_i(atk * boss_might());
         e.boss = true;
         e.sp_t = 4.0f; // port: first special after 4 s
-        int bi = biome_idx();
-        if (bi == VOID_BIOME) e.boss_kind = is_void_end(fl) ? 17 : (16 + rng.below(6));
-        else if (bi == HELL_BIOME) e.boss_kind = is_hell_end(fl) ? 11 : 10;
-        else if (is_elder_floor(fl)) e.boss_kind = elder_boss_kind(fl);
-        else e.boss_kind = bi;
+        e.boss_kind = biome_idx();
+        if (biome_idx() == VOID_BIOME) { // the lords of the floor take turns
+            int n_l = 0;
+            for (const Enemy& o : enemies) if (o.k == 'B') n_l++;
+            e.boss_kind = void_lords.empty() ? VOID_WARDEN : void_lords[(size_t)n_l % void_lords.size()];
+            hp = (int)(hp * 2.0f * (1.0f + VOID_LORD_PARTY * (float)party.size())); // a lot of life, more for a party
+            if (e.boss_kind == VOID_LORD) { hp = (int)(hp * 1.9f); atk = round_i(atk * 1.2f); }
+            if (fl % 10 == 9) { hp = (int)(hp * 1.4f); atk = round_i(atk * 1.15f); } // the end of the Void is the cruelest
+        } else if (is_hell_end(fl)) {
+            e.boss_kind = ARCHDEMON;
+            hp = (int)(hp * 1.7f); atk = round_i(atk * 1.15f);
+        } else if (is_elder_floor(fl) && !cursed_stretch()) {
+            e.boss_kind = elder_boss_kind(fl);
+            hp = (int)(hp * 1.5f); atk = round_i(atk * 1.1f);
+        }
         e.name = std::string(boss_def(e.boss_kind).name);
-        if (fl % 25 == 0) { e.name = "Ancient " + e.name; hp = (int)(hp * 1.25f); atk = round_i(atk * 1.1f); }
+        if (fl % 25 == 0) {
+            if (e.name.rfind("The ", 0) == 0) e.name = e.name.substr(4);
+            e.name = "Ancient " + e.name; hp = (int)(hp * 1.25f); atk = round_i(atk * 1.1f);
+        }
     }
     if (cursed_stretch()) { hp = std::max(1, (int)(hp * biome_hp())); atk = std::max(1, (int)(atk * biome_atk())); }
     if (mode == "DAILY") { hp = std::max(1, (int)(hp * 2.6f)); atk = std::max(1, (int)(atk * 2.4f)); }
@@ -375,9 +413,25 @@ void World::spawn_enemy(V2i ep, bool boss) {
     deep_scale_enemy(e);
     if (boss) elites_on_boss(e);
     else if (elite) elites_on_spawn(e);
+    if (rk > 0) e.name = deep_rank_title(rk) + e.name; // "Dread Swift Goblin"
     mut_on_spawn(e);
     curse_on_spawn(e, boss);
+    if (pact == "blood") e.atk = std::max(1, (int)std::lround((float)e.atk * 1.6f)); // the pact holds for what comes later too
+    else if (pact == "flesh") { e.max_hp = std::max(1, (int)((float)e.max_hp * 1.8f)); e.hp = e.max_hp; }
     enemies.push_back(e);
+}
+
+// port: _place_stars, fallen stars light the arena of the Void (own generator, the floor rolls stay the same)
+void World::place_stars(const Rect& r, V2i stairs_at) {
+    int n = std::max(6, r.area() / 16);
+    Rng lr;
+    lr.seed(map_seed * 61 + (uint64_t)floor_num * 7727);
+    for (int i = 0; i < n; i++)
+        for (int t = 0; t < 10; t++) {
+            V2i q{lr.range(r.x, r.ex() - 1), lr.range(r.y, r.ey() - 1)};
+            if (map.at(q.x, q.y) == tile::FLOOR && q != stairs_at) { map.set(q.x, q.y, tile::STAR); break; }
+        }
+    find_lit();
 }
 
 void World::gen_floor() {
@@ -508,13 +562,37 @@ void World::gen_floor() {
             }
         }
 
+        // port: the Void picks its lords, and crawls even in the first room, just not on top of the hero
+        bool vd = biome_idx() == VOID_BIOME;
+        void_lords.clear();
+        if (vd) {
+            void_lords = void_pick_lords(void_boss_count(1 + (int)party.size(), floor_num % 10 == 5 || floor_num % 10 == 9), is_void_end(floor_num));
+            int crawl = (int)(room_enemies(floor_num) * VOID_CROWD + (float)rooms[0].area() / 40.0f);
+            for (int c = 0; c < crawl; c++) {
+                V2i ep = rand_floor_in(rooms[0]);
+                if (ep.dist(spawn_c) >= 5.0f) spawn_enemy(ep, false);
+            }
+        }
         for (size_t i = 1; i < rooms.size(); i++) {
             const Rect& r = rooms[i];
-            int count = (int)(room_enemies(floor_num) + rng.randf()) + r.area() / 60;
-            int lords = (i == rooms.size() - 1) ? (curse_bosses() > 0 ? curse_bosses() : (lord_floor ? std::min(3, 1 + floor_num / 100) : 0)) : 0;
+            int count = (int)((room_enemies(floor_num) + rng.randf()) * (curse_has("horde") ? HORDE_X : 1.0f)) +
+                        (mutator == "Swarm" ? 1 : 0) + r.area() / 60;
+            if (vd) count = (int)((float)count * VOID_CROWD) + 1;
+            if (curse_has("horde")) count = std::min(count, std::max(0, HORDE_CAP - (int)enemies.size()));
+            // Boss floors: one boss, two after floor 100, three after floor 200. The Void: two to four lords
+            bool last = i == rooms.size() - 1;
+            int lords = (lord_floor && last) ? (vd ? (int)void_lords.size() : std::min(3, 1 + floor_num / 100)) : 0;
+            if (!vd && last) lords = std::max(lords, curse_bosses()); // the Tyrant: three bosses on every floor
+            if (vd && lords > 0) count += 10 + 3 * (1 + (int)party.size()) + r.area() / 25; // the arena is full of servants
+            force_elite = has_mut("Elite Pack") ? ELITE_PACK : 0;
             for (int c = 0; c < std::max(count, lords); c++) {
                 V2i ep = rand_floor_in(r);
                 if (ep != st || c < lords) spawn_enemy(ep, c < lords);
+            }
+            if (vd && lords > 0) {
+                for (int l : void_lords) // each lord brings two of its own servants
+                    for (int m = 0; m < 2; m++) spawn_enemy(rand_floor_in(r), false, boss_def(l).minion);
+                place_stars(r, st);
             }
             if (floor_num >= 3 && rng.randf() < 0.035f) spawn_treasure_goblin(rand_floor_in(r));
             if (rng.randf() < 0.55f) {

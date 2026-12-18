@@ -2,6 +2,7 @@
 #include "updater.h"
 #include "json.h"
 
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -123,4 +124,12 @@ std::string sha256_file(const std::string& path) {
     std::ostringstream ss;
     ss << f.rdbuf();
     return sha256_hex(ss.str());
+}
+
+bool soft_gpu(const std::string& name) {
+    std::string n;
+    for (char c : name) n += (char)std::tolower((unsigned char)c);
+    for (const char* soft : {"llvmpipe", "softpipe", "swiftshader", "basic render", "swrast", "software rasterizer"})
+        if (n.find(soft) != std::string::npos) return true;
+    return false;
 }

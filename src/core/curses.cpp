@@ -1,5 +1,6 @@
 // Curse Sigils and Dark Wishes (port of curses.gd). No Raylib here.
 #include "world.h"
+#include <cstring>
 
 #include <algorithm>
 #include <cmath>
@@ -36,6 +37,28 @@ const CurseDef* curse_def(const std::string& k) {
 }
 bool is_wish_key(const std::string& k) { return k == "deathwish" || k == "lifeless"; }
 } // namespace
+
+// The words of a sigil for the screens (name, what it does, Void / Red / dark wish)
+CurseInfo curse_info(const std::string& k) {
+    CurseInfo ci;
+    const CurseDef* c = curse_def(k);
+    if (!c) return ci;
+    ci.known = true; ci.name = c->name; ci.desc = c->desc; ci.is_void = c->is_void; ci.is_wish = c->is_wish;
+    return ci;
+}
+
+// port: hud_fx.gd short_name, the curses held by name in table order ("Tyrant", "Brittle Bones"...)
+std::vector<std::string> World::curse_names_held() const {
+    std::vector<std::string> out;
+    for (const auto& c : CURSES) {
+        if (!curse_has(c.key)) continue;
+        std::string n = c.name;
+        for (const char* pre : {"Sigil of the ", "Sigil of "})
+            if (n.rfind(pre, 0) == 0) { n = n.substr(std::strlen(pre)); break; }
+        out.push_back(n);
+    }
+    return out;
+}
 
 bool World::curse_has(const std::string& k) const {
     return std::find(curses.begin(), curses.end(), k) != curses.end();
@@ -143,7 +166,7 @@ void World::curse_tribute() {
     for (int i = 0; i < n * 2; i++) roll_gear_drop(Source::Boss, {hero.x, hero.y});
     int g = (300 + floor_num * 90) * n;
     hero.gold += g;
-    if (em > 0) ember_out += em;
+    if (em > 0) ember_out.push_back({em, std::to_string(n) + " curses survived to floor " + std::to_string(floor_num), "curse"});
     spawn_float(hero.x, hero.y - 0.9f, "TRIBUTE +" + std::to_string(g) + "G", 1);
     log_line = "The curses lift. Tribute paid for " + std::to_string(n) + (n == 1 ? " curse" : " curses");
     curses.clear();
@@ -182,7 +205,7 @@ void World::curse_on_death(const Enemy& e) {
             true_damage(0.35f, "an exploding corpse");
             hero.invuln = 0.3f;
         }
-        slashes.push_back({at.x, at.y, 2.2f, 0.35f, true});
+        slashes.push_back({.x = at.x, .y = at.y, .rad = 2.2f, .t = 0.35f, .crit = true, .fx = 'f'});
     }
     if (curse_has("vengeance")) {
         for (Enemy& o : enemies) {

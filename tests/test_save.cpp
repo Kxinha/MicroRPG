@@ -1,5 +1,6 @@
 // Save and load (port of save_mgr.gd and world.gd to_dict / from_dict).
 #include "../src/core/bot.h"
+#include "../src/core/daily.h"
 #include "../src/core/save.h"
 #include "check.h"
 
@@ -82,5 +83,37 @@ TEST(save_file_slot_and_meta) {
     CHECK(load_file(path, b) && b.floor_num == 4);
     CHECK(!load_file(slot_path(dir, 3), b)); // empty slot
     std::remove(path.c_str());
+    rmdir(dir);
+}
+
+// port: the Daily Challenge has its own save (SaveMgr.DAILY_SLOT) that knows its day and whether it is the ranked run
+TEST(daily_run_saves_its_day_and_ranked_flag) {
+    char dir[] = "/tmp/mrpg7_daily_XXXXXX";
+    CHECK(mkdtemp(dir) != nullptr);
+    World w;
+    w.init_game(daily_seed("2026-12-18"), "Rogue", 1, "DAILY");
+    w.daily_day = "2026-12-18";
+    w.daily_ranked = true;
+    std::string path = daily_save_path(dir);
+    CHECK(path != slot_path(dir, 1) && path != slot_path(dir, 2) && path != slot_path(dir, 3)); // never a solo slot
+    CHECK(save_file(w, path));
+    std::string text;
+    CHECK(read_file(path, text));
+    SaveMeta m = read_meta(text);
+    CHECK(m.ok && m.mode == "DAILY" && m.day == "2026-12-18" && !m.won); // the slot screen resumes it on the same day
+    World b;
+    CHECK(load_file(path, b));
+    CHECK(b.mode == "DAILY" && b.daily_day == "2026-12-18" && b.daily_ranked);
+    // a run of another mode never carries a day or a ranked flag
+    World e;
+    e.init_game(5, "Mage", 1, "ENDLESS");
+    e.daily_day = "2026-12-18";
+    e.daily_ranked = true;
+    CHECK(save_file(e, slot_path(dir, 1)));
+    World eb;
+    CHECK(load_file(slot_path(dir, 1), eb));
+    CHECK(eb.daily_day.empty() && !eb.daily_ranked);
+    std::remove(path.c_str());
+    std::remove(slot_path(dir, 1).c_str());
     rmdir(dir);
 }

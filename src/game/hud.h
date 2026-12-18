@@ -31,3 +31,10 @@ struct Hud {
 void draw_hud(const World& w, const Art& art, const Settings& cfg, Hud& hud, int sw, int sh, bool auto_play, bool in_menu);
 void draw_goals_box(const RunGoals& goals, const World& w, int sw);
 std::string short_num(int n); // 18000 -> "18.0k"
+// port: hud.gd icon_of, text_of (SKILL_TEXT, ULT_TEXT), aug_text, rank_text: ability i of a class
+// (0 skill, 1 to 5 spells, 6 ultimate), shared by the HUD tips and the T screen
+std::string icon_of(const std::string& cls, int i);
+const char* skill_text(const std::string& cls);
+const char* ult_text(const std::string& cls);
+std::string aug_text(const World& w, int i);
+std::string rank_text(int up);

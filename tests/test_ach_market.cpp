@@ -134,3 +134,28 @@ TEST(catalog_tracks_gear_void_and_persists) {
     CHECK(cat2.has("ve:0"));
     std::remove(p.c_str());
 }
+
+// bug: the catalog knew the Void by a wrong letter list (M N O P Q R), so the servants
+// y z C I never showed on page 3 and N O Q R (not Void creatures) could. Godot: VoidR.DEFS.
+TEST(catalog_remembers_every_void_creature_seen) {
+    uint64_t vseed = 0;
+    for (uint64_t s = 1; s <= 1000 && !vseed; s++) {
+        World w; w.init_game(s, "Warrior", 81, "ENDLESS");
+        if (w.is_void(81)) vseed = s;
+    }
+    CHECK(vseed > 0);
+    World w; w.init_game(vseed, "Warrior", 81, "ENDLESS");
+    CHECK(w.is_visible((int)w.hero.x, (int)w.hero.y));
+    w.enemies.clear();
+    for (char k : std::string("bkstuvwxyzCIMPNOQR")) {
+        Enemy e; e.k = k; e.x = w.hero.x; e.y = w.hero.y; e.hp = e.max_hp = 10;
+        w.enemies.push_back(e);
+    }
+    Enemy lord; lord.k = 'B'; lord.boss = true; lord.boss_kind = VOID_WARDEN + 2; lord.x = w.hero.x; lord.y = w.hero.y; lord.hp = lord.max_hp = 99;
+    w.enemies.push_back(lord);
+    Catalog cat;
+    cat.watch(0.5f, w);
+    for (char k : std::string("bkstuvwxyzCIMP")) CHECK(cat.has(std::string("v:") + k));
+    for (char k : std::string("NOQR")) CHECK(!cat.has(std::string("v:") + k));
+    CHECK(cat.has("v:B" + std::to_string(VOID_WARDEN + 2)));
+}

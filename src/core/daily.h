@@ -5,6 +5,11 @@
 
 struct World;
 
+// port: main.gd DAILY_TALENT_COST, the Daily Challenge opens once 25 Soul Embers went into Eternal Talents
+constexpr int DAILY_TALENT_COST = 25;
+bool daily_unlocked(int embers_spent);
+std::string daily_locked_text(int embers_spent); // "Spend 25 Soul Embers on Eternal Talents (3/25)"
+
 std::string daily_utc_date();              // "YYYY-MM-DD" in UTC
 uint64_t daily_seed(const std::string& date); // deterministic FNV-1a seed
 

@@ -41,3 +41,10 @@ constexpr int HELL_BIOME = 10;
 constexpr int VOID_BIOME = 11;
 constexpr int SANCTUARY_ROW = 12; // tiles.png row of the sanctuary
 constexpr int VOID_LORDS_N = 6;
+constexpr int BOSS_KINDS_N = 22; // 10 biomes, Hell, the Archdemon, 4 elders, 6 lords of the Void
+// port: world.gd / deep.gd boss kinds, indices in BOSSES
+constexpr int ARCHDEMON = 11;   // the lord at the end of Hell
+constexpr int FIRST_ELDER = 12; // elders rule floors 195, 295, 395... (12 to 15)
+constexpr int VOID_WARDEN = 16; // the first lord of the Void (16 to 21)
+constexpr int VOID_LORD = 17;   // Nhal'Zeth the Unmaker
+constexpr float EMBER_CHANCE = 0.01f; // port: Soul Ember from a boss of a floor ending in 9
