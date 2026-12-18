@@ -41,6 +41,14 @@ const char* spell_name(const std::string& cls, int i) { return spell_of(cls, i).
 const char* spell_icon(const std::string& cls, int i) { return spell_of(cls, i).icon; }
 const char* spell_text(const std::string& cls, int i) { return spell_of(cls, i).text; }
 int spell_level(int i) { return LEVELS[i]; }
+int spell_base_cost(const std::string& cls, int i) {
+    bool fury = cls == "Warrior" || cls == "Rogue" || cls == "Ranger";
+    return fury ? (int)FURY_COST[i] : spell_of(cls, i).mana;
+}
+float spell_base_cd(const std::string& cls, int i) {
+    bool fury = cls == "Warrior" || cls == "Rogue" || cls == "Ranger";
+    return spell_of(cls, i).cd * (fury ? FURY_WAIT : 1.0f);
+}
 
 bool World::spell_known(int i) const { return hero.lv >= LEVELS[i]; }
 

@@ -313,14 +313,25 @@ struct TrialAltar {
 
 struct PartyHero {
     int pid = 0;
+    std::string hid;    // unique hero save id on this host
+    std::string owner;  // guest's persistent player_id
     std::string name = "Ally";
     std::string cls = "Warrior";
     float x = 0, y = 0, fx = 1, fy = 0;
     int hp = 1, max_hp = 1, atk = 1, def = 0, lv = 1, pot = 2;
+    int best_fl = 1, gold = 0;
     float spd = 3.5f, cd = 0, invuln = 0, flash = 0;
     bool alive = true;
     int ping_ms = -1; // runtime LAN ping in ms (not persisted)
     std::array<Gear, SLOT_N> gear{};
+};
+
+constexpr int MAX_GUEST_HERO_SLOTS = 6;
+struct HeroOffer {
+    std::string hid;
+    std::string name;
+    std::string cls = "Warrior";
+    int lv = 1, hp = 1, max_hp = 1, fl = 1, gold = 0;
 };
 
 // port: world.gd pings, a mark on the map for the whole party ("go", "foe", "help", "loot"), 6 s

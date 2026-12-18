@@ -602,6 +602,10 @@ void NetSession::close() {
     connected = false;
     is_host = false;
     local_pid = 1;
+    offers_in = false;
+    picked = false;
+    offers.clear();
+    pick_error.clear();
     port = 0;
     sync_acc = 0.0f;
     rtt_acc = 0.0f;
@@ -709,6 +713,32 @@ void NetSession::send_shout(World& w, const std::string& msg) {
     queue_msg(server, "SHOUT " + msg);
 }
 
+void NetSession::pick_saved(const std::string& hid) {
+    if (!running || is_host || !connected || hid.empty()) return;
+    pick_error.clear();
+    Json j = Json::object();
+    j.o["hid"] = Json::str(hid);
+    queue_msg(server, "PICK " + j.dump());
+    flush_tx(server);
+}
+
+void NetSession::pick_new(const std::string& name, const std::string& cls) {
+    if (!running || is_host || !connected) return;
+    pick_error.clear();
+    Json j = Json::object();
+    j.o["name"] = Json::str(name);
+    j.o["cls"] = Json::str(cls);
+    queue_msg(server, "PICK " + j.dump());
+    flush_tx(server);
+}
+
+void NetSession::delete_saved(const std::string& hid) {
+    if (!running || is_host || !connected || hid.empty()) return;
+    pick_error.clear();
+    queue_msg(server, "DELHERO " + hid);
+    flush_tx(server);
+}
+
 int NetSession::guest_count() const {
     int n = 0;
     for (const NetPeer& p : peers) if (p.greeted) n++;
@@ -745,10 +775,47 @@ void NetSession::poll(float dt, World& w, const Input& local_in) {
         bool send_rtt = (rtt_acc >= NET_RTT_INTERVAL);
         if (send_rtt) rtt_acc = 0.0f;
 
+        auto send_offers_to = [&](NetPeer& p) {
+            auto list = w.party_offers_for(p.owner, p.name);
+            Json arr = Json::array();
+            for (const HeroOffer& o : list) {
+                Json jo = Json::object();
+                jo.o["hid"] = Json::str(o.hid);
+                jo.o["name"] = Json::str(o.name);
+                jo.o["cls"] = Json::str(o.cls);
+                jo.o["lv"] = Json::num(o.lv);
+                jo.o["hp"] = Json::num(o.hp);
+                jo.o["mhp"] = Json::num(o.max_hp);
+                jo.o["fl"] = Json::num(o.fl);
+                jo.o["gold"] = Json::num(o.gold);
+                arr.a.push_back(std::move(jo));
+            }
+            queue_msg(p, "OFFERS " + arr.dump());
+        };
+        auto send_initial_snap = [&](NetPeer& p) {
+            std::string full = "SNAP " + save_text(w);
+            last_sync_bytes = full.size();
+            queue_msg(p, full);
+            p.has_snap = true;
+            p.synced_floor = w.floor_num;
+            p.synced_seed = w.map_seed;
+            if (last_sync_floor != w.floor_num || last_sync_seed != w.map_seed) {
+                last_sync_floor = w.floor_num;
+                last_sync_seed = w.map_seed;
+                last_sync_tiles = w.map.t;
+                last_sync_map_rev = w.map.rev;
+                last_sync_eids.clear();
+                last_sync_eids.reserve(w.enemies.size());
+                for (const Enemy& e : w.enemies) last_sync_eids.push_back(e.id);
+                std::sort(last_sync_eids.begin(), last_sync_eids.end());
+                last_sync_items_sig = hash_items_sig(w.items);
+            }
+        };
+
         for (size_t i = peers.size(); i-- > 0;) {
             NetPeer& p = peers[i];
             if (!pump_rx(p)) {
-                if (p.greeted) w.party_leave(p.pid, p.joined);
+                if (p.joined) w.party_leave(p.pid, true);
                 close_sock(p.fd); peers.erase(peers.begin() + (ptrdiff_t)i); continue;
             }
             std::string msg;
@@ -758,24 +825,6 @@ void NetSession::poll(float dt, World& w, const Input& local_in) {
                     if (msg == "MICRORPG " + version) {
                         p.greeted = true;
                         queue_msg(p, "OK " + std::to_string(p.pid));
-                        w.party_join(p.pid, "Ally" + std::to_string(p.pid), "Warrior");
-                        std::string full = "SNAP " + save_text(w);
-                        last_sync_bytes = full.size();
-                        queue_msg(p, full);
-                        p.has_snap = true;
-                        p.synced_floor = w.floor_num;
-                        p.synced_seed = w.map_seed;
-                        if (last_sync_floor != w.floor_num || last_sync_seed != w.map_seed) {
-                            last_sync_floor = w.floor_num;
-                            last_sync_seed = w.map_seed;
-                            last_sync_tiles = w.map.t;
-                            last_sync_map_rev = w.map.rev;
-                            last_sync_eids.clear();
-                            last_sync_eids.reserve(w.enemies.size());
-                            for (const Enemy& e : w.enemies) last_sync_eids.push_back(e.id);
-                            std::sort(last_sync_eids.begin(), last_sync_eids.end());
-                            last_sync_items_sig = hash_items_sig(w.items);
-                        }
                         send_rtt_probe(p, now_ms);
                     } else {
                         queue_msg(p, "VERSION " + version);
@@ -787,25 +836,67 @@ void NetSession::poll(float dt, World& w, const Input& local_in) {
                     queue_msg(p, "RTTACK " + msg.substr(4));
                 } else if (msg.rfind("RTTACK ", 0) == 0) {
                     handle_rtt_ack(p, msg.substr(7), now_ms);
+                } else if (msg.rfind("HELLO ", 0) == 0) {
+                    Json j;
+                    if (Json::parse(msg.substr(6), j) && j.type == Json::OBJ) {
+                        if (auto* v = j.get("owner")) p.owner = v->s.substr(0, 32);
+                        if (auto* v = j.get("name")) p.name = v->s.substr(0, 24);
+                    }
+                    send_offers_to(p);
+                } else if (msg.rfind("DELHERO ", 0) == 0) {
+                    std::string hid = msg.substr(8);
+                    if (!p.joined && !hid.empty()) w.party_delete_saved(hid, p.owner, p.name);
+                    send_offers_to(p);
+                } else if (msg.rfind("PICK ", 0) == 0) {
+                    Json j;
+                    if (!p.joined && Json::parse(msg.substr(5), j) && j.type == Json::OBJ) {
+                        std::string hid = j.get("hid") ? j.get("hid")->s : "";
+                        int rc = -1;
+                        if (!hid.empty()) {
+                            rc = w.party_join_saved(p.pid, hid, p.owner, p.name);
+                        } else {
+                            std::string nm = (j.get("name") && !j.get("name")->s.empty()) ? j.get("name")->s.substr(0, 24) : p.name;
+                            std::string cl = j.get("cls") ? j.get("cls")->s : "Warrior";
+                            rc = w.party_join_new(p.pid, p.owner, nm, cl);
+                        }
+                        if (rc >= 0) {
+                            p.joined = true;
+                            queue_msg(p, "PICKED");
+                            send_initial_snap(p);
+                        } else if (rc == -2) {
+                            queue_msg(p, "PICKERR All 6 hero slots are full. Delete one first.");
+                            send_offers_to(p);
+                        } else if (!hid.empty()) {
+                            queue_msg(p, "PICKERR Saved hero is no longer available.");
+                            send_offers_to(p);
+                        } else {
+                            queue_msg(p, "PICKERR Party is full (6/6).");
+                        }
+                    }
                 } else if (msg.rfind("JOIN ", 0) == 0) {
                     Json j;
                     if (Json::parse(msg.substr(5), j) && j.type == Json::OBJ) {
                         std::string nm = j.get("name") ? j.get("name")->s : "Ally";
                         std::string cl = j.get("cls") ? j.get("cls")->s : "Warrior";
-                        w.party_leave(p.pid, false); // the "Ally" placeholder of the greeting is not kept
+                        if (auto* v = j.get("owner")) p.owner = v->s.substr(0, 32);
+                        p.name = nm;
+                        w.party_leave(p.pid, false);
                         w.party_join(p.pid, nm, cl);
+                        if (!p.owner.empty())
+                            for (PartyHero& ph : w.party) if (ph.pid == p.pid) { ph.owner = p.owner; break; }
                         p.joined = true;
+                        send_initial_snap(p);
                     }
                 } else if (msg.rfind("PING ", 0) == 0) { // port: net.gd req_ping
                     Json j;
-                    if (Json::parse(msg.substr(5), j) && j.type == Json::OBJ && j.get("x") && j.get("y") && j.get("k"))
+                    if (p.joined && Json::parse(msg.substr(5), j) && j.type == Json::OBJ && j.get("x") && j.get("y") && j.get("k"))
                         w.add_ping(p.pid, (float)j.get("x")->n, (float)j.get("y")->n, j.get("k")->s.substr(0, 6));
                 } else if (msg.rfind("SHOUT ", 0) == 0) { // port: net.gd req_callout
                     std::string text = msg.substr(6);
-                    if (net_shout_ok(text)) w.shout(p.pid, text);
+                    if (p.joined && net_shout_ok(text)) w.shout(p.pid, text);
                 } else if (msg.rfind("IN ", 0) == 0) {
                     Json j;
-                    if (Json::parse(msg.substr(3), j) && j.type == Json::OBJ) {
+                    if (p.joined && Json::parse(msg.substr(3), j) && j.type == Json::OBJ) {
                         if (auto* v = j.get("dx")) p.last_in.dx = (float)v->n;
                         if (auto* v = j.get("dy")) p.last_in.dy = (float)v->n;
                         if (auto* v = j.get("atk")) p.last_in.attack = v->b;
@@ -814,7 +905,7 @@ void NetSession::poll(float dt, World& w, const Input& local_in) {
                 }
             }
             if (drop) { close_sock(p.fd); peers.erase(peers.begin() + (ptrdiff_t)i); continue; }
-            if (p.greeted) {
+            if (p.greeted && p.joined) {
                 w.party_input(p.pid, p.last_in);
                 for (PartyHero& ph : w.party) if (ph.pid == p.pid) { ph.ping_ms = p.rtt_ms; break; }
             }
@@ -824,7 +915,7 @@ void NetSession::poll(float dt, World& w, const Input& local_in) {
         if (send_snap && guest_count() > 0) {
             bool any_full = false, any_delta = false;
             for (const NetPeer& p : peers) {
-                if (!p.greeted) continue;
+                if (!p.greeted || !p.joined) continue;
                 if (!p.has_snap || p.synced_floor != w.floor_num || p.synced_seed != w.map_seed) any_full = true;
                 else any_delta = true;
             }
@@ -849,7 +940,7 @@ void NetSession::poll(float dt, World& w, const Input& local_in) {
         }
         for (size_t i = peers.size(); i-- > 0;) {
             NetPeer& p = peers[i];
-            if (send_snap && p.greeted) {
+            if (send_snap && p.greeted && p.joined) {
                 if (!p.has_snap || p.synced_floor != w.floor_num || p.synced_seed != w.map_seed) {
                     if (!full_payload.empty()) {
                         queue_msg(p, full_payload);
@@ -863,7 +954,7 @@ void NetSession::poll(float dt, World& w, const Input& local_in) {
             }
             if (send_rtt && p.greeted) send_rtt_probe(p, now_ms);
             if (!flush_tx(p)) {
-                if (p.greeted) w.party_leave(p.pid, p.joined);
+                if (p.joined) w.party_leave(p.pid, true);
                 close_sock(p.fd); peers.erase(peers.begin() + (ptrdiff_t)i);
             }
         }
@@ -878,12 +969,46 @@ void NetSession::poll(float dt, World& w, const Input& local_in) {
                 server.greeted = true;
                 local_pid = (msg.size() > 3) ? std::max(2, std::atoi(msg.c_str() + 3)) : 2;
                 status = "Connected to host";
-                Json jj = Json::object();
-                jj.o["name"] = Json::str(local_name);
-                jj.o["cls"] = Json::str(local_cls);
-                queue_msg(server, "JOIN " + jj.dump());
+                if (auto_join) {
+                    Json jj = Json::object();
+                    jj.o["name"] = Json::str(local_name);
+                    jj.o["cls"] = Json::str(local_cls);
+                    if (!local_owner.empty()) jj.o["owner"] = Json::str(local_owner);
+                    queue_msg(server, "JOIN " + jj.dump());
+                    picked = true;
+                } else {
+                    Json hj = Json::object();
+                    hj.o["owner"] = Json::str(local_owner);
+                    hj.o["name"] = Json::str(local_name);
+                    queue_msg(server, "HELLO " + hj.dump());
+                }
                 send_rtt_probe(server, now_ms);
                 flush_tx(server);
+            } else if (msg.rfind("OFFERS ", 0) == 0) {
+                Json arr;
+                offers.clear();
+                if (Json::parse(msg.substr(7), arr) && arr.type == Json::ARR) {
+                    for (const Json& jo : arr.a) {
+                        if (jo.type != Json::OBJ) continue;
+                        HeroOffer o;
+                        if (auto* v = jo.get("hid")) o.hid = v->s;
+                        if (auto* v = jo.get("name")) o.name = v->s;
+                        if (auto* v = jo.get("cls")) o.cls = v->s;
+                        if (auto* v = jo.get("lv")) o.lv = (int)v->n;
+                        if (auto* v = jo.get("hp")) o.hp = (int)v->n;
+                        if (auto* v = jo.get("mhp")) o.max_hp = std::max(1, (int)v->n);
+                        if (auto* v = jo.get("fl")) o.fl = (int)v->n;
+                        if (auto* v = jo.get("gold")) o.gold = (int)v->n;
+                        offers.push_back(std::move(o));
+                    }
+                }
+                offers_in = true;
+            } else if (msg == "PICKED") {
+                picked = true;
+                pick_error.clear();
+            } else if (msg.rfind("PICKERR ", 0) == 0) {
+                pick_error = msg.substr(8);
+                picked = false;
             } else if (msg.rfind("RTT ", 0) == 0) {
                 queue_msg(server, "RTTACK " + msg.substr(4));
                 flush_tx(server);
@@ -919,15 +1044,18 @@ void NetSession::poll(float dt, World& w, const Input& local_in) {
                 send_rtt_probe(server, now_ms);
                 flush_tx(server);
             }
-            sync_acc += dt;
-            if (sync_acc >= NET_SYNC_INTERVAL) {
-                sync_acc = 0.0f;
-                Json j = Json::object();
-                j.o["dx"] = Json::num(local_in.dx);
-                j.o["dy"] = Json::num(local_in.dy);
-                j.o["atk"] = Json::boolean(local_in.attack);
-                queue_msg(server, "IN " + j.dump());
-                flush_tx(server);
+            if (picked) {
+                sync_acc += dt;
+                if (sync_acc >= NET_SYNC_INTERVAL) {
+                    sync_acc = 0.0f;
+                    Json j = Json::object();
+                    j.o["dx"] = Json::num(local_in.dx);
+                    j.o["dy"] = Json::num(local_in.dy);
+                    j.o["atk"] = Json::boolean(local_in.attack);
+                    j.o["pot"] = Json::boolean(local_in.potion);
+                    queue_msg(server, "IN " + j.dump());
+                    flush_tx(server);
+                }
             }
         }
     }

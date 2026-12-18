@@ -23,6 +23,8 @@ const char* spell_name(const std::string& cls, int i);
 int spell_level(int i);
 const char* spell_icon(const std::string& cls, int i); // actors.png cell of the spell
 const char* spell_text(const std::string& cls, int i); // what it does, for the tips
+int spell_base_cost(const std::string& cls, int i);
+float spell_base_cd(const std::string& cls, int i);
 const char* ult_name(const std::string& cls); // ultimate.cpp
 bool enemy_has_affix(const Enemy& e, const char* a); // elites.cpp
 std::string enemy_affix_tag(const Enemy& e);
@@ -311,6 +313,10 @@ struct World {
 
     // --- multiplayer party, gifts & curse vote (party.cpp) ---
     int party_join(int pid, const std::string& name, const std::string& cls);
+    std::vector<HeroOffer> party_offers_for(const std::string& owner, const std::string& name) const;
+    int party_join_saved(int pid, const std::string& hid, const std::string& owner, const std::string& name);
+    int party_join_new(int pid, const std::string& owner, const std::string& name, const std::string& cls);
+    bool party_delete_saved(const std::string& hid, const std::string& owner, const std::string& name);
     // port: world.gd add_ping, at most 3 marks each (the oldest goes); kinds go, foe, help, loot
     void add_ping(int pid, float x, float y, const std::string& k);
     // port: net.gd _apply_callout, a shout over the hero and in the log

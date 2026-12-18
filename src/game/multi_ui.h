@@ -28,6 +28,11 @@ int draw_multi_screen(const CharRoster& roster, MultiUI& ui, const Art& art, int
 // Returns the slot clicked (1 to 3) or -1. error: why the last host failed (red line).
 int draw_mp_slots(const SaveMeta metas[MAX_SLOTS], int sel, const std::string& error, const Art& art, int sw, int sh);
 
+// port: main.gd _draw_heroes, "JOIN A GAME": guest picks a saved hero on this host (up to 6 slots) or creates a new one.
+// Returns 0..5 to continue offers[i], 100..105 to delete offers[i-100], -2 for new hero, -3 to leave, -1 to stay.
+int draw_heroes_screen(const std::string& addr, bool offers_in, const std::vector<HeroOffer>& offers,
+                       int& sel, const std::string& error, const Art& art, int sw, int sh);
+
 // port: chars.gd draw_welcome + its keys, asked once at the first start: the name on the online ranking.
 // Types into name (cleaned like CharRoster::clean_user). Returns true when Enter or Start is pressed.
 bool draw_welcome(std::string& name, const std::string& note, const Art& art, int sw, int sh);
