@@ -149,7 +149,7 @@ int main(int argc, char** argv) {
     if (shot.empty()) flags |= FLAG_VSYNC_HINT;
     SetConfigFlags(flags);
     SetTraceLogLevel(LOG_WARNING);
-    InitWindow(sw, sh, "MicroRPG 7.0");
+    InitWindow(sw, sh, (std::string("MicroRPG v") + MRPG_VERSION).c_str()); // port: main.gd window_set_title
     if (!IsWindowReady()) {
         no_gl_message();
         return EXIT_NO_GL;
