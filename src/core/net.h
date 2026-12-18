@@ -8,7 +8,11 @@
 
 struct World;
 
-constexpr const char* MRPG_VERSION = "7.2.0";
+#if defined(MRPG_TEST_VERSION) // tests/update_e2e.sh builds a fake newer game
+constexpr const char* MRPG_VERSION = MRPG_TEST_VERSION;
+#else
+constexpr const char* MRPG_VERSION = "7.3.0";
+#endif
 constexpr uint16_t NET_DEFAULT_PORT = 7777;
 constexpr float NET_SYNC_INTERVAL = 0.05f; // 20 Hz
 

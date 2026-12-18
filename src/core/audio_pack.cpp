@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <system_error>
+#include "update7.h"
 #include "updater.h"
 
 const AudioPack AUDIO_PACKS[AUDIO_PACK_N] = {
@@ -13,7 +14,7 @@ const AudioPack AUDIO_PACKS[AUDIO_PACK_N] = {
 
 std::vector<std::string> audio_pack_urls(const AudioPack& p) {
     std::vector<std::string> out;
-    for (const UpdateMirror& m : updater_mirrors()) out.push_back(m.raw_url + "update/" + p.file);
+    for (const UpdateMirror& m : p.v7 ? update_mirrors() : updater_mirrors()) out.push_back(m.raw_url + "update/" + p.file);
     return out;
 }
 

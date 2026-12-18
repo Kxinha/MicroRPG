@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(MicroRPG7 VERSION 7.2.0 LANGUAGES C CXX)
+project(MicroRPG7 VERSION 7.3.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -12,6 +12,15 @@ option(MRPG_SANITIZE "AddressSanitizer + UndefinedBehaviorSanitizer (debug build
 option(MRPG_PORTABLE "Release packages: libstdc++ and libgcc inside the Linux binary" OFF)
 # Windows PCs with no GPU driver (Basic Display Adapter, virtual machines) have no OpenGL at all: this build
 # draws with Raylib's own software renderer (rlsw) through plain Win32, shipped as MicroRPG-software.exe
+# tests/update_e2e.sh: a copy that says it is another version; MRPG_UPDATES: the in-game updater (packages)
+set(MRPG_TEST_VERSION "" CACHE STRING "Fake version for the update test")
+option(MRPG_UPDATES "In-game updates from the v7 branch (on in tools/package.sh builds)" OFF)
+if(MRPG_TEST_VERSION)
+  add_compile_definitions(MRPG_TEST_VERSION="${MRPG_TEST_VERSION}")
+endif()
+if(MRPG_UPDATES)
+  add_compile_definitions(MRPG_UPDATES=1)
+endif()
 option(MRPG_SOFT "Windows: Raylib software renderer instead of OpenGL" OFF)
 
 set(MRPG_WARN -Wall -Wextra -Wpedantic -Wshadow -Wnon-virtual-dtor -Wnull-dereference -Wdouble-promotion -Wformat=2)
@@ -31,7 +40,7 @@ add_library(mrpg_core STATIC
   src/core/gear.cpp
   src/core/shop.cpp
   src/core/powers.cpp
-  src/core/enemy_ai.cpp src/core/boss.cpp src/core/elites.cpp src/core/mutators.cpp src/core/events.cpp src/core/deep.cpp src/core/forge.cpp src/core/eternal.cpp src/core/daily.cpp src/core/sanctuary.cpp src/core/achievements.cpp src/core/catalog.cpp src/core/magic.cpp src/core/curses.cpp src/core/pylons_pacts.cpp src/core/bounties_nemesis.cpp src/core/goals.cpp src/core/arms.cpp src/core/pet.cpp src/core/ranking.cpp src/core/online.cpp src/core/chars.cpp src/core/net.cpp src/core/party.cpp src/core/updater.cpp src/core/audio_pack.cpp src/core/skills.cpp src/core/spells.cpp src/core/minions.cpp src/core/ultimate.cpp src/core/talents.cpp src/core/attrs.cpp src/core/tiles.cpp src/core/sight.cpp src/core/json.cpp src/core/save.cpp)
+  src/core/enemy_ai.cpp src/core/boss.cpp src/core/elites.cpp src/core/mutators.cpp src/core/events.cpp src/core/deep.cpp src/core/forge.cpp src/core/eternal.cpp src/core/daily.cpp src/core/sanctuary.cpp src/core/achievements.cpp src/core/catalog.cpp src/core/magic.cpp src/core/curses.cpp src/core/pylons_pacts.cpp src/core/bounties_nemesis.cpp src/core/goals.cpp src/core/arms.cpp src/core/pet.cpp src/core/ranking.cpp src/core/online.cpp src/core/update7.cpp src/core/chars.cpp src/core/net.cpp src/core/party.cpp src/core/updater.cpp src/core/audio_pack.cpp src/core/skills.cpp src/core/spells.cpp src/core/minions.cpp src/core/ultimate.cpp src/core/talents.cpp src/core/attrs.cpp src/core/tiles.cpp src/core/sight.cpp src/core/json.cpp src/core/save.cpp)
 target_include_directories(mrpg_core PUBLIC src)
 target_compile_options(mrpg_core PRIVATE ${MRPG_WARN})
 if(WIN32)
@@ -42,7 +51,7 @@ add_executable(microrpg_sim src/headless/main.cpp)
 target_link_libraries(microrpg_sim PRIVATE mrpg_core)
 target_compile_options(microrpg_sim PRIVATE ${MRPG_WARN})
 
-add_executable(microrpg_tests tests/test_main.cpp tests/test_floor.cpp tests/test_combat.cpp tests/test_progress.cpp tests/test_gear.cpp tests/test_shop.cpp tests/test_powers.cpp tests/test_enemy_ai.cpp tests/test_boss.cpp tests/test_elites.cpp tests/test_mutators.cpp tests/test_events.cpp tests/test_deep.cpp tests/test_forge.cpp tests/test_eternal.cpp tests/test_ach_market.cpp tests/test_magic.cpp tests/test_curses_pylons_pacts.cpp tests/test_bounties_goals_market.cpp tests/test_arms_events.cpp tests/test_pet_trial_ascend.cpp tests/test_ranking_chars.cpp tests/test_net_updater.cpp tests/test_audio_pack.cpp tests/test_skills.cpp tests/test_spells.cpp tests/test_minions.cpp tests/test_ultimate.cpp tests/test_talents.cpp tests/test_attrs.cpp tests/test_bot.cpp tests/test_tiles.cpp tests/test_sight.cpp tests/test_save.cpp tests/test_party.cpp tests/test_online.cpp)
+add_executable(microrpg_tests tests/test_main.cpp tests/test_floor.cpp tests/test_combat.cpp tests/test_progress.cpp tests/test_gear.cpp tests/test_shop.cpp tests/test_powers.cpp tests/test_enemy_ai.cpp tests/test_boss.cpp tests/test_elites.cpp tests/test_mutators.cpp tests/test_events.cpp tests/test_deep.cpp tests/test_forge.cpp tests/test_eternal.cpp tests/test_ach_market.cpp tests/test_magic.cpp tests/test_curses_pylons_pacts.cpp tests/test_bounties_goals_market.cpp tests/test_arms_events.cpp tests/test_pet_trial_ascend.cpp tests/test_ranking_chars.cpp tests/test_net_updater.cpp tests/test_audio_pack.cpp tests/test_skills.cpp tests/test_spells.cpp tests/test_minions.cpp tests/test_ultimate.cpp tests/test_talents.cpp tests/test_attrs.cpp tests/test_bot.cpp tests/test_tiles.cpp tests/test_sight.cpp tests/test_save.cpp tests/test_party.cpp tests/test_online.cpp tests/test_update7.cpp)
 target_link_libraries(microrpg_tests PRIVATE mrpg_core)
 target_compile_options(microrpg_tests PRIVATE ${MRPG_WARN})
 
@@ -63,10 +72,11 @@ if(MRPG_GAME)
   set(CUSTOMIZE_BUILD OFF CACHE BOOL "" FORCE)
   set(OPENGL_VERSION "${MRPG_GL}" CACHE STRING "" FORCE)
   if(MRPG_SOFT)
-    if(NOT WIN32)
-      message(FATAL_ERROR "MRPG_SOFT is for the Windows build (Linux falls back to Mesa's software OpenGL)")
+    if(WIN32)
+      set(PLATFORM "Win32" CACHE STRING "" FORCE)
+    else() # Linux: no window, drawn in memory, only to measure and profile the Windows software path
+      set(PLATFORM "Memory" CACHE STRING "" FORCE)
     endif()
-    set(PLATFORM "Win32" CACHE STRING "" FORCE)
     set(OPENGL_VERSION "Software" CACHE STRING "" FORCE)
   endif()
   if(UNIX AND NOT APPLE)
@@ -92,7 +102,7 @@ if(MRPG_GAME)
     ${MRPG_RAYLIB_PATCH})
   FetchContent_MakeAvailable(raylib)
 
-  add_executable(microrpg src/game/main.cpp src/game/ui.cpp src/game/render.cpp src/game/render_actors.cpp src/game/render_items.cpp src/game/sanctuary_ui.cpp src/game/menus.cpp src/game/bag_ui.cpp src/game/minimap.cpp src/game/hud.cpp src/game/settings.cpp src/game/options_ui.cpp src/game/skills_ui.cpp src/game/eternal_ui.cpp src/game/ach_ui.cpp src/game/catalog_ui.cpp src/game/ranking_ui.cpp src/game/multi_ui.cpp src/game/zip_pack.cpp src/game/audio.cpp src/game/pack_fetch.cpp src/game/online_net.cpp src/game/soft_twin.cpp)
+  add_executable(microrpg src/game/main.cpp src/game/ui.cpp src/game/render.cpp src/game/render_actors.cpp src/game/render_items.cpp src/game/sanctuary_ui.cpp src/game/menus.cpp src/game/bag_ui.cpp src/game/minimap.cpp src/game/hud.cpp src/game/settings.cpp src/game/options_ui.cpp src/game/skills_ui.cpp src/game/eternal_ui.cpp src/game/ach_ui.cpp src/game/catalog_ui.cpp src/game/ranking_ui.cpp src/game/multi_ui.cpp src/game/zip_pack.cpp src/game/audio.cpp src/game/pack_fetch.cpp src/game/online_net.cpp src/game/soft_twin.cpp src/game/update_net.cpp src/game/update_boot.cpp src/game/update_ui.cpp src/game/mesa_win.cpp)
   find_package(Threads REQUIRED)
   target_link_libraries(microrpg PRIVATE mrpg_core raylib Threads::Threads)
   target_compile_options(microrpg PRIVATE ${MRPG_WARN})

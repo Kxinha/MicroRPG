@@ -41,6 +41,10 @@
 #include "settings.h"
 #include "skills_ui.h"
 #include "soft_twin.h"
+#include "mesa_win.h"
+#include "update_boot.h"
+#include "update_net.h"
+#include "update_ui.h"
 #include "ui.h"
 #include "sanctuary_ui.h"
 
@@ -78,10 +82,24 @@ static std::string save_dir() {
 // MicroRPG-software.exe: the processor paints (Raylib's rlsw), which Auto graphics take as a soft GPU
 static std::string gpu_id() { return "raylib software rasterizer"; }
 #else
+#if defined(_WIN32)
+// looked up at run time: an import of opengl32.dll would load Windows' own before the game can point
+// Windows at Mesa's (mesa_win.h); GLFW loads opengl32.dll itself in InitWindow
+extern "C" __declspec(dllimport) void* __stdcall GetModuleHandleA(const char* name);
+extern "C" __declspec(dllimport) void* __stdcall GetProcAddress(void* module, const char* name);
+static const unsigned char* gl_string(unsigned int name) {
+    void* gl = GetModuleHandleA("opengl32.dll");
+    using Fn = const unsigned char*(MRPG_GLAPI*)(unsigned int);
+    Fn f = gl ? (Fn)GetProcAddress(gl, "glGetString") : nullptr;
+    return f ? f(name) : nullptr;
+}
+#else
 extern "C" const unsigned char* MRPG_GLAPI glGetString(unsigned int name);
+static const unsigned char* gl_string(unsigned int name) { return glGetString(name); }
+#endif
 static std::string gpu_id() {
-    const unsigned char* v = glGetString(0x1F00); // GL_VENDOR
-    const unsigned char* r = glGetString(0x1F01); // GL_RENDERER
+    const unsigned char* v = gl_string(0x1F00); // GL_VENDOR
+    const unsigned char* r = gl_string(0x1F01); // GL_RENDERER
     std::string id = std::string(v ? (const char*)v : "") + " " + (r ? (const char*)r : "");
     while (!id.empty() && id.back() == ' ') id.pop_back();
     while (!id.empty() && id.front() == ' ') id.erase(id.begin());
@@ -114,7 +132,39 @@ static void move_sel(int& sel, int lo, int hi) {
     if (key_any({KEY_UP, KEY_W})) sel = std::max(lo, sel - 1);
 }
 
+// port: main.gd _cli_update, `--check-update` and `--update` with no window. Exit codes: 0 up to date (or
+// --update installed it), 10 an update is pending, 2 offline with no known update, 1 failed, 4 updates off.
+static int cli_update(const std::string& data, bool install) {
+    if (!updates_enabled()) { std::printf("update: off in this build\n"); return 4; }
+    GameUpdater u;
+    u.setup(data);
+    u.check();
+    u.wait();
+    GameUpdater::View v = u.view();
+    if (v.state == UpdState::Current) { std::printf("update: up to date (%s)\n", MRPG_VERSION); return 0; }
+    if (v.state == UpdState::Offline) { std::printf("update: %s\n", v.note.c_str()); return 2; }
+    bool retry = install && !v.m.version.empty() && v.m.files.count(update_platform()); // the screen's Try again
+    if (v.state == UpdState::Failed && !retry) { std::printf("update: failed: %s\n", v.error.c_str()); return 1; }
+    std::printf("update: %s pending (running %s)\n", v.m.version.c_str(), MRPG_VERSION);
+    if (!install) return 10;
+    u.install();
+    u.wait();
+    v = u.view();
+    if (v.state != UpdState::Restarting) { std::printf("update: failed: %s\n", v.error.c_str()); return 1; }
+    std::printf("update: installed %s\n", v.m.version.c_str());
+    return 0;
+}
+
 int main(int argc, char** argv) {
+    { // port: boot.gd, a newer version installed by the in-game updater starts instead of this one
+        int booted = update_boot(save_dir(), argc, argv);
+        if (booted >= 0) return booted;
+    }
+    if (argc == 2 && (std::string(argv[1]) == "--version" || std::string(argv[1]) == "--check-update" || std::string(argv[1]) == "--update")) {
+        update_boot_ok(save_dir()); // this version started fine
+        if (std::string(argv[1]) == "--version") { std::printf("%s\n", MRPG_VERSION); return 0; }
+        return cli_update(save_dir(), std::string(argv[1]) == "--update");
+    }
     uint64_t seed = (uint64_t)std::time(nullptr);
     int slot = 1, load_slot = 0;
     int floor = 1, frames = 90, sw = 1280, sh = 720;
@@ -161,10 +211,30 @@ int main(int argc, char** argv) {
     if (shot.empty()) flags |= FLAG_VSYNC_HINT;
     SetConfigFlags(flags);
     SetTraceLogLevel(LOG_WARNING);
+#if defined(_WIN32) && !defined(MRPG_SOFTWARE)
+    const bool on_mesa = mesa_use(save_dir()); // MRPG_MESA=1: Mesa's OpenGL from the data folder (mesa_win.h)
+#endif
     InitWindow(sw, sh, (std::string("MicroRPG v") + MRPG_VERSION).c_str()); // port: main.gd window_set_title
     if (!IsWindowReady()) {
-        int twin = run_software_twin(argc, argv); // Windows: the software-drawn MicroRPG-software.exe takes over
+#if defined(_WIN32) && !defined(MRPG_SOFTWARE)
+        // Windows with no GPU driver: Mesa (every core) when it is here, else MicroRPG-software.exe, which
+        // plays on one core while it downloads Mesa and then hands back (EXIT_MESA_READY)
+        const std::string data = save_dir();
+        if (on_mesa) { mesa_mark_bad(data); return EXIT_NO_GL; }
+        for (int round = 0; round < 2; round++) {
+            if (mesa_ready(data)) {
+                int rc = mesa_relaunch(argc, argv);
+                if (rc >= 0 && rc != EXIT_NO_GL) return rc;
+            }
+            int twin = run_software_twin(argc, argv);
+            if (twin == EXIT_MESA_READY && mesa_ready(data)) continue;
+            if (twin >= 0) return twin == EXIT_MESA_READY ? 0 : twin;
+            break;
+        }
+#else
+        int twin = run_software_twin(argc, argv);
         if (twin >= 0) return twin;
+#endif
         no_gl_message();
         return EXIT_NO_GL;
     }
@@ -224,6 +294,22 @@ int main(int argc, char** argv) {
         online.setup(sdir + "/ranking_outbox.json", rank_env && *rank_env ? rank_env : ONLINE_URL);
         if (online.enabled()) online_net.start(sdir + "/online");
     }
+    // port: updater.gd, the in-game updates: while one is pending the menu offers only Update and Quit
+    GameUpdater upd;
+    if (can_save) { upd.setup(sdir); upd.check(); }
+    if (shot_screen == "update" || shot_screen == "update-dl") { // a picture of the update screen
+        GameUpdater::View fake;
+        fake.state = shot_screen == "update" ? UpdState::Needed : UpdState::Downloading;
+        fake.m.version = "7.3.0";
+        fake.m.notes = {"Much faster on Windows PCs with no graphics driver", "Updates now install from the main menu, no new download from the website",
+                        "Fixed: the off hand blow"};
+        fake.m.files[update_platform()] = UpdFile{"x.zip", std::string(64, '0'), 2600000};
+        fake.from = "raw.githubusercontent.com";
+        fake.done = 1100000;
+        fake.total = 2600000;
+        upd.show(fake);
+    }
+    bool boot_ok_sent = false;
     // port: main.gd debug_on, the debug keys (F1 bot, Page Down next floor) only for tests and MICRORPG_DEBUG=1;
     // a run with them is never sent to the online ranking
     const char* dbg_env = std::getenv("MICRORPG_DEBUG");
@@ -248,11 +334,18 @@ int main(int argc, char** argv) {
     auto want_packs = [&]() {
         if (!can_save || packs_checked || fetch.started() || cfg.music_vol + cfg.sound_vol == 0) return;
         packs_checked = true;
-        std::vector<int> missing;
+        std::vector<AudioPack> missing;
         for (int i = 0; i < AUDIO_PACK_N; i++)
-            if (GameAudio::find_pack(sdir, AUDIO_PACKS[i].file).empty()) missing.push_back(i);
+            if (GameAudio::find_pack(sdir, AUDIO_PACKS[i].file).empty()) missing.push_back(AUDIO_PACKS[i]);
         fetch.start(sdir + "/audio", missing);
     };
+    // MicroRPG-software.exe on Windows: Mesa downloads in the background, then the OpenGL game takes over
+    PackFetch mesa_fetch;
+    bool mesa_done = false;
+#if defined(MRPG_SOFTWARE) && defined(_WIN32)
+    if (can_save && mesa_pack() && !mesa_ready(sdir) && !mesa_bad(sdir)) mesa_fetch.start(mesa_dir(sdir), {*mesa_pack()});
+#endif
+    int exit_code = 0;
     std::string spath = slot_path(sdir, slot);
     const std::string last_file = sdir + "/last_slot.txt";
     if (can_save) { std::ifstream f(sdir + "/last_ip.txt"); std::getline(f, multi_ui.addr); } // port: the last host joined
@@ -514,6 +607,8 @@ int main(int argc, char** argv) {
         }
         want_packs();
         for (const std::string& pack : fetch.take_ready()) audio.add_pack(pack);
+        for (const std::string& zip : mesa_fetch.take_ready()) mesa_done = mesa_unpack(zip, sdir);
+        if (mesa_done && screen == Screen::Menu) { exit_code = EXIT_MESA_READY; quit = true; } // hands over at the menu
         if (online.enabled()) { // port: online.gd _pump and the HTTPRequest answers
             double now = GetTime();
             OnlineReq rq;
@@ -541,7 +636,17 @@ int main(int argc, char** argv) {
                 if (letters < 3) welcome_note = "At least 3 letters or digits";
                 else { roster.user = u; roster.save(); welcome_note.clear(); screen = Screen::Menu; }
             }
+        } else if (screen == Screen::Menu && upd.blocks_play()) { // port: _draw_update
+            GameUpdater::View uv = upd.view();
+            int ua = draw_update(art, uv, std::string("v") + MRPG_VERSION, cw, ch);
+            if (ua == UPD_INSTALL) upd.install();
+            else if (ua == UPD_QUIT) quit = true;
+            if (uv.state == UpdState::Restarting) {
+                if (update_restart(argc, argv)) quit = true;
+                else upd.fail("Update installed, but MicroRPG could not start again. Open it yourself.");
+            }
         } else if (screen == Screen::Menu) {
+            if (!boot_ok_sent) { update_boot_ok(sdir); boot_ok_sent = true; }
             int ret = last_slot();
             if (ret == 0 && menu_sel == MENU_RETURN) menu_sel = MENU_SOLO;
             std::string label;
@@ -555,7 +660,13 @@ int main(int argc, char** argv) {
             mi.ach_got = (int)ach.got.size();
             mi.ach_total = ACH_N;
             mi.version = std::string("v") + MRPG_VERSION;
-            mi.note = fetch.status();
+            {
+                GameUpdater::View uv = upd.view();
+                std::string mnote = mesa_fetch.status();
+                if (mesa_done) mnote = "Faster drawing is ready: it starts on the main menu";
+                mi.note = !uv.note.empty() ? uv.note : !mnote.empty() ? mnote : fetch.status();
+                if (uv.state == UpdState::Current && uv.note.empty()) mi.version += ", up to date";
+            }
             click = draw_main_menu(art, menu_sel, mi, cw, ch);
             move_sel(menu_sel, ret ? MENU_RETURN : MENU_SOLO, MENU_QUIT);
             int act = click;
@@ -979,6 +1090,9 @@ int main(int argc, char** argv) {
             draw_ember_toast(ember_toast, eternal, cw);
             draw_achievement_toast(art, ach_ui, std::min(GetFrameTime(), 0.1f), cw);
         }
+        upd.check_if_stale(0); // port: _recheck_t, a silent look every 15 minutes
+        if (screen == Screen::Play && upd.view().state == UpdState::Needed) // port: main.gd _draw, the in-run line
+            ui::to({10, 18}, "MicroRPG " + upd.view().m.version + " is out. It installs from the main menu.", 12, ui::UI_GOLD, (float)cw - 20, 1);
         // F12 is Raylib's own screenshot (screenshot000.png in the working folder)
         ui::end_frame();
         bool take = !shot.empty() && ++frame >= frames;
@@ -992,11 +1106,13 @@ int main(int argc, char** argv) {
         if (shot.empty()) frame++;
     }
     fetch.stop();
+    mesa_fetch.stop();
     online_net.stop();
+    upd.stop();
     audio.shutdown();
     minimap.unload();
     ui::unload();
     art.unload();
     CloseWindow();
-    return 0;
+    return exit_code;
 }

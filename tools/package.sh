@@ -135,7 +135,7 @@ for arch in win64 win32; do
     if [ $kind = gl ]; then bdir="$BASE/$arch"; soft=OFF; out=MicroRPG.exe; else bdir="$BASE/$arch-soft"; soft=ON; out=MicroRPG-software.exe; fi
     # a folder made when the Raylib build folder was shared starts over (each build has its own now)
     if [ -f "$bdir/CMakeCache.txt" ] && grep -q "^raylib_BINARY_DIR:STATIC=$DEPS/" "$bdir/CMakeCache.txt"; then rm -rf "$bdir"; fi
-    cmake -S "$SRC" -B "$bdir" $GEN -DCMAKE_BUILD_TYPE=Release -DMRPG_SANITIZE=OFF -DMRPG_SOFT=$soft \
+    cmake -S "$SRC" -B "$bdir" $GEN -DCMAKE_BUILD_TYPE=Release -DMRPG_SANITIZE=OFF -DMRPG_SOFT=$soft -DMRPG_UPDATES=ON \
       -DCMAKE_TOOLCHAIN_FILE="$tc" -DFETCHCONTENT_SOURCE_DIR_RAYLIB="$DEPS/raylib-src" -DFETCHCONTENT_FULLY_DISCONNECTED=ON >/dev/null
     nice -n 10 cmake --build "$bdir" -j"$(nproc)" --target microrpg >"$bdir/pkg_build.log" 2>&1
     "$strip_bin" -s "$bdir/microrpg.exe" || true

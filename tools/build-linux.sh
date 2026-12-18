@@ -20,7 +20,7 @@ nice -n 10 podman run --rm -v "$SRC:/src:ro" -v "$BASE:/b" "$IMAGE" bash -c '
   source /opt/rh/gcc-toolset-14/enable
   build() { # build DIR [cmake options]
     d="$1"; shift
-    cmake -S /src -B "/b/$d" -DCMAKE_BUILD_TYPE=Release -DMRPG_SANITIZE=OFF -DMRPG_PORTABLE=ON \
+    cmake -S /src -B "/b/$d" -DCMAKE_BUILD_TYPE=Release -DMRPG_SANITIZE=OFF -DMRPG_PORTABLE=ON -DMRPG_UPDATES=ON \
       -DFETCHCONTENT_SOURCE_DIR_RAYLIB=/b/deps/raylib-src -DFETCHCONTENT_FULLY_DISCONNECTED=ON "$@" \
       >"/b/$d.cfg.log" 2>&1 || { tail -n 30 "/b/$d.cfg.log"; exit 1; }
     cmake --build "/b/$d" -j"$(nproc)" --target microrpg >"/b/$d.build.log" 2>&1 ||
