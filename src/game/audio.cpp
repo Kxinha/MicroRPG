@@ -1,4 +1,5 @@
 #include "audio.h"
+#include "../core/audio_pack.h"
 
 #include <algorithm>
 #include <cmath>
@@ -114,23 +115,42 @@ int GameAudio::randi(int n) { return n <= 1 ? 0 : (int)(randf() * (float)n) % n;
 float GameAudio::music_gain() const { return music_vol <= 0 ? 0.0f : std::pow((float)music_vol / 100.0f, 1.5f); }
 float GameAudio::sound_gain() const { return sound_vol <= 0 ? 0.0f : std::pow((float)sound_vol / 100.0f, 1.5f); }
 
+// the folders with the packs: the game's own (downloads land there), then a Godot 6.x copy
+std::string GameAudio::find_pack(const std::string& data_dir, const std::string& file) {
+    std::vector<std::string> dirs;
+    if (const char* env = std::getenv("MRPG_AUDIO"); env && *env) dirs.push_back(env);
+    if (!data_dir.empty()) dirs.push_back(data_dir + "/audio");
+    if (const char* app = std::getenv("APPDATA"); app && *app) dirs.push_back(std::string(app) + "/Godot/app_userdata/MicroRPG/audio");
+    if (const char* h = std::getenv("HOME"); h && *h) {
+        dirs.push_back(std::string(h) + "/.local/share/godot/app_userdata/MicroRPG/audio");
+        dirs.push_back(std::string(h) + "/Projects/micro-rpg/update");
+    }
+    for (const std::string& d : dirs)
+        if (file_exists(d + "/" + file)) return d + "/" + file;
+    return "";
+}
+
 void GameAudio::init(bool enabled, const std::string& data_dir) {
     if (!enabled) return;
     InitAudioDevice();
     if (!IsAudioDeviceReady()) return;
     ready = true;
+    for (const AudioPack& p : AUDIO_PACKS) {
+        std::string path = find_pack(data_dir, p.file);
+        if (!path.empty()) add_pack(path);
+    }
+}
 
-    std::vector<std::string> dirs;
-    if (const char* env = std::getenv("MRPG_AUDIO"); env && *env) dirs.push_back(env);
-    if (!data_dir.empty()) dirs.push_back(data_dir + "/audio");
-    if (const char* h = std::getenv("HOME"); h && *h) {
-        dirs.push_back(std::string(h) + "/.local/share/godot/app_userdata/MicroRPG/audio");
-        dirs.push_back(std::string(h) + "/Projects/micro-rpg/update");
-    }
-    for (const std::string& d : dirs) {
-        if (!audio_pack.is_open() && file_exists(d + "/audio-2.zip")) audio_pack.open(d + "/audio-2.zip");
-        if (!amb_pack.is_open() && file_exists(d + "/ambience-2.zip")) amb_pack.open(d + "/ambience-2.zip");
-    }
+// a pack found at start or just downloaded: sounds that were missing load on their next use and the
+// music is picked again with the new tracks
+void GameAudio::add_pack(const std::string& path) {
+    if (!ready) return;
+    ZipPack& z = path.find("ambience-") != std::string::npos ? amb_pack : audio_pack;
+    if (z.is_open() || !z.open(path)) return;
+    for (auto it = sfx.begin(); it != sfx.end();) it = it->second.vars.empty() ? sfx.erase(it) : std::next(it);
+    theme.clear();
+    last_biome = -1;
+    check_t = 0.0f;
 }
 
 void GameAudio::shutdown() {

@@ -2,11 +2,12 @@
 #include "updater.h"
 #include "json.h"
 
+#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
-#include <sstream>
 
 std::vector<UpdateMirror> updater_mirrors() {
     if (const char* env = std::getenv("MICRORPG_UPDATE_URL"); env && *env) {
@@ -77,19 +78,18 @@ const uint32_t K[64] = {
 };
 } // namespace
 
-std::string sha256_hex(const uint8_t* data, size_t len) {
+namespace {
+// streaming SHA-256: the 58 MB of audio packs are hashed in 64 KB steps, never whole in memory
+struct Sha256 {
     uint32_t h[8] = {0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19};
-    std::vector<uint8_t> msg(data, data + len);
-    uint64_t bits = (uint64_t)len * 8u;
-    msg.push_back(0x80);
-    while ((msg.size() % 64u) != 56u) msg.push_back(0x00);
-    for (int i = 7; i >= 0; i--) msg.push_back((uint8_t)((bits >> (i * 8)) & 0xFF));
+    uint8_t buf[64] = {};
+    size_t used = 0;
+    uint64_t total = 0;
 
-    for (size_t off = 0; off < msg.size(); off += 64) {
+    void block(const uint8_t* p) {
         uint32_t w[64];
         for (int i = 0; i < 16; i++)
-            w[i] = ((uint32_t)msg[off + (size_t)i * 4] << 24) | ((uint32_t)msg[off + (size_t)i * 4 + 1] << 16) |
-                   ((uint32_t)msg[off + (size_t)i * 4 + 2] << 8) | (uint32_t)msg[off + (size_t)i * 4 + 3];
+            w[i] = ((uint32_t)p[i * 4] << 24) | ((uint32_t)p[i * 4 + 1] << 16) | ((uint32_t)p[i * 4 + 2] << 8) | (uint32_t)p[i * 4 + 3];
         for (int i = 16; i < 64; i++) {
             uint32_t s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >> 3);
             uint32_t s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >> 10);
@@ -108,10 +108,35 @@ std::string sha256_hex(const uint8_t* data, size_t len) {
         }
         h[0] += a; h[1] += b; h[2] += c; h[3] += d; h[4] += e; h[5] += f; h[6] += g; h[7] += hh;
     }
-    char out[65];
-    for (int i = 0; i < 8; i++) std::snprintf(out + i * 8, 9, "%08x", h[i]);
-    out[64] = '\0';
-    return out;
+    void add(const uint8_t* p, size_t n) {
+        total += n;
+        while (n > 0) {
+            size_t k = std::min(n, sizeof buf - used);
+            std::memcpy(buf + used, p, k);
+            used += k; p += k; n -= k;
+            if (used == sizeof buf) { block(buf); used = 0; }
+        }
+    }
+    std::string finish() {
+        uint64_t bits = total * 8u;
+        const uint8_t one = 0x80, zero = 0;
+        add(&one, 1);
+        while (used != 56) add(&zero, 1);
+        uint8_t len[8];
+        for (int i = 0; i < 8; i++) len[i] = (uint8_t)(bits >> (56 - i * 8));
+        add(len, 8);
+        char out[65];
+        for (int i = 0; i < 8; i++) std::snprintf(out + i * 8, 9, "%08x", h[i]);
+        out[64] = '\0';
+        return out;
+    }
+};
+} // namespace
+
+std::string sha256_hex(const uint8_t* data, size_t len) {
+    Sha256 s;
+    s.add(data, len);
+    return s.finish();
 }
 
 std::string sha256_hex(const std::string& data) {
@@ -121,9 +146,14 @@ std::string sha256_hex(const std::string& data) {
 std::string sha256_file(const std::string& path) {
     std::ifstream f(path, std::ios::binary);
     if (!f) return "";
-    std::ostringstream ss;
-    ss << f.rdbuf();
-    return sha256_hex(ss.str());
+    Sha256 s;
+    std::vector<char> chunk(1 << 16);
+    while (f) {
+        f.read(chunk.data(), (std::streamsize)chunk.size());
+        std::streamsize got = f.gcount();
+        if (got > 0) s.add(reinterpret_cast<const uint8_t*>(chunk.data()), (size_t)got);
+    }
+    return s.finish();
 }
 
 bool soft_gpu(const std::string& name) {
