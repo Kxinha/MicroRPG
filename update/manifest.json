@@ -1,31 +1,31 @@
 {
-  "version": "7.3.2",
+  "version": "7.3.3",
   "date": "2026-12-18",
   "notes": [
-    "Major performance optimizations for deep floors and large monster crowds",
-    "Multiplayer: compact binary delta sync (~160x smaller packets) for 6-player co-op",
-    "Low graphics mode and boss bar layout polish"
+    "Cleaner Pause menu: video, audio, controls, and FPS & Ping now live in Options",
+    "Open Options and Controls right over the paused game without leaving multiplayer",
+    "Layout fixes for the Controls screen and Options footer"
   ],
   "files": {
     "windows": {
-      "file": "MicroRPG-7.3.2-windows-x86_64.zip",
-      "sha256": "63ace948af08aaf56d7abec36d5be5970c625b0e607dbcabdd1b234e545c8f64",
-      "size": 7975618
+      "file": "MicroRPG-7.3.3-windows-x86_64.zip",
+      "sha256": "04ebd43da9e55cf155d5fd8ecae384a26de3685f16d6f43eeecda73eb1063f75",
+      "size": 7977311
     },
     "windows32": {
-      "file": "MicroRPG-7.3.2-windows-x86_32.zip",
-      "sha256": "e9c67d152e6f5de0e11f5cf552c33a44db16fac5cae26d7b84b280cf06371097",
-      "size": 8035428
+      "file": "MicroRPG-7.3.3-windows-x86_32.zip",
+      "sha256": "b3fd8fd5917f2d8d96b93e12901e200a950d48d8b8e10b72b6b56f1f9e615195",
+      "size": 8035752
     },
     "linux": {
-      "file": "MicroRPG-7.3.2-linux-x86_64.zip",
-      "sha256": "478d0bc8750f0c70c889a1d43a4ca02f2a62b0807d5dccfe4bdc2ea0d8d26a92",
-      "size": 5236378
+      "file": "MicroRPG-7.3.3-linux-x86_64.zip",
+      "sha256": "e8dc9b635d3aaf33624f1b758e2f2111f30c77ab06b737c37c77be9afb4ae577",
+      "size": 5237003
     },
     "linux32": {
-      "file": "MicroRPG-7.3.2-linux-x86_32.zip",
-      "sha256": "be7705302f916d25bef3640040f309ab5801edd4a77c938319ab4885df45848c",
-      "size": 5324009
+      "file": "MicroRPG-7.3.3-linux-x86_32.zip",
+      "sha256": "5c6d29a0c8993fc25911bc6305170cb4ffa3a78130fce35cb21421db5ced09b0",
+      "size": 5324597
     }
   }
 }
