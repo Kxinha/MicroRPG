@@ -1,0 +1,45 @@
+diff --git a/src/platforms/rcore_desktop_win32.c b/src/platforms/rcore_desktop_win32.c
+index 7901480..5178010 100644
+--- a/src/platforms/rcore_desktop_win32.c
++++ b/src/platforms/rcore_desktop_win32.c
+@@ -2150,6 +2150,25 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpara
+             result = DefWindowProcW(hwnd, msg, wparam, lparam);
+         } break;
+         case WM_KEYDOWN: HandleKey(wparam, lparam, 1); break;
++        case WM_CHAR:
++        {
++            // MicroRPG patch: GetCharPressed() like the GLFW backend (UTF-16 from WM_CHAR, surrogate pairs joined)
++            static unsigned int highSurrogate = 0;
++            unsigned int unit = (unsigned int)wparam;
++            unsigned int codepoint = 0;
++            if ((unit >= 0xD800) && (unit <= 0xDBFF)) highSurrogate = unit;
++            else if ((unit >= 0xDC00) && (unit <= 0xDFFF))
++            {
++                if (highSurrogate != 0) codepoint = 0x10000 + ((highSurrogate - 0xD800) << 10) + (unit - 0xDC00);
++                highSurrogate = 0;
++            }
++            else codepoint = unit;
++            if ((codepoint >= 32) && (codepoint != 127) && (CORE.Input.Keyboard.charPressedQueueCount < MAX_CHAR_PRESSED_QUEUE))
++            {
++                CORE.Input.Keyboard.charPressedQueue[CORE.Input.Keyboard.charPressedQueueCount] = (int)codepoint;
++                CORE.Input.Keyboard.charPressedQueueCount++;
++            }
++        } break;
+         case WM_KEYUP: HandleKey(wparam, lparam, 0); break;
+         case WM_SYSCOMMAND:
+         {
+@@ -2260,6 +2279,14 @@ static void HandleKey(WPARAM wparam, LPARAM lparam, char state)
+         {
+             CORE.Input.Keyboard.currentKeyState[key] = state;
+ 
++            // MicroRPG patch: GetKeyPressed() like the GLFW backend (a new press goes into the queue)
++            if ((state == 1) && ((HIWORD(lparam) & KF_REPEAT) == 0) &&
++                (CORE.Input.Keyboard.keyPressedQueueCount < MAX_KEY_PRESSED_QUEUE))
++            {
++                CORE.Input.Keyboard.keyPressedQueue[CORE.Input.Keyboard.keyPressedQueueCount] = key;
++                CORE.Input.Keyboard.keyPressedQueueCount++;
++            }
++
+             if (((HIWORD(lparam) & KF_REPEAT) != 0) && (state == 1)) CORE.Input.Keyboard.keyRepeatInFrame[key] = 1;
+             if ((key == CORE.Input.Keyboard.exitKey) && (state == 1)) CORE.Window.shouldClose = true;
+         }

@@ -444,6 +444,7 @@ void World::gen_floor() {
     enemies.clear();
     items.clear();
     slashes.clear();
+    pings.clear();
     shots.clear();
     zones.clear();
     runes.clear();

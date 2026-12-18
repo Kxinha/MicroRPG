@@ -84,3 +84,11 @@ TEST(char_roster_create_store_restore_and_delete) {
     CHECK(cr2.list.empty());
     std::remove(p.c_str());
 }
+
+// port: chars.gd clean_user, what the online ranking takes as a player name (worker.js user rule)
+TEST(user_name_keeps_accents_and_counts_letters) {
+    CHECK(CharRoster::clean_user("João_Zé.") == "João_Zé.");
+    CHECK(CharRoster::clean_user("ana maria!") == "anamaria");
+    CHECK(CharRoster::clean_user("a😀b€c") == "abc"); // emoji and other scripts go
+    CHECK(CharRoster::clean_user("ÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁ") == "ÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁ"); // 16 letters, 32 bytes
+}

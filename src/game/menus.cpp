@@ -39,10 +39,11 @@ std::pair<const char*, const char*> passive_of(const std::string& c) {
     return {"Grace", "Every 3rd hit heals the most hurt hero near you"};
 }
 
-namespace {
 std::string mode_name(const std::string& m) {
     return m == "TRIAL" ? "Trial" : m == "HARD" ? "Hard" : m == "DAILY" ? "Daily" : "Endless";
 }
+
+namespace {
 Vector2 at(Rectangle r, float x, float y) { return {r.x + x, r.y + y}; }
 } // namespace
 
@@ -259,7 +260,7 @@ void draw_help(const Art& art, const Settings& s, bool in_game, int sw, int sh) 
         {s.key_name(ACT_DASH), "Tap to dash (crosses lava), hold to run"}, {"WHEEL", "Zoom in or out"},
         {s.key_name(ACT_POTION), "Drink potion"}, {s.key_name(ACT_SKILLS), "Abilities and attributes"},
         {s.key_name(ACT_INV), "Inventory and forge"}, {s.key_name(ACT_MAP), "Map"},
-        {"C", "Item catalog"}, {"F5 F9", "Save now, load the last save"},
+        {"C", "Item catalog"}, {s.key_name(ACT_PING), "Ping the map (or middle mouse)"},
         {"OPTIONS", "Change every key in Options, Controls"}, {"CTRL+KEY", "Raise that ability a rank"}};
     for (int i = 0; i < 16; i++) {
         Vector2 p = at(r, 28 + (float)(i % 2) * 310, 58 + (float)(i / 2) * 25);

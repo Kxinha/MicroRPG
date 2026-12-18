@@ -12,4 +12,5 @@ struct MiniMap {
     void unload();
 };
 void draw_minimap(const World& w, MiniMap& m, int sw, int sh);
-void draw_big_map(const World& w, MiniMap& m, const std::string& map_key, int sw, int sh); // map_key: the key that closes it
+void draw_big_map(const World& w, MiniMap& m, const std::string& map_key, const std::string& ping_key, int sw, int sh); // map_key closes it
+Rectangle big_map_rect(const World& w, int sw, int sh); // port: _big_map_rect (pings on the big map)

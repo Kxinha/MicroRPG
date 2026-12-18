@@ -1,4 +1,5 @@
 // Arsenal (arms.gd), Dual Wield (dual.gd), Damage Types & Resistances (foes.gd), Rare Events (events.gd).
+#include <cmath>
 #include "../src/core/arms.h"
 #include "../src/core/save.h"
 #include "../src/core/world.h"
@@ -179,4 +180,50 @@ TEST(rare_events_ghost_merchant_and_horde) {
     w.tick_floor_event();
     CHECK(w.event.done);
     CHECK(w.stat("horde") == 1);
+}
+
+// port: 6.3.0 world.gd _tick_players, the off hand is a second _melee_blow with its own reach and circle
+// (7.1.0 landed it on the targets of the main blow only, so a long off hand never reached farther)
+TEST(dual_off_hand_swings_with_its_own_reach) {
+    World w;
+    w.init_game(733, "Warrior", 1);
+    w.enemies.clear();
+    w.hero.gear[WEAPON] = w.make_item(WEAPON, 2, "Knuckles"); // reach 0.55
+    Gear spear = w.make_item(WEAPON, 2, "Spear");              // reach 1.65
+    w.hero.inv.push_back(spear);
+    CHECK(w.equip_offhand((int)w.hero.inv.size() - 1));
+    CHECK(w.dual_active());
+    // a free line of 3 tiles from the hero
+    float dx = 0, dy = 0;
+    for (int d = 0; d < 8 && dx == 0 && dy == 0; d++) {
+        float ax = std::cos((float)d * 0.785398f), ay = std::sin((float)d * 0.785398f);
+        bool ok = true;
+        for (float s = 0.2f; s <= 3.0f; s += 0.2f) ok = ok && w.can_stand(w.hero.x + ax * s, w.hero.y + ay * s);
+        if (ok) { dx = ax; dy = ay; }
+    }
+    CHECK(dx != 0 || dy != 0);
+    w.hero.fx = dx; w.hero.fy = dy;
+    Enemy far{}; far.id = 1; far.k = 'r'; far.name = "Rat"; far.hp = far.max_hp = 100000;
+    far.x = w.hero.x + dx * 2.2f; far.y = w.hero.y + dy * 2.2f; // past the fist, inside the spear
+    w.enemies.push_back(far);
+    w.slashes.clear();
+    w.hero.cd = 0;
+    Input in;
+    in.attack = true; in.aim_x = dx; in.aim_y = dy;
+    w.tick(in);
+    CHECK(w.enemies.size() == 1);
+    CHECK(w.enemies[0].hp < 100000); // only the spear in the off hand reaches it
+    CHECK(w.slashes.size() == 2);
+    CHECK(w.slashes[0].n == 0 && w.slashes[1].n == 1);
+    CHECK(w.slashes[1].rad > w.slashes[0].rad); // the off hand blade is drawn with its own circle
+    // with the fist alone nothing is hit
+    World s;
+    s.init_game(733, "Warrior", 1);
+    s.enemies.clear();
+    s.hero.gear[WEAPON] = s.make_item(WEAPON, 2, "Knuckles");
+    s.hero.fx = dx; s.hero.fy = dy;
+    s.enemies.push_back(far);
+    s.hero.cd = 0;
+    s.tick(in);
+    CHECK(s.enemies[0].hp == 100000);
 }

@@ -31,6 +31,7 @@ void draw_world(const World& w, const Art& art, const View& v, int sw, int sh);
 void draw_boss_bar(const World& w, int sw, int sh);     // over the world, under the HUD (main.gd order)
 void draw_floor_banner(const World& w, int sw, int sh);
 void draw_enemy_radar(const World& w, int sw, int sh);
+Color ping_color(const std::string& k); // port: main.gd PING_COL
 std::vector<std::string> doll_layers(const std::string& cls, const std::array<Gear, SLOT_N>& gear);
 void draw_doll_gear(const Art& art, const std::string& cls, const std::array<Gear, SLOT_N>& gear, Vector2 c, float size, bool flip, Color tint);
 void draw_doll(const Art& art, const std::string& cls, Vector2 c, float size, bool flip = false); // a class with its starter weapon

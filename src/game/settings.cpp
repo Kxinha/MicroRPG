@@ -1,5 +1,6 @@
 #include "settings.h"
 
+#include <filesystem>
 #include <algorithm>
 #include <cstdio>
 #include <fstream>
@@ -28,6 +29,10 @@ const ActionDef ACTIONS[ACT_N] = {
     {"skills", "Abilities", KEY_T},
     {"map", "Map", KEY_M},
     {"help", "Help", KEY_H},
+    {"call1", "Shout Follow me", KEY_F5},
+    {"call2", "Shout Need Heal", KEY_F6},
+    {"call3", "Shout Boss here", KEY_F7},
+    {"ping", "Ping the map (or middle mouse)", KEY_G},
 };
 
 namespace {
@@ -170,8 +175,15 @@ void Settings::apply_video(bool is_shot) const {
     else ClearWindowState(FLAG_VSYNC_HINT);
     if (!gfx_high()) SetTargetFPS(30);
     else SetTargetFPS(0);
+#if defined(MRPG_SOFTWARE)
+    // Raylib's Win32 backend (MicroRPG-software.exe) has no exclusive full screen: a borderless window
+    // over the whole screen looks the same
+    bool is_fs = IsWindowState(FLAG_BORDERLESS_WINDOWED_MODE);
+    if (fullscreen != is_fs) ToggleBorderlessWindowed();
+#else
     bool is_fs = IsWindowFullscreen();
     if (fullscreen != is_fs) ToggleFullscreen();
+#endif
 }
 
 bool load_settings(const std::string& path, Settings& s) {
@@ -188,6 +200,7 @@ bool load_settings(const std::string& path, Settings& s) {
     if (const Json* v = root.get("music_vol"); v && v->type == Json::NUM) s.music_vol = std::clamp((int)v->n, 0, 100);
     if (const Json* v = root.get("sound_vol"); v && v->type == Json::NUM) s.sound_vol = std::clamp((int)v->n, 0, 100);
     if (const Json* v = root.get("auto_low_gpu"); v && v->type == Json::STR) s.auto_low_gpu = v->s;
+    if (const Json* v = root.get("player_id"); v && v->type == Json::STR) s.player_id = v->s.substr(0, 32);
     s.reset_keys();
     if (const Json* kj = root.get("keys"); kj && kj->type == Json::OBJ) {
         for (int i = 0; i < ACT_N; i++) {
@@ -219,6 +232,7 @@ bool save_settings(const std::string& path, const Settings& s) {
     root.o["music_vol"] = Json::num(s.music_vol);
     root.o["sound_vol"] = Json::num(s.sound_vol);
     if (!s.auto_low_gpu.empty()) root.o["auto_low_gpu"] = Json::str(s.auto_low_gpu);
+    if (!s.player_id.empty()) root.o["player_id"] = Json::str(s.player_id);
     Json kj = Json::object();
     for (int i = 0; i < ACT_N; i++) kj.o[ACTIONS[i].id] = Json::num(s.keys[i]);
     root.o["keys"] = std::move(kj);
@@ -229,5 +243,7 @@ bool save_settings(const std::string& path, const Settings& s) {
         f << root.dump();
         if (!f.good()) return false;
     }
-    return std::rename(tmp.c_str(), path.c_str()) == 0;
+    std::error_code ec; // std::filesystem::rename replaces the old file on Windows too, C rename() does not
+    std::filesystem::rename(tmp, path, ec);
+    return !ec;
 }

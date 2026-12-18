@@ -8,7 +8,7 @@
 
 struct World;
 
-constexpr const char* MRPG_VERSION = "7.1.0";
+constexpr const char* MRPG_VERSION = "7.2.0";
 constexpr uint16_t NET_DEFAULT_PORT = 7777;
 constexpr float NET_SYNC_INTERVAL = 0.05f; // 20 Hz
 
@@ -16,6 +16,7 @@ struct NetPeer {
     int fd = -1;
     int pid = 0;
     bool greeted = false;
+    bool joined = false; // sent its hero (JOIN): only then is the hero kept in the save when the link drops
     std::string name;
     std::string cls = "Warrior";
     std::vector<uint8_t> rx;
@@ -51,7 +52,14 @@ struct NetSession {
     void poll(float dt, World& w, const Input& local_in);
 
     int guest_count() const;
+
+    // port: net.gd send_ping / send_callout. The host applies them at once, a guest asks the host.
+    void send_ping(World& w, float x, float y, const std::string& k);
+    void send_shout(World& w, const std::string& msg);
 };
+
+// the three shouts of the game (controls.gd call1, call2, call3); a guest can send only these
+bool net_shout_ok(const std::string& msg);
 
 // An IPv4 address of this PC a friend can reach, with what it is ("LAN", "Radmin VPN", "ZeroTier"...)
 struct NetAddr { std::string ip, label; };

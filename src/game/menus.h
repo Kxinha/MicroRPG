@@ -10,11 +10,13 @@
 #include "render.h"
 #include "settings.h"
 
-enum class Screen { Menu, Slots, Mode, Class, Multi, Help, Options, Controls, Eternal, Achievements, Catalog, Ranking, Play };
+enum class Screen { Welcome, Menu, Slots, Mode, Class, Multi, MpSlots, Help, Options, Controls, Eternal, Achievements, Catalog, Ranking, Play };
 
 // title menu, in the Godot order: Return, Singleplayer, Multiplayer, Eternal Talents, Item Catalog,
 // Achievements, Ranking, Options, Help, Quit (the arrows walk them in this order)
 constexpr int MENU_RETURN = 0, MENU_SOLO = 1, MENU_MULTI = 2, MENU_ETERNAL = 3, MENU_CATALOG = 4, MENU_ACH = 5, MENU_RANKING = 6, MENU_OPTIONS = 7, MENU_HELP = 8, MENU_QUIT = 9;
+std::string mode_name(const std::string& m); // port: World.MODES[m].name
+
 struct MenuInfo {
     bool can_return = false;
     std::string return_label;   // "Warrior LV 7, floor 12"

@@ -322,6 +322,15 @@ struct PartyHero {
     std::array<Gear, SLOT_N> gear{};
 };
 
+// port: world.gd pings, a mark on the map for the whole party ("go", "foe", "help", "loot"), 6 s
+struct Ping {
+    float x = 0, y = 0, t = 6.0f;
+    std::string k = "go";
+    int pid = 1;           // who made it (1 = the host's hero, 2+ = guests)
+    uint32_t n = 0;        // fx tag
+    std::string nm;        // the name of who made it
+};
+
 struct CurseVote {
     bool active = false;
     std::string key;

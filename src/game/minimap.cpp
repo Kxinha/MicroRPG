@@ -33,7 +33,7 @@ Color map_px(const World& w, int x, int y, Color liquid) {
 }
 
 struct Mark { float x, y, size; Color c; };
-// port: _draw_map_marks. Pings are left out: 7.0 has no ping yet
+// port: _draw_map_marks
 void draw_marks(const World& w, Vector2 o, Rectangle view, float s, float m) {
     std::vector<Mark> marks;
     auto explored = [&](float x, float y) { return w.is_explored((int)x, (int)y); };
@@ -75,6 +75,11 @@ void draw_marks(const World& w, Vector2 o, Rectangle view, float s, float m) {
         if (it.k == 'G' && explored(it.x, it.y)) marks.push_back({it.x, it.y, 1.5f, gcol(0.8f, 0.55f, 1.0f)});
     for (const Item& it : w.items) // the ghost merchant
         if (it.k == 'P' && explored(it.x, it.y)) marks.push_back({it.x, it.y, 2.4f, gcol(0.6f, 0.95f, 1.0f)});
+    for (const Ping& g : w.pings) { // the party's marks pulse
+        float pulse = 2.4f + std::sin(w.time_s * 8.0f) * 0.8f;
+        marks.push_back({g.x, g.y, pulse + 1.0f, BLACK});
+        marks.push_back({g.x, g.y, pulse, ping_color(g.k)});
+    }
     for (const PartyHero& ph : w.party) marks.push_back({ph.x, ph.y, 2.2f, ph.alive ? gcol(0.35f, 1.0f, 0.55f) : gcol(0.6f, 0.6f, 0.6f)});
     marks.push_back({w.hero.x, w.hero.y, 2.2f, gcol(0.3f, 0.75f, 1.0f)});
     for (const Mark& k : marks) {
@@ -125,15 +130,22 @@ void draw_minimap(const World& w, MiniMap& m, int sw, int) {
     draw_marks(w, o, view, s, 1.0f);
 }
 
+// port: _big_map_rect, where the big map lies on the canvas
+Rectangle big_map_rect(const World& w, int sw, int sh) {
+    float scale = std::min((sw - 120.0f) / (float)std::max(1, w.map.w), (sh - 140.0f) / (float)std::max(1, w.map.h));
+    float mw = (float)w.map.w * scale, mh = (float)w.map.h * scale;
+    return {((float)sw - mw) / 2, ((float)sh - mh) / 2, mw, mh};
+}
+
 // port: _draw_big_map (M)
-void draw_big_map(const World& w, MiniMap& m, const std::string& map_key, int sw, int sh) {
+void draw_big_map(const World& w, MiniMap& m, const std::string& map_key, const std::string& ping_key, int sw, int sh) {
     m.update(w);
     if (m.tex.id == 0) return;
-    float scale = std::min((sw - 120.0f) / w.map.w, (sh - 140.0f) / w.map.h);
-    float mw = w.map.w * scale, mh = w.map.h * scale, ox = (sw - mw) / 2, oy = (sh - mh) / 2;
+    Rectangle b = big_map_rect(w, sw, sh);
+    float scale = b.width / (float)w.map.w, mw = b.width, mh = b.height, ox = b.x, oy = b.y;
     DrawRectangleV({ox - 12, oy - 30}, {mw + 24, mh + 44}, gcol(0.03f, 0.04f, 0.07f, 0.94f));
     DrawRectangleLinesEx({ox - 12, oy - 30, mw + 24, mh + 44}, 2, gcol(0.3f, 0.45f, 0.65f));
-    ui::t({ox, oy - 10}, "FLOOR " + std::to_string(w.floor_num) + "  |  " + map_key + " to close", 16, gcol(0.4f, 0.82f, 1.0f));
+    ui::t({ox, oy - 10}, "FLOOR " + std::to_string(w.floor_num) + "  |  " + map_key + " to close  |  " + ping_key + " or middle mouse to ping", 16, gcol(0.4f, 0.82f, 1.0f));
     DrawTexturePro(m.tex, {0, 0, (float)w.map.w, (float)w.map.h}, {ox, oy, mw, mh}, {0, 0}, 0, WHITE);
     draw_marks(w, {ox, oy}, {0, 0, (float)w.map.w, (float)w.map.h}, scale, std::clamp(scale * 0.35f, 1.0f, 2.2f));
 }

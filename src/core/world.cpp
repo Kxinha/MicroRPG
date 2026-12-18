@@ -225,7 +225,7 @@ char shot_look(const std::string& wt, const std::string& cls) {
     return 'r';
 }
 
-// port: melee blow of world.gd _melee_blow, up to 3 nearest enemies (6.7.0 multihit)
+// port: the attack part of world.gd _tick_players: a shot, or a melee blow (two with a weapon in each hand)
 void World::hero_attack() {
     std::string wt = weapon_type();
     const WeaponDef* wd = weapon_def(wt);
@@ -234,7 +234,6 @@ void World::hero_attack() {
     float dmg = hero.atk * wd->mult * dual_main_mult(); // port: base_dmg; Strength / Agility and Glass Cannon come in hit_enemy
     bool crit = rng.randf() < eff_crit();
     if (crit) dmg *= crit_mult();
-    V2 face = V2{hero.fx, hero.fy}.norm();
     if (wd->ranged) { // port: a bolt or an arrow flies from the hero
         V2 f = V2{hero.fx, hero.fy}.norm();
         float base = std::atan2(f.y, f.x);
@@ -251,9 +250,25 @@ void World::hero_attack() {
         if (gpow("Quiver") > 0 && rng.below(100) < gpow("Quiver")) fire(base + 0.10f);
         return;
     }
-    float reach = wd->reach;
-    float rad = wd->rad;
-    // the blow stops at the first wall
+    int landed = melee_blow(wt, *wd, dmg, crit, 0);
+    if (dual_active()) { // port: 6.3.0 the off hand swings the other way, a second blow with its own weapon
+        const std::string owt = hero.gear[OFF].kind;
+        if (const WeaponDef* od = weapon_def(owt)) {
+            float odmg = hero.atk * dual_off_mult() * (crit ? crit_mult() : 1.0f);
+            off_blow = true; // the off hand weapon lands this one: its value, powers and damage type
+            landed += melee_blow(owt, *od, odmg, crit, 1);
+            off_blow = false;
+        }
+    }
+    gain_fury(wd->cd, landed, crit);
+    sweep_dead();
+}
+
+// port: world.gd _melee_blow. Its own reach and circle, stops at the first wall, the nearest few
+// (blow_targets) inside the swing take it. n = 1 for the off hand. Returns how many it landed on.
+int World::melee_blow(const std::string& wt, const WeaponDef& wd, float dmg, bool crit, int n) {
+    const V2 face = V2{hero.fx, hero.fy}.norm();
+    const float reach = wd.reach, rad = wd.rad;
     float hx = hero.x, hy = hero.y;
     for (float s = 0.1f; s <= reach + 1e-4f; s += 0.1f) {
         float nx = hero.x + face.x * s, ny = hero.y + face.y * s;
@@ -261,12 +276,12 @@ void World::hero_attack() {
         hx = nx; hy = ny;
     }
     Slash blade{hx, hy, rad, 0.15f, crit};
-    blade.ox = hero.x; blade.oy = hero.y; blade.swing = wt == "Spear" ? 's' : 'w'; blade.mine = true;
+    blade.ox = hero.x; blade.oy = hero.y; blade.swing = wt == "Spear" ? 's' : 'w'; blade.mine = true; blade.n = n;
     slashes.push_back(blade);
-    if (dual_active()) { blade.n = 1; slashes.push_back(blade); } // the off hand swings back the other way
     std::vector<std::pair<float, size_t>> near;
     for (size_t i = 0; i < enemies.size(); i++) {
         const Enemy& e = enemies[i];
+        if (e.hp <= 0) continue; // killed by the other hand a moment ago (Godot has already taken it away)
         V2 ev{e.x - hero.x, e.y - hero.y};
         if (!has_los(hero.x, hero.y, e.x, e.y)) continue;
         bool in_swing = ev.len() <= reach + rad * 0.75f && (ev.len() < 0.5f || face.dot(ev.norm()) > 0.5f);
@@ -275,26 +290,16 @@ void World::hero_attack() {
     std::sort(near.begin(), near.end());
     size_t max_t = (size_t)blow_targets();
     if (near.size() > max_t) near.resize(max_t);
-    // hit from the farthest index first so erasing dead ones keeps the others valid
     std::vector<size_t> idx;
-    for (auto& n : near) idx.push_back(n.second);
+    for (auto& c : near) idx.push_back(c.second);
     std::sort(idx.rbegin(), idx.rend());
     V2 kb = face * (wt == "Hammer" || wt == "Maul" ? 1.8f : 1.0f);
     for (size_t i : idx) {
         blow_wt = wt; // port: _melee_blow, a basic attack
         hit_enemy(enemies[i], std::max(1, (int)std::round(dmg)), crit, kb);
-        if (dual_active() && enemies[i].hp > 0) {
-            float odmg = hero.atk * dual_off_mult();
-            if (crit) odmg *= crit_mult();
-            off_blow = true; // the off hand weapon lands this one: its value, powers and damage type
-            blow_wt = hero.gear[OFF].kind;
-            hit_enemy(enemies[i], std::max(1, (int)std::round(odmg)), crit, kb * 0.5f);
-            off_blow = false;
-        }
         blow_wt.clear();
     }
-    gain_fury(wd->cd, (int)idx.size(), crit);
-    sweep_dead();
+    return (int)idx.size();
 }
 
 // port: world.gd _hit_enemy (knockback and life steal; burns, aspects and attributes later)
@@ -620,6 +625,8 @@ void World::tick(const Input& in) {
     std::erase_if(slashes, [](const Slash& s) { return s.t <= 0; });
     for (Float& f : floats) { f.t -= TICK_DT; f.y -= 0.6f * TICK_DT; }
     std::erase_if(floats, [](const Float& f) { return f.t <= 0; });
+    for (Ping& g : pings) g.t -= TICK_DT; // port: _tick, the marks fade after 6 s
+    std::erase_if(pings, [](const Ping& g) { return g.t <= 0; });
     if (!hero.alive) return;
     tick_zones();
     if (!hero.alive) return;

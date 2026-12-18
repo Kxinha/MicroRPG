@@ -20,6 +20,7 @@
 #include "../core/goals.h"
 #include "../core/achievements.h"
 #include "../core/net.h"
+#include "../core/online.h"
 #include "../core/save.h"
 #include "../core/world.h"
 #include "ach_ui.h"
@@ -33,11 +34,13 @@
 #include "multi_ui.h"
 #include "hud.h"
 #include "options_ui.h"
+#include "online_net.h"
 #include "pack_fetch.h"
 #include "ranking_ui.h"
 #include "render.h"
 #include "settings.h"
 #include "skills_ui.h"
+#include "soft_twin.h"
 #include "ui.h"
 #include "sanctuary_ui.h"
 
@@ -71,6 +74,10 @@ static std::string save_dir() {
 #else
 #define MRPG_GLAPI
 #endif
+#if defined(MRPG_SOFTWARE)
+// MicroRPG-software.exe: the processor paints (Raylib's rlsw), which Auto graphics take as a soft GPU
+static std::string gpu_id() { return "raylib software rasterizer"; }
+#else
 extern "C" const unsigned char* MRPG_GLAPI glGetString(unsigned int name);
 static std::string gpu_id() {
     const unsigned char* v = glGetString(0x1F00); // GL_VENDOR
@@ -80,6 +87,7 @@ static std::string gpu_id() {
     while (!id.empty() && id.front() == ' ') id.erase(id.begin());
     return id;
 }
+#endif
 
 // No OpenGL 2.1 window (no GPU driver, or a GPU older than 2006): say why instead of closing in
 // silence. Exit code 3 tells the Linux launcher to try once more with Mesa's software OpenGL.
@@ -120,6 +128,8 @@ int main(int argc, char** argv) {
     int start_lv = 1;               // --lv: debug, the hero starts at this level (spell screenshots)
     int shot_page = 0;              // --page: the page of a screen in a picture (catalog, multi)
     bool near_boss = false;         // --boss: debug, a sturdy hero starts next to the boss (boss screenshots)
+    bool shot_pings = false;        // --pings: pictures of the party marks (one near, one on a monster, one far away)
+    bool shot_low = false;          // --low: pictures with the Low graphics (they draw High otherwise)
     for (int i = 1; i < argc; i++) {
         std::string a = argv[i];
         auto next = [&]() { return i + 1 < argc ? std::string(argv[++i]) : std::string(); };
@@ -136,6 +146,8 @@ int main(int argc, char** argv) {
         else if (a == "--attrs") open_attr_at_start = true;
         else if (a == "--spellbook") open_sb_at_start = true;
         else if (a == "--bigmap") open_map_at_start = true;
+        else if (a == "--pings") { shot_pings = true; direct = true; }
+        else if (a == "--low") shot_low = true;
         else if (a == "--slot") slot = std::clamp(std::atoi(next().c_str()), 1, MAX_SLOTS);
         else if (a == "--load") { load_slot = std::clamp(std::atoi(next().c_str()), 1, MAX_SLOTS); slot = load_slot; direct = true; }
         else if (a == "--boss") { near_boss = true; direct = true; }
@@ -151,6 +163,8 @@ int main(int argc, char** argv) {
     SetTraceLogLevel(LOG_WARNING);
     InitWindow(sw, sh, (std::string("MicroRPG v") + MRPG_VERSION).c_str()); // port: main.gd window_set_title
     if (!IsWindowReady()) {
+        int twin = run_software_twin(argc, argv); // Windows: the software-drawn MicroRPG-software.exe takes over
+        if (twin >= 0) return twin;
         no_gl_message();
         return EXIT_NO_GL;
     }
@@ -179,6 +193,7 @@ int main(int argc, char** argv) {
         cfg.gpu = gpu_id();
         cfg.gfx_low = cfg.starts_low();
     }
+    if (shot_low) cfg.gfx_mode = 2;
     cfg.apply_video(!can_save);
     EternalTree eternal;
     if (can_save) load_eternal(et_path, eternal);
@@ -195,6 +210,27 @@ int main(int argc, char** argv) {
     if (can_save) ranking.load(rank_path);
     CharRoster roster;
     if (can_save) roster.load(chars_path);
+    roster.path = chars_path;
+    // port: main.gd player_id, a random id for this PC (16 hex digits), made once
+    if (can_save && !online_pid_ok(cfg.player_id)) {
+        cfg.player_id = online_new_pid(((unsigned long long)std::time(nullptr) << 20) ^ (unsigned long long)GetRandomValue(0, 1 << 30) ^ (unsigned long long)(GetTime() * 1e9));
+        save_settings(cfg_path, cfg);
+    }
+    // port: online.gd, the online ranking (off while the address is empty, MICRORPG_RANK_URL for a test server)
+    OnlineRank online;
+    OnlineNet online_net;
+    if (can_save) {
+        const char* rank_env = std::getenv("MICRORPG_RANK_URL");
+        online.setup(sdir + "/ranking_outbox.json", rank_env && *rank_env ? rank_env : ONLINE_URL);
+        if (online.enabled()) online_net.start(sdir + "/online");
+    }
+    // port: main.gd debug_on, the debug keys (F1 bot, Page Down next floor) only for tests and MICRORPG_DEBUG=1;
+    // a run with them is never sent to the online ranking
+    const char* dbg_env = std::getenv("MICRORPG_DEBUG");
+    const bool debug_on = direct || (dbg_env && *dbg_env && std::string(dbg_env) != "0");
+    uint64_t deep_run = 0;
+    int deep_sent = 0;
+    std::string welcome_name, welcome_note;
     NetSession net;
     MultiUI multi_ui;
     EternalUI et_ui;
@@ -239,11 +275,18 @@ int main(int argc, char** argv) {
     View view;
     view.zoom = cfg.zoom;
     Screen screen = direct ? Screen::Play : Screen::Menu;
+    { // port: main.gd _ready, the name is asked once at the first start (MICRORPG_NO_WELCOME skips it)
+        const char* nw = std::getenv("MICRORPG_NO_WELCOME");
+        if (can_save && !direct && roster.user.empty() && !(nw && *nw)) screen = Screen::Welcome;
+    }
     Screen help_back = Screen::Menu, opt_back = Screen::Menu, cat_back = Screen::Menu;
     bool pause_open = false, victory_hidden = false;
     int menu_sel = MENU_SOLO, slot_sel = 1, mode_sel = 0, class_sel = 0, pause_sel = -1, pause_drag = 0;
     std::string pending_mode = "ENDLESS";
     std::string mp_kind; // "HOST" or "JOIN" while the mode and class screens serve a multiplayer game
+    int mp_slot = 1, mp_sel = 1;   // port: net.mp_slot, the multiplayer save hosted (save_mp_N.json)
+    SaveMeta mp_metas[MAX_SLOTS];
+    float mp_autosave = 0;         // port: net.gd AUTOSAVE_S, the host saves every 120 s too
     OptionsUI opt_ui;
     ControlsUI ctl_ui;
     std::string status;
@@ -259,13 +302,20 @@ int main(int argc, char** argv) {
     int shop_click = 0; // sanctuary shop slot clicked on the strip, bought on the next tick
     float dash_hold = 0; // seconds Shift is held: past 0.22 s the hero runs
 
+    auto mp_path = [&](int s) { return sdir + "/save_mp_" + std::to_string(s) + ".json"; }; // port: SaveMgr.mp_path
+    auto read_mp_metas = [&]() {
+        for (int s = 1; s <= MAX_SLOTS; s++) {
+            std::string text;
+            mp_metas[s - 1] = can_save && read_file(mp_path(s), text) ? read_meta(text) : SaveMeta{};
+        }
+    };
     auto use_slot = [&](int s) {
         slot = s;
         spath = slot_path(sdir, slot);
         if (can_save) { std::ofstream f(last_file); f << slot; }
     };
     auto save_now = [&]() {
-        if (!can_save) return false;
+        if (!can_save || (net.running && !net.is_host)) return false; // a guest holds the host's world: never on its slots
         bool ok = save_file(w, spath);
         status = !ok ? "Save failed" : w.mode == "DAILY" ? std::string("Saved the Daily Challenge") : "Saved to slot " + std::to_string(slot);
         return ok;
@@ -303,9 +353,13 @@ int main(int argc, char** argv) {
     auto start_host = [&](const std::string& hcls) { // port: hosting a new game, its own save (never a solo slot)
         RosterChar hc = mp_hero(hcls);
         mp_kind.clear();
-        if (!net.host(NET_DEFAULT_PORT)) { multi_ui.error = net.error.empty() ? "Could not open port 7777" : net.error; multi_ui.page = 0; screen = Screen::Multi; return; }
+        if (!net.host(NET_DEFAULT_PORT)) {
+            multi_ui.error = "Could not open TCP port " + std::to_string(NET_DEFAULT_PORT) + ". Another game may be hosting on this PC already.";
+            read_mp_metas(); screen = Screen::MpSlots; return;
+        }
         net.local_name = hc.name; net.local_cls = hc.cls;
-        spath = sdir + "/save_mp_1.json"; // TEMP: one multiplayer save, Godot has three (MPSLOTS)
+        spath = mp_path(mp_slot); // port: net.host(..., mp_pick), its own multiplayer save, never a solo slot
+        mp_autosave = 0;
         new_run(hc.cls);
     };
     auto start_join = [&](const std::string& hcls) { // port: _join_go
@@ -333,6 +387,46 @@ int main(int argc, char** argv) {
         use_slot(s);
         return load_path_now(spath);
     };
+    // port: main.gd _pick_mp_slot + net.host_saved: a saved multiplayer game opens at once, its friends
+    // wait for their players; an empty or cleared one asks for the mode
+    auto pick_mp_slot = [&](int s) {
+        mp_slot = s;
+        multi_ui.error.clear();
+        const SaveMeta& m = mp_metas[s - 1];
+        if (!m.ok || m.won) { mp_kind = "HOST"; mode_sel = 0; screen = Screen::Mode; return; }
+        if (!net.host(NET_DEFAULT_PORT)) {
+            multi_ui.error = "Could not open TCP port " + std::to_string(NET_DEFAULT_PORT) + ". Another game may be hosting on this PC already.";
+            return;
+        }
+        if (!load_path_now(mp_path(s))) { net.close(); multi_ui.error = "That save could not be read."; screen = Screen::MpSlots; return; }
+        w.party_to_away();
+        net.local_name = w.hero.name; net.local_cls = w.hero.cls;
+        mp_autosave = 0;
+        w.log_line = "Host :" + std::to_string(NET_DEFAULT_PORT) + " | Slot " + std::to_string(s);
+    };
+    // port: net.gd stop_session, leaving a game for the menu ends the LAN session (guests are told by the link closing)
+    auto leave_net = [&]() { if (net.running) net.close(); mp_kind.clear(); };
+    // port: main.gd _ping_here, a mark where the mouse points (on the big map too). On a monster it says
+    // ATTACK, on loot LOOT, anywhere else GO HERE
+    auto ping_here = [&](const std::string& kind) {
+        Vector2 mouse = GetMousePosition();
+        Vector2 wp = view.to_world(mouse);
+        if (map_open && !w.curse_no_map()) {
+            Rectangle b = big_map_rect(w, ui::LW, ui::LH);
+            if (!CheckCollisionPointRec(mouse, b)) return;
+            wp = {(mouse.x - b.x) * (float)w.map.w / b.width, (mouse.y - b.y) * (float)w.map.h / b.height};
+        }
+        std::string k = kind;
+        if (k.empty()) {
+            k = "go";
+            for (const Enemy& e : w.enemies)
+                if (e.hp > 0 && w.is_visible((int)e.x, (int)e.y) && std::hypot(e.x - wp.x, e.y - wp.y) < 1.2f) { k = "foe"; break; }
+            if (k == "go")
+                for (const Item& it : w.items)
+                    if ((it.k == 'G' || it.k == 'M' || it.k == 'C') && std::hypot(it.x - wp.x, it.y - wp.y) < 0.8f) { k = "loot"; break; }
+        }
+        net.send_ping(w, wp.x, wp.y, k);
+    };
 
     if (direct) {
         if (load_slot && can_save && load_slot_now(load_slot)) std::printf("loaded %s\n", spath.c_str());
@@ -351,6 +445,12 @@ int main(int argc, char** argv) {
             }
             if (load_slot) std::fprintf(stderr, "slot %d: no save in %s\n", load_slot, spath.c_str());
             enter_play();
+            if (shot_pings) {
+                w.party_join(2, "Lyra", "Mage");
+                w.add_ping(1, w.hero.x + 2.5f, w.hero.y - 1.0f, "go");
+                if (!w.enemies.empty()) w.add_ping(2, w.enemies[0].x, w.enemies[0].y, "foe");
+                w.add_ping(2, (float)w.stairs.x + 0.5f, (float)w.stairs.y + 0.5f, "help");
+            }
         }
         std::printf("seed %llu\n", (unsigned long long)seed);
     }
@@ -370,7 +470,24 @@ int main(int argc, char** argv) {
             {"1", "Hero", "Paladin", 100, 74, 4120, 19, 1, "ENDLESS", false, "2026-12-17"},
             {"2", "Hero", "Mage", 50, 38, 1280, 9, 0, "TRIAL", true, "2026-12-17"},
         };
+        rank_ui.tab = std::clamp(shot_page, 0, 2); // --page 1 or 2: an online board (made up, pictures only)
+        if (rank_ui.tab > 0) {
+            OnlineBoard b;
+            b.top = {{"ana", "Lyra", "Mage", 255, 55, 3600, 30}, {"kxinha", "Zé", "Paladin", 140, 40, 2900, 24}, {"bram_br", "Bram", "Warrior", 37, 37, 1800, 18}};
+            b.players = 3; b.me = 2;
+            online.base = "pictures";
+            online.boards[online_board(rank_ui.tab, daily_utc_date())] = b;
+            roster.user = "kxinha";
+        }
         screen = Screen::Ranking;
+    } else if (shot_screen == "mpslots") { // pictures: a saved game with friends, a cleared one, an empty one
+        mp_metas[0].ok = true; mp_metas[0].name = "Aldric"; mp_metas[0].cls = "Paladin"; mp_metas[0].lv = 24; mp_metas[0].gold = 18200;
+        mp_metas[0].mode = "ENDLESS"; mp_metas[0].floor = 37; mp_metas[0].biome = "Frozen Depths";
+        mp_metas[0].friends = {"Lyra Mage 22", "Bram Warrior 23", "Nyx Rogue 19", "Oren Cleric 21"};
+        mp_metas[1].ok = true; mp_metas[1].name = "Aldric"; mp_metas[1].cls = "Ranger"; mp_metas[1].lv = 31; mp_metas[1].gold = 4200;
+        mp_metas[1].mode = "TRIAL"; mp_metas[1].floor = 50; mp_metas[1].won = true;
+        screen = Screen::MpSlots;
+    } else if (shot_screen == "welcome") { welcome_name = "kxinha"; screen = Screen::Welcome;
     } else if (shot_screen == "multi") {
         roster.create("Aldric", "Paladin");
         roster.create("Lyra", "Mage");
@@ -397,13 +514,34 @@ int main(int argc, char** argv) {
         }
         want_packs();
         for (const std::string& pack : fetch.take_ready()) audio.add_pack(pack);
+        if (online.enabled()) { // port: online.gd _pump and the HTTPRequest answers
+            double now = GetTime();
+            OnlineReq rq;
+            if (online.next_send(now, rq)) online_net.send(rq);
+            if (online.next_get(rq)) online_net.send(rq);
+            OnlineAnswer an;
+            while (online_net.take(an)) {
+                if (an.req.post) online.on_sent(an.reached, an.code, now);
+                else online.on_top(an.req.board, an.reached, an.code, an.body, now);
+            }
+        }
         int click = -1;
         BeginDrawing();
         ClearBackground(Color{8, 10, 15, 255}); // port: main.gd _gfx_setup clear color (0.03, 0.04, 0.06)
-        ui::begin_frame(); // every screen is laid out on Godot's 800 x 560 canvas, stretched to the window
+        // every screen is laid out on Godot's 800 x 560 canvas, stretched to the window; Low graphics draw
+        // it at that size and enlarge the picture (port: _apply_gfx CONTENT_SCALE_MODE_VIEWPORT)
+        ui::begin_frame(!cfg.gfx_high(), Color{8, 10, 15, 255});
         int cw = ui::LW, ch = ui::LH;
 
-        if (screen == Screen::Menu) {
+        if (screen == Screen::Welcome) { // port: chars.gd _welcome_ok
+            if (draw_welcome(welcome_name, welcome_note, art, cw, ch)) {
+                std::string u = CharRoster::clean_user(welcome_name);
+                int letters = 0;
+                for (unsigned char c : u) if ((c & 0xC0) != 0x80) letters++;
+                if (letters < 3) welcome_note = "At least 3 letters or digits";
+                else { roster.user = u; roster.save(); welcome_note.clear(); screen = Screen::Menu; }
+            }
+        } else if (screen == Screen::Menu) {
             int ret = last_slot();
             if (ret == 0 && menu_sel == MENU_RETURN) menu_sel = MENU_SOLO;
             std::string label;
@@ -475,7 +613,7 @@ int main(int argc, char** argv) {
             int pick = click;
             if (key_any({KEY_ENTER, KEY_KP_ENTER})) pick = mode_sel;
             for (int k = 0; k < 3; k++) if (IsKeyPressed(KEY_ONE + k)) pick = k;
-            if (IsKeyPressed(KEY_ESCAPE)) { screen = mp_kind == "HOST" ? Screen::Multi : Screen::Slots; mp_kind.clear(); }
+            if (IsKeyPressed(KEY_ESCAPE)) { screen = mp_kind == "HOST" ? Screen::MpSlots : Screen::Slots; if (mp_kind == "HOST") read_mp_metas(); mp_kind.clear(); }
             if (pick >= 0) {
                 const char* mkeys[3] = {"TRIAL", "HARD", "ENDLESS"};
                 pending_mode = mkeys[pick];
@@ -548,15 +686,30 @@ int main(int argc, char** argv) {
             std::string hcls = (cat_back == Screen::Play) ? w.hero.cls : "";
             if (!draw_catalog_screen(catalog, art, cat_ui, hcls, cw, ch)) screen = cat_back;
         } else if (screen == Screen::Ranking) {
-            if (!draw_ranking_screen(ranking, art, rank_ui, roster.user, cw, ch)) screen = Screen::Menu;
+            int tab_before = rank_ui.tab; // port: _rank_tab, an online tab asks the server
+            if (!draw_ranking_screen(ranking, art, rank_ui, roster.user, online, cw, ch)) screen = Screen::Menu;
+            if (rank_ui.tab != tab_before && rank_ui.tab > 0) online.fetch(online_board(rank_ui.tab, daily_utc_date()), cfg.player_id, GetTime());
         } else if (screen == Screen::Multi) {
             int ma = draw_multi_screen(roster, multi_ui, art, cw, ch);
             if (ma == -1) { net.close(); multi_ui.error.clear(); screen = Screen::Menu; }
-            else if (ma == 1) { mp_kind = "HOST"; multi_ui.error.clear(); mode_sel = 0; screen = Screen::Mode; } // you pick the mode
+            else if (ma == 1) { multi_ui.error.clear(); read_mp_metas(); mp_sel = 1; screen = Screen::MpSlots; } // port: _multi_go("HOST")
             else if (ma == 2) {
                 if (const RosterChar* rc = multi_ui.chosen(roster)) start_join(rc->cls);
                 else { mp_kind = "JOIN"; screen = Screen::Class; } // no character yet: the class of a new one
             }
+        } else if (screen == Screen::MpSlots) { // port: main.gd MPSLOTS keys
+            click = draw_mp_slots(mp_metas, mp_sel, multi_ui.error, art, cw, ch);
+            move_sel(mp_sel, 1, MAX_SLOTS);
+            int pick = click;
+            if (key_any({KEY_ENTER, KEY_KP_ENTER})) pick = mp_sel;
+            bool shift = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
+            for (int s = 1; s <= MAX_SLOTS; s++)
+                if (IsKeyPressed(KEY_ONE + s - 1)) {
+                    if (shift) { if (can_save) std::remove(mp_path(s).c_str()); read_mp_metas(); } // Shift + number deletes
+                    else pick = s;
+                }
+            if (IsKeyPressed(KEY_ESCAPE)) { multi_ui.error.clear(); screen = Screen::Multi; }
+            else if (pick >= 1 && pick <= MAX_SLOTS) pick_mp_slot(pick);
         } else { // Play
             view.follow(w, cw, ch);
             Input in;
@@ -607,6 +760,11 @@ int main(int argc, char** argv) {
                     }
                 } else {
                     if (IsKeyPressed(KEY_ESCAPE) || hc == HUD_PAUSE) { pause_open = true; pause_sel = -1; pause_drag = 0; status.clear(); esc_used = true; }
+                    // port: main.gd _ping_here and the call1..3 shouts (G or middle mouse, F5 F6 F7)
+                    if (cfg.pressed(ACT_PING) || IsMouseButtonPressed(MOUSE_BUTTON_MIDDLE)) ping_here("");
+                    if (cfg.pressed(ACT_CALL1)) net.send_shout(w, "Follow me");
+                    if (cfg.pressed(ACT_CALL2)) { net.send_shout(w, "Need healing"); net.send_ping(w, w.hero.x, w.hero.y, "help"); }
+                    if (cfg.pressed(ACT_CALL3)) { net.send_shout(w, "Boss here"); ping_here("foe"); }
                     // Godot keys (all rebindable in Options > Controls)
                     in.door = in.door || cfg.pressed(ACT_DOOR);
                     in.potion = in.potion || cfg.pressed(ACT_POTION) || hc == HUD_POTION;
@@ -645,14 +803,13 @@ int main(int argc, char** argv) {
                             }
                     }
                 }
-                if (IsKeyPressed(KEY_F1)) auto_play = !auto_play;
-                // port: games save on every new floor; F5 saves now, F9 goes back to the last save
-                if (IsKeyPressed(KEY_F5)) { save_now(); w.log_line = status; }
+                if (debug_on && IsKeyPressed(KEY_F1)) auto_play = !auto_play;
+                // port: games save on every new floor (and Save in the pause); F9 goes back to the last save
                 if (IsKeyPressed(KEY_F9) && can_save) { // the save of this run: its slot, the Daily or the multiplayer one
                     if (load_path_now(spath)) w.log_line = "Loaded the last save";
                     else w.log_line = "No save to load";
                 }
-                if (IsKeyPressed(KEY_PAGE_DOWN)) w.next_floor();
+                if (debug_on && IsKeyPressed(KEY_PAGE_DOWN)) w.next_floor();
                 float wheel = GetMouseWheelMove();
                 if (wheel != 0) {
                     view.zoom = std::clamp(view.zoom + (wheel > 0 ? 0.05f : -0.05f), 0.65f, 1.0f); // port: _unhandled_input zoom
@@ -697,12 +854,24 @@ int main(int argc, char** argv) {
                 if (can_save && eternal.embers != before) save_eternal(et_path, eternal);
             }
             catalog.watch(fdt, w);
-            if (w.mode == "DAILY" && can_save) daily.track(daily_path, w);
+            // port: main.gd _rank_watch, the best of a run goes to the online ranking when it gets better
+            if (w.mode == "DAILY" && can_save && daily.track(daily_path, w) && !net.running && !debug_on)
+                online.submit({"daily-" + w.daily_day, cfg.player_id, roster.user, w.hero.name, w.hero.cls, daily.best, daily.best, (int)daily.best_t, w.hero.lv});
+            if (w.mode != "DAILY" && can_save && !debug_on && !roster.user.empty() && !(net.running && !net.is_host)) {
+                if (deep_run != w.map_seed) { deep_run = w.map_seed; deep_sent = 0; }
+                int sc = online_deep_score(w.floor_num, w.hero.asc);
+                if (sc > deep_sent && sc >= 5) {
+                    deep_sent = sc;
+                    online.submit({"deep", cfg.player_id, roster.user, w.hero.name, w.hero.cls, w.floor_num, sc, (int)w.time_s, w.hero.lv});
+                }
+            }
             if (w.floor_num != last_floor && w.hero.alive) {
                 last_floor = w.floor_num;
-                if (can_save) ranking.submit(Ranking::entry_for(w));
+                if (can_save && !(net.running && !net.is_host)) ranking.submit(Ranking::entry_for(w));
                 save_now();
+                mp_autosave = 0;
             }
+            if (net.running && net.is_host && !frozen && (mp_autosave += fdt) >= 120.0f) { mp_autosave = 0; save_now(); } // port: AUTOSAVE_S
             if (!shot.empty() && open_bag_at_start && frame + 1 >= frames) { // --page N (1 to 4): the weapon picked, lower box Forge, Gems, Aspects, Sets
                 bag_open = true;
                 if (shot_page > 0 && shot_page <= 4) { bag.sel = 100 + WEAPON; bag.tab = (shot_page - 1) % 4; }
@@ -736,7 +905,7 @@ int main(int argc, char** argv) {
             }
             // the big screens cover the HUD in the Godot order: skills, the big map, the bag
             if (tal_open) tal_open = draw_skills_screen(w, art, cfg, skills_ui, cw, ch, tal_now);
-            if (map_open && !bag_open && !tal_open && !w.curse_no_map()) draw_big_map(w, minimap, cfg.key_name(ACT_MAP), cw, ch);
+            if (map_open && !bag_open && !tal_open && !w.curse_no_map()) draw_big_map(w, minimap, cfg.key_name(ACT_MAP), cfg.key_name(ACT_PING), cw, ch);
             if (bag_open) draw_bag_screen(w, art, bag, cw, ch);
             if (w.is_safe && !w.won && !bag_open && !tal_open && !map_open) draw_goals_box(goals, w, cw); // port: main.gd, read in every sanctuary
             draw_catalog_card(catalog, art, cw, ch);
@@ -747,8 +916,8 @@ int main(int argc, char** argv) {
                 if (IsKeyPressed(KEY_M)) act = 0;
                 if (IsKeyPressed(KEY_Q)) act = 1;
                 if (IsKeyPressed(KEY_ESCAPE)) act = 2;
-                if (act == 3) { save_now(); read_metas(); et_ui = EternalUI{}; screen = Screen::Eternal; }
-                else if (act == 0) { save_now(); read_metas(); screen = Screen::Menu; }
+                if (act == 3) { save_now(); leave_net(); read_metas(); et_ui = EternalUI{}; screen = Screen::Eternal; }
+                else if (act == 0) { save_now(); leave_net(); read_metas(); screen = Screen::Menu; }
                 else if (act == 1) { save_now(); quit = true; }
                 else if (act == 2) victory_hidden = true;
             } else if (!w.hero.alive) { // port: _draw_dead, Again keeps the class and the slot
@@ -757,7 +926,7 @@ int main(int argc, char** argv) {
                 if (IsKeyPressed(KEY_M)) act = 1;
                 if (IsKeyPressed(KEY_Q)) act = 2;
                 if (act == 0) new_run(w.hero.cls);
-                else if (act == 1) { read_metas(); screen = Screen::Menu; }
+                else if (act == 1) { leave_net(); read_metas(); screen = Screen::Menu; }
                 else if (act == 2) quit = true;
             } else if (pause_open) { // port: _draw_pause
                 move_sel(pause_sel, 0, P_N - 1);
@@ -795,7 +964,7 @@ int main(int argc, char** argv) {
                 }
                 else if (act == P_SAVE) save_now();
                 else if (act == P_RESTART) new_run(w.hero.cls);
-                else if (act == P_MENU) { save_now(); read_metas(); screen = Screen::Menu; pause_open = false; }
+                else if (act == P_MENU) { save_now(); leave_net(); read_metas(); screen = Screen::Menu; pause_open = false; }
                 else if (act == P_QUIT) { save_now(); quit = true; }
             }
         }
@@ -823,6 +992,7 @@ int main(int argc, char** argv) {
         if (shot.empty()) frame++;
     }
     fetch.stop();
+    online_net.stop();
     audio.shutdown();
     minimap.unload();
     ui::unload();
