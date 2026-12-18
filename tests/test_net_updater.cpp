@@ -423,3 +423,38 @@ TEST(net_guest_hero_offers_six_slots_continue_new_and_delete) {
     CHECK(wh.party[0].cls == "Warrior" && wh.party[0].lv == 25 && wh.party[0].gold == 3000 && wh.party[0].best_fl == 22);
     CHECK(wh.party_away.size() == 4);
 }
+
+TEST(net_high_fps_guest_input_is_immediate_and_never_dropped) {
+    World wh, wg;
+    wh.init_game(2027, "Warrior", 1);
+    NetSession host, guest;
+    CHECK(host.host(0));
+    guest.local_name = "Lyra"; guest.local_cls = "Mage";
+    CHECK(guest.join("127.0.0.1", host.port));
+
+    Input idle{};
+    for (int i = 0; i < 60 && !(wh.party.size() == 1 && guest.snapshots_rx >= 1); i++) {
+        host.poll(0.05f, wh, idle);
+        guest.poll(0.05f, wg, idle);
+        usleep(1500);
+    }
+    CHECK(wh.party.size() == 1);
+    wh.party[0].hp = 1;
+    wh.party[0].pot = 2;
+    float start_x = wh.party[0].x;
+
+    // Simulate 3000 FPS (dt = 0.000333s): 1-frame potion press on frame 7 must NOT be dropped and must heal once!
+    const float dt3000 = 1.0f / 3000.0f;
+    for (int f = 0; f < 150; f++) { // 50 ms total (3 ticks at 60 Hz)
+        Input gi{};
+        gi.dx = 1.0f;
+        if (f == 7) gi.potion = true; // 1 single render frame at 3000 FPS!
+        guest.poll(dt3000, wg, gi);
+        host.poll(dt3000, wh, idle);
+        if (f % 10 == 0) usleep(500);
+    }
+    CHECK(wh.party[0].pot == 1); // potion registered immediately and exactly once (never dropped, never doubled)
+    CHECK(wh.party[0].hp > 1);
+    // Movement over 50ms at 3.6 tiles/s should be ~0.18 tiles (NOT 50x faster from 3000 FPS!)
+    CHECK(std::fabs(wh.party[0].x - start_x) < 1.0f);
+}

@@ -126,10 +126,14 @@ static bool key_any(std::initializer_list<int> keys) {
     for (int k : keys) if (IsKeyPressed(k)) return true;
     return false;
 }
+static bool key_rep(std::initializer_list<int> keys) {
+    for (int k : keys) if (IsKeyPressed(k) || IsKeyPressedRepeat(k)) return true;
+    return false;
+}
 // arrows and WS move a selection inside [lo, hi]
 static void move_sel(int& sel, int lo, int hi) {
-    if (key_any({KEY_DOWN, KEY_S})) sel = std::min(hi, sel + 1);
-    if (key_any({KEY_UP, KEY_W})) sel = std::max(lo, sel - 1);
+    if (key_rep({KEY_DOWN, KEY_S})) sel = std::min(hi, sel + 1);
+    if (key_rep({KEY_UP, KEY_W})) sel = std::max(lo, sel - 1);
 }
 
 // port: main.gd _cli_update, `--check-update` and `--update` with no window. Exit codes: 0 up to date (or
@@ -403,6 +407,7 @@ int main(int argc, char** argv) {
     std::string status;
     int last_floor = 1;
     float acc = 0;
+    Input pending_in{}; // latches 1-frame key/HUD presses across high-FPS (>60 FPS) render frames until the next 60 Hz tick
     int frame = 0;
     bool bag_open = false, tal_open = false;
     SkillsUI skills_ui;
@@ -433,6 +438,7 @@ int main(int argc, char** argv) {
     };
     auto enter_play = [&]() {
         screen = Screen::Play; pause_open = false; bag_open = false; tal_open = false; victory_hidden = false; acc = 0;
+        pending_in = Input{};
         last_floor = w.floor_num; status.clear();
         bot = Bot{};
     };
@@ -833,8 +839,8 @@ int main(int argc, char** argv) {
         } else if (screen == Screen::Class) {
             click = draw_class_select(art, class_sel, cw, ch);
             int n = class_count();
-            if (key_any({KEY_DOWN, KEY_S, KEY_RIGHT, KEY_D})) class_sel = (class_sel + 1) % n;
-            if (key_any({KEY_UP, KEY_W, KEY_LEFT, KEY_A})) class_sel = (class_sel + n - 1) % n;
+            if (key_rep({KEY_DOWN, KEY_S, KEY_RIGHT, KEY_D})) class_sel = (class_sel + 1) % n;
+            if (key_rep({KEY_UP, KEY_W, KEY_LEFT, KEY_A})) class_sel = (class_sel + n - 1) % n;
             int pick = click >= 0 ? click : -1;
             if (key_any({KEY_ENTER, KEY_KP_ENTER})) pick = class_sel;
             for (int k = 0; k < n; k++) {
@@ -1009,41 +1015,44 @@ int main(int argc, char** argv) {
                     if (cfg.pressed(ACT_CALL1)) net.send_shout(w, "Follow me");
                     if (cfg.pressed(ACT_CALL2)) { net.send_shout(w, "Need healing"); net.send_ping(w, w.hero.x, w.hero.y, "help"); }
                     if (cfg.pressed(ACT_CALL3)) { net.send_shout(w, "Boss here"); ping_here("foe"); }
-                    // Godot keys (all rebindable in Options > Controls)
-                    in.door = in.door || cfg.pressed(ACT_DOOR);
-                    in.potion = in.potion || cfg.pressed(ACT_POTION) || hc == HUD_POTION;
-                    if (hc == HUD_DASH) in.dash = true;
-                    if (hc >= HUD_RANK && hc < HUD_RANK + AB_N) in.rank_up = hc - HUD_RANK + 1;
+                    // Godot keys (all rebindable in Options > Controls): latch 1-frame presses into pending_in so
+                    // high-FPS (>60 Hz, e.g. 144/3000 FPS) render frames where acc < TICK_DT never drop key presses!
+                    if (cfg.pressed(ACT_DOOR)) pending_in.door = true;
+                    if (cfg.pressed(ACT_POTION) || hc == HUD_POTION) pending_in.potion = true;
+                    if (hc == HUD_DASH) pending_in.dash = true;
+                    if (hc >= HUD_RANK && hc < HUD_RANK + AB_N) pending_in.rank_up = hc - HUD_RANK + 1;
                     bool ctrl = IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL);
                     if (ctrl) { // port: Ctrl + an ability key raises its rank
-                        for (int k = 0; k < AB_N; k++) if (cfg.pressed(BAR_ACTS[k])) in.rank_up = k + 1;
+                        for (int k = 0; k < AB_N; k++) if (cfg.pressed(BAR_ACTS[k])) pending_in.rank_up = k + 1;
                     }
                     bool dash_down = cfg.down(ACT_DASH);
                     dash_hold = dash_down ? dash_hold + GetFrameTime() : 0.0f;
                     if (!auto_play) {
-                        in.dash = in.dash || cfg.pressed(ACT_DASH);
+                        if (cfg.pressed(ACT_DASH)) pending_in.dash = true;
                         in.run = dash_hold >= 0.22f; // stamina.gd RUN_HOLD
-                        in.skill = (cfg.pressed(ACT_SKILL) && !ctrl) || IsMouseButtonPressed(MOUSE_BUTTON_RIGHT) || hc == HUD_CAST;
-                        in.ult = (cfg.pressed(ACT_ULT) && !ctrl) || hc == HUD_CAST + 6;
+                        if ((cfg.pressed(ACT_SKILL) && !ctrl) || IsMouseButtonPressed(MOUSE_BUTTON_RIGHT) || hc == HUD_CAST)
+                            pending_in.skill = true;
+                        if ((cfg.pressed(ACT_ULT) && !ctrl) || hc == HUD_CAST + 6)
+                            pending_in.ult = true;
                     }
                     if (w.is_safe) {
-                        for (int k = 0; k < 7; k++) if (IsKeyPressed(KEY_ONE + k)) in.buy = k + 1;
-                        if (shop_click) { in.buy = shop_click; shop_click = 0; } // clicked on the strip last frame
+                        for (int k = 0; k < 7; k++) if (IsKeyPressed(KEY_ONE + k)) pending_in.buy = k + 1;
+                        if (shop_click) { pending_in.buy = shop_click; shop_click = 0; } // clicked on the strip last frame
                     } else if (!auto_play) {
-                        if (hc > HUD_CAST && hc < HUD_CAST + 6) in.spell = hc - HUD_CAST; // clicked: aims where the hero faces
+                        if (hc > HUD_CAST && hc < HUD_CAST + 6) pending_in.spell = hc - HUD_CAST; // clicked: aims where the hero faces
                         for (int k = 0; k < 5; k++)
                             if (cfg.pressed((ActId)(ACT_SP1 + k)) && !ctrl) {
-                                in.spell = k + 1; // aimed spells land on the cursor
+                                pending_in.spell = k + 1; // aimed spells land on the cursor
                                 Vector2 m = view.to_world(GetMousePosition());
-                                in.aim_x = m.x - w.hero.x;
-                                in.aim_y = m.y - w.hero.y;
+                                pending_in.aim_x = m.x - w.hero.x;
+                                pending_in.aim_y = m.y - w.hero.y;
                             }
                         for (int k = 0; k < 3; k++)
                             if (IsKeyPressed(KEY_SIX + k)) {
-                                in.staff_spell = k + 1;
+                                pending_in.staff_spell = k + 1;
                                 Vector2 m = view.to_world(GetMousePosition());
-                                in.aim_x = m.x - w.hero.x;
-                                in.aim_y = m.y - w.hero.y;
+                                pending_in.aim_x = m.x - w.hero.x;
+                                pending_in.aim_y = m.y - w.hero.y;
                             }
                     }
                 }
@@ -1064,13 +1073,38 @@ int main(int argc, char** argv) {
 
             // fixed 60 Hz logic, whatever the frame rate (one step per frame while taking a shot)
             bool frozen = bag_open || tal_open || pause_open || !w.hero.alive || win_up;
+            if (frozen) pending_in = Input{};
             acc += frozen ? 0.0f : (shot.empty() ? GetFrameTime() : TICK_DT);
             if (acc > 0.25f) acc = 0.25f;
             bool first = true;
             double pt0 = prof_on ? GetTime() : 0.0;
+            Input net_in = in;
+            if (pending_in.potion) net_in.potion = true;
             while (acc >= TICK_DT) {
                 Input step = in;
-                if (!first) { step.door = false; step.potion = false; step.buy = 0; step.sell_junk = false; } // one press = one action
+                if (auto_play) {
+                    if (!first) {
+                        step.door = false; step.potion = false; step.dash = false; step.skill = false;
+                        step.ult = false; step.spell = 0; step.staff_spell = 0; step.buy = 0;
+                        step.sell_junk = false; step.rank_up = 0;
+                    }
+                } else if (first) {
+                    step.door = pending_in.door;
+                    step.potion = pending_in.potion;
+                    step.dash = pending_in.dash;
+                    step.skill = pending_in.skill;
+                    step.ult = pending_in.ult;
+                    step.sell_junk = pending_in.sell_junk;
+                    step.buy = pending_in.buy;
+                    step.spell = pending_in.spell;
+                    step.staff_spell = pending_in.staff_spell;
+                    step.rank_up = pending_in.rank_up;
+                    if (pending_in.aim_x != 0.0f || pending_in.aim_y != 0.0f) {
+                        step.aim_x = pending_in.aim_x;
+                        step.aim_y = pending_in.aim_y;
+                    }
+                    pending_in = Input{};
+                }
                 if (god_mode) {
                     w.hero.alive = true; w.hero.hp = w.hero.max_hp;
                     for (PartyHero& ph : w.party) { ph.alive = true; ph.hp = ph.max_hp; }
@@ -1084,7 +1118,10 @@ int main(int argc, char** argv) {
                 acc -= TICK_DT;
             }
             if (prof_on) t_tick += GetTime() - pt0;
-            if (net.running) net.poll(std::min(GetFrameTime(), 0.1f), w, in);
+            if (net.running) {
+                net.poll(std::min(GetFrameTime(), 0.1f), w, net_in);
+                if (!net.is_host) pending_in.potion = false;
+            }
             if (!w.ember_out.empty()) { // port: net embers_won, each with its reason for the history
                 for (const EmberGain& g : w.ember_out) eternal.add(g.n, g.why, g.kind);
                 w.ember_out.clear();
