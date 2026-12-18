@@ -57,6 +57,7 @@ case "$cmd" in
     d=$(build debug)
     "$d/microrpg_tests"
     "$d/microrpg_sim" --seed 1337 --ticks 20000 --every 0 | tail -3
+    sh "$(dirname "$0")/tests/launcher.sh"
     echo "check OK" ;;
   *) sed -n '2,11p' "$0"; exit 1 ;;
 esac
