@@ -19,7 +19,13 @@ bool Art::load(const std::string& dir) {
     // (_ground) is LINEAR and the HD actors are a CanvasTexture with linear filtering
     SetTextureFilter(icons, TEXTURE_FILTER_POINT);
     SetTextureFilter(tiles_px, TEXTURE_FILTER_POINT);
+#if defined(MRPG_SOFTWARE)
+    // MicroRPG-software.exe: the processor paints every pixel, and the ground fills the screen; one texel read
+    // per pixel instead of four (bilinear) is the biggest saving there, the look stays close at this zoom
+    SetTextureFilter(tiles, TEXTURE_FILTER_POINT);
+#else
     SetTextureFilter(tiles, TEXTURE_FILTER_BILINEAR);
+#endif
     SetTextureFilter(actors, TEXTURE_FILTER_BILINEAR);
     return tiles.id != 0 && tiles_px.id != 0 && actors.id != 0;
 }

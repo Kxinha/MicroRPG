@@ -23,7 +23,7 @@ const char* FILES[2] = {"fonts/SourceSans3-Semibold.ttf", "fonts/Cinzel-Bold.ttf
 float span(int face) { const FontFace& F = FONT_FACES[face]; return (float)(F.asc + F.desc) / (float)F.upm; }
 float asc_frac(int face) { const FontFace& F = FONT_FACES[face]; return (float)F.asc / (float)(F.asc + F.desc); }
 std::string font_path[2];
-struct Cached { int face, px; Font font; long used; };
+struct Cached { int face, px; Font font; long used; std::vector<std::pair<int, Texture2D>> rings; }; // rings: outline atlases by radius
 std::vector<Cached> cache;
 long frame_no = 0;
 Texture2D dot_tex{}; // port: main.gd _dot: 0..63 square, 64..127 circle, 128..191 soft glow, 192..255 fade, 256..319 side fade
@@ -41,12 +41,13 @@ Font* font_at(int face, int px) {
     if (cache.size() >= 40) { // the window changed size many times: drop what was not used lately
         auto old = std::min_element(cache.begin(), cache.end(), [](const Cached& a, const Cached& b) { return a.used < b.used; });
         UnloadFont(old->font);
+        for (auto& r : old->rings) UnloadTexture(r.second);
         cache.erase(old);
     }
     Font f = LoadFontEx(font_path[face].c_str(), px, const_cast<int*>(FONT_CPS), FONT_CP_N);
     if (f.texture.id == 0) return nullptr;
     SetTextureFilter(f.texture, TEXTURE_FILTER_BILINEAR);
-    cache.push_back({face, px, f, frame_no});
+    cache.push_back({face, px, f, frame_no, {}});
     return &cache.back().font;
 }
 
@@ -141,6 +142,59 @@ std::string fit_words(int face, float em, const std::string& s, float w) {
     return out;
 }
 
+// The dark ring of draw_string_outline as its own atlas: every letter's 8 shifted copies (offsets r and
+// 0.7 r, as below) merged once per font size and radius, then drawn as one letter instead of eight. The
+// alpha is how the eight copies of alpha `ink` stacked, 1 - (1 - ink a)^n, drawn with the text's own alpha.
+Texture2D ring_atlas(Font* f, float rpx, float ink) {
+    Cached* c = nullptr;
+    for (Cached& x : cache) if (&x.font == f) c = &x;
+    // the ring must fit the empty border around each letter (a huge window falls back to eight draws)
+    if (!c || f->glyphPadding < 3 || rpx > (float)(f->glyphPadding - 1)) return Texture2D{};
+    const int key = std::max(1, (int)std::lround(rpx * 4.0f)) * 100 + (int)std::lround(ink * 99.0f);
+    for (auto& r : c->rings) if (r.first == key) return r.second;
+    const float r = (float)(key / 100) / 4.0f, e = r * 0.7f;
+    // the letters' coverage laid out like the font's atlas (each glyph image sits at its rec; LoadFontEx
+    // keeps them as GRAY_ALPHA, coverage in alpha)
+    const int W = f->texture.width, H = f->texture.height;
+    if (W <= 0 || H <= 0 || !f->glyphs || !f->recs) return Texture2D{};
+    std::vector<unsigned char> cov((size_t)W * H, 0);
+    for (int i = 0; i < f->glyphCount; i++) {
+        const Image& g = f->glyphs[i].image;
+        if (!g.data || g.width <= 0 || g.height <= 0) continue;
+        const int step = g.format == PIXELFORMAT_UNCOMPRESSED_GRAY_ALPHA ? 2 : g.format == PIXELFORMAT_UNCOMPRESSED_GRAYSCALE ? 1 : 0;
+        if (step == 0) return Texture2D{};
+        const int ox = (int)f->recs[i].x, oy = (int)f->recs[i].y;
+        for (int y = 0; y < g.height; y++)
+            for (int x = 0; x < g.width; x++) {
+                int tx = ox + x, ty = oy + y;
+                if (tx < 0 || ty < 0 || tx >= W || ty >= H) continue;
+                cov[(size_t)ty * W + tx] = ((const unsigned char*)g.data)[((size_t)y * g.width + x) * step + step - 1];
+            }
+    }
+    auto alpha = [&](float x, float y) { // bilinear coverage at a fractional texel
+        int x0 = (int)std::floor(x), y0 = (int)std::floor(y);
+        float fx = x - (float)x0, fy = y - (float)y0;
+        auto a = [&](int xx, int yy) { return (xx < 0 || yy < 0 || xx >= W || yy >= H) ? 0.0f : (float)cov[(size_t)yy * W + xx] / 255.0f; };
+        float t = a(x0, y0) + fx * (a(x0 + 1, y0) - a(x0, y0));
+        float b = a(x0, y0 + 1) + fx * (a(x0 + 1, y0 + 1) - a(x0, y0 + 1));
+        return t + fy * (b - t);
+    };
+    const Vector2 ring[8] = {{r, 0}, {-r, 0}, {0, r}, {0, -r}, {e, e}, {-e, e}, {e, -e}, {-e, -e}};
+    std::vector<unsigned char> out((size_t)W * H * 2, 0);
+    for (int y = 0; y < H; y++)
+        for (int x = 0; x < W; x++) {
+            float clear = 1.0f;
+            for (Vector2 o : ring) clear *= 1.0f - ink * alpha((float)x - o.x, (float)y - o.y);
+            out[((size_t)y * W + x) * 2] = 255;
+            out[((size_t)y * W + x) * 2 + 1] = (unsigned char)std::lround(std::clamp(1.0f - clear, 0.0f, 1.0f) * 255.0f);
+        }
+    Image img{out.data(), W, H, 1, PIXELFORMAT_UNCOMPRESSED_GRAY_ALPHA};
+    Texture2D t = LoadTextureFromImage(img);
+    SetTextureFilter(t, TEXTURE_FILTER_BILINEAR);
+    c->rings.push_back({key, t});
+    return t;
+}
+
 void draw_face(int face, float em, Vector2 p, const std::string& s0, Color col, float w, int al, float outline) {
     if (s0.empty() || col.a == 0) return;
     const std::string s = fit_words(face, em, s0, w);
@@ -148,10 +202,22 @@ void draw_face(int face, float em, Vector2 p, const std::string& s0, Color col, 
     Placed pl = place(face, em, p, s, w, al);
     if (!pl.f) return;
     if (outline > 0) { // port: draw_string_outline, a dark ring under the letters
-        Color o{0, 0, 0, (unsigned char)(col.a * (face == TITLE ? 0.8f : 0.85f))};
-        const float d = outline, e = outline * 0.7f;
-        const Vector2 ring[8] = {{d, 0}, {-d, 0}, {0, d}, {0, -d}, {e, e}, {-e, e}, {e, -e}, {-e, -e}};
-        for (Vector2 r : ring) draw_letters(face, pl, s, r, o);
+        const float ink = face == TITLE ? 0.8f : 0.85f;
+        // the copies stack by the text's alpha too: baked in tenths, the rest scales the one draw
+        const float a = (float)col.a / 255.0f, aq = std::max(0.1f, std::round(a * 10.0f) / 10.0f);
+        Texture2D rt = ring_atlas(pl.f, outline * S, ink * aq);
+        if (rt.id != 0) { // one draw per letter (see ring_atlas)
+            Font rf = *pl.f;
+            rf.texture = rt;
+            Placed rp = pl;
+            rp.f = &rf;
+            draw_letters(face, rp, s, {0, 0}, Color{0, 0, 0, (unsigned char)std::min(255.0f, std::round(255.0f * a / aq))});
+        } else {
+            Color o{0, 0, 0, (unsigned char)(col.a * ink)};
+            const float d = outline, e = outline * 0.7f;
+            const Vector2 ring[8] = {{d, 0}, {-d, 0}, {0, d}, {0, -d}, {e, e}, {-e, e}, {e, -e}, {-e, -e}};
+            for (Vector2 r : ring) draw_letters(face, pl, s, r, o);
+        }
     }
     draw_letters(face, pl, s, {0, 0}, col);
 }
@@ -263,7 +329,10 @@ bool load(const std::string& dir) {
 void unload() {
     if (low_rt.id) UnloadRenderTexture(low_rt);
     low_rt = RenderTexture2D{};
-    for (Cached& c : cache) UnloadFont(c.font);
+    for (Cached& c : cache) {
+        UnloadFont(c.font);
+        for (auto& r : c.rings) UnloadTexture(r.second);
+    }
     cache.clear();
     if (dot_tex.id) UnloadTexture(dot_tex);
     if (vig_tex.id) UnloadTexture(vig_tex);
