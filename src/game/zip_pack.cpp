@@ -1,7 +1,9 @@
 #include "zip_pack.h"
 
 #include <algorithm>
+#include <filesystem>
 #include <fstream>
+#include "raylib.h"
 
 namespace {
 uint16_t u16(const unsigned char* p) { return (uint16_t)(p[0] | ((uint16_t)p[1] << 8)); }
@@ -57,15 +59,17 @@ bool ZipPack::open(const std::string& zip_path) {
         std::string name((const char*)(h + 46), nlen);
         pos += 46 + nlen + elen + clen;
 
-        if (method != 0 || csize != usize || usize == 0) continue; // Stored files only
+        if (name.empty() || name.back() == '/') continue; // folders
+        if (method == 0 && csize != usize) continue;
+        if (method != 0 && method != 8) continue;           // Stored and Deflate only
         if ((uint64_t)lh_off + 30 > (uint64_t)fsize) continue;
         unsigned char lh[30];
         f.seekg((std::streamoff)lh_off);
         f.read((char*)lh, 30);
         if (!f || u32(lh) != 0x04034b50u) continue;
         uint64_t data_off = (uint64_t)lh_off + 30 + u16(lh + 26) + u16(lh + 28);
-        if (data_off + usize > (uint64_t)fsize) continue;
-        entries[std::move(name)] = ZipEntry{data_off, usize};
+        if (data_off + csize > (uint64_t)fsize) continue;
+        entries[std::move(name)] = ZipEntry{data_off, usize, csize, method};
     }
     if (entries.empty()) return false;
     path = zip_path;
@@ -77,10 +81,43 @@ bool ZipPack::read(const std::string& name, std::vector<unsigned char>& out) con
     if (it == entries.end()) return false;
     std::ifstream f(path, std::ios::binary);
     if (!f) return false;
-    out.resize(it->second.size);
-    f.seekg((std::streamoff)it->second.data_off);
-    f.read((char*)out.data(), (std::streamsize)it->second.size);
-    return (bool)f;
+    const ZipEntry& e = it->second;
+    if (e.method == 0) {
+        out.resize(e.size);
+        if (e.size == 0) return true;
+        f.seekg((std::streamoff)e.data_off);
+        f.read((char*)out.data(), (std::streamsize)e.size);
+        return (bool)f;
+    }
+    if (e.csize == 0 || e.size > 60u * 1024 * 1024) return false; // DecompressData's buffer is 64 MB
+    std::vector<unsigned char> comp(e.csize);
+    f.seekg((std::streamoff)e.data_off);
+    f.read((char*)comp.data(), (std::streamsize)e.csize);
+    if (!f) return false;
+    int got = 0;
+    unsigned char* data = DecompressData(comp.data(), (int)comp.size(), &got);
+    bool ok = data && got >= 0 && (uint32_t)got == e.size;
+    if (ok) out.assign(data, data + got);
+    if (data) MemFree(data);
+    return ok;
+}
+
+bool ZipPack::extract_all(const std::string& dir) const {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    for (const auto& kv : entries) {
+        const std::string& name = kv.first;
+        if (name[0] == '/' || name[0] == '\\' || name.find("..") != std::string::npos || name.find(':') != std::string::npos) return false;
+        std::vector<unsigned char> data;
+        if (!read(name, data)) return false;
+        fs::path out = fs::path(dir) / fs::path(name);
+        fs::create_directories(out.parent_path(), ec);
+        std::ofstream o(out, std::ios::binary | std::ios::trunc);
+        if (!o) return false;
+        o.write((const char*)data.data(), (std::streamsize)data.size());
+        if (!o) return false;
+    }
+    return true;
 }
 
 std::vector<std::string> ZipPack::list_prefix(const std::string& prefix) const {

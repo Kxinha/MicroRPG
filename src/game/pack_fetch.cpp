@@ -19,10 +19,11 @@
 extern char** environ;
 #endif
 
-void PackFetch::start(const std::string& dir, const std::vector<int>& missing) {
-    if (run || missing.empty()) return;
+void PackFetch::start(const std::string& dir, const std::vector<AudioPack>& packs) {
+    if (run || packs.empty()) return;
     run = true;
-    th = std::thread(&PackFetch::work, this, dir, missing);
+    list = packs;
+    th = std::thread(&PackFetch::work, this, dir);
 }
 
 std::vector<std::string> PackFetch::take_ready() {
@@ -37,7 +38,7 @@ std::string PackFetch::status() const {
     if (cur < 0) return "";
     std::error_code ec;
     auto have = std::filesystem::file_size(cur_part, ec);
-    return audio_pack_status(AUDIO_PACKS[cur], ec ? 0 : (long long)have);
+    return audio_pack_status(list[(size_t)cur], ec ? 0 : (long long)have);
 }
 
 void PackFetch::stop() {
@@ -62,11 +63,11 @@ bool PackFetch::pause(int seconds) {
     return !cancel;
 }
 
-void PackFetch::work(std::string dir, std::vector<int> missing) {
+void PackFetch::work(std::string dir) {
     std::error_code ec;
     std::filesystem::create_directories(dir, ec);
-    for (int idx : missing) {
-        const AudioPack& p = AUDIO_PACKS[idx];
+    for (int idx = 0; idx < (int)list.size(); idx++) {
+        const AudioPack& p = list[(size_t)idx];
         const std::string fin = dir + "/" + p.file, part = fin + ".part";
         const std::vector<std::string> urls = audio_pack_urls(p);
         bool done = false;

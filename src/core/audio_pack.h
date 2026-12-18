@@ -10,6 +10,7 @@ struct AudioPack {
     const char* sha;    // sha256 of the whole file
     long long size;     // bytes, for the percentage on the menu
     const char* what;   // "music and sounds"
+    bool v7 = false;    // on the v7 branch's update/ (MicroRPG 7 files), else on main's (the Godot packs)
 };
 constexpr int AUDIO_PACK_N = 2;
 extern const AudioPack AUDIO_PACKS[AUDIO_PACK_N];
