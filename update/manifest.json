@@ -1,31 +1,31 @@
 {
-  "version": "7.3.3",
+  "version": "7.3.4",
   "date": "2026-12-18",
   "notes": [
-    "Cleaner Pause menu: video, audio, controls, and FPS & Ping now live in Options",
-    "Open Options and Controls right over the paused game without leaving multiplayer",
-    "Layout fixes for the Controls screen and Options footer"
+    "Multiplayer HUD: compact left-side party list with red HP bars and per-player ping",
+    "Ping indicator turns red above 60 ms (FPS & Ping pill and party cards)",
+    "Guest HUD and camera now follow your own character, and party spawns spread cleanly around the room"
   ],
   "files": {
     "windows": {
-      "file": "MicroRPG-7.3.3-windows-x86_64.zip",
-      "sha256": "04ebd43da9e55cf155d5fd8ecae384a26de3685f16d6f43eeecda73eb1063f75",
-      "size": 7977311
+      "file": "MicroRPG-7.3.4-windows-x86_64.zip",
+      "sha256": "c7fae4eb353985d1f1319cdb58f67a478a6e1c14476ae7c5ed66295667d850b5",
+      "size": 7982792
     },
     "windows32": {
-      "file": "MicroRPG-7.3.3-windows-x86_32.zip",
-      "sha256": "b3fd8fd5917f2d8d96b93e12901e200a950d48d8b8e10b72b6b56f1f9e615195",
-      "size": 8035752
+      "file": "MicroRPG-7.3.4-windows-x86_32.zip",
+      "sha256": "eb9b10913ad408db0c2551b9fc124e648848af95289f1b671436af6529fff217",
+      "size": 8042262
     },
     "linux": {
-      "file": "MicroRPG-7.3.3-linux-x86_64.zip",
-      "sha256": "e8dc9b635d3aaf33624f1b758e2f2111f30c77ab06b737c37c77be9afb4ae577",
-      "size": 5237003
+      "file": "MicroRPG-7.3.4-linux-x86_64.zip",
+      "sha256": "8c874c0334aaf11cc92c7194897ccb9f2519ed11367adaf4eaba5a9c326f05ff",
+      "size": 5239674
     },
     "linux32": {
-      "file": "MicroRPG-7.3.3-linux-x86_32.zip",
-      "sha256": "5c6d29a0c8993fc25911bc6305170cb4ffa3a78130fce35cb21421db5ced09b0",
-      "size": 5324597
+      "file": "MicroRPG-7.3.4-linux-x86_32.zip",
+      "sha256": "cf9133ab41da56a944259377e828ba1cf00cdf3591b0b3d5e39fc6da78b853a5",
+      "size": 5325714
     }
   }
 }
