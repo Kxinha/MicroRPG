@@ -14,6 +14,13 @@ Read `PROGRESS.md` first: what is done, what is TEMP, what comes next.
 
 Builds live in `/mnt/Samsung980Pro/ArchLinux/DESENVOLVIMENTO/microrpg7` (debug, release, deps). Never build on the system SSD; if the Samsung is not mounted, stop and tell the user.
 
+## Publishing (user policy, 2026-12-18)
+- Players get new versions INSIDE the game: `tools/publish-update.sh VERSION "notes"` puts the zips and
+  `update/manifest.json` on the v7 branch of both forges. NO release for routine work ("não gosto de ficar
+  lançando release à toa"); a release only for a new install base. The game refuses to start a run while an
+  update is pending (update screen: Update / Quit). Never delete releases or files on the forges.
+- `tests/update_e2e.sh` before publishing anything that touches the updater.
+
 ## Code rules
 - `src/core/` = the game rules, **no Raylib include ever**. Tests and the simulation link only this.
 - `src/game/` = window, drawing, input. Reads `World`, never holds game rules.

@@ -27,18 +27,20 @@ Choose a package from [GitHub Releases](https://github.com/Kxinha/MicroRPG/relea
 | System | Package | How to run |
 | --- | --- | --- |
 | Any Linux (one line) | `curl -fsSL https://raw.githubusercontent.com/Kxinha/MicroRPG/v7/install.sh \| bash` | Auto-detects `.deb`, `.rpm`, `.pkg.tar.zst`, or AppImage |
-| Windows 10/11 (64-bit) | `MicroRPG-7.2.0-windows-x86_64.zip` | Extract and run `MicroRPG.exe` |
-| Windows (32-bit / older CPUs) | `MicroRPG-7.2.0-windows-x86_32.zip` | Extract and run `MicroRPG.exe` |
-| Debian, Ubuntu, Mint, Pop!_OS | `microrpg_7.2.0-1_amd64.deb` | `sudo apt install ./microrpg_7.2.0-1_amd64.deb` |
-| Fedora, openSUSE, Nobara | `microrpg-7.2.0-1.x86_64.rpm` | `sudo dnf install ./microrpg-7.2.0-1.x86_64.rpm` |
-| Arch Linux, Manjaro, CachyOS | `microrpg-7.2.0-1-x86_64.pkg.tar.zst` | `sudo pacman -U microrpg-7.2.0-1-x86_64.pkg.tar.zst` |
-| Any Linux (no install) | `MicroRPG-7.2.0-x86_64.AppImage` | `chmod +x` and run |
-| Portable Linux (64-bit) | `MicroRPG-7.2.0-linux-x86_64.zip` | Extract and run `./MicroRPG.sh` |
-| Portable Linux (32-bit) | `MicroRPG-7.2.0-linux-x86_32.zip` | Extract and run `./MicroRPG.sh` |
+| Windows 10/11 (64-bit) | `MicroRPG-7.3.0-windows-x86_64.zip` | Extract and run `MicroRPG.exe` |
+| Windows (32-bit / older CPUs) | `MicroRPG-7.3.0-windows-x86_32.zip` | Extract and run `MicroRPG.exe` |
+| Debian, Ubuntu, Mint, Pop!_OS | `microrpg_7.3.0-1_amd64.deb` | `sudo apt install ./microrpg_7.3.0-1_amd64.deb` |
+| Fedora, openSUSE, Nobara | `microrpg-7.3.0-1.x86_64.rpm` | `sudo dnf install ./microrpg-7.3.0-1.x86_64.rpm` |
+| Arch Linux, Manjaro, CachyOS | `microrpg-7.3.0-1-x86_64.pkg.tar.zst` | `sudo pacman -U microrpg-7.3.0-1-x86_64.pkg.tar.zst` |
+| Any Linux (no install) | `MicroRPG-7.3.0-x86_64.AppImage` | `chmod +x` and run |
+| Portable Linux (64-bit) | `MicroRPG-7.3.0-linux-x86_64.zip` | Extract and run `./MicroRPG.sh` |
+| Portable Linux (32-bit) | `MicroRPG-7.3.0-linux-x86_32.zip` | Extract and run `./MicroRPG.sh` |
 
 Verify downloads with `sha256sum -c --ignore-missing SHA256SUMS`.
 
-**Needs** a graphics card with OpenGL 2.1 and its driver (any GPU from about 2006 on). Linux needs glibc 2.28 or newer. On Windows without a GPU driver (Microsoft Basic Display Adapter, most virtual machines) `MicroRPG.exe` starts `MicroRPG-software.exe` by itself, which draws with the processor (slower; install the graphics driver for full speed). Music downloads with the system's `curl` (Windows 10 and 11 have it; on Linux `curl` or `wget`).
+**Updates install from the game itself** (7.3.0 and newer): when a new version is out the main menu offers **Update now**, downloads it, checks it and restarts. Nothing to download again from this page, no password, also for the `.deb`, `.rpm`, pacman and AppImage installs.
+
+**Needs** a graphics card with OpenGL 2.1 and its driver (any GPU from about 2006 on). Linux needs glibc 2.28 or newer. On Windows without a GPU driver (Microsoft Basic Display Adapter, most virtual machines) the game downloads Mesa's OpenGL once (23 MB) into its data folder and draws with every processor core; until then `MicroRPG-software.exe` plays. A real graphics driver is still faster. Music downloads with the system's `curl` (Windows 10 and 11 have it; on Linux `curl` or `wget`).
 
 ## Gameplay Systems
 

@@ -282,6 +282,36 @@ TEMP (still differs from Godot)
 
 **271 tests, 0 failures.** Bot batch (8 classes x 3 seeds x 4 start floors) 96/96 with no sanitizer error.
 
+## Done (7.3.0, 2026-12-18) in-game updates and speed on PCs with no GPU driver
+- In-game updates again, like Godot (port of updater.gd + boot.gd): the game reads `update/manifest.json` of the
+  v7 branch on GitHub and GitLab at the start and every 15 minutes; while a newer version exists the menu offers
+  only Update and Quit (offline plays, a version seen once stays required). Update downloads this PC's zip with
+  the system's curl (wget on Linux), checks its sha256, unpacks it into `<data>/updates/<version>/` and restarts;
+  the installed executable starts that version from then on (`src/game/update_boot.cpp`), so deb, rpm, pacman and
+  AppImage installs update with no password. Three starts that never reach the menu send it back to the installed
+  version and the menu says why. `--version`, `--check-update` (0 current, 10 pending, 2 offline, 1 failed) and
+  `--update`. Rules in `src/core/update7.cpp` (tests/test_update7.cpp), end to end in `tests/update_e2e.sh`
+  (local server, fake 9.9.0, 18 checks). Publish with `tools/publish-update.sh VERSION "notes"`: no release.
+- Windows with no GPU driver: `MicroRPG.exe` no longer imports opengl32.dll; when Windows has no OpenGL it loads
+  Mesa's (llvmpipe, every core; official mesa-dist-win 26.3.2 MSVC, `tools/make-mesa-zips.sh`) from
+  `<data>/mesa/`. Until it is there `MicroRPG-software.exe` plays, downloads it (23 MB, 19 MB on 32-bit, from
+  `update/` of v7) and hands over at the menu. Windows 11 VM 2 cores: 65 to 99 fps (7.2.0: 35 to 41, Godot ANGLE
+  40 to 123). Windows 10 32-bit VM 1 core: 29 to 31 fps (7.2.0 a few fps, Godot 25 to 58).
+- Raylib's software renderer (rlsw) patched (`packaging/raylib-6.2-rlsw-speed.patch`): inlined RGBA8 and font
+  texel reads, one texel where bilinear lands on texel centers, clear texels skipped, opaque ones written straight,
+  the usual alpha blend inlined; the software exe draws the ground with nearest filtering. 35 to 41 fps became
+  42 to 60 on the Windows 11 VM.
+- Outlined text draws its dark ring from a precomputed atlas per font size (1 draw per letter instead of 8, same
+  picture: the 8 copies' stacked alpha is baked). The outline was 25% of a software frame; every renderer gains.
+- Measured on Linux in a no-window build of the Windows software path (`-DMRPG_SOFT=ON` on Linux = Raylib's Memory
+  platform), profiled with gprof: 38 to 57 fps normal, 44 to 74 Low on one core.
+
+TEMP left after 7.3.0
+- 7.1.0 and 7.2.0 have no updater: those players install 7.3.0 once by hand.
+- Each update adds its four game zips (about 25 MB) to the git history of the repos.
+- The 1 core Windows 10 32-bit VM plays at about 30 fps on Mesa; the HUD (text, slot icons, cooldown pies) is now
+  the biggest cost of a frame.
+
 ## Done (7.2.0, 2026-12-18)
 - Off hand: a second blow with the off weapon's own reach and arc, not the targets of the main blow (test fails on the old code).
 - Map pings and shouts (three each, fade, follow the floor) drawn in the world, the minimap and the big map, sent over the LAN party.
@@ -291,7 +321,7 @@ TEMP (still differs from Godot)
 - Windows with no GPU driver: `MicroRPG.exe` starts `MicroRPG-software.exe` (Raylib's software renderer through plain Win32) from its folder. `packaging/raylib-6.2-win32-input.patch` (applied by CMake with `MRPG_SOFT`) gives that backend the key and character queues, so names can be typed. Played on the Windows 11 x64 and Windows 10 32-bit VMs with no OpenGL at all.
 - Windows saves: C `rename()` does not replace a file there, so settings, Eternal and Daily saved only the first time. Fixed.
 
-**285 tests, 0 failures**, launcher 9 checks, distros 94 checks; the 7.2.0 Windows zips played on both VMs with no OpenGL and no Mesa (64-bit: real zip, name typed, a floor cleared, saved, exit 0).
+**285 tests, 0 failures** (7.2.0), launcher 9 checks, distros 94 checks; the 7.2.0 Windows zips played on both VMs with no OpenGL and no Mesa (64-bit: real zip, name typed, a floor cleared, saved, exit 0).
 
 ## Done (7.1.0 release, 2026-12-18)
 - Linux launcher: `/usr/bin/microrpg` no longer runs itself in a loop (7.0.0 deb, rpm and pacman installs never opened); exit code 3 (no OpenGL 2.1) retries once with Mesa's software OpenGL. `tests/launcher.sh` (9 checks) runs in `./run.sh check`.
