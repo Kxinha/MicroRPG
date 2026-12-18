@@ -133,6 +133,10 @@ for arch in win64 win32; do
     -DCMAKE_TOOLCHAIN_FILE="$tc" -DFETCHCONTENT_BASE_DIR="$DEPS" -DFETCHCONTENT_UPDATES_DISCONNECTED=ON >/dev/null
   nice -n 10 cmake --build "$bdir" -j"$(nproc)" --target microrpg >"$bdir/pkg_build.log" 2>&1
   "$strip_bin" -s "$bdir/microrpg.exe" || true
+  # refuse an exe that needs a DLL a clean Windows does not have (7.0.0 asked for libwinpthread-1.dll)
+  extra="$(x86_64-w64-mingw32-objdump -p "$bdir/microrpg.exe" | awk '/DLL Name/ {print $3}' |
+    grep -viE '^(kernel32|user32|gdi32|shell32|winmm|ws2_32|opengl32|advapi32|ole32|version|msvcrt|ntdll|api-ms-win-crt-[a-z0-9-]+)\.dll$' || true)"
+  if [ -n "$extra" ]; then echo "$bdir/microrpg.exe needs DLLs Windows does not have: $extra" >&2; exit 1; fi
   mkdir -p "$WORK/$arch"
   cp "$bdir/microrpg.exe" "$WORK/$arch/MicroRPG.exe"
   cp -a "$SRC/assets" "$WORK/$arch/assets"
