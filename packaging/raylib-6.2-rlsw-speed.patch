@@ -1,0 +1,196 @@
+diff --git a/src/external/rlsw.h b/src/external/rlsw.h
+index 68639f3..563875c 100644
+--- a/src/external/rlsw.h
++++ b/src/external/rlsw.h
+@@ -2448,6 +2448,132 @@ static void sw_texture_sample_linear(float *SW_RESTRICT color, const sw_texture_
+     }
+ }
+ 
++// MicroRPG patch: the same nearest/bilinear sampling with the texel reads inlined for the two formats the
++// game draws with (RGBA8 sprites and GRAYALPHA font atlases): no function pointer and no float unpack per channel
++static inline void sw_linear_coords(const sw_texture_t *SW_RESTRICT tex, float u, float v,
++                                    int *ox0, int *ox1, int *oy0, int *oy1, float *ofx, float *ofy)
++{
++    float xf = (u*tex->width) - 0.5f;
++    float yf = (v*tex->height) - 0.5f;
++    *ofx = sw_fract(xf);
++    *ofy = sw_fract(yf);
++    int x0 = (int)xf, y0 = (int)yf;
++    int x1 = x0 + 1, y1 = y0 + 1;
++    if (tex->sWrap == SW_REPEAT)
++    {
++    #if RLSW_SUPPORT_NPOT_TEXTURE
++        x0 = (x0%tex->width + tex->width)%tex->width;
++        x1 = (x1%tex->width + tex->width)%tex->width;
++    #else
++        x0 = x0 & tex->wMinus1;
++        x1 = x1 & tex->wMinus1;
++    #endif
++    }
++    else
++    {
++        x0 = sw_clamp_int(x0, 0, tex->wMinus1);
++        x1 = sw_clamp_int(x1, 0, tex->wMinus1);
++    }
++    if (tex->tWrap == SW_REPEAT)
++    {
++    #if RLSW_SUPPORT_NPOT_TEXTURE
++        y0 = (y0%tex->height + tex->height)%tex->height;
++        y1 = (y1%tex->height + tex->height)%tex->height;
++    #else
++        y0 = y0 & tex->hMinus1;
++        y1 = y1 & tex->hMinus1;
++    #endif
++    }
++    else
++    {
++        y0 = sw_clamp_int(y0, 0, tex->hMinus1);
++        y1 = sw_clamp_int(y1, 0, tex->hMinus1);
++    }
++    *ox0 = x0; *ox1 = x1; *oy0 = y0; *oy1 = y1;
++}
++
++static inline int sw_nearest_offset(const sw_texture_t *SW_RESTRICT tex, float u, float v)
++{
++    int x, y;
++#if RLSW_SUPPORT_NPOT_TEXTURE
++    if (tex->sWrap == SW_REPEAT) x = (int)(sw_fract(u)*tex->width);
++    else x = (int)(sw_saturate(u)*tex->width);
++    if (tex->tWrap == SW_REPEAT) y = (int)(sw_fract(v)*tex->height);
++    else y = (int)(sw_saturate(v)*tex->height);
++#else
++    if (tex->sWrap == SW_REPEAT) x = (int)(u*tex->width) & tex->wMinus1;
++    else x = (int)(sw_saturate(u)*tex->width);
++    if (tex->tWrap == SW_REPEAT) y = (int)(v*tex->height) & tex->hMinus1;
++    else y = (int)(sw_saturate(v)*tex->height);
++#endif
++    if (x > tex->wMinus1) x = tex->wMinus1;
++    if (y > tex->hMinus1) y = tex->hMinus1;
++    return y*tex->width + x;
++}
++
++static void sw_texture_sample_nearest_RGBA8(float *SW_RESTRICT color, const sw_texture_t *SW_RESTRICT tex, float u, float v)
++{
++    const uint8_t *p = (const uint8_t *)tex->pixels + 4*sw_nearest_offset(tex, u, v);
++    color[0] = p[0]*SW_INV_255; color[1] = p[1]*SW_INV_255; color[2] = p[2]*SW_INV_255; color[3] = p[3]*SW_INV_255;
++}
++
++static void sw_texture_sample_nearest_GA8(float *SW_RESTRICT color, const sw_texture_t *SW_RESTRICT tex, float u, float v)
++{
++    const uint8_t *p = (const uint8_t *)tex->pixels + 2*sw_nearest_offset(tex, u, v);
++    float g = p[0]*SW_INV_255;
++    color[0] = g; color[1] = g; color[2] = g; color[3] = p[1]*SW_INV_255;
++}
++
++static void sw_texture_sample_linear_RGBA8(float *SW_RESTRICT color, const sw_texture_t *SW_RESTRICT tex, float u, float v)
++{
++    int x0, x1, y0, y1; float fx, fy;
++    sw_linear_coords(tex, u, v, &x0, &x1, &y0, &y1, &fx, &fy);
++    const uint8_t *px = (const uint8_t *)tex->pixels;
++    const uint8_t *a = px + 4*(y0*tex->width + x0), *b = px + 4*(y0*tex->width + x1);
++    const uint8_t *c = px + 4*(y1*tex->width + x0), *d = px + 4*(y1*tex->width + x1);
++    for (int i = 0; i < 4; i++)
++    {
++        float t = a[i] + fx*(float)(b[i] - a[i]);
++        float bo = c[i] + fx*(float)(d[i] - c[i]);
++        color[i] = (t + fy*(bo - t))*SW_INV_255;
++    }
++}
++
++static void sw_texture_sample_linear_GA8(float *SW_RESTRICT color, const sw_texture_t *SW_RESTRICT tex, float u, float v)
++{
++    int x0, x1, y0, y1; float fx, fy;
++    sw_linear_coords(tex, u, v, &x0, &x1, &y0, &y1, &fx, &fy);
++    const uint8_t *px = (const uint8_t *)tex->pixels;
++    const uint8_t *a = px + 2*(y0*tex->width + x0), *b = px + 2*(y0*tex->width + x1);
++    const uint8_t *c = px + 2*(y1*tex->width + x0), *d = px + 2*(y1*tex->width + x1);
++    float out[2];
++    for (int i = 0; i < 2; i++)
++    {
++        float t = a[i] + fx*(float)(b[i] - a[i]);
++        float bo = c[i] + fx*(float)(d[i] - c[i]);
++        out[i] = (t + fy*(bo - t))*SW_INV_255;
++    }
++    color[0] = out[0]; color[1] = out[0]; color[2] = out[0]; color[3] = out[1];
++}
++
++static sw_texture_sampler_f sw_texture_fast_sampler(const sw_texture_t *tex, bool linear)
++{
++    if (tex->format == SW_PIXELFORMAT_COLOR_R8G8B8A8) return linear? sw_texture_sample_linear_RGBA8 : sw_texture_sample_nearest_RGBA8;
++    if (tex->format == SW_PIXELFORMAT_COLOR_GRAYALPHA) return linear? sw_texture_sample_linear_GA8 : sw_texture_sample_nearest_GA8;
++    return linear? sw_texture_sample_linear : sw_texture_sample_nearest;
++}
++
++// MicroRPG patch: one texel per pixel landing on texel centers (text and sprites drawn at their own size):
++// bilinear gives exactly the nearest texel there, so read only that one
++static bool sw_texture_one_to_one(const sw_texture_t *tex, const float dTdx[2], const float dTdy[2], const float tc[2])
++{
++    if (dTdx[1] != 0.0f || dTdy[0] != 0.0f) return false;
++    float sx = fabsf(dTdx[0]*tex->width), sy = fabsf(dTdy[1]*tex->height);
++    if (fabsf(sx - 1.0f) > 1e-3f || fabsf(sy - 1.0f) > 1e-3f) return false;
++    float fx = sw_fract(tc[0]*tex->width - 0.5f), fy = sw_fract(tc[1]*tex->height - 0.5f);
++    return (fx < 0.02f || fx > 0.98f) && (fy < 0.02f || fy > 0.98f);
++}
++
+ // Resolves which sample function to use from the texel-to-pixel derivative magnitude
+ static sw_texture_sampler_f sw_texture_pick_sampler(const sw_texture_t *tex, const float dTdx[2], const float dTdy[2])
+ {
+@@ -2463,7 +2589,7 @@ static sw_texture_sampler_f sw_texture_pick_sampler(const sw_texture_t *tex, con
+     float L2 = (dU2 > dV2)? dU2 : dV2;
+ 
+     SWfilter filter = (L2 > 1.0f)? tex->minFilter : tex->magFilter;
+-    return (filter == SW_LINEAR)? sw_texture_sample_linear : sw_texture_sample_nearest;
++    return sw_texture_fast_sampler(tex, filter == SW_LINEAR); // MicroRPG patch: inlined texel reads
+ }
+ //-------------------------------------------------------------------------------------------
+ 
+@@ -5673,6 +5799,12 @@ static void SW_RASTER_QUAD(const sw_vertex_t *a, const sw_vertex_t *b,
+ 
+     // Constant across the whole quad: resolved once, called directly per pixel
+     sw_texture_sampler_f sample = sw_texture_pick_sampler(RLSW.boundTexture, dTdx, dTdy);
++    if (sw_texture_one_to_one(RLSW.boundTexture, dTdx, dTdy, tcRow)) sample = sw_texture_fast_sampler(RLSW.boundTexture, false); // MicroRPG patch
++#endif
++#if ((SW_RASTER_QUAD_FLAGS) & SW_STATE_BLEND) && ((SW_RASTER_QUAD_FLAGS) & SW_STATE_TEXTURE_2D) && !((SW_RASTER_QUAD_FLAGS) & SW_STATE_DEPTH_TEST)
++    // MicroRPG patch: with these blends a texel of alpha 0 leaves the pixel as it is (most of a letter's or sprite's square)
++    const bool skipClear = (RLSW.srcFactor == SW_SRC_ALPHA) && ((RLSW.dstFactor == SW_ONE_MINUS_SRC_ALPHA) || (RLSW.dstFactor == SW_ONE));
++    const bool overBlend = (RLSW.srcFactor == SW_SRC_ALPHA) && (RLSW.dstFactor == SW_ONE_MINUS_SRC_ALPHA);
+ #endif
+ 
+     for (int y = yLoopMin; y < yLoopMax; y++)
+@@ -5721,10 +5853,32 @@ static void SW_RASTER_QUAD(const sw_vertex_t *a, const sw_vertex_t *b,
+             #endif
+ 
+             #if (SW_RASTER_QUAD_FLAGS) & SW_STATE_BLEND
+-                float dstColor[4];
+-                SW_FRAMEBUFFER_COLOR_GET(dstColor, cPtr, 0);
+-                RLSW.blendFunc(dstColor, srcColor);
+-                SW_FRAMEBUFFER_COLOR_SET(cPtr, dstColor, 0);
++              #if ((SW_RASTER_QUAD_FLAGS) & SW_STATE_TEXTURE_2D) && !((SW_RASTER_QUAD_FLAGS) & SW_STATE_DEPTH_TEST)
++                if (!(skipClear && (srcColor[3] <= 0.0f)))
++              #endif
++                {
++                  #if ((SW_RASTER_QUAD_FLAGS) & SW_STATE_TEXTURE_2D) && !((SW_RASTER_QUAD_FLAGS) & SW_STATE_DEPTH_TEST)
++                    if (overBlend && (srcColor[3] >= 1.0f)) SW_FRAMEBUFFER_COLOR_SET(cPtr, srcColor, 0); // MicroRPG patch: opaque texel
++                    else if (overBlend)
++                    { // MicroRPG patch: the usual alpha blend inlined
++                        float dstColor[4];
++                        SW_FRAMEBUFFER_COLOR_GET(dstColor, cPtr, 0);
++                        float a = srcColor[3], ia = 1.0f - a;
++                        dstColor[0] = srcColor[0]*a + dstColor[0]*ia;
++                        dstColor[1] = srcColor[1]*a + dstColor[1]*ia;
++                        dstColor[2] = srcColor[2]*a + dstColor[2]*ia;
++                        dstColor[3] = srcColor[3]*a + dstColor[3]*ia;
++                        SW_FRAMEBUFFER_COLOR_SET(cPtr, dstColor, 0);
++                    }
++                    else
++                  #endif
++                    {
++                        float dstColor[4];
++                        SW_FRAMEBUFFER_COLOR_GET(dstColor, cPtr, 0);
++                        RLSW.blendFunc(dstColor, srcColor);
++                        SW_FRAMEBUFFER_COLOR_SET(cPtr, dstColor, 0);
++                    }
++                }
+             #else
+                 SW_FRAMEBUFFER_COLOR_SET(cPtr, srcColor, 0);
+             #endif
