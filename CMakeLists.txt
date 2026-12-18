@@ -9,6 +9,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 # OpenGL of the game: 2.1 runs on old iGPUs (Core 2 Duo era); 3.3 for newer shaders later
 set(MRPG_GL "2.1" CACHE STRING "OpenGL version for Raylib: 2.1 or 3.3")
 option(MRPG_SANITIZE "AddressSanitizer + UndefinedBehaviorSanitizer (debug builds)" OFF)
+option(MRPG_PORTABLE "Release packages: libstdc++ and libgcc inside the Linux binary" OFF)
 
 set(MRPG_WARN -Wall -Wextra -Wpedantic -Wshadow -Wnon-virtual-dtor -Wnull-dereference -Wdouble-promotion -Wformat=2)
 if(MRPG_SANITIZE)
@@ -50,6 +51,10 @@ if(MRPG_GAME)
   set(BUILD_GAMES OFF CACHE BOOL "" FORCE)
   set(CUSTOMIZE_BUILD OFF CACHE BOOL "" FORCE)
   set(OPENGL_VERSION "${MRPG_GL}" CACHE STRING "" FORCE)
+  if(UNIX AND NOT APPLE)
+    # libGL.so.1 is on every Linux desktop, libOpenGL.so.0 (GLVND) is not always installed
+    set(OpenGL_GL_PREFERENCE LEGACY)
+  endif()
   FetchContent_Declare(raylib
     GIT_REPOSITORY https://github.com/raysan5/raylib.git
     GIT_TAG 6.2
@@ -61,6 +66,12 @@ if(MRPG_GAME)
   target_compile_options(microrpg PRIVATE ${MRPG_WARN})
   if(WIN32)
     target_link_options(microrpg PRIVATE -static-libgcc -static-libstdc++ -Wl,-Bstatic -lwinpthread -Wl,-Bdynamic)
+  elseif(UNIX AND NOT APPLE)
+    # only the libraries really used (raylib's CMake also lists GLU, SM and ICE)
+    target_link_options(microrpg PRIVATE -Wl,--as-needed)
+    if(MRPG_PORTABLE)
+      target_link_options(microrpg PRIVATE -static-libgcc -static-libstdc++)
+    endif()
   endif()
   add_custom_command(TARGET microrpg POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/assets $<TARGET_FILE_DIR:microrpg>/assets)

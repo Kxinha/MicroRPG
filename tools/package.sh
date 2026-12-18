@@ -1,18 +1,25 @@
 #!/usr/bin/env bash
-# Build MicroRPG 7.0 distribution packages on the Samsung disk:
-#   MicroRPG-7.0.0-x86_64.AppImage
-#   microrpg_7.0.0-1_amd64.deb
-#   microrpg-7.0.0-1.x86_64.rpm
-#   microrpg-7.0.0-1-x86_64.pkg.tar.zst
-#   MicroRPG-7.0.0-linux-x86_64.zip
-#   MicroRPG-7.0.0-windows-x86_64.zip
-#   MicroRPG-7.0.0-windows-x86_32.zip
-#   (and MicroRPG-7.0.0-linux-x86_32.zip when 32-bit X11/GL libs are available)
+# Build MicroRPG 7 distribution packages on the Samsung disk (VERSION defaults to CMakeLists.txt):
+#   MicroRPG-VERSION-x86_64.AppImage
+#   microrpg_VERSION-1_amd64.deb
+#   microrpg-VERSION-1.x86_64.rpm
+#   microrpg-VERSION-1-x86_64.pkg.tar.zst
+#   MicroRPG-VERSION-linux-x86_64.zip
+#   MicroRPG-VERSION-linux-x86_32.zip
+#   MicroRPG-VERSION-windows-x86_64.zip
+#   MicroRPG-VERSION-windows-x86_32.zip
 #   SHA256SUMS
+# The Linux binaries come from tools/build-linux.sh (AlmaLinux 8 box, glibc 2.28).
+#   tools/package.sh [VERSION]
 set -euo pipefail
 
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
-VERSION="${1:-7.0.0}"
+CMAKE_VERSION="$(sed -n 's/^project(MicroRPG7 VERSION \([0-9.]*\).*/\1/p' "$SRC/CMakeLists.txt")"
+VERSION="${1:-$CMAKE_VERSION}"
+NET_VERSION="$(sed -n 's/.*MRPG_VERSION = "\([0-9.]*\)".*/\1/p' "$SRC/src/core/net.h")"
+if [ "$VERSION" != "$CMAKE_VERSION" ] || [ "$VERSION" != "$NET_VERSION" ]; then
+  echo "version $VERSION differs from CMakeLists.txt ($CMAKE_VERSION) or src/core/net.h ($NET_VERSION)" >&2; exit 1
+fi
 BASE="${MRPG7_BUILD:-/mnt/Samsung980Pro/ArchLinux/DESENVOLVIMENTO/microrpg7}"
 DIST="$BASE/dist"
 WORK="$BASE/pkgwork"
@@ -24,6 +31,7 @@ command -v ninja >/dev/null && GEN="-G Ninja"
 
 mkdir -p "$DIST" "$WORK"
 rm -rf "$WORK"/*
+rm -f "$DIST"/*
 
 make_zip() {
   local out="$1" dir="$2"
@@ -42,7 +50,7 @@ PY
 stage_linux_tree() {
   local d="$1" kind="$2"
   rm -rf "$d"
-  install -Dm755 "$BASE/release/microrpg" "$d/usr/lib/microrpg/microrpg"
+  install -Dm755 "$LIN64" "$d/usr/lib/microrpg/microrpg"
   cp -a "$SRC/assets" "$d/usr/lib/microrpg/assets"
   printf '%s\n' "$kind" > "$d/usr/lib/microrpg/install-kind"
   chmod 644 "$d/usr/lib/microrpg/install-kind"
@@ -54,17 +62,17 @@ stage_linux_tree() {
   install -Dm644 "$SRC/LICENSE" "$d/usr/share/licenses/microrpg/LICENSE"
 }
 
-echo "==> [1/6] Linux x86_64 Release build"
-cmake -S "$SRC" -B "$BASE/release" $GEN -DCMAKE_BUILD_TYPE=Release -DMRPG_SANITIZE=OFF \
-  -DFETCHCONTENT_BASE_DIR="$DEPS" -DFETCHCONTENT_UPDATES_DISCONNECTED=ON >/dev/null
-nice -n 10 cmake --build "$BASE/release" -j"$(nproc)" --target microrpg >"$BASE/release/pkg_build.log" 2>&1
-strip -s "$BASE/release/microrpg" || true
+echo "==> [1/6] Linux x86_64 and x86_32 Release builds (AlmaLinux 8 box, glibc 2.28)"
+"$SRC/tools/build-linux.sh"
+LIN64="$WORK/microrpg-x86_64"; LIN32="$WORK/microrpg-x86_32"
+install -m755 "$BASE/el8-x64/microrpg" "$LIN64"; strip -s "$LIN64"
+install -m755 "$BASE/el8-x86/microrpg" "$LIN32"; strip -s "$LIN32"
 
 rsvg-convert -w 256 -h 256 "$SRC/packaging/icon.svg" -o "$WORK/icon-256.png"
 
 echo "==> [2/6] Portable Linux x86_64 zip"
 mkdir -p "$WORK/lin64"
-install -m755 "$BASE/release/microrpg" "$WORK/lin64/microrpg"
+install -m755 "$LIN64" "$WORK/lin64/microrpg"
 install -m755 "$SRC/packaging/microrpg-launcher.sh" "$WORK/lin64/MicroRPG.sh"
 cp -a "$SRC/assets" "$WORK/lin64/assets"
 cp "$SRC/LICENSE" "$WORK/lin64/LICENSE"
@@ -91,7 +99,7 @@ echo "==> [4/6] AppImage"
 if [ -s "$CACHE/runtime-x86_64" ]; then
   ad="$WORK/AppDir"
   mkdir -p "$ad/usr/bin"
-  install -m755 "$BASE/release/microrpg" "$ad/usr/bin/microrpg"
+  install -m755 "$LIN64" "$ad/usr/bin/microrpg"
   cp -a "$SRC/assets" "$ad/usr/bin/assets"
   install -m755 "$SRC/packaging/microrpg-launcher.sh" "$ad/AppRun"
   cp "$SRC/packaging/$APP_ID.desktop" "$ad/$APP_ID.desktop"
@@ -130,26 +138,13 @@ for arch in win64 win32; do
   make_zip "$DIST/$zipname" "$WORK/$arch"
 done
 
-echo "==> [6/6] Linux x86_32 (optional if 32-bit X11/GL libs installed)"
-if [ -f /usr/lib32/libGL.so ] && [ -f /usr/lib32/libX11.so ]; then
-  bdir="$BASE/lin32"
-  if cmake -S "$SRC" -B "$bdir" $GEN -DCMAKE_BUILD_TYPE=Release -DMRPG_SANITIZE=OFF \
-      -DCMAKE_TOOLCHAIN_FILE="$SRC/packaging/toolchain-linux32.cmake" \
-      -DFETCHCONTENT_BASE_DIR="$DEPS" -DFETCHCONTENT_UPDATES_DISCONNECTED=ON >/dev/null 2>&1 && \
-     nice -n 10 cmake --build "$bdir" -j"$(nproc)" --target microrpg >"$bdir/pkg_build.log" 2>&1; then
-    strip -s "$bdir/microrpg" || true
-    mkdir -p "$WORK/lin32"
-    install -m755 "$bdir/microrpg" "$WORK/lin32/microrpg"
-    install -m755 "$SRC/packaging/microrpg-launcher.sh" "$WORK/lin32/MicroRPG.sh"
-    cp -a "$SRC/assets" "$WORK/lin32/assets"
-    cp "$SRC/LICENSE" "$WORK/lin32/LICENSE"
-    make_zip "$DIST/MicroRPG-$VERSION-linux-x86_32.zip" "$WORK/lin32"
-  else
-    echo "  (skipped Linux x86_32: missing 32-bit X11/OpenGL dev libs)"
-  fi
-else
-  echo "  (skipped Linux x86_32: /usr/lib32/libGL.so or libX11.so not found)"
-fi
+echo "==> [6/6] Portable Linux x86_32 zip"
+mkdir -p "$WORK/lin32"
+install -m755 "$LIN32" "$WORK/lin32/microrpg"
+install -m755 "$SRC/packaging/microrpg-launcher.sh" "$WORK/lin32/MicroRPG.sh"
+cp -a "$SRC/assets" "$WORK/lin32/assets"
+cp "$SRC/LICENSE" "$WORK/lin32/LICENSE"
+make_zip "$DIST/MicroRPG-$VERSION-linux-x86_32.zip" "$WORK/lin32"
 
 (cd "$DIST" && rm -f SHA256SUMS && sha256sum -- * > SHA256SUMS)
 echo "==> Done! Packages in $DIST:"
