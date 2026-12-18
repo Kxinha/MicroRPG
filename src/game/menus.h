@@ -32,16 +32,15 @@ int draw_mode_select(const Art& art, int sel, int sw, int sh);
 // classes: returns 0 to 7
 int draw_class_select(const Art& art, int sel, int sw, int sh);
 void draw_help(const Art& art, const Settings& s, bool in_game, int sw, int sh);
-// pause, in the Godot order
-enum PauseAct { P_RESUME, P_HELP, P_CATALOG, P_VSYNC, P_GFX, P_MUSIC, P_SOUND, P_SAVE, P_RESTART, P_MENU, P_QUIT, P_N };
+// pause menu: slim actions; video/audio/controls live in Options
+enum PauseAct { P_RESUME, P_OPTIONS, P_CATALOG, P_HELP, P_SAVE, P_RESTART, P_MENU, P_QUIT, P_N };
 struct PauseInfo {
     int slot = 1;
     bool daily = false;
     std::string status;          // "Saved to slot 1" after a save
     int cat_found = 0, cat_total = 0;
 };
-// vol_drag / changed: the music and sound bars of the menu move the volumes in s
-int draw_pause(int sel, const PauseInfo& pi, Settings& s, int& vol_drag, bool& changed, int sw, int sh);
+int draw_pause(int sel, const PauseInfo& pi, int sw, int sh);
 // death: 0 again, 1 menu, 2 quit
 int draw_dead(const World& w, int best_floor, int sw, int sh);
 // victory: 0 menu, 1 quit, 2 stay, 3 Eternal Talents

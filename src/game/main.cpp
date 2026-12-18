@@ -387,7 +387,7 @@ int main(int argc, char** argv) {
     }
     Screen help_back = Screen::Menu, opt_back = Screen::Menu, cat_back = Screen::Menu;
     bool pause_open = false, victory_hidden = false;
-    int menu_sel = MENU_SOLO, slot_sel = 1, mode_sel = 0, class_sel = 0, pause_sel = -1, pause_drag = 0;
+    int menu_sel = MENU_SOLO, slot_sel = 1, mode_sel = 0, class_sel = 0, pause_sel = -1;
     std::string pending_mode = "ENDLESS";
     std::string mp_kind; // "HOST" or "JOIN" while the mode and class screens serve a multiplayer game
     int mp_slot = 1, mp_sel = 1;   // port: net.mp_slot, the multiplayer save hosted (save_mp_N.json)
@@ -610,10 +610,11 @@ int main(int argc, char** argv) {
         if (multi_ui.page == 1) { multi_ui.sel_char = 0; multi_ui.addr = "26.12.34.56:7777"; }
         screen = Screen::Multi;
     }
-    else if (shot_screen == "pause" || shot_screen == "dead" || shot_screen == "victory") {
+    else if (shot_screen == "pause" || shot_screen == "pause-options" || shot_screen == "dead" || shot_screen == "victory") {
         w.init_game(seed, cls, shot_screen == "victory" ? 50 : floor, shot_screen == "victory" ? "TRIAL" : "ENDLESS");
         enter_play();
         if (shot_screen == "pause") pause_open = true;
+        else if (shot_screen == "pause-options") { pause_open = true; opt_back = Screen::Play; screen = Screen::Options; }
         else if (shot_screen == "victory") { w.won = true; w.hero.lv = 32; w.hero.kills = 480; w.hero.boss_kills = 9; w.hero.gold = 4200; }
         else { w.hero.alive = false; w.hero.hp = 0; w.log_line = "Slain by Orc Brute on floor " + std::to_string(w.floor_num); }
     }
@@ -652,6 +653,17 @@ int main(int argc, char** argv) {
         // it at that size and enlarge the picture (port: _apply_gfx CONTENT_SCALE_MODE_VIEWPORT)
         ui::begin_frame(!cfg.gfx_high(), Color{8, 10, 15, 255});
         int cw = ui::LW, ch = ui::LH;
+        auto draw_paused_bg = [&]() {
+            view.follow(w, cw, ch);
+            view.hi = cfg.gfx_high();
+            draw_world(w, art, view, cw, ch);
+            if (view.hi) ui::vignette();
+            if (!w.curse_no_map()) draw_minimap(w, minimap, cw, ch);
+            draw_boss_bar(w, cw, ch);
+            draw_floor_banner(w, cw, ch);
+            draw_enemy_radar(w, cw, ch);
+            draw_hud(w, art, cfg, hud, cw, ch, auto_play, true);
+        };
 
         if (screen == Screen::Welcome) { // port: chars.gd _welcome_ok
             if (draw_welcome(welcome_name, welcome_note, art, cw, ch)) {
@@ -780,9 +792,11 @@ int main(int argc, char** argv) {
             draw_help(art, cfg, help_back == Screen::Play, cw, ch);
             if (key_any({KEY_ESCAPE, KEY_H, KEY_ENTER})) screen = help_back;
         } else if (screen == Screen::Options) {
+            bool in_game_opt = (opt_back == Screen::Play);
+            if (in_game_opt) draw_paused_bg();
             int old_sv = cfg.sound_vol;
             bool changed = false;
-            int act = draw_options(art, cfg, opt_ui, cw, ch, changed);
+            int act = draw_options(art, cfg, opt_ui, cw, ch, changed, in_game_opt);
             move_sel(opt_ui.sel, 0, OPT_N - 1);
             if (key_any({KEY_ENTER, KEY_KP_ENTER})) act = opt_ui.sel;
             for (int k = 0; k < OPT_BACK; k++) if (IsKeyPressed(KEY_ONE + k)) act = k;
@@ -810,8 +824,10 @@ int main(int argc, char** argv) {
                 save_cfg();
             }
         } else if (screen == Screen::Controls) {
+            bool in_game_opt = (opt_back == Screen::Play);
+            if (in_game_opt) draw_paused_bg();
             bool changed = false;
-            if (!draw_controls(art, cfg, ctl_ui, cw, ch, changed)) screen = Screen::Options;
+            if (!draw_controls(art, cfg, ctl_ui, cw, ch, changed, in_game_opt)) screen = Screen::Options;
             if (changed) save_cfg();
         } else if (screen == Screen::Eternal) {
             bool changed = false;
@@ -896,7 +912,7 @@ int main(int argc, char** argv) {
                         cat_back = Screen::Play; cat_ui.fl = w.floor_num; screen = Screen::Catalog;
                     }
                 } else {
-                    if (IsKeyPressed(KEY_ESCAPE) || hc == HUD_PAUSE) { pause_open = true; pause_sel = -1; pause_drag = 0; status.clear(); esc_used = true; }
+                    if (IsKeyPressed(KEY_ESCAPE) || hc == HUD_PAUSE) { pause_open = true; pause_sel = -1; status.clear(); esc_used = true; }
                     // port: main.gd _ping_here and the call1..3 shouts (G or middle mouse, F5 F6 F7)
                     if (cfg.pressed(ACT_PING) || IsMouseButtonPressed(MOUSE_BUTTON_MIDDLE)) ping_here("");
                     if (cfg.pressed(ACT_CALL1)) net.send_shout(w, "Follow me");
@@ -1081,7 +1097,7 @@ int main(int argc, char** argv) {
                 if (act == 0) new_run(w.hero.cls);
                 else if (act == 1) { leave_net(); read_metas(); screen = Screen::Menu; }
                 else if (act == 2) quit = true;
-            } else if (pause_open) { // port: _draw_pause
+            } else if (pause_open) {
                 move_sel(pause_sel, 0, P_N - 1);
                 PauseInfo pinfo;
                 pinfo.slot = slot;
@@ -1089,32 +1105,20 @@ int main(int argc, char** argv) {
                 pinfo.status = status;
                 pinfo.cat_found = catalog.gear_found_count();
                 pinfo.cat_total = catalog.gear_total_count();
-                bool vol_changed = false;
-                int act = draw_pause(pause_sel, pinfo, cfg, pause_drag, vol_changed, cw, ch);
-                if (vol_changed) { audio.set_volumes(cfg.music_vol, cfg.sound_vol); save_cfg(); }
+                int act = draw_pause(pause_sel, pinfo, cw, ch);
                 if (key_any({KEY_ENTER, KEY_KP_ENTER}) && pause_sel >= 0) act = pause_sel;
                 if (IsKeyPressed(KEY_ESCAPE) && !esc_used) act = P_RESUME;
-                if (IsKeyPressed(KEY_H)) act = P_HELP;
+                if (IsKeyPressed(KEY_O)) act = P_OPTIONS;
                 if (IsKeyPressed(KEY_C)) act = P_CATALOG;
-                if (IsKeyPressed(KEY_V)) act = P_VSYNC;
-                if (IsKeyPressed(KEY_G)) act = P_GFX;
-                if (IsKeyPressed(KEY_N)) act = P_MUSIC;
-                if (IsKeyPressed(KEY_B)) act = P_SOUND;
+                if (IsKeyPressed(KEY_H)) act = P_HELP;
                 if (IsKeyPressed(KEY_S)) act = P_SAVE;
                 if (IsKeyPressed(KEY_R)) act = P_RESTART;
                 if (IsKeyPressed(KEY_M)) act = P_MENU;
                 if (IsKeyPressed(KEY_Q)) act = P_QUIT;
                 if (act == P_RESUME) pause_open = false;
-                else if (act == P_HELP) { help_back = Screen::Play; screen = Screen::Help; }
+                else if (act == P_OPTIONS) { opt_back = Screen::Play; opt_ui = OptionsUI{}; screen = Screen::Options; }
                 else if (act == P_CATALOG) { cat_back = Screen::Play; cat_ui.fl = w.floor_num; screen = Screen::Catalog; }
-                else if (act == P_VSYNC) { cfg.vsync = !cfg.vsync; cfg.apply_video(!can_save); save_cfg(); }
-                else if (act == P_GFX) { cfg.cycle_gfx(); cfg.apply_video(!can_save); save_cfg(); }
-                else if (act == P_MUSIC || act == P_SOUND) { // port: N and B, +20 and around
-                    int& v = act == P_MUSIC ? cfg.music_vol : cfg.sound_vol;
-                    v = v >= 100 ? 0 : std::min(100, (v / 20 + 1) * 20);
-                    audio.set_volumes(cfg.music_vol, cfg.sound_vol);
-                    save_cfg();
-                }
+                else if (act == P_HELP) { help_back = Screen::Play; screen = Screen::Help; }
                 else if (act == P_SAVE) save_now();
                 else if (act == P_RESTART) new_run(w.hero.cls);
                 else if (act == P_MENU) { save_now(); leave_net(); read_metas(); screen = Screen::Menu; pause_open = false; }
@@ -1122,6 +1126,7 @@ int main(int argc, char** argv) {
             }
         }
 
+        if (net.running && screen != Screen::Play) { Input idle; net.poll(std::min(GetFrameTime(), 0.1f), w, idle); }
         // update music, ambience and world/UI sound effects
         bool in_game_screen = (screen == Screen::Play) || (screen == Screen::Help && help_back == Screen::Play) ||
                               ((screen == Screen::Options || screen == Screen::Controls) && opt_back == Screen::Play);
@@ -1135,7 +1140,7 @@ int main(int argc, char** argv) {
         upd.check_if_stale(0); // port: _recheck_t, a silent look every 15 minutes
         if (screen == Screen::Play && upd.view().state == UpdState::Needed) // port: main.gd _draw, the in-run line
             ui::to({10, 18}, "MicroRPG " + upd.view().m.version + " is out. It installs from the main menu.", 12, ui::UI_GOLD, (float)cw - 20, 1);
-        if (cfg.show_fps) draw_perf_hud(GetFPS(), net.running, net.ping_ms(), screen == Screen::Play);
+        if (cfg.show_fps) draw_perf_hud(GetFPS(), net.running, net.ping_ms(), in_game_screen);
         // F12 is Raylib's own screenshot (screenshot000.png in the working folder)
         ui::end_frame();
         bool take = !shot.empty() && ++frame >= frames;
