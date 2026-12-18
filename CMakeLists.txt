@@ -66,8 +66,9 @@ if(MRPG_GAME)
   target_link_libraries(microrpg PRIVATE mrpg_core raylib Threads::Threads)
   target_compile_options(microrpg PRIVATE ${MRPG_WARN})
   if(WIN32)
-    # one self-contained exe: libstdc++, libgcc and winpthread inside (Windows has no libwinpthread-1.dll)
-    target_link_options(microrpg PRIVATE -static)
+    # one self-contained exe: libstdc++, libgcc and winpthread inside (Windows has no libwinpthread-1.dll),
+    # and a window program: no black console window next to the game
+    target_link_options(microrpg PRIVATE -static -Wl,--subsystem,windows)
   elseif(UNIX AND NOT APPLE)
     # only the libraries really used (raylib's CMake also lists GLU, SM and ICE)
     target_link_options(microrpg PRIVATE -Wl,--as-needed)
