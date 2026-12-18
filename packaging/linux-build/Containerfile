@@ -1,0 +1,12 @@
+# Build box for the Linux release binaries (tools/build-linux.sh makes it once).
+# AlmaLinux 8 has glibc 2.28 (2018), so the game runs on Debian 10, Ubuntu 20.04,
+# RHEL/Alma 8, openSUSE Leap 15 and everything newer. GCC 14 from gcc-toolset
+# builds C++20; libstdc++ and libgcc are linked into the binary (MRPG_PORTABLE).
+# The i686 libraries build the 32-bit Linux zip in the same box.
+FROM docker.io/library/almalinux:8
+RUN dnf -y install gcc-toolset-14-gcc-c++ gcc-toolset-14-libstdc++-devel gcc-toolset-14-binutils cmake make \
+        libX11-devel libXrandr-devel libXinerama-devel libXcursor-devel libXi-devel libXext-devel mesa-libGL-devel \
+        glibc-devel.i686 libgcc.i686 gcc-toolset-14-libstdc++-devel.i686 \
+        libX11-devel.i686 libXrandr-devel.i686 libXinerama-devel.i686 libXcursor-devel.i686 libXi-devel.i686 \
+        libXext-devel.i686 mesa-libGL-devel.i686 \
+    && dnf clean all
