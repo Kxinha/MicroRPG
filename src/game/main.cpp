@@ -181,6 +181,11 @@ int main(int argc, char** argv) {
     bool shot_pings = false;        // --pings: pictures of the party marks (one near, one on a monster, one far away)
     bool shot_low = false;          // --low: pictures with the Low graphics (they draw High otherwise)
     bool shot_fps = false;          // --fps: show the FPS & ping pill in pictures
+    bool god_mode = false;          // --god: debug, hero stays alive with full HP for stress tests
+    bool prof_on = false;           // --profile: print per-phase frame timings at exit
+    int cli_host_port = 0;          // --host PORT: start hosting immediately (for MP tests)
+    std::string cli_join;           // --join IP:PORT: join a host immediately (for MP tests)
+    std::string cli_name = "Hero";  // --name NAME: character name for --join
     for (int i = 1; i < argc; i++) {
         std::string a = argv[i];
         auto next = [&]() { return i + 1 < argc ? std::string(argv[++i]) : std::string(); };
@@ -200,6 +205,11 @@ int main(int argc, char** argv) {
         else if (a == "--pings") { shot_pings = true; direct = true; }
         else if (a == "--low") shot_low = true;
         else if (a == "--fps") shot_fps = true;
+        else if (a == "--god") { god_mode = true; direct = true; }
+        else if (a == "--profile") prof_on = true;
+        else if (a == "--host") { cli_host_port = std::clamp(std::atoi(next().c_str()), 1, 65535); direct = true; }
+        else if (a == "--join") { cli_join = next(); direct = true; }
+        else if (a == "--name") { cli_name = next(); }
         else if (a == "--slot") slot = std::clamp(std::atoi(next().c_str()), 1, MAX_SLOTS);
         else if (a == "--load") { load_slot = std::clamp(std::atoi(next().c_str()), 1, MAX_SLOTS); slot = load_slot; direct = true; }
         else if (a == "--boss") { near_boss = true; direct = true; }
@@ -541,6 +551,15 @@ int main(int argc, char** argv) {
             }
             if (load_slot) std::fprintf(stderr, "slot %d: no save in %s\n", load_slot, spath.c_str());
             enter_play();
+            if (cli_host_port > 0) {
+                net.host((uint16_t)cli_host_port);
+            } else if (!cli_join.empty()) {
+                std::string ip; uint16_t port = NET_DEFAULT_PORT;
+                net_split_addr(cli_join, ip, port);
+                net.local_name = cli_name;
+                net.local_cls = cls;
+                net.join(ip, port);
+            }
             if (shot_pings) {
                 w.party_join(2, "Lyra", "Mage");
                 w.add_ping(1, w.hero.x + 2.5f, w.hero.y - 1.0f, "go");
@@ -600,7 +619,10 @@ int main(int argc, char** argv) {
     }
     bool quit = false;
 
+    double t_tick = 0, t_world = 0, t_map = 0, t_hud = 0, t_swap = 0, t_all = 0;
+    int prof_frames = 0;
     while (!WindowShouldClose() && !quit) {
+        double f_t0 = prof_on ? GetTime() : 0.0;
         // F11 or Alt+Enter toggles full screen anywhere (except while waiting to bind a key)
         bool alt = IsKeyDown(KEY_LEFT_ALT) || IsKeyDown(KEY_RIGHT_ALT);
         if (!(screen == Screen::Controls && ctl_ui.waiting) && (IsKeyPressed(KEY_F11) || (alt && IsKeyPressed(KEY_ENTER)))) {
@@ -938,13 +960,23 @@ int main(int argc, char** argv) {
             acc += frozen ? 0.0f : (shot.empty() ? GetFrameTime() : TICK_DT);
             if (acc > 0.25f) acc = 0.25f;
             bool first = true;
+            double pt0 = prof_on ? GetTime() : 0.0;
             while (acc >= TICK_DT) {
                 Input step = in;
                 if (!first) { step.door = false; step.potion = false; step.buy = 0; step.sell_junk = false; } // one press = one action
+                if (god_mode) {
+                    w.hero.alive = true; w.hero.hp = w.hero.max_hp;
+                    for (PartyHero& ph : w.party) { ph.alive = true; ph.hp = ph.max_hp; }
+                }
                 if (!net.running || net.is_host) w.tick(step);
+                if (god_mode) {
+                    w.hero.alive = true; w.hero.hp = w.hero.max_hp;
+                    for (PartyHero& ph : w.party) { ph.alive = true; ph.hp = ph.max_hp; }
+                }
                 first = false;
                 acc -= TICK_DT;
             }
+            if (prof_on) t_tick += GetTime() - pt0;
             if (net.running) net.poll(std::min(GetFrameTime(), 0.1f), w, in);
             if (!w.ember_out.empty()) { // port: net embers_won, each with its reason for the history
                 for (const EmberGain& g : w.ember_out) eternal.add(g.n, g.why, g.kind);
@@ -1004,13 +1036,19 @@ int main(int argc, char** argv) {
 
             view.follow(w, cw, ch);
             view.hi = cfg.gfx_high(); // port: gfx_high
+            double pw0 = prof_on ? GetTime() : 0.0;
             draw_world(w, art, view, cw, ch);
             if (view.hi) ui::vignette(); // port: _draw, the dark edges come before the minimap and the HUD
+            double pm0 = prof_on ? GetTime() : 0.0;
+            if (prof_on) t_world += pm0 - pw0;
             if (!w.curse_no_map()) draw_minimap(w, minimap, cw, ch); // port: _draw, Gloom takes the map (the sanctuary shows it too)
+            double ph0 = prof_on ? GetTime() : 0.0;
+            if (prof_on) t_map += ph0 - pm0;
             draw_boss_bar(w, cw, ch); // port: _draw, boss bar, floor banner and radar come between the map and the HUD
             draw_floor_banner(w, cw, ch);
             draw_enemy_radar(w, cw, ch);
             draw_hud(w, art, cfg, hud, cw, ch, auto_play, bag_open || tal_open || pause_open || map_open);
+            if (prof_on) t_hud += GetTime() - ph0;
             if (!(bag_open || tal_open || pause_open || map_open) && w.hero.alive) { // port: _draw_hud, shop strip, stand card, door prompt
                 bool over_shop = false;
                 if (int sc = draw_shop(w, cw, ch, over_shop)) shop_click = sc;
@@ -1103,9 +1141,23 @@ int main(int argc, char** argv) {
         bool take = !shot.empty() && ++frame >= frames;
         if (take) rlDrawRenderBatchActive(); // read the picture before the buffers swap
         bool ok = take && save_shot(shot);
+        double ps0 = prof_on ? GetTime() : 0.0;
         EndDrawing();
+        if (prof_on) {
+            double ps1 = GetTime();
+            t_swap += ps1 - ps0;
+            t_all += ps1 - f_t0;
+            prof_frames++;
+        }
         if (take) {
             std::printf("%s %s | %s\n", ok ? "saved" : "FAILED", shot.c_str(), w.status_line().c_str());
+            if (prof_on && prof_frames > 0) {
+                double n = (double)prof_frames;
+                std::printf("PROFILE (%d frames, %.1f FPS): total=%.2fms | tick=%.2fms world=%.2fms minimap=%.2fms hud=%.2fms swap=%.2fms\n",
+                            prof_frames, n / std::max(0.001, t_all),
+                            t_all * 1000.0 / n, t_tick * 1000.0 / n, t_world * 1000.0 / n,
+                            t_map * 1000.0 / n, t_hud * 1000.0 / n, t_swap * 1000.0 / n);
+            }
             break;
         }
         if (shot.empty()) frame++;

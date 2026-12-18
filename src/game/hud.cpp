@@ -40,46 +40,60 @@ void txt(Vector2 p, const std::string& s, int size, Color col, float w = -1, int
 }
 void to(Vector2 p, const std::string& s, int size, Color col, float w = -1, int al = 0) { txt(p, s, size, col, w, al, true); }
 
-// port: main.gd _box (rounded fill, then the line)
+// port: main.gd _box (rounded fill, then the line; crisp 2-tri rects in Low/software mode to cut ~3k HUD triangles)
 void box(Rectangle r, Color bg, Color line = {0, 0, 0, 0}, float rad = 6, float bw = 1) {
+    if (ui::low_gfx()) {
+        if (bg.a) DrawRectangleRec(r, bg);
+        if (line.a) DrawRectangleLinesEx(r, bw, line);
+        return;
+    }
     float k = std::min(1.0f, rad * 2 / std::max(1.0f, std::min(r.width, r.height)));
     if (bg.a) DrawRectangleRounded(r, k, 4, bg);
     if (line.a) DrawRectangleRoundedLinesEx(r, k, 4, bw, line);
 }
 void grad(Rectangle r, Color top, Color bottom) { DrawRectangleGradientV((int)r.x, (int)r.y, (int)r.width, (int)r.height, top, bottom); }
-void glow(Vector2 c, float rad, Color col) { DrawCircleGradient(c, rad, col, alpha(col, 0)); }
+void glow(Vector2 c, float rad, Color col) { ui::glow(c, rad, col); }
 void arc(Vector2 c, float r, float a0, float a1, Color col, float wd) {
-    DrawRing(c, r - wd / 2, r + wd / 2, a0 * 180 / PI_F, a1 * 180 / PI_F, 36, col);
+    DrawRing(c, r - wd / 2, r + wd / 2, a0 * 180 / PI_F, a1 * 180 / PI_F, ui::low_gfx() ? 16 : 24, col);
 }
 
-// filled shapes of any winding: culling off for the fan
+// filled fan with consistent CCW winding on y-down screen: avoids forcing OpenGL batch flushes every frame
 void fan(Vector2 c, const std::vector<Vector2>& pts, const std::vector<Color>& cols, Color cc) {
-    rlDrawRenderBatchActive();
-    rlDisableBackfaceCulling();
     rlBegin(RL_TRIANGLES);
     for (size_t i = 0; i + 1 < pts.size(); i++) {
+        Vector2 a = pts[i], b = pts[i + 1];
+        Color ca = cols[i], cb = cols[i + 1];
+        if ((a.x - c.x) * (b.y - c.y) - (a.y - c.y) * (b.x - c.x) > 0) {
+            std::swap(a, b);
+            std::swap(ca, cb);
+        }
         rlColor4ub(cc.r, cc.g, cc.b, cc.a); rlVertex2f(c.x, c.y);
-        Color a = cols[i], b = cols[i + 1];
-        rlColor4ub(a.r, a.g, a.b, a.a); rlVertex2f(pts[i].x, pts[i].y);
-        rlColor4ub(b.r, b.g, b.b, b.a); rlVertex2f(pts[i + 1].x, pts[i + 1].y);
+        rlColor4ub(ca.r, ca.g, ca.b, ca.a); rlVertex2f(a.x, a.y);
+        rlColor4ub(cb.r, cb.g, cb.b, cb.a); rlVertex2f(b.x, b.y);
     }
     rlEnd();
-    rlDrawRenderBatchActive();
-    rlEnableBackfaceCulling();
 }
 
 // ---------- globes ----------
 // port: hud.gd globe_pts + _globe. Liquid with a waving top, a brass rim, the numbers inside.
 void globe(Vector2 c, float rad, float ratio, Color col, const std::string& big, const std::string& small, float seed_n, float t) {
     ratio = std::clamp(ratio, 0.0f, 1.0f);
-    DrawCircleV({c.x, c.y + 3}, rad + 7, rgba(0, 0, 0, 0.55f));
-    DrawCircleV(c, rad + 6, rgba(0.16f, 0.12f, 0.08f));
-    DrawCircleV(c, rad + 1, rgba(0.03f, 0.02f, 0.03f));
+    if (ui::low_gfx()) {
+        // Lean globe geometry in Low/software: 2-tri dot_tex circles + 16-seg fan (cuts ~250 triangles per globe)
+        ui::circ({c.x, c.y + 3}, rad + 7, rgba(0, 0, 0, 0.55f));
+        ui::circ(c, rad + 6, rgba(0.16f, 0.12f, 0.08f));
+        ui::circ(c, rad + 1, rgba(0.03f, 0.02f, 0.03f));
+    } else {
+        DrawCircleV({c.x, c.y + 3}, rad + 7, rgba(0, 0, 0, 0.55f));
+        DrawCircleV(c, rad + 6, rgba(0.16f, 0.12f, 0.08f));
+        DrawCircleV(c, rad + 1, rgba(0.03f, 0.02f, 0.03f));
+    }
     auto shade_at = [&](float y) { return mix(lighter(col, 0.22f), darker(col, 0.6f), std::clamp((y + rad) / (2 * rad), 0.0f, 1.0f)); };
     std::vector<Vector2> pts; std::vector<Color> cols;
+    const int full_seg = ui::low_gfx() ? 18 : 36;
     if (ratio >= 0.985f) {
-        for (int k = 0; k <= 40; k++) {
-            float a = (float)k * TAU_F / 40;
+        for (int k = 0; k <= full_seg; k++) {
+            float a = (float)k * TAU_F / (float)full_seg;
             Vector2 v{std::cos(a) * rad, std::sin(a) * rad};
             pts.push_back({c.x + v.x, c.y + v.y}); cols.push_back(shade_at(v.y));
         }
@@ -94,8 +108,9 @@ void globe(Vector2 c, float rad, float ratio, Color col, const std::string& big,
             pts.push_back({x, y});
         }
         float a0 = std::atan2(top, half), a1 = PI_F - a0;
-        for (int k = 1; k < 24; k++) {
-            float a = a0 + (a1 - a0) * (float)k / 24;
+        const int arc_seg = ui::low_gfx() ? 14 : 24;
+        for (int k = 1; k < arc_seg; k++) {
+            float a = a0 + (a1 - a0) * (float)k / (float)arc_seg;
             pts.push_back({std::cos(a) * rad, std::sin(a) * rad});
         }
         pts.push_back(pts[0]); // close the outline
@@ -105,10 +120,10 @@ void globe(Vector2 c, float rad, float ratio, Color col, const std::string& big,
         for (auto& p : pts) { cols.push_back(shade_at(p.y)); p = {p.x + c.x, p.y + c.y}; }
         if (half > 1) fan({c.x, c.y + cy}, pts, cols, shade_at(cy));
     }
-    glow({c.x - rad * 0.3f, c.y - rad * 0.38f}, rad * 0.55f, rgba(1, 1, 1, 0.22f));
+    if (!ui::low_gfx()) glow({c.x - rad * 0.3f, c.y - rad * 0.38f}, rad * 0.55f, rgba(1, 1, 1, 0.22f));
     arc(c, rad + 1, 0, TAU_F, rgba(0, 0, 0, 0.8f), 2);
     arc(c, rad + 4, 0, TAU_F, rgba(0.72f, 0.55f, 0.26f), 3);
-    arc(c, rad + 5.5f, PI_F * 1.05f, PI_F * 1.6f, rgba(1, 0.9f, 0.6f, 0.7f), 1.5f);
+    if (!ui::low_gfx()) arc(c, rad + 5.5f, PI_F * 1.05f, PI_F * 1.6f, rgba(1, 0.9f, 0.6f, 0.7f), 1.5f);
     to({c.x - rad, c.y + 4}, big, 16, WHITE, rad * 2, 1);
     to({c.x - rad, c.y + 20}, small, 10, rgba(1, 1, 1, 0.75f), rad * 2, 1);
 }

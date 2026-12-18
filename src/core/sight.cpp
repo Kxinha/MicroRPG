@@ -24,13 +24,12 @@ void World::find_lit() {
     for (int y = 0; y < map.h; y++)
         for (int x = 0; x < map.w; x++)
             if (map.at(x, y) == tile::BRAZIER_LIT || map.at(x, y) == tile::STAR) lit.push_back({x, y});
+    lit_rev = map.rev;
 }
 
 // port: recomputes only when the hero enters another tile, its sight changed or a tile changed
 void World::refresh_visibility() {
-    std::string key = std::to_string(map.w) + "x" + std::to_string(map.h) + "|" + std::to_string(map.rev) + "|" +
-                      std::to_string((int)hero.x) + "," + std::to_string((int)hero.y) + "," + std::to_string(sight()) +
-                      (hero.alive ? "a" : "d");
+    VisKey key{map.w, map.h, map.rev, (int)hero.x, (int)hero.y, sight(), hero.alive};
     if (key == vis_key) return;
     vis_key = key;
     update_visibility();
@@ -41,9 +40,21 @@ void World::update_visibility() {
     vis_rev++;
     size_t n = (size_t)(map.w * map.h);
     if (explored.size() != n) explored.assign(n, 0);
-    visible.assign(n, 0);
-    if (is_safe) { explored.assign(n, 1); visible.assign(n, 1); return; }
-    find_lit();
+    if (is_safe) {
+        explored.assign(n, 1);
+        visible.assign(n, 1);
+        vis_cells.clear();
+        return;
+    }
+    if (visible.size() != n || vis_cells.empty()) {
+        visible.assign(n, 0);
+        vis_cells.clear();
+    } else {
+        for (int idx : vis_cells)
+            if ((size_t)idx < n) visible[(size_t)idx] = 0;
+        vis_cells.clear();
+    }
+    if (lit_rev != map.rev) find_lit();
     int hx = (int)hero.x, hy = (int)hero.y;
     if (hero.alive) see_from(hx, hy, sight());
     for (V2i q : lit) // only the braziers near the hero, like Godot (30 x 24 tiles around)
@@ -54,7 +65,8 @@ void World::update_visibility() {
 void World::see_from(int cx, int cy, int rad) {
     if (!map.inside(cx, cy)) return;
     size_t i = (size_t)(cy * map.w + cx);
-    visible[i] = explored[i] = 1;
+    if (!visible[i]) { visible[i] = 1; vis_cells.push_back((int)i); }
+    explored[i] = 1;
     for (const auto& o : OCTANTS) cast_light(cx, cy, rad, 1, 1.0f, 0.0f, o);
 }
 
@@ -73,7 +85,8 @@ void World::cast_light(int cx, int cy, int rad, int row, float start, float end,
             bool out = !map.inside(x, y);
             if (!out && dx * dx + d * d <= rad * rad + rad) {
                 size_t i = (size_t)(y * map.w + x);
-                visible[i] = explored[i] = 1;
+                if (!visible[i]) { visible[i] = 1; vis_cells.push_back((int)i); }
+                explored[i] = 1;
             }
             bool wall = out || map.solid(x, y);
             if (stop) {

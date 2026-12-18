@@ -26,6 +26,9 @@ extern int LW, LH; // canvas size of the window (995 x 560 at 16:9)
 void begin_frame(bool low = false, Color clear = Color{8, 10, 15, 255});
 void end_frame();
 bool low_canvas(); // this frame is drawn on the small Low canvas
+bool low_gfx();    // true while drawing with Low graphics (even when window == LW x LH)
+void pause_canvas();  // temporarily leave active canvas/camera to bake an offscreen RenderTexture2D
+void resume_canvas(); // restore active canvas/camera after offscreen bake
 void scissor(Rectangle r); // canvas units
 void scissor_end();
 
@@ -44,6 +47,7 @@ void t_em(Vector2 p, const std::string& s, float em, Color col, float w = -1, in
 float tw_em(const std::string& s, float em);
 // the same with a dark outline ow canvas units thick (port: draw_string_outline with a size)
 void t_ol(Vector2 p, const std::string& s, float em, Color col, float ow, float w = -1, int al = 0);
+void t_ring(Vector2 p, const std::string& s, float em, Color col, float ow, float w = -1, int al = 0);
 // Text of the screens ported with DrawText calls: y is the top of the line, size the Godot layout size
 void text_top(const std::string& s, float x, float y, int size, Color col);
 int measure_top(const std::string& s, int size);

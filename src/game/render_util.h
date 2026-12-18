@@ -9,8 +9,10 @@ Rectangle tile_cell(int col, int row);
 uint32_t hash2(int x, int y);                    // port: main.gd _draw_ground_real hs
 Color shade(Color c, float k);
 float fire_at(const World& w, float x, float y); // port: _fire_at, light of the lit braziers
+void prep_near_lit(const World& w, int x0, int x1, int y0, int y1); // filters w.lit to the visible screen once/frame
 float light_at(const World& w, float x, float y);
 bool seen(const World& w, float x, float y);
+void unload_ground_cache();
 Shader mod2x_shader(); // tint x2, so a tint of 0.5 is the art as it is and Godot's bright colors (up to 2) fit
 void draw_actor_ex(const Art& art, const char* name, Vector2 c, float wd, float ht, float rot_deg, Color tint, bool flip);
 

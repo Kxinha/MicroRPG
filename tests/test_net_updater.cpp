@@ -1,6 +1,7 @@
 // LAN Multiplayer (net.gd) loopback handshake/snapshot sync & Updater (updater.gd) semver/manifest/SHA-256.
 #include <unistd.h>
 #include "../src/core/net.h"
+#include "../src/core/save.h"
 #include "../src/core/updater.h"
 #include "../src/core/world.h"
 #include "check.h"
@@ -164,4 +165,141 @@ TEST(net_loopback_measures_rtt_ping) {
     CHECK(guest.connected);
     CHECK(guest.ping_ms() >= 0 && guest.ping_ms() < 1000);
     CHECK(host.ping_ms() >= 0 && host.ping_ms() < 1000);
+}
+
+TEST(net_high_floor_delta_sync_is_compact_and_accurate) {
+    World wh, wg;
+    wh.init_game(675, "Mage", 999); // Floor 999 Void: 320x220 map, 1,300+ enemies
+    CHECK(wh.enemies.size() > 1000);
+    size_t full_bytes = save_text(wh).size();
+    CHECK(full_bytes > 500000); // full Floor 999 JSON SNAP is >500 KB (often ~1.5 MB!)
+
+    NetSession host, guest;
+    CHECK(host.host(0));
+    CHECK(guest.join("127.0.0.1", host.port));
+
+    Input in{};
+    for (int i = 0; i < 120 && guest.snapshots_rx < 1; i++) {
+        host.poll(0.01f, wh, in);
+        guest.poll(0.01f, wg, in);
+        usleep(2000);
+    }
+    CHECK(guest.snapshots_rx >= 1);
+    CHECK(wg.floor_num == 999);
+    CHECK(wg.enemies.size() == wh.enemies.size());
+
+    // Mutate world (hero moves, enemy killed, tile changes) and sync via compact binary DELTA
+    wh.hero.gold += 500;
+    int removed_id = wh.enemies.back().id;
+    size_t prev_enemies = wh.enemies.size();
+    wh.enemies.pop_back();
+    int bx = std::clamp((int)wh.hero.x, 1, wh.map.w - 2);
+    int by = std::clamp((int)wh.hero.y, 1, wh.map.h - 2);
+    wh.map.set(bx, by, tile::BRAZIER_LIT);
+
+    int prev_rx = guest.snapshots_rx;
+    for (int i = 0; i < 60 && guest.snapshots_rx == prev_rx; i++) {
+        host.poll(0.05f, wh, in);
+        guest.poll(0.05f, wg, in);
+        usleep(2000);
+    }
+    CHECK(guest.snapshots_rx > prev_rx);
+    size_t delta_bytes = guest.last_sync_bytes;
+    std::printf("  [F999 net] full SNAP=%zu B vs compact SYNC=%zu B (%.1fx smaller)\n",
+                full_bytes, delta_bytes, (double)full_bytes / (double)std::max<size_t>(1, delta_bytes));
+    CHECK(delta_bytes < full_bytes / 50); // >50x smaller than full JSON SNAP!
+    CHECK(wg.hero.gold == wh.hero.gold);
+    CHECK(wg.enemies.size() == prev_enemies - 1);
+    bool found_removed = false;
+    for (const Enemy& e : wg.enemies) if (e.id == removed_id) found_removed = true;
+    CHECK(!found_removed);
+    CHECK(wg.map.at(bx, by) == tile::BRAZIER_LIT);
+}
+
+TEST(net_six_players_void_floor_999_packet_exchange) {
+    World wh;
+    wh.init_game(675, "Warrior", 999);
+    // Place host in the boss room with infinite HP, like --boss --god
+    wh.hero.hp = wh.hero.max_hp = 999999;
+    for (const Enemy& e : wh.enemies) {
+        if (!e.boss) continue;
+        for (float a = 0; a < 6.3f; a += 0.3f) {
+            float x = e.x + std::cos(a) * 4.0f, y = e.y + std::sin(a) * 4.0f;
+            if (wh.can_stand(x, y) && wh.has_los(x, y, e.x, e.y)) { wh.hero.x = x; wh.hero.y = y; break; }
+        }
+        break;
+    }
+
+    NetSession host;
+    CHECK(host.host(0));
+    const char* names[5] = {"Lyra", "Kael", "Vex", "Bram", "Sera"};
+    const char* classes[5] = {"Mage", "Paladin", "Rogue", "Ranger", "Cleric"};
+    NetSession guests[5];
+    World wg[5];
+    for (int i = 0; i < 5; i++) {
+        guests[i].local_name = names[i];
+        guests[i].local_cls = classes[i];
+        CHECK(guests[i].join("127.0.0.1", host.port));
+    }
+
+    Input host_in{};
+    auto pump_all = [&](float dt) {
+        host.poll(dt, wh, host_in);
+        for (int i = 0; i < 5; i++) {
+            Input gi{};
+            gi.dx = (i % 2 == 0) ? 0.5f : -0.5f;
+            gi.attack = (wh.tick_n % 3 == 0);
+            guests[i].poll(dt, wg[i], gi);
+        }
+    };
+
+    // Handshake: wait until all 5 guests joined and got their initial full SNAP
+    for (int step = 0; step < 200; step++) {
+        pump_all(0.01f);
+        bool all_ready = (host.guest_count() == 5 && wh.party.size() == 5);
+        for (int i = 0; i < 5; i++) if (guests[i].snapshots_rx < 1 || guests[i].ping_ms() < 0) all_ready = false;
+        if (all_ready) break;
+        usleep(2000);
+    }
+    CHECK(host.guest_count() == 5);
+    CHECK(wh.party.size() == 5);
+    size_t full_snap_b = save_text(wh).size();
+
+    // Send pings & shouts from guests
+    guests[0].send_ping(wg[0], wh.hero.x + 1.5f, wh.hero.y, "foe");
+    guests[1].send_shout(wg[1], "Boss here");
+
+    // Simulate 60 ticks (1 second = 20 Hz delta syncs across all 6 players in combat!)
+    size_t delta_sum = 0, delta_cnt = 0;
+    int rx_before[5];
+    for (int i = 0; i < 5; i++) rx_before[i] = guests[i].snapshots_rx;
+
+    for (int t = 0; t < 60; t++) {
+        wh.hero.alive = true; wh.hero.hp = wh.hero.max_hp;
+        for (PartyHero& ph : wh.party) { ph.alive = true; ph.hp = ph.max_hp; }
+        wh.tick(host_in);
+        pump_all(TICK_DT);
+        if (t % 3 == 2) { delta_sum += host.last_sync_bytes; delta_cnt++; }
+        usleep(1000);
+    }
+    // Flush final packets
+    for (int i = 0; i < 15; i++) { pump_all(0.01f); usleep(1000); }
+
+    size_t avg_delta = delta_cnt ? delta_sum / delta_cnt : 0;
+    int min_rx_gain = 9999;
+    int max_ping = 0;
+    for (int i = 0; i < 5; i++) {
+        min_rx_gain = std::min(min_rx_gain, guests[i].snapshots_rx - rx_before[i]);
+        max_ping = std::max(max_ping, guests[i].ping_ms());
+        CHECK(wg[i].party.size() == 5);
+        CHECK(wg[i].floor_num == 999);
+        CHECK(wg[i].pings.size() >= 1);
+    }
+    std::printf("  [6P F999 Void] SNAP=%zu B | avg SYNC=%zu B (%.1fx smaller) | 5 guests 20Hz=%.1f KB/s total | rx/guest=%d pkts/s | max_ping=%d ms\n",
+                full_snap_b, avg_delta, (double)full_snap_b / (double)std::max<size_t>(1, avg_delta),
+                (double)avg_delta * 20.0 * 5.0 / 1024.0, min_rx_gain, max_ping);
+    CHECK(min_rx_gain >= 15);
+    CHECK(avg_delta < full_snap_b / 80); // >80x smaller than old full SNAP!
+    CHECK(host.ping_ms() >= 0 && host.ping_ms() < 500);
+    CHECK(wh.log_line == "[Kael]: Boss here");
 }

@@ -36,7 +36,10 @@ struct Mark { float x, y, size; Color c; };
 // port: _draw_map_marks
 void draw_marks(const World& w, Vector2 o, Rectangle view, float s, float m) {
     std::vector<Mark> marks;
-    auto explored = [&](float x, float y) { return w.is_explored((int)x, (int)y); };
+    auto in_view = [&](float x, float y) {
+        return x >= view.x && y >= view.y && x < view.x + view.width && y < view.y + view.height;
+    };
+    auto explored = [&](float x, float y) { return in_view(x, y) && w.is_explored((int)x, (int)y); };
     if (w.is_explored(w.stairs.x, w.stairs.y))
         marks.push_back({w.stairs.x + 0.5f, w.stairs.y + 0.5f, 2.2f, w.stairs_unlocked() ? gcol(0.95f, 0.8f, 0.25f) : gcol(0.6f, 0.6f, 0.65f)});
     for (const Item& it : w.items) {
@@ -68,7 +71,7 @@ void draw_marks(const World& w, Vector2 o, Rectangle view, float s, float m) {
     int amulets = w.gpow("Amulet"), left = w.enemies_left(); // Hunter's Eye: the last foes show anywhere
     bool radar = !w.is_safe && !w.enemies.empty() && amulets > 0 && ((int)w.enemies.size() <= amulets || (left > 0 && left <= amulets));
     for (const Enemy& e : w.enemies) {
-        if (e.hp <= 0 || w.hunter_hidden(e)) continue; // Hunted: seen only up close
+        if (e.hp <= 0 || !in_view(e.x, e.y) || w.hunter_hidden(e)) continue; // Hunted: seen only up close
         if (radar || w.is_visible((int)e.x, (int)e.y)) marks.push_back({e.x, e.y, 1.6f, gcol(0.95f, 0.25f, 0.3f)});
     }
     for (const Item& it : w.items) // gear lying on the floor
@@ -92,6 +95,7 @@ void draw_marks(const World& w, Vector2 o, Rectangle view, float s, float m) {
 
 void MiniMap::update(const World& wd) {
     if (wd.map.w <= 0) return;
+    bool full = false;
     if (wd.map.w != w || wd.map.h != h || tex.id == 0) {
         unload();
         w = wd.map.w; h = wd.map.h;
@@ -99,14 +103,38 @@ void MiniMap::update(const World& wd) {
         tex = LoadTextureFromImage(img);
         SetTextureFilter(tex, TEXTURE_FILTER_POINT);
         vis_rev = map_rev = -1;
+        last_hx = last_hy = -999;
+        full = true;
     }
     if (wd.vis_rev == vis_rev && wd.map.rev == map_rev) return;
+    if (wd.map.rev != map_rev || last_hx < 0) full = true;
     vis_rev = wd.vis_rev; map_rev = wd.map.rev;
     Color liquid = liquid_col(wd.liquid());
     Color* px = (Color*)img.data;
-    for (int y = 0; y < h; y++)
-        for (int x = 0; x < w; x++) px[y * w + x] = map_px(wd, x, y, liquid);
-    UpdateTexture(tex, img.data);
+    int hx = (int)wd.hero.x, hy = (int)wd.hero.y;
+    if (full || wd.is_safe) {
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++) px[y * w + x] = map_px(wd, x, y, liquid);
+        UpdateTexture(tex, img.data);
+    } else {
+        // Only repaint & upload the dirty box covering the old and new sight regions (+ nearby lit braziers).
+        int r = std::max(wd.sight() + 6, 36);
+        int x0 = std::clamp(std::min(hx, last_hx) - r, 0, w - 1);
+        int y0 = std::clamp(std::min(hy, last_hy) - r, 0, h - 1);
+        int x1 = std::clamp(std::max(hx, last_hx) + r, 0, w - 1);
+        int y1 = std::clamp(std::max(hy, last_hy) + r, 0, h - 1);
+        int rw = x1 - x0 + 1, rh = y1 - y0 + 1;
+        sub.resize((size_t)(rw * rh));
+        for (int y = y0; y <= y1; y++) {
+            for (int x = x0; x <= x1; x++) {
+                Color c = map_px(wd, x, y, liquid);
+                px[y * w + x] = c;
+                sub[(size_t)((y - y0) * rw + (x - x0))] = c;
+            }
+        }
+        UpdateTextureRec(tex, {(float)x0, (float)y0, (float)rw, (float)rh}, sub.data());
+    }
+    last_hx = hx; last_hy = hy;
 }
 
 void MiniMap::unload() {

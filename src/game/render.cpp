@@ -5,6 +5,8 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <string_view>
+#include <unordered_map>
 #include "actor_cells.h"
 #include "rlgl.h"
 
@@ -20,17 +22,18 @@ bool Art::load(const std::string& dir) {
     SetTextureFilter(icons, TEXTURE_FILTER_POINT);
     SetTextureFilter(tiles_px, TEXTURE_FILTER_POINT);
 #if defined(MRPG_SOFTWARE)
-    // MicroRPG-software.exe: the processor paints every pixel, and the ground fills the screen; one texel read
-    // per pixel instead of four (bilinear) is the biggest saving there, the look stays close at this zoom
+    // MicroRPG-software.exe: the processor paints every pixel; POINT reads 1 texel instead of 4 (bilinear)
     SetTextureFilter(tiles, TEXTURE_FILTER_POINT);
+    SetTextureFilter(actors, TEXTURE_FILTER_POINT);
 #else
     SetTextureFilter(tiles, TEXTURE_FILTER_BILINEAR);
-#endif
     SetTextureFilter(actors, TEXTURE_FILTER_BILINEAR);
+#endif
     return tiles.id != 0 && tiles_px.id != 0 && actors.id != 0;
 }
 
 void Art::unload() {
+    unload_ground_cache();
     UnloadTexture(tiles);
     UnloadTexture(tiles_px);
     UnloadTexture(actors);
@@ -58,9 +61,14 @@ void View::follow(const World& w, int sw, int sh) {
 Rectangle tile_cell(int col, int row) { return {(float)(col * 34 + 1), (float)(row * 34 + 1), 32, 32}; }
 
 static int actor_idx(const char* name) {
-    for (const ActorCell& c : ACTOR_CELLS)
-        if (std::strcmp(c.name, name) == 0) return c.idx;
-    return -1;
+    static const std::unordered_map<std::string_view, int> map = [] {
+        std::unordered_map<std::string_view, int> m;
+        m.reserve(std::size(ACTOR_CELLS) * 2);
+        for (const ActorCell& c : ACTOR_CELLS) m.emplace(c.name, c.idx);
+        return m;
+    }();
+    auto it = map.find(name);
+    return it == map.end() ? -1 : it->second;
 }
 
 // port: main.gd _sprite + _sp_rect. Cells are PX wide with 1 px of margin all around (stride PX + 2),
@@ -98,11 +106,33 @@ Color shade(Color c, float k) {
 // How lit a point is. port: main.gd _draw_map light and _dark_near / _fire_at.
 // Unexplored tiles are not drawn at all. Lit floors: seen tiles bright, remembered ones dim.
 // Dark floors: a soft circle around the hero plus the light of lit braziers, remembered tiles almost black.
+namespace {
+std::vector<V2i> g_near_lit;
+bool g_near_lit_ready = false;
+} // namespace
+
+void prep_near_lit(const World& w, int x0, int x1, int y0, int y1) {
+    g_near_lit.clear();
+    const int pad = 8; // BRAZIER_RAD (5) + 1.5 + margin
+    for (V2i q : w.lit)
+        if (q.x >= x0 - pad && q.x <= x1 + pad && q.y >= y0 - pad && q.y <= y1 + pad) g_near_lit.push_back(q);
+    g_near_lit_ready = true;
+}
+
 float fire_at(const World& w, float x, float y) {
-    float best = 0;
-    for (V2i q : w.lit) {
-        float d = std::sqrt((x - q.x - 0.5f) * (x - q.x - 0.5f) + (y - q.y - 0.5f) * (y - q.y - 0.5f));
-        best = std::max(best, std::clamp(1.1f - d / (5.0f + 1.5f), 0.0f, 1.0f)); // BRAZIER_RAD + 1.5
+    const auto& src = g_near_lit_ready ? g_near_lit : w.lit;
+    constexpr float INV_R = 1.0f / 6.5f;
+    constexpr float MAX_D2 = 7.15f * 7.15f; // beyond this, 1.1 - d/6.5 <= 0
+    float best = 0.0f;
+    for (V2i q : src) {
+        float dx = x - (float)q.x - 0.5f, dy = y - (float)q.y - 0.5f;
+        float d2 = dx * dx + dy * dy;
+        if (d2 >= MAX_D2) continue;
+        float v = 1.1f - std::sqrt(d2) * INV_R;
+        if (v > best) {
+            best = v;
+            if (best >= 1.0f) return 1.0f;
+        }
     }
     return best;
 }
@@ -158,7 +188,29 @@ Shader mod2x_shader() {
     return sh;
 }
 
-static void draw_ground(const World& w, const Art& art, const View& v, int x0, int x1, int y0, int y1) {
+// Static ground cache: bakes tiles, walls, wall shades, torches, decals, and static overlays into one
+// RenderTexture2D so combat frames draw the entire dungeon floor in a single DrawTexturePro call.
+namespace {
+struct GroundCache {
+    RenderTexture2D rt{};
+    int x0 = 0, y0 = 0, tw = 0, th = 0; // cached tile rectangle [x0..x0+tw) x [y0..y0+th)
+    int cell_px = 0;
+    int map_rev = -1, vis_rev = -1, floor_num = -1, hx = -999, hy = -999;
+    bool stairs_open = false, hi = true, dark = false;
+    std::vector<Anim> anims; // breathing lights kept for High graphics overlay
+    bool valid = false;
+} g_gcache;
+bool g_last_filter_hi = true;
+} // namespace
+
+void unload_ground_cache() {
+    if (g_gcache.rt.id) UnloadRenderTexture(g_gcache.rt);
+    g_gcache.rt = {};
+    g_gcache.valid = false;
+    g_gcache.anims.clear();
+}
+
+static void draw_ground_tiles(const World& w, const Art& art, const View& v, int x0, int x1, int y0, int y1, std::vector<Anim>& anims_out, bool bake_static_glows) {
     const float T = v.tile(), k = T / 36.0f; // Godot draws the world in 36 px tiles, here k canvas units each
     const int row = w.is_safe ? SANCTUARY_ROW : w.biome_idx();
     const bool dark = w.dark, hi = v.hi;
@@ -174,12 +226,12 @@ static void draw_ground(const World& w, const Art& art, const View& v, int x0, i
     struct Over { char kind; int x, y; uint32_t hs; Color col; };
     static std::vector<Shade> shades;
     static std::vector<Over> over;
-    static std::vector<Anim> anims;
     struct Torch { Rectangle r; bool lit; };
     static std::vector<Torch> torches;
-    shades.clear(); over.clear(); anims.clear(); torches.clear();
+    shades.clear(); over.clear(); anims_out.clear(); torches.clear();
     const Shader sh = mod2x_shader();
-    const bool shader_on = sh.id > 0;
+    // Skip custom GLSL fragment shader in Low/software mode: saves shader switches & per-pixel LLVM cost
+    const bool shader_on = hi && sh.id > 0;
     if (shader_on) BeginShaderMode(sh);
     auto wallish = [&](int x, int y) { char c = w.map.at(x, y); return c == tile::WALL || c == tile::SECRET; };
     for (int y = y0; y < y1; y++) {
@@ -189,16 +241,21 @@ static void draw_ground(const World& w, const Art& art, const View& v, int x0, i
             const Vector2 mid{pos.x + T * 0.5f, pos.y + T * 0.5f};
             const bool vis = w.is_visible(x, y);
             const float ax = (float)x + 0.5f, ay = (float)y + 0.5f;
-            float light = 0.6f, warm = 0.0f;
+            float light = 0.6f, warm = 0.0f, fire = 0.0f;
             if (dark) {
                 light = 0.05f; // remembered but unseen: almost black
                 if (vis) { // port: _dark_near, the hero's torch and the lit braziers
-                    float d = std::hypot(ax - px, ay - py);
-                    float near = std::max(std::pow(std::clamp(1.0f - d / (rad + 0.6f), 0.0f, 1.0f), 1.3f), fire_at(w, ax, ay));
+                    float dx = ax - px, dy = ay - py;
+                    float d = std::sqrt(dx * dx + dy * dy);
+                    fire = fire_at(w, ax, ay);
+                    float near = std::max(std::pow(std::clamp(1.0f - d / (rad + 0.6f), 0.0f, 1.0f), 1.3f), fire);
                     light = 0.07f + near * 1.5f;
                     warm = near * 0.3f;
                 }
-            } else if (vis) light = std::clamp(1.75f - std::hypot(ax - px, ay - py) / (rad + 1.0f) * 0.5f, 1.2f, 1.7f);
+            } else if (vis) {
+                float dx = ax - px, dy = ay - py;
+                light = std::clamp(1.75f - std::sqrt(dx * dx + dy * dy) / (rad + 1.0f) * 0.5f, 1.2f, 1.7f);
+            }
             const float lr = light * (1.0f + warm * 0.5f) * tint[0], lg = light * tint[1], lb = light * (1.0f - warm) * tint[2];
             const Color lc = shader_on ? lc_col(lr, lg, lb, 1.0f) : shade(WHITE, std::min(light, 1.0f));
             const char ch = w.map.at(x, y);
@@ -214,7 +271,7 @@ static void draw_ground(const World& w, const Art& art, const View& v, int x0, i
                     shades.push_back({{pos.x, pos.y + T - 13 * k, T, 1.5f * k}, ui::DOT_SOLID, Color{e(lr), e(lg), e(lb), 56}, false});
                     if (!dark && !w.is_safe && hs % 9 == 0 && ch == tile::WALL && w.is_explored(x, y + 1)) { // torches on lit floors
                         torches.push_back({rc, vis});
-                        anims.push_back({{mid.x, mid.y + 6 * k}, 62, 9, Color{255, 153, 51, (unsigned char)(vis ? 66 : 26)}, true});
+                        anims_out.push_back({{mid.x, mid.y + 6 * k}, 62, 9, Color{255, 153, 51, (unsigned char)(vis ? 66 : 26)}, true});
                     }
                 }
                 if (ch == tile::SECRET && vis) over.push_back({'%', x, y, hs, lc});
@@ -223,8 +280,8 @@ static void draw_ground(const World& w, const Art& art, const View& v, int x0, i
             Rectangle cell = tile_cell(hs % 17 < 14 ? (int)(hs % 3) : 3 + (int)(hs % 3), row);
             if (ch == tile::POOL) {
                 cell = tile_cell(liq->col, SPECIAL_ROW);
-                if (vis && hs % 3 == 0) anims.push_back({mid, 30, 2, ui::alpha(liq->glow, 0.22f), true});
-                else if (vis) anims.push_back({{pos.x + T * 0.3f, pos.y + T * 0.6f}, 2.5f, 3, ui::alpha(liq->glow, 0.5f), false});
+                if (vis && hs % 3 == 0) anims_out.push_back({mid, 30, 2, ui::alpha(liq->glow, 0.22f), true});
+                else if (vis) anims_out.push_back({{pos.x + T * 0.3f, pos.y + T * 0.6f}, 2.5f, 3, ui::alpha(liq->glow, 0.5f), false});
             }
             DrawTexturePro(art.tiles, cell, rc, {0, 0}, 0, lc);
             if (ch == tile::DOOR) DrawTexturePro(art.tiles, tile_cell(0, SPECIAL_ROW), rc, {0, 0}, 0, lc);
@@ -243,22 +300,22 @@ static void draw_ground(const World& w, const Art& art, const View& v, int x0, i
             if (ch == tile::FLOOR && hi && hs % 100 < 7 && !w.is_safe) over.push_back({'d', x, y, hs, lc});
             switch (ch) {
             case tile::STAIRS:
-                if (w.stairs_unlocked()) anims.push_back({mid, 34, 3, Color{255, 217, 77, 77}, true});
+                if (w.stairs_unlocked()) anims_out.push_back({mid, 34, 3, Color{255, 217, 77, 77}, true});
                 over.push_back({'>', x, y, hs, lc});
                 break;
             case tile::TRAP: if (vis) over.push_back({ch, x, y, hs, lc}); break;
-            case tile::SHRINE: over.push_back({ch, x, y, hs, lc}); anims.push_back({mid, 30, 4.5f, Color{64, 230, 242, 89}, true}); break;
-            case tile::SPRING: over.push_back({ch, x, y, hs, lc}); anims.push_back({mid, 30, 3.8f, Color{77, 140, 255, 102}, true}); break;
+            case tile::SHRINE: over.push_back({ch, x, y, hs, lc}); anims_out.push_back({mid, 30, 4.5f, Color{64, 230, 242, 89}, true}); break;
+            case tile::SPRING: over.push_back({ch, x, y, hs, lc}); anims_out.push_back({mid, 30, 3.8f, Color{77, 140, 255, 102}, true}); break;
             case tile::BRAZIER: over.push_back({ch, x, y, hs, lc}); break;
-            case tile::BRAZIER_LIT: over.push_back({ch, x, y, hs, lc}); anims.push_back({mid, 120, 7, Color{255, 140, 46, 77}, true}); break;
+            case tile::BRAZIER_LIT: over.push_back({ch, x, y, hs, lc}); anims_out.push_back({mid, 120, 7, Color{255, 140, 46, 77}, true}); break;
             case tile::STAR: // port: a fallen star of the Void, cold light that breathes
                 over.push_back({ch, x, y, hs, lc});
-                anims.push_back({mid, 150, 2.2f + (float)(hs % 5) * 0.3f, Color{140, 217, 255, 77}, true});
-                anims.push_back({mid, 46, 6, Color{242, 250, 255, 140}, true});
+                anims_out.push_back({mid, 150, 2.2f + (float)(hs % 5) * 0.3f, Color{140, 217, 255, 77}, true});
+                anims_out.push_back({mid, 46, 6, Color{242, 250, 255, 140}, true});
                 break;
             case tile::FLOOR: // stardust twinkles on the floor around the stars
-                if (vd_stars && vis && hs % 4 == 0 && fire_at(w, ax, ay) > 0.4f)
-                    anims.push_back({{pos.x + ((float)(hs % 28) + 2) * k, pos.y + ((float)((hs >> 5) % 28) + 2) * k},
+                if (vd_stars && vis && hs % 4 == 0 && (dark ? fire : fire_at(w, ax, ay)) > 0.4f)
+                    anims_out.push_back({{pos.x + ((float)(hs % 28) + 2) * k, pos.y + ((float)((hs >> 5) % 28) + 2) * k},
                                      1.2f + (float)(hs % 3) * 0.5f, 4.0f + (float)(hs % 7), Color{204, 242, 255, 217}, false});
                 break;
             default: break;
@@ -286,6 +343,23 @@ static void draw_ground(const World& w, const Art& art, const View& v, int x0, i
         draw_actor(art, dn, at, 30 * k, dc, (o.hs & 1) == 1);
     }
     if (shader_on) EndShaderMode();
+    // Batch actor-sheet overlays together before geometry overlays (cracks, stars, X) to avoid texture flushes.
+    for (const Over& o : over) {
+        const Vector2 pos{v.off.x + (float)o.x * T, v.off.y + (float)o.y * T};
+        const Vector2 mid{pos.x + T * 0.5f, pos.y + T * 0.5f};
+        switch (o.kind) {
+        case tile::TRAP: draw_actor(art, "spikes", mid, 36 * k, WHITE); break;
+        case tile::SHRINE: draw_actor(art, "shrine", {mid.x, mid.y - 4 * k}, 38 * k, WHITE); break;
+        case tile::SPRING: draw_actor(art, "spring", {mid.x, mid.y - 2 * k}, 38 * k, WHITE); break;
+        case tile::BRAZIER: draw_actor(art, "brazier", mid, 34 * k, Color{191, 191, 204, 255}); break;
+        case tile::BRAZIER_LIT: {
+            static const char* const FIRE[3] = {"fire0", "fire1", "fire2"};
+            draw_actor(art, FIRE[(o.x + o.y) % 3], {mid.x, mid.y - 4 * k}, 36 * k, WHITE);
+            break;
+        }
+        default: break;
+        }
+    }
     for (const Over& o : over) {
         const Vector2 pos{v.off.x + (float)o.x * T, v.off.y + (float)o.y * T};
         const Vector2 mid{pos.x + T * 0.5f, pos.y + T * 0.5f};
@@ -302,10 +376,6 @@ static void draw_ground(const World& w, const Art& art, const View& v, int x0, i
         case '>':
             if (!w.stairs_unlocked()) ui::t_em({pos.x + 12 * k, pos.y + 26 * k}, "X", 20 * k, Color{255, 115, 102, 255});
             break;
-        case tile::TRAP: draw_actor(art, "spikes", mid, 36 * k, WHITE); break;
-        case tile::SHRINE: draw_actor(art, "shrine", {mid.x, mid.y - 4 * k}, 38 * k, WHITE); break;
-        case tile::SPRING: draw_actor(art, "spring", {mid.x, mid.y - 2 * k}, 38 * k, WHITE); break;
-        case tile::BRAZIER: draw_actor(art, "brazier", mid, 34 * k, Color{191, 191, 204, 255}); break;
         case tile::STAR: { // an eight point star with a white heart
             Vector2 pts[9];
             pts[0] = mid;
@@ -317,23 +387,95 @@ static void draw_ground(const World& w, const Art& art, const View& v, int x0, i
             DrawCircleV(mid, 4 * k, WHITE);
             break;
         }
-        case tile::BRAZIER_LIT: {
-            static const char* const FIRE[3] = {"fire0", "fire1", "fire2"};
-            draw_actor(art, FIRE[(o.x + o.y) % 3], {mid.x, mid.y - 4 * k}, 36 * k, WHITE);
-            break;
-        }
         default: break;
         }
     }
-    // the living lights: they breathe on the high graphics; the low ones keep only the soft glows, still
-    for (const Anim& an : anims) {
-        if (!hi) {
-            if (an.soft) ui::glow(an.at, an.rad * k, an.col);
-            continue;
+    if (bake_static_glows) {
+        for (const Anim& an : anims_out)
+            if (an.soft) ui::glow(an.at, std::min(an.rad, 48.0f) * k, an.col);
+    }
+}
+
+static void draw_ground(const World& w, const Art& art, const View& v, int x0, int x1, int y0, int y1) {
+    const float T = v.tile(), k = T / 36.0f;
+    const int hx = (int)std::floor(w.hero.x), hy = (int)std::floor(w.hero.y);
+    const bool open = w.stairs_unlocked();
+    const int cell_px = std::max(8, (int)std::lround(T * ui::S));
+    const int need_w = std::max(1, x1 - x0), need_h = std::max(1, y1 - y0);
+
+    bool ok = g_gcache.valid && g_gcache.rt.id != 0 &&
+              g_gcache.cell_px == cell_px && g_gcache.map_rev == w.map.rev &&
+              g_gcache.vis_rev == w.vis_rev && g_gcache.floor_num == w.floor_num &&
+              g_gcache.hx == hx && g_gcache.hy == hy && g_gcache.stairs_open == open &&
+              g_gcache.hi == v.hi && g_gcache.dark == w.dark &&
+              x0 >= g_gcache.x0 && y0 >= g_gcache.y0 &&
+              x1 <= g_gcache.x0 + g_gcache.tw && y1 <= g_gcache.y0 + g_gcache.th;
+
+    if (!ok && rlGetVersion() != RL_OPENGL_SOFTWARE) { // rlsw has no fast FBO blit; keep ground cache for OpenGL/Mesa
+        const int pad = 2;
+        int bx0 = std::max(0, x0 - pad), by0 = std::max(0, y0 - pad);
+        int bx1 = std::min(w.map.w, x1 + pad), by1 = std::min(w.map.h, y1 + pad);
+        int tw = std::max(1, bx1 - bx0), th = std::max(1, by1 - by0);
+        int rw = tw * cell_px, rh = th * cell_px;
+        if (rw > 0 && rh > 0 && rw <= 4096 && rh <= 4096) {
+            if (g_gcache.rt.id == 0 || g_gcache.rt.texture.width < rw || g_gcache.rt.texture.height < rh) {
+                if (g_gcache.rt.id) UnloadRenderTexture(g_gcache.rt);
+                g_gcache.rt = LoadRenderTexture(rw + cell_px * 2, rh + cell_px * 2);
+            }
+            if (g_gcache.rt.id != 0) {
+                SetTextureFilter(g_gcache.rt.texture, v.hi ? TEXTURE_FILTER_BILINEAR : TEXTURE_FILTER_POINT);
+                ui::pause_canvas();
+                BeginTextureMode(g_gcache.rt);
+                ClearBackground(Color{8, 10, 15, 255});
+                View bv = v;
+                bv.zoom = (float)cell_px / 36.0f;
+                bv.off = {-(float)bx0 * (float)cell_px, -(float)by0 * (float)cell_px};
+                draw_ground_tiles(w, art, bv, bx0, bx1, by0, by1, g_gcache.anims, !v.hi);
+                EndTextureMode();
+                ui::resume_canvas();
+                g_gcache.x0 = bx0; g_gcache.y0 = by0; g_gcache.tw = tw; g_gcache.th = th;
+                g_gcache.cell_px = cell_px;
+                g_gcache.map_rev = w.map.rev; g_gcache.vis_rev = w.vis_rev; g_gcache.floor_num = w.floor_num;
+                g_gcache.hx = hx; g_gcache.hy = hy; g_gcache.stairs_open = open;
+                g_gcache.hi = v.hi; g_gcache.dark = w.dark;
+                g_gcache.valid = true;
+                ok = true;
+            }
         }
-        float wob = std::sin(w.time_s * an.speed + (an.at.x - v.off.x) / k);
-        if (an.soft) ui::glow(an.at, (an.rad + wob * 4) * k, an.col);
-        else ui::circ(an.at, (an.rad + wob * 1.6f) * k, an.col);
+    }
+
+    if (ok) {
+        // Blit the cached ground chunk in ONE single DrawTexturePro call (y-flipped OpenGL FBO)
+        float src_x = (float)((x0 - g_gcache.x0) * g_gcache.cell_px);
+        float src_y = (float)(g_gcache.rt.texture.height - (y1 - g_gcache.y0) * g_gcache.cell_px);
+        float src_w = (float)(need_w * g_gcache.cell_px);
+        float src_h = -(float)(need_h * g_gcache.cell_px);
+        Rectangle dst{v.off.x + (float)x0 * T, v.off.y + (float)y0 * T, (float)need_w * T, (float)need_h * T};
+        DrawTexturePro(g_gcache.rt.texture, {src_x, src_y, src_w, src_h}, dst, {0, 0}, 0, WHITE);
+        // High graphics still draw breathing living lights on top; Low baked static glows into the cache
+        if (v.hi) {
+            float scale = T / (float)g_gcache.cell_px;
+            float ox = v.off.x + (float)g_gcache.x0 * T;
+            float oy = v.off.y + (float)g_gcache.y0 * T;
+            for (const Anim& an : g_gcache.anims) {
+                Vector2 at{ox + an.at.x * scale, oy + an.at.y * scale};
+                float wob = std::sin(w.time_s * an.speed + (at.x - v.off.x) / k);
+                if (an.soft) ui::glow(at, (an.rad + wob * 4) * k, an.col);
+                else ui::circ(at, (an.rad + wob * 1.6f) * k, an.col);
+            }
+        }
+        return;
+    }
+
+    // Fallback when FBOs are unavailable
+    static std::vector<Anim> anims;
+    draw_ground_tiles(w, art, v, x0, x1, y0, y1, anims, !v.hi);
+    if (v.hi) {
+        for (const Anim& an : anims) {
+            float wob = std::sin(w.time_s * an.speed + (an.at.x - v.off.x) / k);
+            if (an.soft) ui::glow(an.at, (an.rad + wob * 4) * k, an.col);
+            else ui::circ(an.at, (an.rad + wob * 1.6f) * k, an.col);
+        }
     }
 }
 
@@ -455,9 +597,19 @@ static void draw_pings(const Pen& P, int sw, int sh) {
 }
 
 void draw_world(const World& w, const Art& art, const View& v, int sw, int sh) {
+    // Switch world atlas filtering dynamically: POINT in Low/software saves 4x CPU texel reads vs BILINEAR
+    if (v.hi != g_last_filter_hi) {
+        g_last_filter_hi = v.hi;
+#if !defined(MRPG_SOFTWARE)
+        int filt = v.hi ? TEXTURE_FILTER_BILINEAR : TEXTURE_FILTER_POINT;
+        if (art.tiles.id) SetTextureFilter(art.tiles, filt);
+        if (art.actors.id) SetTextureFilter(art.actors, filt);
+#endif
+    }
     const float T = v.tile();
     int x0 = std::max(0, (int)std::floor(-v.off.x / T) - 1), x1 = std::min(w.map.w, (int)std::ceil((sw - v.off.x) / T) + 1);
     int y0 = std::max(0, (int)std::floor(-v.off.y / T) - 1), y1 = std::min(w.map.h, (int)std::ceil((sh - v.off.y) / T) + 1);
+    prep_near_lit(w, x0, x1, y0, y1);
     draw_ground(w, art, v, x0, x1, y0, y1);
     // port: the order of main.gd _draw: marks, items, pets, shots and slashes, monsters, minions, heroes, numbers
     const Pen P{w, art, v, T / 36.0f, T, w.time_s};
@@ -468,6 +620,7 @@ void draw_world(const World& w, const Art& art, const View& v, int sw, int sh) {
     draw_blows(P);
     draw_bodies(P);
     draw_numbers(P);
+    g_near_lit_ready = false;
 }
 
 // ---------- over the world, under the HUD ----------
@@ -485,10 +638,14 @@ void draw_boss_bar(const World& w, int sw, int) {
         ui::dot(ui::DOT_SOLID, {pos.x, pos.y, bw, 12}, gcol(0.25f, 0.05f, 0.08f));
         ui::dot(ui::DOT_SOLID, {pos.x, pos.y, bw * ratio, 12}, e.enr ? gcol(1.0f, 0.2f, 0.2f) : gcol(0.8f, 0.2f, 0.55f));
         DrawLineEx({pos.x + bw * 0.5f, pos.y}, {pos.x + bw * 0.5f, pos.y + 12}, 1, gcol(1, 1, 1, 0.5f));
-        std::string line = e.name + (e.enr ? "  Enraged" : "") + "  " + short_num(e.hp) + "/" + short_num(e.max_hp) + "   " + type_words(e);
-        ui::t_em({pos.x + 4, pos.y + 28}, line, 15, gcol(1.0f, 0.85f, 0.85f));
         std::string tag = enemy_affix_tag(e);
         for (char& ch : tag) ch = (char)std::toupper((unsigned char)ch);
+        float tag_w = tag.empty() ? 0.0f : ui::tw(tag, 14) + 16.0f;
+        float max_w = std::max(60.0f, bw - tag_w - 8.0f);
+        std::string base = e.name + (e.enr ? "  Enraged" : "") + "  " + short_num(e.hp) + "/" + short_num(e.max_hp);
+        std::string full = base + "   " + type_words(e);
+        const std::string& line = (ui::tw(full, 15) <= max_w) ? full : base;
+        ui::t_em({pos.x + 4, pos.y + 28}, line, 15, gcol(1.0f, 0.85f, 0.85f), max_w);
         if (!tag.empty()) ui::t_em({pos.x + 4, pos.y + 28}, tag, 14, gcol(1.0f, 0.8f, 0.25f), bw - 8, 2);
     }
 }
