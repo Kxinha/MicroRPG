@@ -319,6 +319,7 @@ struct PartyHero {
     int hp = 1, max_hp = 1, atk = 1, def = 0, lv = 1, pot = 2;
     float spd = 3.5f, cd = 0, invuln = 0, flash = 0;
     bool alive = true;
+    int ping_ms = -1; // runtime LAN ping in ms (not persisted)
     std::array<Gear, SLOT_N> gear{};
 };
 

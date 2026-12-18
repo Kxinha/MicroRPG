@@ -28,7 +28,8 @@ struct Hud {
 };
 
 // in_menu: the bag, ability screen or pause is open (only the card and floor box show)
-void draw_hud(const World& w, const Art& art, const Settings& cfg, Hud& hud, int sw, int sh, bool auto_play, bool in_menu);
+// local_pid: 1 = host/solo, >= 2 = guest's assigned party pid
+void draw_hud(const World& w, const Art& art, const Settings& cfg, Hud& hud, int sw, int sh, bool auto_play, bool in_menu, int local_pid = 1);
 void draw_perf_hud(int fps, bool net_active, int ping_ms, bool in_play);
 void draw_goals_box(const RunGoals& goals, const World& w, int sw);
 std::string short_num(int n); // 18000 -> "18.0k"

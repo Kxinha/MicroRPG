@@ -19,7 +19,7 @@ struct View {
     float tile() const { return 36.0f * zoom; }
     Vector2 off{};     // screen position of world (0, 0)
     bool hi = true;    // high graphics: moving lights, floor decals, vignette
-    void follow(const World& w, int sw, int sh);
+    void follow(const World& w, int sw, int sh, int local_pid = 1);
     Vector2 to_screen(float x, float y) const { return {off.x + x * tile(), off.y + y * tile()}; }
     Vector2 to_world(Vector2 s) const { return {(s.x - off.x) / tile(), (s.y - off.y) / tile()}; }
 };
