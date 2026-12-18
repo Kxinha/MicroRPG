@@ -79,6 +79,21 @@ static std::string gpu_id() {
     return id;
 }
 
+// No OpenGL 2.1 window (no GPU driver, or a GPU older than 2006): say why instead of closing in
+// silence. Exit code 3 tells the Linux launcher to try once more with Mesa's software OpenGL.
+#if defined(_WIN32)
+extern "C" __declspec(dllimport) int __stdcall MessageBoxA(void* wnd, const char* text, const char* caption, unsigned type);
+#endif
+static constexpr int EXIT_NO_GL = 3;
+static void no_gl_message() {
+    const char* msg = "MicroRPG could not open its window: the graphics driver gives no OpenGL 2.1.\n\n"
+                      "Install or update the driver of your graphics card (Intel, AMD or NVIDIA) and start the game again.";
+    std::fprintf(stderr, "%s\n", msg);
+#if defined(_WIN32)
+    MessageBoxA(nullptr, msg, "MicroRPG", 0x10); // MB_ICONERROR
+#endif
+}
+
 static bool key_any(std::initializer_list<int> keys) {
     for (int k : keys) if (IsKeyPressed(k)) return true;
     return false;
@@ -133,6 +148,10 @@ int main(int argc, char** argv) {
     SetConfigFlags(flags);
     SetTraceLogLevel(LOG_WARNING);
     InitWindow(sw, sh, "MicroRPG 7.0");
+    if (!IsWindowReady()) {
+        no_gl_message();
+        return EXIT_NO_GL;
+    }
     if (!shot.empty()) SetTargetFPS(0);
     SetExitKey(KEY_NULL); // Esc goes back a screen, never closes the game by accident
     Art art;
