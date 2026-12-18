@@ -8,7 +8,7 @@
 
 struct World;
 
-constexpr const char* MRPG_VERSION = "7.0.0";
+constexpr const char* MRPG_VERSION = "7.1.0";
 constexpr uint16_t NET_DEFAULT_PORT = 7777;
 constexpr float NET_SYNC_INTERVAL = 0.05f; // 20 Hz
 

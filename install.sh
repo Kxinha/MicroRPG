@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # MicroRPG installer for Linux, https://github.com/Kxinha/MicroRPG
 #
-#   curl -fsSL https://raw.githubusercontent.com/Kxinha/MicroRPG/main/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/Kxinha/MicroRPG/v7/install.sh | bash
 #
 # It installs the package for this distro (.pkg.tar.zst with pacman, .deb with
 # apt, .rpm with dnf or zypper) after checking its sha256 against the release's
 # SHA256SUMS. Root is asked for once, with sudo in a terminal and pkexec
 # otherwise. Distros without those package managers (and Fedora Atomic) get the
-# AppImage for the user. After that the game updates itself from its menu.
+# AppImage for the user. Run it again later to update to a newer release.
 #
 # Arguments go after "bash -s --":
 #   ... | bash -s -- --user         AppImage for this user only, no root
@@ -230,7 +230,7 @@ main() {
     if [ "$format" = appimage ]; then
         install_appimage "$tmp/$name"
         msg "MicroRPG installed for $(id -un). Open it from the menu or run: microrpg"
-        msg "It updates itself from its menu. To remove it: curl -fsSL https://raw.githubusercontent.com/Kxinha/MicroRPG/main/install.sh | bash -s -- --uninstall"
+        msg "Run the installer again to update. To remove it: curl -fsSL https://raw.githubusercontent.com/Kxinha/MicroRPG/v7/install.sh | bash -s -- --uninstall"
         return
     fi
 
@@ -239,7 +239,7 @@ main() {
     if [ -x "$AI_BIN" ] && [ "$(id -u)" -ne 0 ] && grep -qF "$AI_MARK" "$AI_BIN" 2>/dev/null; then
         warn "$AI_BIN is the AppImage copy and comes first in your PATH; remove it with --uninstall first to use the package"
     fi
-    msg "MicroRPG installed. Open it from the menu or run: microrpg. It updates itself from its menu."
+    msg "MicroRPG installed. Open it from the menu or run: microrpg. Run the installer again to update."
 }
 
 main "$@"
