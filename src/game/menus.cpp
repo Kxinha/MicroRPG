@@ -286,30 +286,32 @@ void draw_help(const Art& art, const Settings& s, bool in_game, int sw, int sh) 
     t({r.x, r.y + r.height - 16}, "ESC, H or Enter to go back", 12, UI_DIM, 660, 1);
 }
 
-// port: _draw_pause
-int draw_pause(int sel, const PauseInfo& pi, Settings& s, int& vol_drag, bool& changed, int sw, int sh) {
+// pause overlay: compact list, all video/audio/key settings live in Options
+int draw_pause(int sel, const PauseInfo& pi, int sw, int sh) {
     int hit = -1;
-    struct Opt { const char* key; const char* label; std::string sub; };
+    struct Opt { const char* key; const char* label; std::string sub; Color col; };
     std::string save_sub = pi.status.rfind("Save", 0) == 0 ? pi.status : (pi.daily ? "Daily Challenge" : "slot " + std::to_string(pi.slot));
-    const Opt opts[P_N] = {{"ESC", "Resume", ""}, {"H", "Help", ""},
-                           {"C", "Item catalog", std::to_string(pi.cat_found) + " of " + std::to_string(pi.cat_total)},
-                           {"V", "VSync", s.vsync ? "ON" : "OFF"}, {"G", "Graphics", s.gfx_name()},
-                           {"N", "Music", ""}, {"B", "Sounds", ""},
-                           {"S", "Save", save_sub}, {"R", "New run", "same class"},
-                           {"M", "Main menu", ""}, {"Q", "Quit game", "saves first"}};
-    float step = std::min(46.0f, ((float)sh - 90.0f) / (float)P_N);
-    float h = 64 + (float)P_N * step;
+    const Opt opts[P_N] = {
+        {"ESC", "Resume",       "",                                                                    UI_GREEN},
+        {"O",   "Options",      "video, sound, keys",                                                  UI_BLUE},
+        {"C",   "Item catalog", std::to_string(pi.cat_found) + " of " + std::to_string(pi.cat_total), UI_BLUE},
+        {"H",   "Help",         "",                                                                    UI_BLUE},
+        {"S",   "Save",         save_sub,                                                              UI_GOLD},
+        {"R",   "New run",      "same class",                                                          UI_RED},
+        {"M",   "Main menu",    "",                                                                    UI_RED},
+        {"Q",   "Quit game",    "saves first",                                                         UI_RED},
+    };
+    constexpr int split = P_SAVE;
+    const float gap = 14.0f;
+    float step = std::min(42.0f, ((float)sh - 96.0f - gap) / (float)P_N);
+    float h = 64.0f + (float)P_N * step + gap;
     Rectangle r{(float)sw * 0.5f - 170, (float)sh * 0.5f - h * 0.5f, 340, h};
     panel(r, "PAUSED", UI_GOLD, 0.6f);
     for (int i = 0; i < P_N; i++) {
-        Rectangle br{r.x + 20, r.y + 48 + (float)i * step, 300, step - 5};
-        bool red = i == P_RESTART || i == P_MENU || i == P_QUIT;
-        bool vol = i == P_MUSIC || i == P_SOUND;
-        Rectangle bar_hit{br.x + br.width * 0.38f - 8, br.y, br.width * 0.44f + 16, br.height};
-        bool on_bar = vol && hovered(bar_hit);
-        if (btn_text(br, opts[i].key, opts[i].label, sel == i, red ? UI_RED : UI_BLUE, vol ? "" : opts[i].sub) && !on_bar && vol_drag == 0) hit = i;
-        if (i == P_MUSIC) vol_row(br, s.music_vol, 1, vol_drag, changed);
-        if (i == P_SOUND) vol_row(br, s.sound_vol, 2, vol_drag, changed);
+        float y = r.y + 50.0f + (float)i * step + (i >= split ? gap : 0.0f);
+        if (i == split) rule({r.x + 28, y - (gap + 6.0f) * 0.5f}, r.width - 56);
+        Rectangle br{r.x + 20, y, 300, step - 6.0f};
+        if (btn_text(br, opts[i].key, opts[i].label, sel == i, opts[i].col, opts[i].sub)) hit = i;
     }
     return hit;
 }

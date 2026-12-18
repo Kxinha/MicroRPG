@@ -30,9 +30,9 @@ struct ControlsUI {
 };
 
 // Draws Options, handles volume slider drag/wheel, returns clicked OptAct (or OPT_NONE).
-// Sets changed = true when a volume slider was moved.
-int draw_options(const Art& art, Settings& s, OptionsUI& ui, int sw, int sh, bool& changed);
+// Sets changed = true when a volume slider was moved. in_game overlays on the paused dungeon.
+int draw_options(const Art& art, Settings& s, OptionsUI& ui, int sw, int sh, bool& changed, bool in_game = false);
 
 // Draws Controls and handles key rebinding when waiting.
 // Returns false when the user clicks Back or presses Esc (while not waiting).
-bool draw_controls(const Art& art, Settings& s, ControlsUI& ui, int sw, int sh, bool& changed);
+bool draw_controls(const Art& art, Settings& s, ControlsUI& ui, int sw, int sh, bool& changed, bool in_game = false);

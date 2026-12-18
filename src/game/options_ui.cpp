@@ -7,11 +7,11 @@
 using namespace ui;
 
 // port: main.gd _draw_options
-int draw_options(const Art& art, Settings& s, OptionsUI& oui, int sw, int sh, bool& changed) {
+int draw_options(const Art& art, Settings& s, OptionsUI& oui, int sw, int sh, bool& changed, bool in_game) {
     int hit = OPT_NONE;
-    menu_back(art);
+    if (!in_game) menu_back(art);
     Rectangle r{(float)sw * 0.5f - 210, (float)sh * 0.5f - 248, 420, 496};
-    panel(r, "OPTIONS");
+    panel(r, "OPTIONS", in_game ? UI_GOLD : UI_BLUE, in_game ? 0.6f : 0.0f);
     const char* labels[OPT_N] = {"VSync", "Graphics", "Controls", "Music", "Sounds", "Window", "FPS & Ping", "Back"};
     const std::string subs[OPT_N] = {s.vsync ? "ON" : "OFF", s.gfx_name(), "change every key", "", "", s.fullscreen ? "FULL SCREEN" : "WINDOW", s.show_fps ? "ON" : "OFF", ""};
     for (int i = 0; i < OPT_N; i++) {
@@ -25,12 +25,12 @@ int draw_options(const Art& art, Settings& s, OptionsUI& oui, int sw, int sh, bo
         if (i == OPT_MUSIC) vol_row(br, s.music_vol, 1, oui.vol_drag, changed);
         if (i == OPT_SOUND) vol_row(br, s.sound_vol, 2, oui.vol_drag, changed);
     }
-    t({r.x, r.y + r.height - 16}, "Drag the bars or turn the wheel over them, 5% a step   |   F11 full screen", 12, UI_DIM, 420, 1);
+    t({r.x + 12, r.y + r.height - 16}, "Drag bars or scroll wheel (5% step)   |   F11 full screen", 11, UI_DIM, 396, 1);
     return hit;
 }
 
 // port: controls.gd draw + key
-bool draw_controls(const Art& art, Settings& s, ControlsUI& cui, int sw, int sh, bool& changed) {
+bool draw_controls(const Art& art, Settings& s, ControlsUI& cui, int sw, int sh, bool& changed, bool in_game) {
     if (cui.waiting) { // the next key pressed takes the action
         int k = GetKeyPressed();
         if (k != KEY_NULL) {
@@ -47,11 +47,12 @@ bool draw_controls(const Art& art, Settings& s, ControlsUI& cui, int sw, int sh,
         if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER)) { cui.waiting = true; cui.note.clear(); }
         if (IsKeyPressed(KEY_BACKSPACE)) { s.reset_keys(); changed = true; cui.note = "Default keys back"; }
     }
-    menu_back(art);
-    Rectangle r{(float)sw * 0.5f - 330, (float)sh * 0.5f - 290, 660, 580};
-    panel(r, "CONTROLS");
+    if (!in_game) menu_back(art);
+    float bh = std::min(536.0f, (float)sh - 20.0f);
+    Rectangle r{(float)sw * 0.5f - 330, (float)sh * 0.5f - bh * 0.5f, 660, bh};
+    panel(r, "CONTROLS", in_game ? UI_GOLD : UI_BLUE, in_game ? 0.6f : 0.0f);
     int half = (ACT_N + 1) / 2;
-    float step = half <= 13 ? 32.0f : 30.0f;
+    float step = std::min(31.0f, (bh - 134.0f) / (float)std::max(1, half));
     for (int i = 0; i < ACT_N; i++) {
         Rectangle b{r.x + 18 + (float)(i / half) * 316, r.y + 48 + (float)(i % half) * step, 308, step - 3};
         bool on = i == cui.sel && cui.waiting;
