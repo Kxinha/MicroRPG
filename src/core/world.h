@@ -67,6 +67,7 @@ struct World {
     FloorEvent event{};           // rare floor event (events.gd)
     TrialAltar trial{};           // Trial Altar (world.gd)
     std::vector<PartyHero> party; // LAN co-op guest heroes (up to 5 guests + 1 host = 6)
+    std::vector<PartyHero> party_away; // port: net.gd roster, friends' heroes kept in a multiplayer save while they are not playing
     CurseVote curse_vote{};       // multiplayer curse sigil vote
     EternalBonuses et{};          // permanent Eternal Talents bonuses of this PC
     int floor_num = 1;
@@ -85,6 +86,7 @@ struct World {
     std::vector<Enemy> enemies;
     std::vector<Item> items;
     std::vector<Slash> slashes;
+    std::vector<Ping> pings;     // port: world.gd pings, the party's marks on the map
     std::vector<Shot> shots;
     std::vector<Zone> zones;
     std::vector<Ground> grounds;
@@ -307,7 +309,14 @@ struct World {
 
     // --- multiplayer party, gifts & curse vote (party.cpp) ---
     int party_join(int pid, const std::string& name, const std::string& cls);
-    void party_leave(int pid);
+    // port: world.gd add_ping, at most 3 marks each (the oldest goes); kinds go, foe, help, loot
+    void add_ping(int pid, float x, float y, const std::string& k);
+    // port: net.gd _apply_callout, a shout over the hero and in the log
+    void shout(int pid, const std::string& msg);
+    std::string party_name(int pid) const; // 1 = the host's hero
+    // a saved multiplayer game is hosted again: the friends in it wait in `party_away` until they join
+    void party_to_away();
+    void party_leave(int pid, bool keep = true); // keep: the hero waits in `party_away` (and in the save) for its player
     void party_input(int pid, const Input& in);
     void party_sync_floor();
     bool party_tank_intercept() const;
@@ -561,6 +570,7 @@ private:
     // world.cpp
     void move_body(float& x, float& y, float dx, float dy);
     void hero_attack();
+    int melee_blow(const std::string& wt, const WeaponDef& wd, float dmg, bool crit, int n);
     void award_kill(const Enemy& e);
     void award_boss_relic();
     void tick_enemies();

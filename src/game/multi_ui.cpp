@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <string>
+#include "hud.h"
 #include "menus.h"
 #include "render_util.h"
 #include "ui.h"
@@ -140,4 +141,75 @@ int draw_multi_screen(const CharRoster& roster, MultiUI& st, const Art& art, int
         st.sel_char = (cur + 1) % (int)roster.list.size();
     }
     return act;
+}
+
+// port: main.gd _draw_mp_slots
+int draw_mp_slots(const SaveMeta metas[MAX_SLOTS], int sel, const std::string& error, const Art& art, int sw, int sh) {
+    int hit = -1;
+    menu_back(art);
+    Rectangle r{(float)sw * 0.5f - 290, (float)sh * 0.5f - 206, 580, 412};
+    panel(r, "HOST A GAME", UI_GREEN);
+    t({r.x, r.y + 32}, "Multiplayer saves", 12, UI_DIM, r.width - 24, 2);
+    for (int s = 1; s <= MAX_SLOTS; s++) {
+        const SaveMeta& m = metas[s - 1];
+        Rectangle b{r.x + 20, r.y + 52 + (float)(s - 1) * 100, 540, 92};
+        btn(b, sel == s, UI_GREEN);
+        if (clicked(b)) hit = s;
+        key({b.x + 12, b.y + 37}, std::to_string(s));
+        float x = b.x + 58;
+        if (!m.ok) {
+            t({x, b.y + 40}, "New game with friends", 16, UI_DIM);
+            t({x, b.y + 62}, "Pick the mode. Every friend who joins is saved here too", 12, UI_DIM);
+            continue;
+        }
+        std::string cls = m.cls.empty() ? std::string("Warrior") : m.cls;
+        t({x, b.y + 26}, (m.name.empty() ? std::string("Host") : m.name) + "   " + cls + " LV " + std::to_string(m.lv), 16, class_color(cls));
+        t({b.x, b.y + 26}, short_num(m.gold) + " G", 14, UI_GOLD, b.width - 16, 2);
+        if (m.won) t({x, b.y + 48}, mode_name(m.mode) + " CLEARED, floor " + std::to_string(m.floor) + "   (pick it for a new game)", 13, UI_GOLD);
+        else t({x, b.y + 48}, mode_name(m.mode) + ", floor " + std::to_string(m.floor) + (m.goal > 0 ? " of " + std::to_string(m.goal) : std::string()) + ", " + m.biome, 13, UI_TEXT);
+        if (m.friends.empty()) { t({x, b.y + 72}, "No friends saved yet", 12, UI_DIM); continue; }
+        std::string names;
+        for (size_t i = 0; i < m.friends.size() && i < 3; i++) names += (i ? ",  " : "") + m.friends[i];
+        if (m.friends.size() > 3) names += ",  +" + std::to_string(m.friends.size() - 3) + " more";
+        t({x, b.y + 72}, "Friends   " + names, 12, UI_GREEN);
+    }
+    if (!error.empty()) t({r.x, r.y + r.height - 40}, error, 13, UI_RED, r.width, 1);
+    t({r.x, r.y + r.height - 16}, "A saved game opens with its friends' heroes   |   Shift + 1, 2, 3 deletes   |   ESC back", 12, UI_DIM, r.width, 1);
+    return hit;
+}
+
+// port: chars.gd draw_welcome and key("WELCOME")
+bool draw_welcome(std::string& name, const std::string& note, const Art& art, int sw, int sh) {
+    bool go = IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER);
+    bool ctrl = IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL);
+    if ((IsKeyPressed(KEY_BACKSPACE) || IsKeyPressedRepeat(KEY_BACKSPACE)) && !name.empty()) {
+        size_t i = name.size() - 1;
+        while (i > 0 && ((unsigned char)name[i] & 0xC0) == 0x80) i--; // a whole letter, not a byte of it
+        name.erase(i);
+    }
+    if (ctrl && IsKeyPressed(KEY_V)) {
+        const char* clip = GetClipboardText();
+        if (clip) name = CharRoster::clean_user(name + clip);
+    }
+    for (int cp = GetCharPressed(); cp > 0; cp = GetCharPressed()) {
+        int n = 0;
+        const char* u = CodepointToUTF8(cp, &n);
+        if (!ctrl) name = CharRoster::clean_user(name + std::string(u, (size_t)n));
+    }
+    menu_back(art);
+    Rectangle r{(float)sw * 0.5f - 250, (float)sh * 0.5f - 150, 500, 300};
+    panel(r, "WELCOME TO MICRO RPG", UI_GOLD);
+    float x = r.x + 28, w = r.width - 56;
+    t({x, r.y + 70}, "What is your name, adventurer?", 16, UI_TEXT);
+    t({x, r.y + 92}, "It shows in the online ranking. Asked only this once.", 12, UI_DIM);
+    Rectangle nb{x, r.y + 108, w, 44};
+    box(nb, Color{8, 10, 18, 255}, UI_GOLD, 6, 2);
+    std::string blink = ((long)(GetTime() * 2.0) % 2 == 0) ? "_" : "";
+    t({nb.x + 14, nb.y + 29}, name + blink, 20, Color{255, 230, 140, 255});
+    int letters = 0;
+    for (unsigned char c : name) if ((c & 0xC0) != 0x80) letters++;
+    t({nb.x, nb.y + 29}, std::to_string(letters) + "/" + std::to_string(USER_NAME_MAX), 11, UI_DIM, nb.width - 12, 2);
+    t({x, r.y + 176}, note.empty() ? "Letters, digits, _ - and . (3 to 16)" : note, 12, note.empty() ? UI_DIM : UI_RED);
+    if (btn_text({x, r.y + r.height - 70, w, 42}, "ENTER", "Start", false, UI_GREEN)) go = true;
+    return go;
 }

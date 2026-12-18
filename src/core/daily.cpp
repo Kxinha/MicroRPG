@@ -1,5 +1,6 @@
 #include "daily.h"
 
+#include <filesystem>
 #include <cstdio>
 #include <ctime>
 #include <fstream>
@@ -63,7 +64,9 @@ bool DailyState::save(const std::string& path) const {
         f << root.dump();
         if (!f.good()) return false;
     }
-    return std::rename(tmp.c_str(), path.c_str()) == 0;
+    std::error_code ec; // std::filesystem::rename replaces the old file on Windows too, C rename() does not
+    std::filesystem::rename(tmp, path, ec);
+    return !ec;
 }
 
 bool DailyState::begin(const std::string& path, const std::string& today, const std::string& hero_cls) {

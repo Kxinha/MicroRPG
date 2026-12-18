@@ -271,19 +271,27 @@ Logic that was missing or wrong (each one has a test that failed before)
 - Hosting a game no longer overwrites a solo slot.
 
 TEMP (still differs from Godot)
-- Online ranking: no HTTP client, the online tabs say so.
-- One multiplayer save, Godot has three (MPSLOTS). No map pings. No separate character picker screen (characters are picked on the Multiplayer screen).
+- No separate character picker screen (characters are picked on the Multiplayer screen).
+- Low graphics draw on the small canvas and enlarge it like Godot, but the logic stays at 60 Hz (Godot drops to 30 ticks).
 - The firewall line says TCP port 7777 (7.0 plays over TCP, Godot over UDP).
-- The off hand lands on the targets of the main blow (Godot swings it as a second blow with the off weapon's reach and arc).
 - Intelligence is in the power of spells and abilities, not applied again on ground fire and ultimates as Godot's `_attr_hit` does.
-- Low graphics keep the logic at 60 Hz and draw at full size (Godot drops to 30 ticks and draws 800x560).
 - Revive and revhp have no effect yet.
 - The bag detail has no line for a two handed weapon held in one hand while dual wielding.
 - 7.0 additions kept: F5 saves and F9 loads the last save (Godot uses them as debug keys); the catalog's "Used by" line shrinks to fit instead of being cut.
 - The audio packs download through the system's `curl` (or `wget` on Linux); Godot had its own HTTPS client. Without either the game stays silent.
-- Windows without a GPU driver (Basic Display Adapter, virtual machines) cannot open the game: Godot fell back to ANGLE. Candidate: Raylib's software renderer (see Notes).
 
 **271 tests, 0 failures.** Bot batch (8 classes x 3 seeds x 4 start floors) 96/96 with no sanitizer error.
+
+## Done (7.2.0, 2026-12-18)
+- Off hand: a second blow with the off weapon's own reach and arc, not the targets of the main blow (test fails on the old code).
+- Map pings and shouts (three each, fade, follow the floor) drawn in the world, the minimap and the big map, sent over the LAN party.
+- Three multiplayer saves (the HOST A GAME screen, port of `_draw_mp_slots`); the friends' heroes stay in the multiplayer save. A guest no longer overwrites their own solo save on every floor.
+- Online ranking client: outbox, resend, boards read from the server, PC id, the welcome screen asks the name once. HTTP through the system's `curl` (or `wget`), like the audio download. Tested against Godot's `worker.js` in podman (`tests/online.sh`). Like 6.8.0 the public address is empty, `MICRORPG_RANK_URL` turns it on.
+- Low graphics draw on the small canvas and enlarge it to the window (port: `CONTENT_SCALE_MODE_VIEWPORT`).
+- Windows with no GPU driver: `MicroRPG.exe` starts `MicroRPG-software.exe` (Raylib's software renderer through plain Win32) from its folder. `packaging/raylib-6.2-win32-input.patch` (applied by CMake with `MRPG_SOFT`) gives that backend the key and character queues, so names can be typed. Played on the Windows 11 x64 and Windows 10 32-bit VMs with no OpenGL at all.
+- Windows saves: C `rename()` does not replace a file there, so settings, Eternal and Daily saved only the first time. Fixed.
+
+**285 tests, 0 failures**, launcher 9 checks, distros 94 checks; the 7.2.0 Windows zips played on both VMs with no OpenGL and no Mesa (64-bit: real zip, name typed, a floor cleared, saved, exit 0).
 
 ## Done (7.1.0 release, 2026-12-18)
 - Linux launcher: `/usr/bin/microrpg` no longer runs itself in a loop (7.0.0 deb, rpm and pacman installs never opened); exit code 3 (no OpenGL 2.1) retries once with Mesa's software OpenGL. `tests/launcher.sh` (9 checks) runs in `./run.sh check`.
@@ -305,5 +313,5 @@ TEMP found on the VMs
 The whole game plays and is packaged for Linux (AppImage, `.deb`, `.rpm`, `.pkg.tar.zst`, 64-bit and 32-bit zips) and Windows (64-bit and 32-bit zips). Step 14 found real gaps against Godot 6.8.0; the TEMP list above is what still differs. Compare against the real Godot (podman rig) before calling anything finished.
 
 ## Notes
-- Raylib 6.2 also has `OPENGL_VERSION=Software` (built in software renderer, seen in its CMakeOptions.txt). Candidate for Windows PCs with no usable GPU driver; not tried yet.
+- `MicroRPG-software.exe` is `-DMRPG_SOFT=ON` (Windows only). It is slow on weak CPUs (the 1 core Windows 10 32-bit VM gets a few FPS, short key taps are lost there, see TEMP); a real GPU driver is always faster.
 - Godot reference for each rule: `~/Projects/micro-rpg/world.gd` (function names kept the same, without the leading underscore).

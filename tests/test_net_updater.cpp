@@ -58,6 +58,37 @@ TEST(net_loopback_handshake_and_snapshot_sync) {
     CHECK(bad.error.find("Version mismatch") != std::string::npos);
 }
 
+// port: net.gd req_ping / req_callout over the link, and a dropped friend kept for the save
+TEST(net_guest_pings_shouts_and_is_kept_when_it_drops) {
+    World wh, wg;
+    wh.init_game(1002, "Warrior", 3);
+    NetSession host, guest;
+    CHECK(host.host(0));
+    guest.local_name = "Lyra"; guest.local_cls = "Mage";
+    CHECK(guest.join("127.0.0.1", host.port));
+    Input in{};
+    auto pump = [&](int n) {
+        for (int i = 0; i < n; i++) { host.poll(0.05f, wh, in); guest.poll(0.05f, wg, in); usleep(2000); }
+    };
+    for (int i = 0; i < 60 && !(wh.party.size() == 1 && wh.party[0].name == "Lyra"); i++) pump(1);
+    CHECK(wh.party.size() == 1 && wh.party[0].name == "Lyra" && wh.party[0].cls == "Mage");
+    guest.send_ping(wg, wh.hero.x + 2, wh.hero.y, "foe");
+    guest.send_shout(wg, "Boss here");
+    guest.send_shout(wg, "free gold at my place"); // only the three shouts of the game travel
+    CHECK(wg.pings.empty()); // a guest only asks, the host decides
+    for (int i = 0; i < 40 && wh.pings.empty(); i++) pump(1);
+    CHECK(wh.pings.size() == 1 && wh.pings[0].k == "foe" && wh.pings[0].nm == "Lyra");
+    CHECK(wh.log_line == "[Lyra]: Boss here");
+    for (int i = 0; i < 40 && wg.pings.empty(); i++) pump(1);
+    CHECK(wg.pings.size() == 1); // back to the guest in the next snapshot
+    host.send_ping(wh, wh.hero.x, wh.hero.y + 1, "go"); // the host marks at once
+    CHECK(wh.pings.size() == 2 && wh.pings[1].pid == 1);
+    guest.close();
+    for (int i = 0; i < 40 && !wh.party.empty(); i++) pump(1);
+    CHECK(wh.party.empty());
+    CHECK(wh.party_away.size() == 1 && wh.party_away[0].name == "Lyra");
+}
+
 TEST(updater_semver_manifest_and_sha256) {
     CHECK(version_cmp("7.0.0", "7.0.0") == 0);
     CHECK(version_cmp("7.0.1", "7.0.0") > 0);

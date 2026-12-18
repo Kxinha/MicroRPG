@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 
@@ -192,6 +193,11 @@ void io_party(Io& io, PartyHero& ph) {
     }
 }
 
+void io_ping(Io& io, Ping& g) {
+    io.f("x", g.x); io.f("y", g.y); io.f("t", g.t); io.f("k", g.k); io.f("pid", g.pid); io.f("nm", g.nm);
+    int n = (int)g.n; io.f("n", n); g.n = (uint32_t)n;
+}
+
 void io_zone(Io& io, Zone& z) {
     io.f("x", z.x); io.f("y", z.y); io.f("rad", z.rad); io.f("t", z.t); io.f("max", z.max); io.f("dmg", z.dmg);
     io.f("slow", z.slow); io.f("soak", z.soak);
@@ -276,6 +282,8 @@ void io_world(Io& io, World& w) {
     io_list(io, "runes", w.runes, io_rune);
     io_list(io, "portals", w.portals, io_portal);
     io_list(io, "party", w.party, io_party);
+    io_list(io, "away", w.party_away, io_party);
+    io_list(io, "pings", w.pings, io_ping);
 }
 } // namespace
 
@@ -293,6 +301,19 @@ std::string save_text(const World& w) {
     meta.o["goal"] = Json::num(w.goal_floor());
     meta.o["won"] = Json::boolean(w.won);
     meta.o["day"] = Json::str(w.daily_day);
+    meta.o["name"] = Json::str(w.hero.name);
+    if (!w.party.empty() || !w.party_away.empty()) { // port: save_mgr.gd save_mp meta.friends, [name, class, level]
+        Json fr = Json::array();
+        for (const auto* list : {&w.party, &w.party_away})
+            for (const PartyHero& ph : *list) {
+                Json one = Json::array();
+                one.a.push_back(Json::str(ph.name));
+                one.a.push_back(Json::str(ph.cls));
+                one.a.push_back(Json::num(ph.lv));
+                fr.a.push_back(std::move(one));
+            }
+        meta.o["friends"] = std::move(fr);
+    }
     root.o["meta"] = meta;
     root.o["world"] = Json::object();
     Io io{false, &root.o["world"]};
@@ -333,6 +354,11 @@ SaveMeta read_meta(const std::string& text) {
     if (auto p = mj->get("goal")) m.goal = (int)p->n;
     if (auto p = mj->get("won")) m.won = p->b;
     if (auto p = mj->get("day")) m.day = p->s;
+    if (auto p = mj->get("name")) m.name = p->s;
+    if (auto p = mj->get("friends"); p && p->type == Json::ARR)
+        for (const Json& f : p->a)
+            if (f.type == Json::ARR && f.a.size() >= 3)
+                m.friends.push_back(f.a[0].s + " " + f.a[1].s + " " + std::to_string((int)f.a[2].n));
     return m;
 }
 
@@ -345,7 +371,10 @@ bool save_file(const World& w, const std::string& path) {
         f << save_text(w);
         if (!f.good()) return false;
     }
-    return std::rename(tmp.c_str(), path.c_str()) == 0;
+    // std::filesystem::rename replaces the old file on Windows too (MoveFileEx); C rename() refuses there
+    std::error_code ec;
+    std::filesystem::rename(tmp, path, ec);
+    return !ec;
 }
 
 bool read_file(const std::string& path, std::string& out) {

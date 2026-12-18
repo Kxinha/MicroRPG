@@ -10,6 +10,7 @@ enum ActId {
     ACT_ATTACK, ACT_SKILL, ACT_DASH, ACT_POTION,
     ACT_ULT, ACT_SP1, ACT_SP2, ACT_SP3, ACT_SP4, ACT_SP5,
     ACT_DOOR, ACT_INV, ACT_SKILLS, ACT_MAP, ACT_HELP,
+    ACT_CALL1, ACT_CALL2, ACT_CALL3, ACT_PING,
     ACT_N
 };
 
@@ -31,6 +32,7 @@ struct Settings {
     int music_vol = 60;      // 0..100
     int sound_vol = 80;      // 0..100
     int keys[ACT_N]{};
+    std::string player_id;   // port: settings.cfg [player] id, 16 hex digits: this PC on the online ranking
 
     Settings();
     void reset_keys();

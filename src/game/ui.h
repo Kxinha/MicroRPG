@@ -19,10 +19,13 @@ inline constexpr Color UI_VIOLET{173, 115, 255, 255}, UI_NONE{0, 0, 0, 0};
 
 // ---- the canvas ----
 inline constexpr float BASE_W = 800, BASE_H = 560; // project.godot viewport
-extern float S;   // window pixels per canvas unit
+extern float S;   // drawn pixels per canvas unit (window pixels; 1 on the Low canvas)
 extern int LW, LH; // canvas size of the window (995 x 560 at 16:9)
-void begin_frame(); // reads the window size, scales the mouse and starts drawing on the canvas
+// reads the window size, scales the mouse and starts drawing on the canvas. low: port of Godot's Low
+// graphics, the canvas is drawn at its own size (800 x 560 and wider) and stretched to the window
+void begin_frame(bool low = false, Color clear = Color{8, 10, 15, 255});
 void end_frame();
+bool low_canvas(); // this frame is drawn on the small Low canvas
 void scissor(Rectangle r); // canvas units
 void scissor_end();
 

@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstring>
 #include "actor_cells.h"
+#include "rlgl.h"
 
 bool Art::load(const std::string& dir) {
     std::string t = dir + "/tiles.png", a = dir + "/actors.png", i = dir + "/items.png";
@@ -136,6 +137,7 @@ Shader mod2x_shader() {
     static bool tried = false;
     if (!tried) {
         tried = true;
+        if (rlGetVersion() == RL_OPENGL_SOFTWARE) return sh; // the software renderer has no shaders: plain tints
         const char* fs =
 #if defined(GRAPHICS_API_OPENGL_ES2)
             "#version 100\nprecision mediump float;\n"
@@ -400,6 +402,52 @@ static void draw_pet(const Pen& P) {
     P.sprite("pet_bat", c, 26 * flap, h.x < h.pet_x);
 }
 
+// port: main.gd PING_COL, PING_TXT and _draw_pings: two rings spread out, a bobbing diamond, the words,
+// and an arrow on the edge of the screen when the mark is out of sight
+Color ping_color(const std::string& k) {
+    if (k == "go") return gcol(1.0f, 0.85f, 0.3f);
+    if (k == "foe") return gcol(1.0f, 0.35f, 0.3f);
+    if (k == "help") return gcol(0.4f, 1.0f, 0.55f);
+    if (k == "loot") return gcol(0.7f, 0.5f, 1.0f);
+    return WHITE;
+}
+static const char* ping_text(const std::string& k) {
+    if (k == "go") return "GO HERE";
+    if (k == "foe") return "ATTACK";
+    if (k == "help") return "HELP ME";
+    if (k == "loot") return "LOOT";
+    return "";
+}
+static void draw_pings(const Pen& P, int sw, int sh) {
+    const float k = P.k, TAU = 6.2831853f;
+    for (const Ping& g : P.w.pings) {
+        Vector2 c = P.at(g.x, g.y);
+        Color col = ping_color(g.k);
+        float age = 6.0f - g.t, fade = std::clamp(g.t / 1.5f, 0.0f, 1.0f);
+        for (int i = 0; i < 2; i++) {
+            float ph = std::fmod(age * 1.2f + (float)i * 0.5f, 1.0f);
+            P.arc(c, 10.0f + ph * 26.0f, 0, TAU, ui::alpha(col, (1.0f - ph) * 0.8f * fade), 3);
+        }
+        ui::diamond({c.x, c.y - (26.0f + std::sin(age * 6.0f) * 3.0f) * k}, 8.0f * k, ui::alpha(col, fade));
+        P.words({c.x - 100 * k, c.y - 40 * k}, std::string(ping_text(g.k)) + "  " + g.nm, 15, ui::alpha(col, fade), 200, 1);
+        Rectangle view{40, 40, (float)sw - 80, (float)sh - 80};
+        if (!CheckCollisionPointRec(c, view)) { // off screen: an arrow at the edge points to it
+            Vector2 mid{(float)sw * 0.5f, (float)sh * 0.5f}, d{c.x - mid.x, c.y - mid.y};
+            float len = std::sqrt(d.x * d.x + d.y * d.y);
+            if (len < 0.001f) continue;
+            d = {d.x / len, d.y / len};
+            float tx = std::fabs(d.x) > 0.001f ? std::fabs(view.width * 0.5f / d.x) : 1e9f;
+            float ty = std::fabs(d.y) > 0.001f ? std::fabs(view.height * 0.5f / d.y) : 1e9f;
+            float tt = std::min(tx, ty);
+            Vector2 at{mid.x + d.x * tt, mid.y + d.y * tt}, n{-d.y, d.x};
+            DrawTriangle({at.x + d.x * 14, at.y + d.y * 14}, {at.x - d.x * 6 - n.x * 9, at.y - d.y * 6 - n.y * 9},
+                         {at.x - d.x * 6 + n.x * 9, at.y - d.y * 6 + n.y * 9}, ui::alpha(col, fade));
+            DrawTriangle({at.x + d.x * 14, at.y + d.y * 14}, {at.x - d.x * 6 + n.x * 9, at.y - d.y * 6 + n.y * 9},
+                         {at.x - d.x * 6 - n.x * 9, at.y - d.y * 6 - n.y * 9}, ui::alpha(col, fade)); // either winding
+        }
+    }
+}
+
 void draw_world(const World& w, const Art& art, const View& v, int sw, int sh) {
     const float T = v.tile();
     int x0 = std::max(0, (int)std::floor(-v.off.x / T) - 1), x1 = std::min(w.map.w, (int)std::ceil((sw - v.off.x) / T) + 1);
@@ -410,6 +458,7 @@ void draw_world(const World& w, const Art& art, const View& v, int sw, int sh) {
     draw_marks(P);
     draw_items(P);
     draw_pet(P);
+    draw_pings(P, sw, sh);
     draw_blows(P);
     draw_bodies(P);
     draw_numbers(P);

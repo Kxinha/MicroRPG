@@ -10,6 +10,20 @@ int World::party_join(int pid, const std::string& name, const std::string& cls) 
     if (party.size() >= 5) return -1; // max 6 heroes total (1 host + 5 guests)
     const ClassDef* c = class_def(cls);
     if (!c) c = class_def("Warrior");
+    // port: net.gd _take_back, a friend saved in this game gets the same hero back (same name and class)
+    for (size_t i = 0; i < party_away.size(); i++) {
+        if (party_away[i].name != name || party_away[i].cls != std::string(c->name)) continue;
+        PartyHero ph = party_away[i];
+        party_away.erase(party_away.begin() + (ptrdiff_t)i);
+        ph.pid = pid;
+        V2i spot = find_free_near({(int)hero.x, (int)hero.y}, (int)party.size() + 1);
+        ph.x = spot.x + 0.5f;
+        ph.y = spot.y + 0.5f;
+        party.push_back(ph);
+        if (1 + (int)party.size() >= 6) stat_max("party6", 1);
+        log_line = ph.name + " (" + ph.cls + ") is back in the party";
+        return pid;
+    }
     PartyHero ph;
     ph.pid = pid;
     ph.name = name.empty() ? ("Hero" + std::to_string(pid)) : name;
@@ -34,14 +48,68 @@ int World::party_join(int pid, const std::string& name, const std::string& cls) 
     return pid;
 }
 
-void World::party_leave(int pid) {
+void World::party_leave(int pid, bool keep) {
     for (size_t i = 0; i < party.size(); i++) {
         if (party[i].pid == pid) {
             log_line = party[i].name + " left the party";
+            if (keep) { // port: net.gd roster, the hero stays in the host's save
+                std::erase_if(party_away, [&](const PartyHero& a) { return a.name == party[i].name && a.cls == party[i].cls; });
+                party_away.push_back(party[i]);
+                if (party_away.size() > 24) party_away.erase(party_away.begin()); // the oldest friend goes first
+            }
             party.erase(party.begin() + (ptrdiff_t)i);
+            std::erase_if(pings, [&](const Ping& g) { return g.pid == pid; });
             return;
         }
     }
+}
+
+void World::party_to_away() {
+    for (PartyHero& ph : party) {
+        std::erase_if(party_away, [&](const PartyHero& a) { return a.name == ph.name && a.cls == ph.cls; });
+        party_away.push_back(ph);
+    }
+    party.clear();
+}
+
+std::string World::party_name(int pid) const {
+    if (pid == 1) return hero.name;
+    for (const PartyHero& ph : party) if (ph.pid == pid) return ph.name;
+    return "";
+}
+
+void World::add_ping(int pid, float x, float y, const std::string& k) {
+    if (k != "go" && k != "foe" && k != "help" && k != "loot") return;
+    if (!std::isfinite(x) || !std::isfinite(y)) return;
+    std::string nm = party_name(pid);
+    if (pid != 1 && nm.empty()) return; // port: players.has(pid)
+    int n = 0;
+    for (const Ping& g : pings) if (g.pid == pid) n++;
+    if (n >= 3) { // no more than three marks each, the oldest goes
+        for (size_t i = 0; i < pings.size(); i++)
+            if (pings[i].pid == pid) { pings.erase(pings.begin() + (ptrdiff_t)i); break; }
+    }
+    tag_fx();
+    Ping g;
+    g.x = std::round(std::clamp(x, 0.0f, (float)map.w) * 10.0f) / 10.0f;
+    g.y = std::round(std::clamp(y, 0.0f, (float)map.h) * 10.0f) / 10.0f;
+    g.k = k;
+    g.pid = pid;
+    g.n = fx_seq;
+    g.nm = nm;
+    pings.push_back(g);
+}
+
+void World::shout(int pid, const std::string& msg) {
+    float x = hero.x, y = hero.y;
+    if (pid != 1) {
+        const PartyHero* who = nullptr;
+        for (const PartyHero& ph : party) if (ph.pid == pid) who = &ph;
+        if (!who) return;
+        x = who->x; y = who->y;
+    }
+    log_line = "[" + party_name(pid) + "]: " + msg;
+    spawn_float(x, y - 0.5f, msg, 4);
 }
 
 void World::party_input(int pid, const Input& in) {

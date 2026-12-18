@@ -39,13 +39,27 @@ static std::string lower_str(const std::string& s) {
     return out;
 }
 
+// port: chars.gd clean_user: letters, digits, _ - . and the accented Latin letters (U+00C0 to U+024F),
+// 16 letters at most (letters, not bytes: "João" is 4)
 std::string CharRoster::clean_user(const std::string& s) {
     std::string out;
-    for (unsigned char c : s) {
-        if ((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_' || c == '-' || c == '.') {
-            out.push_back((char)c);
-            if ((int)out.size() >= USER_NAME_MAX) break;
+    int n = 0;
+    for (size_t i = 0; i < s.size() && n < USER_NAME_MAX;) {
+        unsigned char c = (unsigned char)s[i];
+        if (c < 0x80) {
+            if ((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_' || c == '-' || c == '.') {
+                out.push_back((char)c);
+                n++;
+            }
+            i++;
+            continue;
         }
+        int len = c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : c >= 0xC0 ? 2 : 1;
+        if (len == 2 && i + 1 < s.size() && ((unsigned char)s[i + 1] & 0xC0) == 0x80) {
+            int cp = ((c & 0x1F) << 6) | ((unsigned char)s[i + 1] & 0x3F);
+            if (cp >= 0xC0 && cp <= 0x24F) { out.append(s, i, 2); n++; }
+        }
+        i += (size_t)len;
     }
     return out;
 }

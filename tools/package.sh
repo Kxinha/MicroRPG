@@ -128,22 +128,26 @@ for arch in win64 win32; do
   else
     tc="$SRC/packaging/toolchain-win32.cmake"; zipname="MicroRPG-$VERSION-windows-x86_32.zip"; strip_bin=i686-w64-mingw32-strip
   fi
-  bdir="$BASE/$arch"
-  # a folder made when the Raylib build folder was shared starts over (each build has its own now)
-  if [ -f "$bdir/CMakeCache.txt" ] && grep -q "^raylib_BINARY_DIR:STATIC=$DEPS/" "$bdir/CMakeCache.txt"; then rm -rf "$bdir"; fi
-  cmake -S "$SRC" -B "$bdir" $GEN -DCMAKE_BUILD_TYPE=Release -DMRPG_SANITIZE=OFF \
-    -DCMAKE_TOOLCHAIN_FILE="$tc" -DFETCHCONTENT_SOURCE_DIR_RAYLIB="$DEPS/raylib-src" -DFETCHCONTENT_FULLY_DISCONNECTED=ON >/dev/null
-  nice -n 10 cmake --build "$bdir" -j"$(nproc)" --target microrpg >"$bdir/pkg_build.log" 2>&1
-  "$strip_bin" -s "$bdir/microrpg.exe" || true
-  # refuse an exe that needs a DLL a clean Windows does not have (7.0.0 asked for libwinpthread-1.dll)
-  extra="$(x86_64-w64-mingw32-objdump -p "$bdir/microrpg.exe" | awk '/DLL Name/ {print $3}' |
-    grep -viE '^(kernel32|user32|gdi32|shell32|winmm|ws2_32|opengl32|advapi32|ole32|version|msvcrt|ntdll|api-ms-win-crt-[a-z0-9-]+)\.dll$' || true)"
-  if [ -n "$extra" ]; then echo "$bdir/microrpg.exe needs DLLs Windows does not have: $extra" >&2; exit 1; fi
-  # and a window program (subsystem 2), never a console one that opens a black window next to the game
-  sub="$(x86_64-w64-mingw32-objdump -p "$bdir/microrpg.exe" | awk '/^Subsystem/ {s = $2} END {print s}')"
-  if [ "$sub" != 00000002 ]; then echo "$bdir/microrpg.exe is a console program (subsystem $sub)" >&2; exit 1; fi
   mkdir -p "$WORK/$arch"
-  cp "$bdir/microrpg.exe" "$WORK/$arch/MicroRPG.exe"
+  # MicroRPG.exe draws with OpenGL; MicroRPG-software.exe (Raylib's software renderer) is what it starts
+  # by itself on a Windows with no GPU driver (Basic Display Adapter, virtual machines)
+  for kind in gl soft; do
+    if [ $kind = gl ]; then bdir="$BASE/$arch"; soft=OFF; out=MicroRPG.exe; else bdir="$BASE/$arch-soft"; soft=ON; out=MicroRPG-software.exe; fi
+    # a folder made when the Raylib build folder was shared starts over (each build has its own now)
+    if [ -f "$bdir/CMakeCache.txt" ] && grep -q "^raylib_BINARY_DIR:STATIC=$DEPS/" "$bdir/CMakeCache.txt"; then rm -rf "$bdir"; fi
+    cmake -S "$SRC" -B "$bdir" $GEN -DCMAKE_BUILD_TYPE=Release -DMRPG_SANITIZE=OFF -DMRPG_SOFT=$soft \
+      -DCMAKE_TOOLCHAIN_FILE="$tc" -DFETCHCONTENT_SOURCE_DIR_RAYLIB="$DEPS/raylib-src" -DFETCHCONTENT_FULLY_DISCONNECTED=ON >/dev/null
+    nice -n 10 cmake --build "$bdir" -j"$(nproc)" --target microrpg >"$bdir/pkg_build.log" 2>&1
+    "$strip_bin" -s "$bdir/microrpg.exe" || true
+    # refuse an exe that needs a DLL a clean Windows does not have (7.0.0 asked for libwinpthread-1.dll)
+    extra="$(x86_64-w64-mingw32-objdump -p "$bdir/microrpg.exe" | awk '/DLL Name/ {print $3}' |
+      grep -viE '^(kernel32|user32|gdi32|shell32|winmm|ws2_32|opengl32|advapi32|ole32|version|msvcrt|ntdll|shcore|api-ms-win-crt-[a-z0-9-]+)\.dll$' || true)"
+    if [ -n "$extra" ]; then echo "$bdir/microrpg.exe needs DLLs Windows does not have: $extra" >&2; exit 1; fi
+    # and a window program (subsystem 2), never a console one that opens a black window next to the game
+    sub="$(x86_64-w64-mingw32-objdump -p "$bdir/microrpg.exe" | awk '/^Subsystem/ {s = $2} END {print s}')"
+    if [ "$sub" != 00000002 ]; then echo "$bdir/microrpg.exe is a console program (subsystem $sub)" >&2; exit 1; fi
+    cp "$bdir/microrpg.exe" "$WORK/$arch/$out"
+  done
   cp -a "$SRC/assets" "$WORK/$arch/assets"
   sed 's/$/\r/' "$SRC/LICENSE" > "$WORK/$arch/LICENSE.txt"
   cp "$SRC/AUDIO_CREDITS.md" "$WORK/$arch/"

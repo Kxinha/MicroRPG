@@ -1,6 +1,7 @@
 // Save files (save.cpp): JSON, one per slot, meta for the load screen.
 #pragma once
 #include <string>
+#include <vector>
 #include "json.h"
 #include "world.h"
 
@@ -12,6 +13,8 @@ struct SaveMeta {
     bool won = false;
     std::string cls, biome, mode = "ENDLESS";
     std::string day; // the UTC day of a Daily Challenge save
+    std::string name; // the hero's name (the host of a multiplayer save)
+    std::vector<std::string> friends; // multiplayer saves: "name class level" of every friend kept in it
 };
 
 std::string save_text(const World& w);

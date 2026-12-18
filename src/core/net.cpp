@@ -201,6 +201,27 @@ bool NetSession::join(const std::string& ip, uint16_t target_port) {
     return true;
 }
 
+bool net_shout_ok(const std::string& msg) {
+    return msg == "Follow me" || msg == "Need healing" || msg == "Boss here";
+}
+
+void NetSession::send_ping(World& w, float x, float y, const std::string& k) {
+    if (!running || is_host) { w.add_ping(1, x, y, k); return; } // solo marks work too, like Godot's offline peer
+    if (!connected) return;
+    Json j = Json::object();
+    j.o["x"] = Json::num(x);
+    j.o["y"] = Json::num(y);
+    j.o["k"] = Json::str(k);
+    queue_msg(server, "PING " + j.dump());
+}
+
+void NetSession::send_shout(World& w, const std::string& msg) {
+    if (!net_shout_ok(msg)) return;
+    if (!running || is_host) { w.shout(1, msg); return; }
+    if (!connected) return;
+    queue_msg(server, "SHOUT " + msg);
+}
+
 int NetSession::guest_count() const {
     int n = 0;
     for (const NetPeer& p : peers) if (p.greeted) n++;
@@ -226,7 +247,7 @@ void NetSession::poll(float dt, World& w, const Input& local_in) {
         for (size_t i = peers.size(); i-- > 0;) {
             NetPeer& p = peers[i];
             if (!pump_rx(p)) {
-                if (p.greeted) w.party_leave(p.pid);
+                if (p.greeted) w.party_leave(p.pid, p.joined);
                 close_sock(p.fd); peers.erase(peers.begin() + (ptrdiff_t)i); continue;
             }
             std::string msg;
@@ -249,9 +270,17 @@ void NetSession::poll(float dt, World& w, const Input& local_in) {
                     if (Json::parse(msg.substr(5), j) && j.type == Json::OBJ) {
                         std::string nm = j.get("name") ? j.get("name")->s : "Ally";
                         std::string cl = j.get("cls") ? j.get("cls")->s : "Warrior";
-                        w.party_leave(p.pid);
+                        w.party_leave(p.pid, false); // the "Ally" placeholder of the greeting is not kept
                         w.party_join(p.pid, nm, cl);
+                        p.joined = true;
                     }
+                } else if (msg.rfind("PING ", 0) == 0) { // port: net.gd req_ping
+                    Json j;
+                    if (Json::parse(msg.substr(5), j) && j.type == Json::OBJ && j.get("x") && j.get("y") && j.get("k"))
+                        w.add_ping(p.pid, (float)j.get("x")->n, (float)j.get("y")->n, j.get("k")->s.substr(0, 6));
+                } else if (msg.rfind("SHOUT ", 0) == 0) { // port: net.gd req_callout
+                    std::string text = msg.substr(6);
+                    if (net_shout_ok(text)) w.shout(p.pid, text);
                 } else if (msg.rfind("IN ", 0) == 0) {
                     Json j;
                     if (Json::parse(msg.substr(3), j) && j.type == Json::OBJ) {
@@ -271,7 +300,7 @@ void NetSession::poll(float dt, World& w, const Input& local_in) {
             NetPeer& p = peers[i];
             if (send_snap && p.greeted && !snap_payload.empty()) queue_msg(p, snap_payload);
             if (!flush_tx(p)) {
-                if (p.greeted) w.party_leave(p.pid);
+                if (p.greeted) w.party_leave(p.pid, p.joined);
                 close_sock(p.fd); peers.erase(peers.begin() + (ptrdiff_t)i);
             }
         }

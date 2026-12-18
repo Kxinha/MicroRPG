@@ -1,6 +1,7 @@
 // port: eternal.gd (the tree, its rules, the profile file). The screen is src/game/eternal_ui.cpp.
 #include "eternal.h"
 
+#include <filesystem>
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -519,5 +520,7 @@ bool save_eternal(const std::string& path, const EternalTree& et) {
         f << root.dump();
         if (!f.good()) return false;
     }
-    return std::rename(tmp.c_str(), path.c_str()) == 0;
+    std::error_code ec; // std::filesystem::rename replaces the old file on Windows too, C rename() does not
+    std::filesystem::rename(tmp, path, ec);
+    return !ec;
 }

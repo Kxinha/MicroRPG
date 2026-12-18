@@ -30,6 +30,10 @@ Texture2D dot_tex{}; // port: main.gd _dot: 0..63 square, 64..127 circle, 128..1
 Texture2D vig_tex{}; // main.gd _vignette
 Camera2D cam{};
 bool scissor_on = false;
+// port: main.gd _apply_gfx, Low paints the 800 x 560 canvas and lets the window enlarge it
+// (content_scale_mode VIEWPORT): the weakest GPUs fill far fewer pixels
+RenderTexture2D low_rt{};
+bool low_now = false;
 
 Font* font_at(int face, int px) {
     for (Cached& c : cache)
@@ -170,13 +174,30 @@ void dot_region(Rectangle src, Rectangle dst, Color col) {
 } // namespace
 
 // ---------- canvas ----------
-void begin_frame() {
+void begin_frame(bool low, Color clear) {
     frame_no++;
     float sw = (float)std::max(1, GetScreenWidth()), sh = (float)std::max(1, GetScreenHeight());
-    S = std::max(0.25f, std::min(sw / BASE_W, sh / BASE_H));
-    LW = std::max(1, (int)std::floor(sw / S + 0.01f));
-    LH = std::max(1, (int)std::floor(sh / S + 0.01f));
-    SetMouseScale(1.0f / S, 1.0f / S);
+    float ws = std::max(0.25f, std::min(sw / BASE_W, sh / BASE_H)); // window pixels per canvas unit
+    LW = std::max(1, (int)std::floor(sw / ws + 0.01f));
+    LH = std::max(1, (int)std::floor(sh / ws + 0.01f));
+    SetMouseScale((float)LW / sw, (float)LH / sh);
+    low_now = low;
+    if (low) { // draw on a canvas of LW x LH pixels (800 x 560, 995 x 560 at 16:9), stretched at the end
+        if (low_rt.id == 0 || low_rt.texture.width != LW || low_rt.texture.height != LH) {
+            if (low_rt.id) UnloadRenderTexture(low_rt);
+            low_rt = LoadRenderTexture(LW, LH);
+            SetTextureFilter(low_rt.texture, TEXTURE_FILTER_BILINEAR);
+        }
+        if (low_rt.id == 0) low_now = false; // no render texture on this driver: draw full size
+    }
+    if (low_now) {
+        S = 1;
+        BeginTextureMode(low_rt);
+        ClearBackground(clear);
+    } else {
+        S = ws;
+        SetMouseScale(1.0f / S, 1.0f / S);
+    }
     cam = Camera2D{{0, 0}, {0, 0}, 0, S};
     BeginMode2D(cam);
 }
@@ -184,7 +205,13 @@ void begin_frame() {
 void end_frame() {
     if (scissor_on) scissor_end();
     EndMode2D();
+    if (!low_now) return;
+    EndTextureMode();
+    // the canvas is upside down in the texture (OpenGL); it fills the whole window, like Godot's viewport
+    DrawTexturePro(low_rt.texture, {0, 0, (float)LW, -(float)LH}, {0, 0, (float)GetScreenWidth(), (float)GetScreenHeight()}, {0, 0}, 0, WHITE);
 }
+
+bool low_canvas() { return low_now; }
 
 void scissor(Rectangle r) {
     BeginScissorMode((int)std::floor(r.x * S), (int)std::floor(r.y * S), (int)std::ceil(r.width * S), (int)std::ceil(r.height * S));
@@ -234,6 +261,8 @@ bool load(const std::string& dir) {
 }
 
 void unload() {
+    if (low_rt.id) UnloadRenderTexture(low_rt);
+    low_rt = RenderTexture2D{};
     for (Cached& c : cache) UnloadFont(c.font);
     cache.clear();
     if (dot_tex.id) UnloadTexture(dot_tex);

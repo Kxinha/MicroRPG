@@ -1,6 +1,7 @@
 // Ranking screen (menu key R, --screen ranking). port: main.gd _draw_rank, ranking.gd.
 #pragma once
 #include <string>
+#include "../core/online.h"
 #include "../core/ranking.h"
 #include "render.h"
 
@@ -10,4 +11,4 @@ struct RankUI {
 
 // Draws the Ranking screen; returns false when it closes (Esc, Enter, Space, R).
 // user: the name this PC shows online (chars.user)
-bool draw_ranking_screen(const Ranking& rk, const Art& art, RankUI& st, const std::string& user, int sw, int sh);
+bool draw_ranking_screen(const Ranking& rk, const Art& art, RankUI& st, const std::string& user, const OnlineRank& online, int sw, int sh);
