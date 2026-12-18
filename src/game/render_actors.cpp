@@ -98,8 +98,10 @@ int hover_target(const Pen& P) {
     int id = -1;
     for (const Enemy& e : P.w.enemies) {
         float r = bd + (e.boss ? 0.6f : 0.0f);
-        float d = std::hypot(m.x - e.x, m.y - e.y);
-        if (d < r && seen(P.w, e.x, e.y)) { bd = std::min(bd, d); id = e.id; }
+        float dx = m.x - e.x, dy = m.y - e.y;
+        if (std::fabs(dx) >= r || std::fabs(dy) >= r) continue;
+        float d2 = dx * dx + dy * dy;
+        if (d2 < r * r && seen(P.w, e.x, e.y)) { bd = std::min(bd, std::sqrt(d2)); id = e.id; }
     }
     return id;
 }
@@ -123,7 +125,7 @@ void Pen::shadow(Vector2 c, float wd) const { // port: _shadow, the hard circle 
 }
 void Pen::arc(Vector2 c, float r, float a0, float a1, Color col, float width) const {
     float R = r * k, hw = std::max(0.5f, width * k * 0.5f);
-    int seg = std::clamp((int)(std::fabs(a1 - a0) * R / 2.5f), 8, 96);
+    int seg = std::clamp((int)(std::fabs(a1 - a0) * R / (v.hi ? 5.0f : 9.0f)), 8, v.hi ? 32 : 16);
     DrawRing(c, std::max(0.0f, R - hw), R + hw, a0 * TO_DEG, a1 * TO_DEG, seg, col);
 }
 void Pen::words(Vector2 p, const std::string& s, int size, Color col, float wd, int al) const {
@@ -285,7 +287,8 @@ static void draw_monsters(const Pen& P) {
         if (e.fuse > 0 && (int)(t * 12.0f) % 2 == 0) mod = {3, 2, 2, 1};
         bool eyes = false;
         if (dark_now) {
-            float d = std::hypot(e.x - mx, e.y - my);
+            float dx = e.x - mx, dy = e.y - my;
+            float d = std::sqrt(dx * dx + dy * dy);
             float lv = std::max(std::pow(std::clamp(1.0f - d / (me_rad + 0.6f), 0.0f, 1.0f), 1.3f), fire_at(w, e.x, e.y));
             if (lv < 0.55f) { // a shape in the dark, only its eyes shine
                 float sh = 0.15f + lv * 1.5f;
@@ -297,14 +300,15 @@ static void draw_monsters(const Pen& P) {
         if (e.psn_t > 0) mod = {mod.r * 0.7f, mod.g * 1.25f, mod.b * 0.6f, mod.a};
         vis.push_back({&e, c, sz, ph, mod, eyes, stun, w.hero.x > e.x, crowd > 60});
     }
-    // layer 1, under them: shadows and glows
+    // layer 1, under them: shadows and glows (in Low graphics during big crowds, keep boss glows and skip elite aura overdraw)
+    const bool elite_glow = P.v.hi || vis.size() <= 12;
     for (const VE& v : vis) {
         const Enemy& e = *v.e;
         if (e.k == 'Q') P.glow(v.c, 26 + std::sin(t * 8) * 3, gc(1.0f, 0.85f, 0.2f, 0.6f));
         P.shadow(add(v.c, 0, v.sz * 0.42f * k), v.sz * 0.42f);
-        if (e.boss && e.boss_kind == ARCHDEMON) P.glow(v.c, v.sz * (1.15f + std::sin(t * 4) * 0.08f), gc(1.0f, 0.4f, 0.05f, 0.6f));
-        else if (e.boss && e.boss_kind == VOID_LORD) P.glow(v.c, v.sz * (1.2f + std::sin(t * 2.5f) * 0.12f), gc(0.55f, 0.2f, 1.0f, 0.65f));
-        if (!e.affix.empty()) P.glow(v.c, v.sz * 0.95f, gc(1.0f, 0.8f, 0.2f, 0.55f));
+        if (e.boss && e.boss_kind == ARCHDEMON) P.glow(v.c, v.sz * (P.v.hi ? (1.15f + std::sin(t * 4) * 0.08f) : 0.75f), gc(1.0f, 0.4f, 0.05f, 0.6f));
+        else if (e.boss && e.boss_kind == VOID_LORD) P.glow(v.c, v.sz * (P.v.hi ? (1.2f + std::sin(t * 2.5f) * 0.12f) : 0.75f), gc(0.55f, 0.2f, 1.0f, 0.65f));
+        if (elite_glow && !e.affix.empty()) P.glow(v.c, v.sz * 0.95f, gc(1.0f, 0.8f, 0.2f, 0.55f));
     }
     // layer 2, lines and rings under them
     for (const VE& v : vis) {
@@ -319,15 +323,16 @@ static void draw_monsters(const Pen& P) {
         }
         if (e.shd > 0) P.ring(v.c, v.sz * 0.7f, gc(0.6f, 0.9f, 1.0f, 0.95f), 3.5f);
     }
-    // layer 3, the monsters: they sway as they walk and lean into a charge (x2 shader: a hit flashes white)
+    // layer 3, the monsters: they sway as they walk and lean into a charge (x2 shader on High; direct tint on Low)
     const Shader sh = mod2x_shader();
-    if (sh.id > 0) BeginShaderMode(sh);
+    const bool use_sh = P.v.hi && sh.id > 0;
+    if (use_sh) BeginShaderMode(sh);
     for (const VE& v : vis) {
         const Enemy& e = *v.e;
         char name[16]; // "%c%d" of any int fits
         monster_sprite(e, name, sizeof name);
         float spx = v.sz * 1.6f * k;
-        Color tint = sh.id > 0 ? half(v.mod) : gc(std::min(1.0f, v.mod.r), std::min(1.0f, v.mod.g), std::min(1.0f, v.mod.b), v.mod.a);
+        Color tint = use_sh ? half(v.mod) : gc(std::min(1.0f, v.mod.r), std::min(1.0f, v.mod.g), std::min(1.0f, v.mod.b), v.mod.a);
         if (v.calm && e.chg_t <= 0 && e.tele_t <= 0) draw_actor(P.art, name, v.c, spx, tint, v.flip);
         else if (e.k == 'S' || e.k == 'J') {
             float sq = 1.0f + std::sin(t * 6 + v.ph) * 0.08f;
@@ -340,7 +345,7 @@ static void draw_monsters(const Pen& P) {
             draw_actor_ex(P.art, name, v.c, spx * (2.0f - br), spx * br, tilt * TO_DEG, tint, v.flip);
         }
     }
-    if (sh.id > 0) EndShaderMode();
+    if (use_sh) EndShaderMode();
     for (const VE& v : vis)
         if (v.e->burn_t > 0) {
             static const char* const FL[3] = {"flame0", "flame1", "flame2"};
@@ -393,40 +398,133 @@ static void draw_monsters(const Pen& P) {
 static void draw_minions(const Pen& P) {
     const World& w = P.w;
     const float k = P.k, t = P.time, TT = 36.0f; // a tile in Godot px
+    // Batch grounds in 3 texture-grouped passes (dot_tex discs/glows -> rings/arcs -> actor sprites)
+    // and deduplicate overlapping Fire craters so Meteor Shower never stacks 18 full-screen alpha discs.
+    struct VisG { const Ground* g; Vector2 tc; float fade; bool dup_fire; };
+    static std::vector<VisG> vgs;
+    struct FireDisk { float x, y, r; };
+    static std::vector<FireDisk> fdisks;
+    vgs.clear();
+    fdisks.clear();
     for (const Ground& g : w.grounds) {
         if (!w.is_explored((int)g.x, (int)g.y)) continue;
         Vector2 tc = P.at(g.x, g.y);
-        float fade = std::clamp(g.t / 1.5f, 0.3f, 1.0f);
+        float margin = (g.r * TT + 32.0f) * k;
+        if (tc.x < -margin || tc.y < -margin || tc.x > (float)ui::LW + margin || tc.y > (float)ui::LH + margin) continue;
+        bool dup = false;
+        if (g.kind == GroundKind::Fire) {
+            for (const FireDisk& fd : fdisks) {
+                float dx = g.x - fd.x, dy = g.y - fd.y;
+                if (dx * dx + dy * dy < 0.85f * 0.85f && fd.r >= g.r * 0.88f) { dup = true; break; }
+            }
+            if (!dup) fdisks.push_back({g.x, g.y, g.r});
+        }
+        vgs.push_back({&g, tc, std::clamp(g.t / 1.5f, 0.3f, 1.0f), dup});
+    }
+    // Pass 1: dot_tex shapes (discs, glows, shadows)
+    for (const VisG& vg : vgs) {
+        const Ground& g = *vg.g;
+        Vector2 tc = vg.tc;
+        float fade = vg.fade;
+        switch (g.kind) {
+        case GroundKind::Holy:
+            P.circ(tc, g.r * TT, gc(1.0f, 0.85f, 0.4f, 0.08f * fade));
+            if (P.v.hi) P.glow(tc, g.r * TT * 0.7f, gc(1.0f, 0.85f, 0.4f, 0.25f * fade));
+            break;
+        case GroundKind::Frost:
+            P.circ(tc, g.r * TT, gc(0.55f, 0.8f, 1.0f, 0.14f * fade));
+            break;
+        case GroundKind::StormTotem:
+            P.shadow(add(tc, 0, 12 * k), 10);
+            if (P.v.hi) P.glow(add(tc, 0, -8 * k), 26 + std::sin(t * 9) * 4, gc(0.6f, 0.5f, 1.0f, 0.45f * fade));
+            break;
+        case GroundKind::Fire: {
+            if (vg.dup_fire) break;
+            float gr = g.r * TT, gf = std::clamp(g.t, 0.0f, 1.0f);
+            P.circ(tc, gr, gc(0.9f, 0.25f, 0.05f, 0.22f * gf));
+            if (P.v.hi) P.glow(tc, gr * 0.9f, gc(1.0f, 0.45f, 0.1f, 0.35f * gf));
+            break;
+        }
+        case GroundKind::Toxic: {
+            float cr = g.r * TT, cf = std::clamp(g.t, 0.0f, 1.0f);
+            P.circ(tc, cr, gc(0.35f, 0.75f, 0.15f, 0.2f * cf));
+            int nc = P.v.hi ? 5 : 2;
+            for (int i = 0; i < nc; i++) {
+                float ca = t * 0.6f + (float)i * TAU / (float)nc;
+                P.circ(add(tc, std::cos(ca) * cr * 0.5f * k, std::sin(ca * 1.3f) * cr * 0.5f * k), cr * 0.45f, gc(0.45f, 0.85f, 0.2f, 0.12f * cf));
+            }
+            break;
+        }
+        case GroundKind::Rain:
+            P.circ(tc, g.r * TT, gc(0.9f, 0.6f, 0.3f, 0.10f));
+            break;
+        default: break;
+        }
+    }
+    // Pass 2: rings & arcs (default texture)
+    for (const VisG& vg : vgs) {
+        const Ground& g = *vg.g;
+        Vector2 tc = vg.tc;
+        float fade = vg.fade;
+        switch (g.kind) {
+        case GroundKind::Holy:
+            P.ring(tc, g.r * TT, gc(1.0f, 0.88f, 0.45f, 0.7f * fade), 2.5f);
+            P.arc(tc, g.r * TT * 0.6f, t, t + TAU * 0.8f, gc(1.0f, 0.95f, 0.7f, 0.5f * fade), 1.5f);
+            break;
+        case GroundKind::Trap:
+            P.ring(tc, 0.8f * TT, gc(0.6f, 0.9f, 0.4f, 0.4f), 1.5f);
+            break;
+        case GroundKind::Storm:
+            P.ring(tc, g.r * TT, gc(1.0f, 0.9f, 0.7f, 0.35f), 2);
+            break;
+        case GroundKind::Frost:
+            P.ring(tc, g.r * TT, gc(0.7f, 0.9f, 1.0f, 0.55f * fade), 2);
+            break;
+        case GroundKind::StormTotem:
+            P.ring(tc, g.r * TT, gc(0.6f, 0.5f, 1.0f, 0.3f * fade), 1.5f);
+            break;
+        case GroundKind::Fire:
+            if (!vg.dup_fire) P.ring(tc, g.r * TT, gc(1.0f, 0.5f, 0.15f, 0.6f * std::clamp(g.t, 0.0f, 1.0f)), 2);
+            break;
+        case GroundKind::Toxic:
+            P.ring(tc, g.r * TT, gc(0.55f, 1.0f, 0.3f, 0.45f * std::clamp(g.t, 0.0f, 1.0f)), 2);
+            break;
+        case GroundKind::Bones:
+            P.ring(tc, g.r * TT, gc(0.9f, 0.95f, 1.0f, 0.3f), 1.5f);
+            break;
+        case GroundKind::Rain:
+            P.ring(tc, g.r * TT, gc(1.0f, 0.8f, 0.4f, 0.5f * fade), 2);
+            break;
+        }
+    }
+    // Pass 3: actor sprites (all in one art.actors texture batch)
+    for (const VisG& vg : vgs) {
+        const Ground& g = *vg.g;
+        Vector2 tc = vg.tc;
+        float fade = vg.fade;
         switch (g.kind) {
         case GroundKind::Holy: {
             float hr = g.r * TT;
-            P.circ(tc, hr, gc(1.0f, 0.85f, 0.4f, 0.08f * fade));
-            P.glow(tc, hr * 0.7f, gc(1.0f, 0.85f, 0.4f, 0.25f * fade));
             static const char* const SP[3] = {"spirit0", "spirit1", "spirit2"};
             for (int i = 0; i < 6; i++) {
                 float a = t * 0.8f + (float)i * TAU / 6;
                 P.sprite(SP[i % 3], add(tc, std::cos(a) * hr * 0.85f * k, std::sin(a) * hr * 0.85f * k), 16, false, gc(1, 0.95f, 0.7f, 0.6f * fade));
             }
-            P.ring(tc, hr, gc(1.0f, 0.88f, 0.45f, 0.7f * fade), 2.5f);
-            P.arc(tc, hr * 0.6f, t, t + TAU * 0.8f, gc(1.0f, 0.95f, 0.7f, 0.5f * fade), 1.5f);
             break;
         }
         case GroundKind::Trap:
             P.sprite("spikes", tc, 26, false, gc(0.9f, 0.95f, 0.7f, 0.85f));
-            P.ring(tc, 0.8f * TT, gc(0.6f, 0.9f, 0.4f, 0.4f), 1.5f);
             break;
         case GroundKind::Storm:
             for (int i = 0; i < 3; i++) {
                 float ba = t * 14 + (float)i * TAU / 3;
                 P.sprite("Sword_1", add(tc, std::cos(ba) * 1.4f * TT * k, std::sin(ba) * 1.4f * TT * k), 30, false, gc(1, 1, 1, 0.85f));
             }
-            P.ring(tc, g.r * TT, gc(1.0f, 0.9f, 0.7f, 0.35f), 2);
             break;
         case GroundKind::Frost: {
             float fr = g.r * TT;
-            P.circ(tc, fr, gc(0.55f, 0.8f, 1.0f, 0.14f * fade));
-            P.ring(tc, fr, gc(0.7f, 0.9f, 1.0f, 0.55f * fade), 2);
-            for (int i = 0; i < 5; i++) {
+            int ni = P.v.hi ? 5 : 3;
+            for (int i = 0; i < ni; i++) {
                 float fa = t * 1.5f + (float)i * 1.3f;
                 char nm[8];
                 std::snprintf(nm, sizeof nm, "ice%d", i % 8);
@@ -435,17 +533,11 @@ static void draw_minions(const Pen& P) {
             break;
         }
         case GroundKind::StormTotem:
-            P.shadow(add(tc, 0, 12 * k), 10);
-            P.glow(add(tc, 0, -8 * k), 26 + std::sin(t * 9) * 4, gc(0.6f, 0.5f, 1.0f, 0.45f * fade));
             P.sprite("totem", add(tc, 0, -4 * k), 42, false, gc(0.8f, 0.8f, 1.0f, fade));
-            P.ring(tc, g.r * TT, gc(0.6f, 0.5f, 1.0f, 0.3f * fade), 1.5f);
             break;
-        case GroundKind::Fire: { // burning ground: Flame Wave, Meteor craters, Explosive Arrow
+        case GroundKind::Fire: {
             float gr = g.r * TT, gf = std::clamp(g.t, 0.0f, 1.0f);
-            P.circ(tc, gr, gc(0.9f, 0.25f, 0.05f, 0.22f * gf));
-            P.glow(tc, gr * 0.9f, gc(1.0f, 0.45f, 0.1f, 0.35f * gf));
-            P.ring(tc, gr, gc(1.0f, 0.5f, 0.15f, 0.6f * gf), 2);
-            int nf = std::clamp((int)(gr / 14.0f), 2, 7);
+            int nf = vg.dup_fire ? 1 : std::clamp((int)(gr / 14.0f), 2, P.v.hi ? 7 : 3);
             static const char* const FL[3] = {"flame0", "flame1", "flame2"};
             for (int i = 0; i < nf; i++) {
                 float fa = (float)i * TAU / (float)nf + g.x * 3.1f;
@@ -455,29 +547,15 @@ static void draw_minions(const Pen& P) {
             }
             break;
         }
-        case GroundKind::Toxic: { // Smoke Bomb's poison cloud
-            float cr = g.r * TT, cf = std::clamp(g.t, 0.0f, 1.0f);
-            P.circ(tc, cr, gc(0.35f, 0.75f, 0.15f, 0.2f * cf));
-            for (int i = 0; i < 5; i++) {
-                float ca = t * 0.6f + (float)i * TAU / 5;
-                P.circ(add(tc, std::cos(ca) * cr * 0.5f * k, std::sin(ca * 1.3f) * cr * 0.5f * k), cr * 0.45f, gc(0.45f, 0.85f, 0.2f, 0.12f * cf));
-            }
-            P.ring(tc, cr, gc(0.55f, 1.0f, 0.3f, 0.45f * cf), 2);
-            break;
-        }
-        case GroundKind::Bones: { // Bone Shield: bones spin around the Summoner
+        case GroundKind::Bones: {
             float br = g.r * TT;
             for (int i = 0; i < 4; i++) {
                 float a = t * 6 + (float)i * TAU / 4;
                 P.sprite("d_bone", add(tc, std::cos(a) * br * 0.8f * k, std::sin(a) * br * 0.8f * k), 24, false, gc(0.95f, 0.95f, 0.85f, 0.9f));
             }
-            P.ring(tc, br, gc(0.9f, 0.95f, 1.0f, 0.3f), 1.5f);
             break;
         }
-        case GroundKind::Rain:
-            P.ring(tc, g.r * TT, gc(1.0f, 0.8f, 0.4f, 0.5f * fade), 2);
-            P.circ(tc, g.r * TT, gc(0.9f, 0.6f, 0.3f, 0.10f));
-            break;
+        default: break;
         }
     }
     for (const Minion& m : w.minions) {
@@ -665,15 +743,23 @@ void draw_bodies(const Pen& P) {
 // ---------- floating numbers ----------
 
 void draw_numbers(const Pen& P) {
-    // 6.8.0: all outlines first, then the letters, so a number never hides behind the next one's outline
-    for (int pass = 0; pass < 2; pass++)
-        for (const Float& f : P.w.floats) {
-            Vector2 c = P.at(f.x, f.y);
-            if (c.x < -120 || c.y < -30 || c.x > (float)ui::LW + 20 || c.y > (float)ui::LH + 30) continue; // off screen
-            Color col = f.kind == 1 ? gc(1.0f, 0.9f, 0.25f) : f.kind == 2 ? gc(0.35f, 0.95f, 0.55f) : f.kind == 3 ? gc(1.0f, 0.35f, 0.35f)
-                      : f.kind == 4 ? gc(1.0f, 0.85f, 0.3f) : WHITE;
-            float em = (19.0f + (f.t > 0.68f ? 4.0f : 0.0f)) * P.k;
-            if (pass == 0) ui::t_ol(c, f.text, em, gc(0, 0, 0, 0.8f), 1.6f * P.k);
-            else ui::t_em(c, f.text, em, col);
-        }
+    // Collect visible on-screen floats, capping to newest 56 so huge AoE spam stays crisp and fast.
+    struct VisF { const Float* f; Vector2 c; Color col; float em; };
+    static std::vector<VisF> vis;
+    vis.clear();
+    const size_t cap = P.v.hi ? 56u : 32u;
+    for (size_t i = P.w.floats.size(); i-- > 0 && vis.size() < cap;) {
+        const Float& f = P.w.floats[i];
+        Vector2 c = P.at(f.x, f.y);
+        if (c.x < -120 || c.y < -30 || c.x > (float)ui::LW + 20 || c.y > (float)ui::LH + 30) continue; // off screen
+        Color col = f.kind == 1 ? gc(1.0f, 0.9f, 0.25f) : f.kind == 2 ? gc(0.35f, 0.95f, 0.55f) : f.kind == 3 ? gc(1.0f, 0.35f, 0.35f)
+                  : f.kind == 4 ? gc(1.0f, 0.85f, 0.3f) : WHITE;
+        float em = (19.0f + (f.t > 0.68f ? 4.0f : 0.0f)) * P.k;
+        vis.push_back({&f, c, col, em});
+    }
+    // 6.8.0: all outline rings first (ring only, no redundant inner fill), then the colored letters
+    for (size_t i = vis.size(); i-- > 0;)
+        ui::t_ring(vis[i].c, vis[i].f->text, vis[i].em, gc(0, 0, 0, 0.85f), 1.6f * P.k);
+    for (size_t i = vis.size(); i-- > 0;)
+        ui::t_em(vis[i].c, vis[i].f->text, vis[i].em, vis[i].col);
 }

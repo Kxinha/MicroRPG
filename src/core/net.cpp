@@ -8,6 +8,10 @@
 #include <cctype>
 #include <chrono>
 #include <cstdlib>
+#include <cstring>
+#include <tuple>
+#include <type_traits>
+#include <unordered_map>
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -133,6 +137,451 @@ bool pop_msg(NetPeer& p, std::string& out) {
     p.rx.erase(p.rx.begin(), p.rx.begin() + (ptrdiff_t)(4u + len));
     return true;
 }
+
+// ---------- compact binary delta sync (SYNC) ----------
+// Avoids serializing 70k map tiles + 1,300 sleeping enemies as JSON 20x/second on high floors.
+struct BinWr {
+    std::string buf;
+    template <class T> void pod(const T& v) {
+        static_assert(std::is_trivially_copyable_v<T>);
+        const char* p = reinterpret_cast<const char*>(&v);
+        buf.append(p, sizeof(T));
+    }
+    void u8(uint8_t v) { pod(v); }
+    void u16(uint16_t v) { pod(v); }
+    void u32(uint32_t v) { pod(v); }
+    void i32(int32_t v) { pod(v); }
+    void f32(float v) { pod(v); }
+    void str(const std::string& s) {
+        uint16_t n = (uint16_t)std::min<size_t>(s.size(), 65535);
+        u16(n);
+        buf.append(s.data(), n);
+    }
+};
+
+struct BinRd {
+    const char* p = nullptr;
+    size_t len = 0, pos = 0;
+    bool ok = true;
+    template <class T> T pod() {
+        static_assert(std::is_trivially_copyable_v<T>);
+        T v{};
+        if (pos + sizeof(T) > len) { ok = false; return v; }
+        std::memcpy(&v, p + pos, sizeof(T));
+        pos += sizeof(T);
+        return v;
+    }
+    uint8_t u8() { return pod<uint8_t>(); }
+    uint16_t u16() { return pod<uint16_t>(); }
+    uint32_t u32() { return pod<uint32_t>(); }
+    int32_t i32() { return pod<int32_t>(); }
+    float f32() { return pod<float>(); }
+    std::string str() {
+        uint16_t n = u16();
+        if (!ok || pos + n > len) { ok = false; return {}; }
+        std::string s(p + pos, n);
+        pos += n;
+        return s;
+    }
+};
+
+uint64_t hash_items_sig(const std::vector<Item>& items) {
+    uint64_t h = 14695981039346656037ull ^ (uint64_t)items.size();
+    auto mix = [&](uint64_t v) { h ^= v; h *= 1099511628211ull; };
+    for (const Item& it : items) {
+        mix((uint64_t)(unsigned char)it.k);
+        mix((uint64_t)(int)(it.x * 100.0f));
+        mix((uint64_t)(int)(it.y * 100.0f));
+        mix((uint64_t)it.v);
+        mix((uint64_t)it.sec | ((uint64_t)it.mim << 1));
+    }
+    return h;
+}
+
+void write_gear(BinWr& w, const Gear& g) {
+    w.i32(g.slot); w.u8((uint8_t)g.lk); w.str(g.kind);
+    w.i32(g.tier); w.i32(g.v); w.i32(g.up); w.i32(g.v0);
+    w.str(g.asp); w.str(g.set_k); w.str(g.rs); w.str(g.name);
+}
+
+void read_gear(BinRd& r, Gear& g) {
+    g.slot = r.i32(); g.lk = r.u8() != 0; g.kind = r.str();
+    g.tier = r.i32(); g.v = r.i32(); g.up = r.i32(); g.v0 = r.i32();
+    g.asp = r.str(); g.set_k = r.str(); g.rs = r.str(); g.name = r.str();
+}
+
+std::string build_sync_delta(NetSession& ns, const World& w) {
+    BinWr b;
+    b.buf.reserve(4096);
+    b.buf.append("SYNC ", 5);
+
+    // 1. World scalars
+    b.i32((int32_t)w.tick_n);
+    b.f32(w.time_s);
+    b.i32(w.floor_kills);
+    b.i32(w.need_kills);
+    b.f32(w.void_t);
+    b.u32(w.fx_seq);
+    b.u8((uint8_t)w.won);
+    b.str(w.log_line);
+
+    // Reaper, trial, bounty, event live status
+    b.u8((uint8_t)(w.reaper.active | (w.reaper.on << 1)));
+    b.f32(w.reaper.left); b.f32(w.reaper.x); b.f32(w.reaper.y);
+    b.u8((uint8_t)w.trial.present); b.f32(w.trial.chg); b.i32(w.trial.wave); b.i32(w.trial.left);
+    b.i32(w.bounty.have); b.u8((uint8_t)(w.bounty.done | (w.bounty.fail << 1)));
+    b.f32(w.event.t); b.i32(w.event.wave); b.i32(w.event.left); b.u8((uint8_t)w.event.done);
+
+    // 2. Host hero live state
+    const Hero& h = w.hero;
+    b.f32(h.x); b.f32(h.y); b.f32(h.fx); b.f32(h.fy);
+    b.i32(h.hp); b.i32(h.max_hp); b.i32(h.atk); b.i32(h.def);
+    b.f32(h.mp); b.f32(h.max_mp); b.f32(h.sta);
+    b.i32(h.lv); b.i32(h.xp); b.i32(h.gold); b.i32(h.kills); b.i32(h.pot);
+    b.u8((uint8_t)(h.alive | (h.has_pet << 1) | (h.winded << 2)));
+    b.f32(h.flash); b.f32(h.cd); b.f32(h.invuln); b.f32(h.dash_t); b.f32(h.skill_cd);
+    for (float sc : h.sp_cd) b.f32(sc);
+    b.i32(h.ult); b.i32(h.combo); b.f32(h.combo_t);
+    b.f32(h.poison_t); b.f32(h.slow_t); b.f32(h.rage_t); b.f32(h.haste_t);
+    b.f32(h.guard_t); b.f32(h.hide_t); b.f32(h.angel_t); b.f32(h.ward_t);
+    b.f32(h.renew_t); b.f32(h.spirit_t); b.f32(h.grace_t); b.f32(h.wind_t);
+    b.f32(h.prot_t); b.i32(h.bone); b.f32(h.bone_t); b.f32(h.doom_t);
+    b.str(h.pyl); b.f32(h.pyl_t);
+    b.f32(h.pet_x); b.f32(h.pet_y);
+
+    // 3. Party heroes
+    b.u16((uint16_t)w.party.size());
+    for (const PartyHero& ph : w.party) {
+        b.i32(ph.pid); b.str(ph.name); b.str(ph.cls);
+        b.f32(ph.x); b.f32(ph.y); b.f32(ph.fx); b.f32(ph.fy);
+        b.i32(ph.hp); b.i32(ph.max_hp); b.i32(ph.atk); b.i32(ph.def);
+        b.i32(ph.lv); b.i32(ph.pot); b.f32(ph.spd); b.f32(ph.flash);
+        b.u8((uint8_t)ph.alive);
+    }
+
+    // 4. Pings
+    b.u16((uint16_t)w.pings.size());
+    for (const Ping& g : w.pings) {
+        b.f32(g.x); b.f32(g.y); b.f32(g.t); b.str(g.k); b.i32(g.pid); b.u32(g.n); b.str(g.nm);
+    }
+
+    // 5. Runes
+    b.u16((uint16_t)w.runes.size());
+    for (const Rune& ru : w.runes) { b.f32(ru.x); b.f32(ru.y); b.i32(ru.st); b.f32(ru.chg); }
+
+    // 6. Shots, slashes, zones, grounds, minions
+    b.u16((uint16_t)w.shots.size());
+    for (const Shot& s : w.shots) {
+        b.f32(s.x); b.f32(s.y); b.f32(s.vx); b.f32(s.vy); b.f32(s.t);
+        b.i32(s.dmg); b.i32(s.el); b.u32(s.seq); b.u8((uint8_t)s.look);
+        b.u8((uint8_t)(s.from_hero | (s.crit << 1)));
+    }
+    b.u16((uint16_t)w.slashes.size());
+    for (const Slash& sl : w.slashes) {
+        b.f32(sl.x); b.f32(sl.y); b.f32(sl.rad); b.f32(sl.t);
+        b.f32(sl.ox); b.f32(sl.oy); b.f32(sl.bx); b.f32(sl.by);
+        b.i32(sl.n); b.u32(sl.seq); b.u8((uint8_t)sl.swing); b.u8((uint8_t)sl.fx);
+        b.u8((uint8_t)(sl.crit | (sl.mine << 1) | (sl.bolt << 2)));
+    }
+    b.u16((uint16_t)w.zones.size());
+    for (const Zone& z : w.zones) {
+        b.f32(z.x); b.f32(z.y); b.f32(z.rad); b.f32(z.t); b.f32(z.max);
+        b.u8((uint8_t)(z.slow | (z.soak << 1)));
+    }
+    b.u16((uint16_t)w.grounds.size());
+    for (const Ground& g : w.grounds) {
+        b.u8((uint8_t)g.kind); b.f32(g.x); b.f32(g.y); b.f32(g.t); b.f32(g.life); b.f32(g.r);
+    }
+    b.u16((uint16_t)w.minions.size());
+    for (const Minion& m : w.minions) {
+        b.str(m.mk); b.f32(m.x); b.f32(m.y); b.f32(m.t); b.f32(m.life); b.f32(m.hit_t);
+        b.i32(m.hp); b.i32(m.mhp); b.f32(m.r); b.u8((uint8_t)(m.army | (m.merc << 1) | (m.fade << 2)));
+    }
+
+    // 7. Map tile deltas (only when doors open, braziers light, shrines used)
+    std::vector<std::tuple<uint16_t, uint16_t, uint8_t>> tdiffs;
+    if (ns.last_sync_floor == w.floor_num && ns.last_sync_seed == w.map_seed &&
+        ns.last_sync_tiles.size() == w.map.t.size()) {
+        if (ns.last_sync_map_rev != w.map.rev) {
+            for (size_t idx = 0; idx < w.map.t.size(); idx++) {
+                if (w.map.t[idx] != ns.last_sync_tiles[idx]) {
+                    tdiffs.emplace_back((uint16_t)(idx % (size_t)w.map.w), (uint16_t)(idx / (size_t)w.map.w), (uint8_t)w.map.t[idx]);
+                    ns.last_sync_tiles[idx] = w.map.t[idx];
+                }
+            }
+            ns.last_sync_map_rev = w.map.rev;
+        }
+    } else {
+        ns.last_sync_tiles = w.map.t;
+        ns.last_sync_map_rev = w.map.rev;
+    }
+    b.u16((uint16_t)std::min<size_t>(tdiffs.size(), 65535));
+    for (size_t i = 0; i < tdiffs.size() && i < 65535; i++) {
+        b.u16(std::get<0>(tdiffs[i])); b.u16(std::get<1>(tdiffs[i])); b.u8(std::get<2>(tdiffs[i]));
+    }
+
+    // 8. Items (only transmitted when the item list changed)
+    uint64_t isig = hash_items_sig(w.items);
+    if (isig != ns.last_sync_items_sig) {
+        ns.last_sync_items_sig = isig;
+        b.u8(1);
+        b.u16((uint16_t)std::min<size_t>(w.items.size(), 65535));
+        for (size_t i = 0; i < w.items.size() && i < 65535; i++) {
+            const Item& it = w.items[i];
+            b.u8((uint8_t)it.k); b.f32(it.x); b.f32(it.y); b.i32(it.v);
+            b.u8((uint8_t)(it.sec | (it.mim << 1))); b.str(it.mk);
+            if (it.k == 'G' || it.k == 'M') write_gear(b, it.gear);
+        }
+    } else {
+        b.u8(0);
+    }
+
+    // 9. Interest-managed enemies: removed IDs + only awake/nearby/boss/nemesis/wanted enemies
+    std::vector<int> cur_eids;
+    cur_eids.reserve(w.enemies.size());
+    for (const Enemy& e : w.enemies) cur_eids.push_back(e.id);
+    std::sort(cur_eids.begin(), cur_eids.end());
+
+    std::vector<int> prev_eids;
+    std::vector<int> removed;
+    if (ns.last_sync_floor == w.floor_num && ns.last_sync_seed == w.map_seed) {
+        prev_eids = ns.last_sync_eids;
+        size_t a = 0, c = 0;
+        while (a < prev_eids.size() && c < cur_eids.size()) {
+            if (prev_eids[a] < cur_eids[c]) { removed.push_back(prev_eids[a]); a++; }
+            else if (prev_eids[a] > cur_eids[c]) { c++; }
+            else { a++; c++; }
+        }
+        while (a < prev_eids.size()) removed.push_back(prev_eids[a++]);
+    }
+    ns.last_sync_eids = std::move(cur_eids);
+    ns.last_sync_floor = w.floor_num;
+    ns.last_sync_seed = w.map_seed;
+
+    b.u16((uint16_t)std::min<size_t>(removed.size(), 65535));
+    for (size_t i = 0; i < removed.size() && i < 65535; i++) b.i32(removed[i]);
+
+    constexpr float INTEREST_R2 = 30.0f * 30.0f;
+    auto near_any_hero = [&](float x, float y) -> bool {
+        float dx = x - w.hero.x, dy = y - w.hero.y;
+        if (dx * dx + dy * dy <= INTEREST_R2) return true;
+        for (const PartyHero& ph : w.party) {
+            dx = x - ph.x; dy = y - ph.y;
+            if (dx * dx + dy * dy <= INTEREST_R2) return true;
+        }
+        return false;
+    };
+
+    std::vector<const Enemy*> active;
+    active.reserve(64);
+    for (const Enemy& e : w.enemies) {
+        if (e.boss || e.nem > 0 || e.wanted || near_any_hero(e.x, e.y))
+            active.push_back(&e);
+    }
+    b.u16((uint16_t)std::min<size_t>(active.size(), 65535));
+    for (size_t i = 0; i < active.size() && i < 65535; i++) {
+        const Enemy& e = *active[i];
+        bool is_new = !std::binary_search(prev_eids.begin(), prev_eids.end(), e.id);
+        b.i32(e.id); b.u8((uint8_t)e.k); b.u8((uint8_t)e.ai);
+        b.f32(e.x); b.f32(e.y); b.i32(e.hp); b.i32(e.max_hp);
+        b.f32(e.flash); b.f32(e.stun_t); b.f32(e.burn_t); b.f32(e.psn_t); b.f32(e.slow_t);
+        b.f32(e.tele_t); b.f32(e.chg_t); b.f32(e.chg_dx); b.f32(e.chg_dy);
+        b.f32(e.face_x); b.f32(e.face_y); b.f32(e.fuse); b.f32(e.cr_t);
+        b.i32(e.shd); b.i32(e.boss_kind); b.i32(e.rk); b.i32(e.nem);
+        uint16_t fl = (uint16_t)((e.chase ? 1 : 0) | (e.asleep ? 2 : 0) | (e.boss ? 4 : 0) | (e.elite ? 8 : 0) |
+                                 (e.enr ? 16 : 0) | (e.mim ? 32 : 0) | (e.wanted ? 64 : 0) | (e.minion ? 128 : 0) |
+                                 (e.stk ? 256 : 0) | (is_new ? 512 : 0));
+        b.u16(fl);
+        if (is_new) { b.str(e.name); b.str(e.affix); b.str(e.affix2); }
+    }
+    return b.buf;
+}
+
+bool apply_sync_delta(World& w, const char* data, size_t len) {
+    BinRd r{data, len, 0, true};
+    w.tick_n = r.i32();
+    w.time_s = r.f32();
+    w.floor_kills = r.i32();
+    w.need_kills = r.i32();
+    w.void_t = r.f32();
+    w.fx_seq = r.u32();
+    w.won = r.u8() != 0;
+    w.log_line = r.str();
+
+    uint8_t rpf = r.u8();
+    w.reaper.active = (rpf & 1) != 0; w.reaper.on = (rpf & 2) != 0;
+    w.reaper.left = r.f32(); w.reaper.x = r.f32(); w.reaper.y = r.f32();
+    w.trial.present = r.u8() != 0; w.trial.chg = r.f32(); w.trial.wave = r.i32(); w.trial.left = r.i32();
+    w.bounty.have = r.i32(); uint8_t bnf = r.u8();
+    w.bounty.done = (bnf & 1) != 0; w.bounty.fail = (bnf & 2) != 0;
+    w.event.t = r.f32(); w.event.wave = r.i32(); w.event.left = r.i32(); w.event.done = r.u8() != 0;
+
+    Hero& h = w.hero;
+    h.x = r.f32(); h.y = r.f32(); h.fx = r.f32(); h.fy = r.f32();
+    h.hp = r.i32(); h.max_hp = r.i32(); h.atk = r.i32(); h.def = r.i32();
+    h.mp = r.f32(); h.max_mp = r.f32(); h.sta = r.f32();
+    h.lv = r.i32(); h.xp = r.i32(); h.gold = r.i32(); h.kills = r.i32(); h.pot = r.i32();
+    uint8_t hf = r.u8();
+    h.alive = (hf & 1) != 0; h.has_pet = (hf & 2) != 0; h.winded = (hf & 4) != 0;
+    h.flash = r.f32(); h.cd = r.f32(); h.invuln = r.f32(); h.dash_t = r.f32(); h.skill_cd = r.f32();
+    for (float& sc : h.sp_cd) sc = r.f32();
+    h.ult = r.i32(); h.combo = r.i32(); h.combo_t = r.f32();
+    h.poison_t = r.f32(); h.slow_t = r.f32(); h.rage_t = r.f32(); h.haste_t = r.f32();
+    h.guard_t = r.f32(); h.hide_t = r.f32(); h.angel_t = r.f32(); h.ward_t = r.f32();
+    h.renew_t = r.f32(); h.spirit_t = r.f32(); h.grace_t = r.f32(); h.wind_t = r.f32();
+    h.prot_t = r.f32(); h.bone = r.i32(); h.bone_t = r.f32(); h.doom_t = r.f32();
+    h.pyl = r.str(); h.pyl_t = r.f32();
+    h.pet_x = r.f32(); h.pet_y = r.f32();
+
+    uint16_t pn = r.u16();
+    if (!r.ok) return false;
+    w.party.resize(pn);
+    for (uint16_t i = 0; i < pn; i++) {
+        PartyHero& ph = w.party[i];
+        ph.pid = r.i32(); ph.name = r.str(); ph.cls = r.str();
+        ph.x = r.f32(); ph.y = r.f32(); ph.fx = r.f32(); ph.fy = r.f32();
+        ph.hp = r.i32(); ph.max_hp = r.i32(); ph.atk = r.i32(); ph.def = r.i32();
+        ph.lv = r.i32(); ph.pot = r.i32(); ph.spd = r.f32(); ph.flash = r.f32();
+        ph.alive = r.u8() != 0;
+    }
+
+    uint16_t gn = r.u16();
+    if (!r.ok) return false;
+    w.pings.resize(gn);
+    for (uint16_t i = 0; i < gn; i++) {
+        Ping& g = w.pings[i];
+        g.x = r.f32(); g.y = r.f32(); g.t = r.f32(); g.k = r.str(); g.pid = r.i32(); g.n = r.u32(); g.nm = r.str();
+    }
+
+    uint16_t rn = r.u16();
+    if (!r.ok) return false;
+    w.runes.resize(rn);
+    for (uint16_t i = 0; i < rn; i++) {
+        Rune& ru = w.runes[i];
+        ru.x = r.f32(); ru.y = r.f32(); ru.st = r.i32(); ru.chg = r.f32();
+    }
+
+    uint16_t sn = r.u16();
+    if (!r.ok) return false;
+    w.shots.resize(sn);
+    for (uint16_t i = 0; i < sn; i++) {
+        Shot& s = w.shots[i];
+        s.x = r.f32(); s.y = r.f32(); s.vx = r.f32(); s.vy = r.f32(); s.t = r.f32();
+        s.dmg = r.i32(); s.el = r.i32(); s.seq = r.u32(); s.look = (char)r.u8();
+        uint8_t sf = r.u8(); s.from_hero = (sf & 1) != 0; s.crit = (sf & 2) != 0;
+    }
+
+    uint16_t sln = r.u16();
+    if (!r.ok) return false;
+    w.slashes.resize(sln);
+    for (uint16_t i = 0; i < sln; i++) {
+        Slash& sl = w.slashes[i];
+        sl.x = r.f32(); sl.y = r.f32(); sl.rad = r.f32(); sl.t = r.f32();
+        sl.ox = r.f32(); sl.oy = r.f32(); sl.bx = r.f32(); sl.by = r.f32();
+        sl.n = r.i32(); sl.seq = r.u32(); sl.swing = (char)r.u8(); sl.fx = (char)r.u8();
+        uint8_t slf = r.u8(); sl.crit = (slf & 1) != 0; sl.mine = (slf & 2) != 0; sl.bolt = (slf & 4) != 0;
+    }
+
+    uint16_t zn = r.u16();
+    if (!r.ok) return false;
+    w.zones.resize(zn);
+    for (uint16_t i = 0; i < zn; i++) {
+        Zone& z = w.zones[i];
+        z.x = r.f32(); z.y = r.f32(); z.rad = r.f32(); z.t = r.f32(); z.max = r.f32();
+        uint8_t zf = r.u8(); z.slow = (zf & 1) != 0; z.soak = (zf & 2) != 0;
+    }
+
+    uint16_t grn = r.u16();
+    if (!r.ok) return false;
+    w.grounds.resize(grn);
+    for (uint16_t i = 0; i < grn; i++) {
+        Ground& g = w.grounds[i];
+        g.kind = (GroundKind)r.u8(); g.x = r.f32(); g.y = r.f32(); g.t = r.f32(); g.life = r.f32(); g.r = r.f32();
+    }
+
+    uint16_t mn = r.u16();
+    if (!r.ok) return false;
+    w.minions.resize(mn);
+    for (uint16_t i = 0; i < mn; i++) {
+        Minion& m = w.minions[i];
+        m.mk = r.str(); m.x = r.f32(); m.y = r.f32(); m.t = r.f32(); m.life = r.f32(); m.hit_t = r.f32();
+        m.hp = r.i32(); m.mhp = r.i32(); m.r = r.f32();
+        uint8_t mf = r.u8(); m.army = (mf & 1) != 0; m.merc = (mf & 2) != 0; m.fade = (mf & 4) != 0;
+    }
+
+    uint16_t tdn = r.u16();
+    if (!r.ok) return false;
+    for (uint16_t i = 0; i < tdn; i++) {
+        uint16_t tx = r.u16(), ty = r.u16();
+        char ch = (char)r.u8();
+        if (w.map.inside((int)tx, (int)ty)) w.map.set((int)tx, (int)ty, ch);
+    }
+
+    uint8_t has_items = r.u8();
+    if (!r.ok) return false;
+    if (has_items) {
+        uint16_t in = r.u16();
+        if (!r.ok) return false;
+        w.items.resize(in);
+        for (uint16_t i = 0; i < in; i++) {
+            Item& it = w.items[i];
+            it = Item{};
+            it.k = (char)r.u8(); it.x = r.f32(); it.y = r.f32(); it.v = r.i32();
+            uint8_t itf = r.u8(); it.sec = (itf & 1) != 0; it.mim = (itf & 2) != 0;
+            it.mk = r.str();
+            if (it.k == 'G' || it.k == 'M') read_gear(r, it.gear);
+        }
+    }
+
+    // Apply removed enemies
+    uint16_t rmn = r.u16();
+    if (!r.ok) return false;
+    if (rmn > 0) {
+        std::vector<int> dead(rmn);
+        for (uint16_t i = 0; i < rmn; i++) dead[i] = r.i32();
+        if (!r.ok) return false;
+        std::sort(dead.begin(), dead.end());
+        std::erase_if(w.enemies, [&](const Enemy& e) {
+            return std::binary_search(dead.begin(), dead.end(), e.id);
+        });
+    }
+
+    // Apply active/nearby enemies in-place
+    uint16_t en = r.u16();
+    if (!r.ok) return false;
+    std::unordered_map<int, size_t> by_id;
+    by_id.reserve(w.enemies.size() * 2 + 16);
+    for (size_t i = 0; i < w.enemies.size(); i++) by_id[w.enemies[i].id] = i;
+    for (uint16_t i = 0; i < en; i++) {
+        int id = r.i32();
+        auto it = by_id.find(id);
+        Enemy* ep = nullptr;
+        if (it != by_id.end()) {
+            ep = &w.enemies[it->second];
+        } else {
+            w.enemies.emplace_back();
+            by_id[id] = w.enemies.size() - 1;
+            ep = &w.enemies.back();
+        }
+        Enemy& e = *ep;
+        e.id = id;
+        e.k = (char)r.u8();
+        e.ai = (Ai)r.u8();
+        e.x = r.f32(); e.y = r.f32(); e.hp = r.i32(); e.max_hp = r.i32();
+        e.flash = r.f32(); e.stun_t = r.f32(); e.burn_t = r.f32(); e.psn_t = r.f32(); e.slow_t = r.f32();
+        e.tele_t = r.f32(); e.chg_t = r.f32(); e.chg_dx = r.f32(); e.chg_dy = r.f32();
+        e.face_x = r.f32(); e.face_y = r.f32(); e.fuse = r.f32(); e.cr_t = r.f32();
+        e.shd = r.i32(); e.boss_kind = r.i32(); e.rk = r.i32(); e.nem = r.i32();
+        uint16_t fl = r.u16();
+        e.chase = (fl & 1) != 0; e.asleep = (fl & 2) != 0; e.boss = (fl & 4) != 0; e.elite = (fl & 8) != 0;
+        e.enr = (fl & 16) != 0; e.mim = (fl & 32) != 0; e.wanted = (fl & 64) != 0; e.minion = (fl & 128) != 0;
+        e.stk = (fl & 256) != 0;
+        if (fl & 512) { e.name = r.str(); e.affix = r.str(); e.affix2 = r.str(); }
+        if (!r.ok) return false;
+    }
+    w.refresh_visibility();
+    return r.ok;
+}
 } // namespace
 
 void NetSession::close() {
@@ -147,6 +596,13 @@ void NetSession::close() {
     port = 0;
     sync_acc = 0.0f;
     rtt_acc = 0.0f;
+    last_sync_bytes = 0;
+    last_sync_floor = -1;
+    last_sync_seed = 0;
+    last_sync_map_rev = -1;
+    last_sync_tiles.clear();
+    last_sync_eids.clear();
+    last_sync_items_sig = 0;
 }
 
 bool NetSession::host(uint16_t listen_port) {
@@ -294,7 +750,23 @@ void NetSession::poll(float dt, World& w, const Input& local_in) {
                         p.greeted = true;
                         queue_msg(p, "OK");
                         w.party_join(p.pid, "Ally" + std::to_string(p.pid), "Warrior");
-                        queue_msg(p, "SNAP " + save_text(w));
+                        std::string full = "SNAP " + save_text(w);
+                        last_sync_bytes = full.size();
+                        queue_msg(p, full);
+                        p.has_snap = true;
+                        p.synced_floor = w.floor_num;
+                        p.synced_seed = w.map_seed;
+                        if (last_sync_floor != w.floor_num || last_sync_seed != w.map_seed) {
+                            last_sync_floor = w.floor_num;
+                            last_sync_seed = w.map_seed;
+                            last_sync_tiles = w.map.t;
+                            last_sync_map_rev = w.map.rev;
+                            last_sync_eids.clear();
+                            last_sync_eids.reserve(w.enemies.size());
+                            for (const Enemy& e : w.enemies) last_sync_eids.push_back(e.id);
+                            std::sort(last_sync_eids.begin(), last_sync_eids.end());
+                            last_sync_items_sig = hash_items_sig(w.items);
+                        }
                         send_rtt_probe(p, now_ms);
                     } else {
                         queue_msg(p, "VERSION " + version);
@@ -335,11 +807,48 @@ void NetSession::poll(float dt, World& w, const Input& local_in) {
             if (drop) { close_sock(p.fd); peers.erase(peers.begin() + (ptrdiff_t)i); continue; }
             if (p.greeted) w.party_input(p.pid, p.last_in);
         }
-        std::string snap_payload;
-        if (send_snap && guest_count() > 0) snap_payload = "SNAP " + save_text(w);
+        std::string full_payload;
+        std::string delta_payload;
+        if (send_snap && guest_count() > 0) {
+            bool any_full = false, any_delta = false;
+            for (const NetPeer& p : peers) {
+                if (!p.greeted) continue;
+                if (!p.has_snap || p.synced_floor != w.floor_num || p.synced_seed != w.map_seed) any_full = true;
+                else any_delta = true;
+            }
+            if (any_full) {
+                full_payload = "SNAP " + save_text(w);
+                last_sync_bytes = full_payload.size();
+                // Reset delta baseline to this new floor/state
+                last_sync_floor = w.floor_num;
+                last_sync_seed = w.map_seed;
+                last_sync_tiles = w.map.t;
+                last_sync_map_rev = w.map.rev;
+                last_sync_eids.clear();
+                last_sync_eids.reserve(w.enemies.size());
+                for (const Enemy& e : w.enemies) last_sync_eids.push_back(e.id);
+                std::sort(last_sync_eids.begin(), last_sync_eids.end());
+                last_sync_items_sig = hash_items_sig(w.items);
+            }
+            if (any_delta) {
+                delta_payload = build_sync_delta(*this, w);
+                last_sync_bytes = delta_payload.size();
+            }
+        }
         for (size_t i = peers.size(); i-- > 0;) {
             NetPeer& p = peers[i];
-            if (send_snap && p.greeted && !snap_payload.empty()) queue_msg(p, snap_payload);
+            if (send_snap && p.greeted) {
+                if (!p.has_snap || p.synced_floor != w.floor_num || p.synced_seed != w.map_seed) {
+                    if (!full_payload.empty()) {
+                        queue_msg(p, full_payload);
+                        p.has_snap = true;
+                        p.synced_floor = w.floor_num;
+                        p.synced_seed = w.map_seed;
+                    }
+                } else if (!delta_payload.empty()) {
+                    queue_msg(p, delta_payload);
+                }
+            }
             if (send_rtt && p.greeted) send_rtt_probe(p, now_ms);
             if (!flush_tx(p)) {
                 if (p.greeted) w.party_leave(p.pid, p.joined);
@@ -375,6 +884,12 @@ void NetSession::poll(float dt, World& w, const Input& local_in) {
                 World fresh;
                 if (load_text(msg.substr(5), fresh)) {
                     w = std::move(fresh);
+                    last_sync_bytes = msg.size();
+                    snapshots_rx++;
+                }
+            } else if (msg.rfind("SYNC ", 0) == 0) {
+                if (apply_sync_delta(w, msg.data() + 5, msg.size() - 5)) {
+                    last_sync_bytes = msg.size();
                     snapshots_rx++;
                 }
             }

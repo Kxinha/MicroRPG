@@ -34,6 +34,7 @@ bool scissor_on = false;
 // (content_scale_mode VIEWPORT): the weakest GPUs fill far fewer pixels
 RenderTexture2D low_rt{};
 bool low_now = false;
+bool low_mode = false;
 
 Font* font_at(int face, int px) {
     for (Cached& c : cache)
@@ -143,18 +144,17 @@ std::string fit_words(int face, float em, const std::string& s, float w) {
 }
 
 // The dark ring of draw_string_outline as its own atlas: every letter's 8 shifted copies (offsets r and
-// 0.7 r, as below) merged once per font size and radius, then drawn as one letter instead of eight. The
-// alpha is how the eight copies of alpha `ink` stacked, 1 - (1 - ink a)^n, drawn with the text's own alpha.
+// 0.7 r) merged once per font size and radius, then drawn as one letter instead of eight. Baked once at
+// full ink opacity and modulated by the text's alpha at draw time, only over each glyph's tight box.
 Texture2D ring_atlas(Font* f, float rpx, float ink) {
     Cached* c = nullptr;
     for (Cached& x : cache) if (&x.font == f) c = &x;
-    // the ring must fit the empty border around each letter (a huge window falls back to eight draws)
-    if (!c || f->glyphPadding < 3 || rpx > (float)(f->glyphPadding - 1)) return Texture2D{};
-    const int key = std::max(1, (int)std::lround(rpx * 4.0f)) * 100 + (int)std::lround(ink * 99.0f);
+    if (!c || f->glyphPadding < 2) return Texture2D{};
+    // Clamp radius to available glyph padding so large titles still use the 1-pass atlas instead of 8x draws.
+    float r_clamped = std::clamp(rpx, 0.5f, (float)(f->glyphPadding - 1));
+    const int key = std::max(1, (int)std::lround(r_clamped * 4.0f)) * 100 + (int)std::lround(ink * 99.0f);
     for (auto& r : c->rings) if (r.first == key) return r.second;
     const float r = (float)(key / 100) / 4.0f, e = r * 0.7f;
-    // the letters' coverage laid out like the font's atlas (each glyph image sits at its rec; LoadFontEx
-    // keeps them as GRAY_ALPHA, coverage in alpha)
     const int W = f->texture.width, H = f->texture.height;
     if (W <= 0 || H <= 0 || !f->glyphs || !f->recs) return Texture2D{};
     std::vector<unsigned char> cov((size_t)W * H, 0);
@@ -181,13 +181,22 @@ Texture2D ring_atlas(Font* f, float rpx, float ink) {
     };
     const Vector2 ring[8] = {{r, 0}, {-r, 0}, {0, r}, {0, -r}, {e, e}, {-e, e}, {e, -e}, {-e, -e}};
     std::vector<unsigned char> out((size_t)W * H * 2, 0);
-    for (int y = 0; y < H; y++)
-        for (int x = 0; x < W; x++) {
-            float clear = 1.0f;
-            for (Vector2 o : ring) clear *= 1.0f - ink * alpha((float)x - o.x, (float)y - o.y);
-            out[((size_t)y * W + x) * 2] = 255;
-            out[((size_t)y * W + x) * 2 + 1] = (unsigned char)std::lround(std::clamp(1.0f - clear, 0.0f, 1.0f) * 255.0f);
-        }
+    for (size_t i = 0; i < (size_t)W * H; i++) out[i * 2] = 255;
+    const int pad = (int)std::ceil(r) + 1;
+    // Convolve only each glyph's tight padded bounding box instead of empty atlas space
+    for (int i = 0; i < f->glyphCount; i++) {
+        const Rectangle& gr = f->recs[i];
+        int x0 = std::max(0, (int)gr.x - pad), x1 = std::min(W - 1, (int)(gr.x + gr.width) + pad);
+        int y0 = std::max(0, (int)gr.y - pad), y1 = std::min(H - 1, (int)(gr.y + gr.height) + pad);
+        for (int y = y0; y <= y1; y++)
+            for (int x = x0; x <= x1; x++) {
+                float clear = 1.0f;
+                for (Vector2 o : ring) clear *= 1.0f - ink * alpha((float)x - o.x, (float)y - o.y);
+                unsigned char val = (unsigned char)std::lround(std::clamp(1.0f - clear, 0.0f, 1.0f) * 255.0f);
+                unsigned char& dst = out[((size_t)y * W + x) * 2 + 1];
+                if (val > dst) dst = val;
+            }
+    }
     Image img{out.data(), W, H, 1, PIXELFORMAT_UNCOMPRESSED_GRAY_ALPHA};
     Texture2D t = LoadTextureFromImage(img);
     SetTextureFilter(t, TEXTURE_FILTER_BILINEAR);
@@ -195,7 +204,7 @@ Texture2D ring_atlas(Font* f, float rpx, float ink) {
     return t;
 }
 
-void draw_face(int face, float em, Vector2 p, const std::string& s0, Color col, float w, int al, float outline) {
+void draw_face(int face, float em, Vector2 p, const std::string& s0, Color col, float w, int al, float outline, bool fill = true) {
     if (s0.empty() || col.a == 0) return;
     const std::string s = fit_words(face, em, s0, w);
     if (s.empty()) return;
@@ -203,15 +212,13 @@ void draw_face(int face, float em, Vector2 p, const std::string& s0, Color col, 
     if (!pl.f) return;
     if (outline > 0) { // port: draw_string_outline, a dark ring under the letters
         const float ink = face == TITLE ? 0.8f : 0.85f;
-        // the copies stack by the text's alpha too: baked in tenths, the rest scales the one draw
-        const float a = (float)col.a / 255.0f, aq = std::max(0.1f, std::round(a * 10.0f) / 10.0f);
-        Texture2D rt = ring_atlas(pl.f, outline * S, ink * aq);
-        if (rt.id != 0) { // one draw per letter (see ring_atlas)
+        Texture2D rt = ring_atlas(pl.f, outline * S, ink);
+        if (rt.id != 0) { // one draw per letter, alpha scaled directly without rebaking per opacity step
             Font rf = *pl.f;
             rf.texture = rt;
             Placed rp = pl;
             rp.f = &rf;
-            draw_letters(face, rp, s, {0, 0}, Color{0, 0, 0, (unsigned char)std::min(255.0f, std::round(255.0f * a / aq))});
+            draw_letters(face, rp, s, {0, 0}, Color{0, 0, 0, col.a});
         } else {
             Color o{0, 0, 0, (unsigned char)(col.a * ink)};
             const float d = outline, e = outline * 0.7f;
@@ -219,7 +226,7 @@ void draw_face(int face, float em, Vector2 p, const std::string& s0, Color col, 
             for (Vector2 r : ring) draw_letters(face, pl, s, r, o);
         }
     }
-    draw_letters(face, pl, s, {0, 0}, col);
+    if (fill) draw_letters(face, pl, s, {0, 0}, col);
 }
 
 float width_face(int face, float em, const std::string& s) {
@@ -247,12 +254,13 @@ void begin_frame(bool low, Color clear) {
     LW = std::max(1, (int)std::floor(sw / ws + 0.01f));
     LH = std::max(1, (int)std::floor(sh / ws + 0.01f));
     SetMouseScale((float)LW / sw, (float)LH / sh);
-    low_now = low;
-    if (low) { // draw on a canvas of LW x LH pixels (800 x 560, 995 x 560 at 16:9), stretched at the end
+    low_mode = low;
+    low_now = low && ((int)sw > LW + 1 || (int)sh > LH + 1); // skip redundant 1:1 FBO blit when window already matches LW x LH
+    if (low_now) { // draw on a canvas of LW x LH pixels (800 x 560, 995 x 560 at 16:9), stretched at the end
         if (low_rt.id == 0 || low_rt.texture.width != LW || low_rt.texture.height != LH) {
             if (low_rt.id) UnloadRenderTexture(low_rt);
             low_rt = LoadRenderTexture(LW, LH);
-            SetTextureFilter(low_rt.texture, TEXTURE_FILTER_BILINEAR);
+            SetTextureFilter(low_rt.texture, TEXTURE_FILTER_POINT);
         }
         if (low_rt.id == 0) low_now = false; // no render texture on this driver: draw full size
     }
@@ -261,7 +269,7 @@ void begin_frame(bool low, Color clear) {
         BeginTextureMode(low_rt);
         ClearBackground(clear);
     } else {
-        S = ws;
+        S = low ? 1.0f : ws;
         SetMouseScale(1.0f / S, 1.0f / S);
     }
     cam = Camera2D{{0, 0}, {0, 0}, 0, S};
@@ -278,6 +286,18 @@ void end_frame() {
 }
 
 bool low_canvas() { return low_now; }
+bool low_gfx() { return low_mode; }
+
+void pause_canvas() {
+    if (scissor_on) EndScissorMode();
+    EndMode2D();
+    if (low_now) EndTextureMode();
+}
+
+void resume_canvas() {
+    if (low_now) BeginTextureMode(low_rt);
+    BeginMode2D(cam);
+}
 
 void scissor(Rectangle r) {
     BeginScissorMode((int)std::floor(r.x * S), (int)std::floor(r.y * S), (int)std::ceil(r.width * S), (int)std::ceil(r.height * S));
@@ -312,7 +332,11 @@ bool load(const std::string& dir) {
     }
     dot_tex = LoadTextureFromImage(img);
     UnloadImage(img);
+#if defined(MRPG_SOFTWARE)
+    SetTextureFilter(dot_tex, TEXTURE_FILTER_POINT);
+#else
     SetTextureFilter(dot_tex, TEXTURE_FILTER_BILINEAR);
+#endif
     Image vg = GenImageColor(128, 128, Color{0, 0, 0, 0});
     for (int y = 0; y < 128; y++)
         for (int x = 0; x < 128; x++) {
@@ -348,6 +372,7 @@ float title_w(const std::string& s, int size) { return width_face(TITLE, (float)
 void title(Vector2 p, const std::string& s, int size, Color col, float w, int al) { draw_face(TITLE, (float)size, p, s, col, w, al, 1.25f); }
 
 void t_ol(Vector2 p, const std::string& s, float em, Color col, float ow, float w, int al) { draw_face(SANS, em, p, s, col, w, al, std::max(0.4f, ow)); }
+void t_ring(Vector2 p, const std::string& s, float em, Color col, float ow, float w, int al) { draw_face(SANS, em, p, s, col, w, al, std::max(0.4f, ow), false); }
 void t_em(Vector2 p, const std::string& s, float em, Color col, float w, int al, bool outline) {
     draw_face(SANS, em, p, s, col, w, al, outline ? std::max(0.6f, em * 0.065f) : 0.0f);
 }
@@ -374,6 +399,11 @@ bool clicked(Rectangle r) { return hovered(r) && IsMouseButtonReleased(MOUSE_BUT
 
 void box(Rectangle r, Color bg, Color line, float rad, float bw) {
     if (r.width <= 0 || r.height <= 0) return;
+    if (low_mode) {
+        if (bg.a) DrawRectangleRec(r, bg);
+        if (line.a && bw > 0) DrawRectangleLinesEx(r, bw, line);
+        return;
+    }
     float m = std::min(r.width, r.height);
     float rr = std::min(rad, m * 0.5f);
     float k = rr * 2 / m;

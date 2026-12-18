@@ -42,7 +42,9 @@ void World::tile_effects() {
             log_line = "Fell into the " + liquid() + " on floor " + std::to_string(floor_num);
         }
     } else if (t == tile::BRAZIER) {
+        bool tracked = (lit_rev == map.rev);
         map.set(tx, ty, tile::BRAZIER_LIT);
+        if (tracked) { lit.push_back({tx, ty}); lit_rev = map.rev; }
         spawn_float(hero.x, hero.y, "BRAZIER LIT", 1);
     } else if (t == tile::SHRINE) {
         map.set(tx, ty, tile::FLOOR);

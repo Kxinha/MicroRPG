@@ -11,7 +11,7 @@ struct World;
 #if defined(MRPG_TEST_VERSION) // tests/update_e2e.sh builds a fake newer game
 constexpr const char* MRPG_VERSION = MRPG_TEST_VERSION;
 #else
-constexpr const char* MRPG_VERSION = "7.3.1";
+constexpr const char* MRPG_VERSION = "7.3.2";
 #endif
 constexpr uint16_t NET_DEFAULT_PORT = 7777;
 constexpr float NET_SYNC_INTERVAL = 0.05f; // 20 Hz
@@ -30,6 +30,9 @@ struct NetPeer {
     int rtt_ms = -1;         // last measured round-trip time in ms (-1 = unknown yet)
     uint32_t rtt_seq = 0;    // sequence of in-flight RTT probe
     int64_t rtt_sent_ms = 0; // steady_clock ms when probe was sent (0 = none in flight)
+    bool has_snap = false;   // received full SNAP for synced_floor / synced_seed
+    int synced_floor = -1;
+    uint64_t synced_seed = 0;
 };
 
 struct NetSession {
@@ -50,6 +53,15 @@ struct NetSession {
     float sync_acc = 0.0f;
     float rtt_acc = 0.0f;
     int snapshots_rx = 0;
+    size_t last_sync_bytes = 0; // size of the most recent SYNC/SNAP packet sent or received
+
+    // Host delta-tracking state so 20 Hz updates send compact binary deltas instead of 70k-tile JSON
+    int last_sync_floor = -1;
+    uint64_t last_sync_seed = 0;
+    int last_sync_map_rev = -1;
+    std::vector<char> last_sync_tiles;
+    std::vector<int> last_sync_eids;
+    uint64_t last_sync_items_sig = 0;
 
     ~NetSession() { close(); }
 

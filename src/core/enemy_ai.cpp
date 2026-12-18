@@ -4,7 +4,6 @@
 // actions (elites.gd), the deep and Void kinds, taunts, minions of the heroes, lords (see PROGRESS.md).
 #include <algorithm>
 #include <cmath>
-#include <deque>
 #include "magic.h"
 #include "world.h"
 
@@ -20,24 +19,35 @@ void World::build_flow() {
     if (!flow.empty() && (h == flow_from || time_s - flow_time < 0.3f)) return;
     flow_from = h;
     flow_time = time_s;
-    flow.assign((size_t)(map.w * map.h), -1);
+    size_t n = (size_t)(map.w * map.h);
+    if (flow.size() != n || flow_touched.empty()) {
+        flow.assign(n, -1);
+        flow_touched.clear();
+    } else {
+        for (int idx : flow_touched)
+            if ((size_t)idx < n) flow[(size_t)idx] = -1;
+        flow_touched.clear();
+    }
     if (!map.inside(h.x, h.y)) return;
-    std::deque<V2i> q;
-    flow[(size_t)(h.y * map.w + h.x)] = 0;
-    q.push_back(h);
+    flow_q.clear();
+    int hidx = h.y * map.w + h.x;
+    flow[(size_t)hidx] = 0;
+    flow_touched.push_back(hidx);
+    flow_q.push_back(h);
     const V2i n4[4] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
-    while (!q.empty()) {
-        V2i c = q.front();
-        q.pop_front();
+    for (size_t head = 0; head < flow_q.size(); head++) {
+        V2i c = flow_q[head];
         int d = flow[(size_t)(c.y * map.w + c.x)];
         if (d >= FLOW_R) continue;
-        for (V2i n : n4) {
-            int nx = c.x + n.x, ny = c.y + n.y;
+        for (V2i nb : n4) {
+            int nx = c.x + nb.x, ny = c.y + nb.y;
             if (!map.inside(nx, ny) || map.solid(nx, ny)) continue;
-            int& f = flow[(size_t)(ny * map.w + nx)];
+            int idx = ny * map.w + nx;
+            int& f = flow[(size_t)idx];
             if (f >= 0) continue;
             f = d + 1;
-            q.push_back({nx, ny});
+            flow_touched.push_back(idx);
+            flow_q.push_back({nx, ny});
         }
     }
 }
@@ -170,6 +180,7 @@ void World::tick_enemies() {
     if (!hero.alive) return;
     // statuses that hurt, then the dead (port: burn, then the death sweep before the AI)
     for (Enemy& e : enemies) {
+        if (e.burn_t <= 0 && e.psn_t <= 0 && e.bld_t <= 0 && e.shred_t <= 0) continue;
         if (e.burn_t > 0) {
             e.burn_t = std::max(0.0f, e.burn_t - TICK_DT);
             e.burn_tick += TICK_DT;
@@ -189,7 +200,7 @@ void World::tick_enemies() {
                 spawn_float(e.x, e.y, "-" + std::to_string(std::max(1, e.psn_d)) + " PSN", 2);
             }
         }
-        arms_tick_bleed(e);
+        if (e.bld_t > 0) arms_tick_bleed(e);
         if (e.shred_t > 0) e.shred_t = std::max(0.0f, e.shred_t - TICK_DT);
     }
     sweep_dead();
@@ -354,6 +365,29 @@ void World::enemy_ai(Enemy& e) {
 
 // port: the projectile loop of world.gd tick (no pierce, explosions, stuns, school bolts or heal bolts yet)
 void World::tick_shots() {
+    if (shots.empty()) return;
+    // Spatial bucket grid (4x4 tile cells) for large enemy counts: O(1) lookup with identical index order.
+    constexpr int CELL = 4;
+    const bool use_grid = enemies.size() > 48 && map.w > 0 && map.h > 0;
+    int gw = 0, gh = 0;
+    static std::vector<int> ghead, gnext;
+    static std::vector<size_t> cand;
+    if (use_grid) {
+        gw = (map.w + CELL - 1) / CELL;
+        gh = (map.h + CELL - 1) / CELL;
+        ghead.assign((size_t)(gw * gh), -1);
+        gnext.assign(enemies.size(), -1);
+        // Insert in reverse so head->next walks ascending enemy index order
+        for (size_t ei = enemies.size(); ei-- > 0;) {
+            const Enemy& e = enemies[ei];
+            if (e.hp <= 0) continue;
+            int gx = std::clamp((int)e.x / CELL, 0, gw - 1);
+            int gy = std::clamp((int)e.y / CELL, 0, gh - 1);
+            int b = gy * gw + gx;
+            gnext[ei] = ghead[(size_t)b];
+            ghead[(size_t)b] = (int)ei;
+        }
+    }
     for (size_t i = shots.size(); i-- > 0;) {
         Shot& s = shots[i];
         s.x += s.vx * TICK_DT;
@@ -362,42 +396,61 @@ void World::tick_shots() {
         if (s.t <= 0 || map.solid((int)s.x, (int)s.y)) { shots.erase(shots.begin() + (long)i); continue; }
         bool hit = false;
         if (s.from_hero) {
-            for (size_t ei = 0; ei < enemies.size(); ei++) {
+            auto try_hit = [&](size_t ei) -> bool {
                 Enemy& e = enemies[ei];
-                if (e.hp <= 0) continue;
-                if (std::fabs(e.x - s.x) < 0.55f && V2{e.x - s.x, e.y - s.y}.len() < 0.55f) {
-                    if (s.pierce) {
-                        if (std::find(s.hit_ids.begin(), s.hit_ids.end(), e.id) != s.hit_ids.end()) continue;
-                        s.hit_ids.push_back(e.id);
-                    }
-                    if (s.stun > 0) stun_enemy(e, s.stun);
-                    if (s.psn > 0) envenom(e, 4.0f, 0.5f * s.psn); // Fan of Knives
-                    if (s.el >= 0) magic_touch(e, s.el, s.dmg);
-                    if (s.boom > 0) { // Explosive Arrow: blast around, the ground keeps burning
-                        V2 bc{s.x, s.y};
-                        if (s.bf_t > 0) add_ground(GroundKind::Fire, bc, s.bf_t, s.bf_dmg, s.bf_r);
-                        slashes.push_back({.x = bc.x, .y = bc.y, .rad = s.boom, .t = 0.4f, .crit = true, .fx = 'f'});
-                        for (Enemy& o : enemies)
-                            if (&o != &e && o.hp > 0 && V2{o.x - bc.x, o.y - bc.y}.len() <= s.boom && has_los(bc.x, bc.y, o.x, o.y))
-                                hit_enemy(o, std::max(1, s.boom_dmg), true, V2{o.x - bc.x, o.y - bc.y}.norm());
-                    }
-                    if (s.fury > 0) blow_wt = weapon_type(); // port: a weapon shot is a basic attack
-                    if (s.el >= 0 && s.el < SCHOOL_N) hit_el = MAGIC_SCHOOLS[s.el].key; // a school bolt
-                    hit_enemy(e, s.dmg, s.crit, V2{s.vx, s.vy}.norm());
-                    blow_wt.clear();
-                    hit_el.clear();
-                    if (s.fury > 0) gain_fury(s.fury, 1, s.crit);
-                    if (s.pierce) continue;
-                    hit = true;
-                    break;
+                if (e.hp <= 0) return false;
+                float dx = e.x - s.x, dy = e.y - s.y;
+                if (dx * dx + dy * dy >= 0.55f * 0.55f) return false;
+                if (s.pierce) {
+                    if (std::find(s.hit_ids.begin(), s.hit_ids.end(), e.id) != s.hit_ids.end()) return false;
+                    s.hit_ids.push_back(e.id);
                 }
+                if (s.stun > 0) stun_enemy(e, s.stun);
+                if (s.psn > 0) envenom(e, 4.0f, 0.5f * s.psn); // Fan of Knives
+                if (s.el >= 0) magic_touch(e, s.el, s.dmg);
+                if (s.boom > 0) { // Explosive Arrow: blast around, the ground keeps burning
+                    V2 bc{s.x, s.y};
+                    if (s.bf_t > 0) add_ground(GroundKind::Fire, bc, s.bf_t, s.bf_dmg, s.bf_r);
+                    slashes.push_back({.x = bc.x, .y = bc.y, .rad = s.boom, .t = 0.4f, .crit = true, .fx = 'f'});
+                    float br2 = s.boom * s.boom;
+                    for (Enemy& o : enemies) {
+                        if (&o == &e || o.hp <= 0) continue;
+                        float ox = o.x - bc.x, oy = o.y - bc.y;
+                        if (ox * ox + oy * oy <= br2 && has_los(bc.x, bc.y, o.x, o.y))
+                            hit_enemy(o, std::max(1, s.boom_dmg), true, V2{ox, oy}.norm());
+                    }
+                }
+                if (s.fury > 0) blow_wt = weapon_type(); // port: a weapon shot is a basic attack
+                if (s.el >= 0 && s.el < SCHOOL_N) hit_el = MAGIC_SCHOOLS[s.el].key; // a school bolt
+                hit_enemy(e, s.dmg, s.crit, V2{s.vx, s.vy}.norm());
+                blow_wt.clear();
+                hit_el.clear();
+                if (s.fury > 0) gain_fury(s.fury, 1, s.crit);
+                if (s.pierce) return false;
+                hit = true;
+                return true;
+            };
+            if (use_grid) {
+                int gx0 = std::clamp((int)(s.x - 0.6f) / CELL, 0, gw - 1);
+                int gx1 = std::clamp((int)(s.x + 0.6f) / CELL, 0, gw - 1);
+                int gy0 = std::clamp((int)(s.y - 0.6f) / CELL, 0, gh - 1);
+                int gy1 = std::clamp((int)(s.y + 0.6f) / CELL, 0, gh - 1);
+                cand.clear();
+                for (int gy = gy0; gy <= gy1; gy++)
+                    for (int gx = gx0; gx <= gx1; gx++)
+                        for (int idx = ghead[(size_t)(gy * gw + gx)]; idx >= 0; idx = gnext[(size_t)idx])
+                            cand.push_back((size_t)idx);
+                if (cand.size() > 1 && (gx0 != gx1 || gy0 != gy1)) std::sort(cand.begin(), cand.end());
+                for (size_t ei : cand) if (try_hit(ei)) break;
+            } else {
+                for (size_t ei = 0; ei < enemies.size(); ei++) if (try_hit(ei)) break;
             }
-        } else if (hero.alive && V2{hero.x - s.x, hero.y - s.y}.len() < 0.45f) {
+        } else if (hero.alive && (hero.x - s.x) * (hero.x - s.x) + (hero.y - s.y) * (hero.y - s.y) < 0.45f * 0.45f) {
             damage_hero(s.dmg, "Projectile");
             hit = true;
         } else if (!s.from_hero) {
             for (Minion& t : minions)
-                if (t.mhp > 0 && t.hp > 0 && V2{t.x - s.x, t.y - s.y}.len() < 0.4f) { hurt_minion(t, s.dmg); hit = true; break; }
+                if (t.mhp > 0 && t.hp > 0 && (t.x - s.x) * (t.x - s.x) + (t.y - s.y) * (t.y - s.y) < 0.4f * 0.4f) { hurt_minion(t, s.dmg); hit = true; break; }
         }
         if (hit) shots.erase(shots.begin() + (long)i);
     }

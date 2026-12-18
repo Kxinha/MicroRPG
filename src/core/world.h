@@ -112,6 +112,8 @@ struct World {
 
     // flow field toward the hero, rebuilt when the hero changes tile (at most every 0.3 s)
     std::vector<int> flow;
+    std::vector<int> flow_touched; // indices set >= 0 in flow, so rebuild clears only the ~1k BFS cells
+    std::vector<V2i> flow_q;
     V2i flow_from{-1, -1};
     float flow_time = -99;
 
@@ -388,12 +390,20 @@ struct World {
     float dash_cost() const;
 
     // --- fog of war and sight (sight.cpp) ---
+    struct VisKey {
+        int w = -1, h = -1, rev = -1, hx = -999, hy = -999, s = -1;
+        bool alive = false;
+        void clear() { w = -1; }
+        bool operator==(const VisKey&) const = default;
+    };
     std::vector<uint8_t> explored, visible; // one byte per tile
-    std::vector<V2i> lit;                    // lit braziers, they light the dark around them
-    std::string vis_key;                     // what the last sight was made for
-    int vis_rev = 0;                         // grows each time the sight changes
+    std::vector<int> vis_cells;             // indices currently set in visible[] (fast clear on 320x220 maps)
+    std::vector<V2i> lit;                   // lit braziers and fallen stars
+    int lit_rev = -1;                       // map.rev when lit was last scanned
+    VisKey vis_key;                         // what the last sight was made for
+    int vis_rev = 0;                        // grows each time the sight changes
     void find_lit();
-    void refresh_visibility();               // cheap: only looks again when the hero tile or the map changed
+    void refresh_visibility();              // cheap: only looks again when the hero tile or the map changed
     void update_visibility();
     void see_from(int cx, int cy, int rad);
     void cast_light(int cx, int cy, int rad, int row, float start, float end, const int o[4]);
