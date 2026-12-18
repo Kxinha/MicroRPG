@@ -1,30 +1,31 @@
 {
-  "version": "7.3.5",
+  "version": "7.3.6",
   "date": "2026-12-18",
   "notes": [
-    "Multiplayer: guests now connect first and choose from up to 6 saved heroes on the host, or create a new one",
-    "Redesigned Choose Your Class screen: exact numeric stats (no vague bars), weapons, passive, E/F skills and all 5 spells with icons, cost and cooldown"
+    "Fix dropped/delayed key presses and HUD clicks when running above 60 FPS (144/240/3000 FPS)",
+    "Multiplayer: immediate guest input delivery (no 50 ms wait) and FPS-independent 60 Hz guest movement on host",
+    "Smooth key repeat when holding arrows/W/S in menus"
   ],
   "files": {
     "windows": {
-      "file": "MicroRPG-7.3.5-windows-x86_64.zip",
-      "sha256": "71a4b7049013c314d155bd6bf7091927a3a04aa6297e93766003b3839dcf281d",
-      "size": 8046285
+      "file": "MicroRPG-7.3.6-windows-x86_64.zip",
+      "sha256": "611110955857673e74b42a5ddefe34a5231a76286549c8e4b75cd21b0be9fd92",
+      "size": 8047679
     },
     "windows32": {
-      "file": "MicroRPG-7.3.5-windows-x86_32.zip",
-      "sha256": "40b1de2136cb95b03788a1973364a0ce08b76db4fb5403f9b496c78083b6bf10",
-      "size": 8106288
+      "file": "MicroRPG-7.3.6-windows-x86_32.zip",
+      "sha256": "5c4718db955590a67e927e07f8a4b3613a72ed962b9b4739f3dfedb079473861",
+      "size": 8108498
     },
     "linux": {
-      "file": "MicroRPG-7.3.5-linux-x86_64.zip",
-      "sha256": "a8249b4b89a7079a849b8787525b27ff0b30361862cd5ba7e76cd05fe179bede",
-      "size": 5265885
+      "file": "MicroRPG-7.3.6-linux-x86_64.zip",
+      "sha256": "a6ab7b4efaf799bfaa46727797d832866030359e44852014c24b139cc80fc921",
+      "size": 5267147
     },
     "linux32": {
-      "file": "MicroRPG-7.3.5-linux-x86_32.zip",
-      "sha256": "4b79813c34d2b4d5837b4541bc67616e5b9301bd28994671f00d9814c9cd2dad",
-      "size": 5353796
+      "file": "MicroRPG-7.3.6-linux-x86_32.zip",
+      "sha256": "701a028dff093d91c6483480bd6ff6e1473bef9a3b42b7f61241b086a88695a0",
+      "size": 5354241
     }
   }
 }
