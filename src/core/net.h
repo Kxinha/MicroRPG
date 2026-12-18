@@ -11,7 +11,7 @@ struct World;
 #if defined(MRPG_TEST_VERSION) // tests/update_e2e.sh builds a fake newer game
 constexpr const char* MRPG_VERSION = MRPG_TEST_VERSION;
 #else
-constexpr const char* MRPG_VERSION = "7.3.5";
+constexpr const char* MRPG_VERSION = "7.3.6";
 #endif
 constexpr uint16_t NET_DEFAULT_PORT = 7777;
 constexpr float NET_SYNC_INTERVAL = 0.05f; // 20 Hz
@@ -60,6 +60,10 @@ struct NetSession {
     NetPeer server{};           // guest: link to host
     float sync_acc = 0.0f;
     float rtt_acc = 0.0f;
+    float party_acc = 0.0f;     // host: fixed 60 Hz accumulator for party_input (FPS-independent)
+    bool pending_pot = false;   // guest: latches 1-frame potion press until sent
+    float sent_dx = 0.0f, sent_dy = 0.0f;
+    bool sent_atk = false;
     int snapshots_rx = 0;
     size_t last_sync_bytes = 0; // size of the most recent SYNC/SNAP packet sent or received
 

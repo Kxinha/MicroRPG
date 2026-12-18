@@ -609,6 +609,11 @@ void NetSession::close() {
     port = 0;
     sync_acc = 0.0f;
     rtt_acc = 0.0f;
+    party_acc = 0.0f;
+    pending_pot = false;
+    sent_dx = 0.0f;
+    sent_dy = 0.0f;
+    sent_atk = false;
     last_sync_bytes = 0;
     last_sync_floor = -1;
     last_sync_seed = 0;
@@ -900,15 +905,25 @@ void NetSession::poll(float dt, World& w, const Input& local_in) {
                         if (auto* v = j.get("dx")) p.last_in.dx = (float)v->n;
                         if (auto* v = j.get("dy")) p.last_in.dy = (float)v->n;
                         if (auto* v = j.get("atk")) p.last_in.attack = v->b;
-                        if (auto* v = j.get("pot")) p.last_in.potion = v->b;
+                        if (auto* v = j.get("pot")) p.last_in.potion = p.last_in.potion || v->b;
                     }
                 }
             }
             if (drop) { close_sock(p.fd); peers.erase(peers.begin() + (ptrdiff_t)i); continue; }
             if (p.greeted && p.joined) {
-                w.party_input(p.pid, p.last_in);
                 for (PartyHero& ph : w.party) if (ph.pid == p.pid) { ph.ping_ms = p.rtt_ms; break; }
             }
+        }
+        // Step guest heroes at fixed 60 Hz (TICK_DT) regardless of host render FPS (e.g. 3000 FPS vs 30 FPS)
+        party_acc += std::min(dt, 0.25f);
+        while (party_acc >= TICK_DT) {
+            for (NetPeer& p : peers) {
+                if (p.greeted && p.joined) {
+                    w.party_input(p.pid, p.last_in);
+                    p.last_in.potion = false;
+                }
+            }
+            party_acc -= TICK_DT;
         }
         std::string full_payload;
         std::string delta_payload;
@@ -1045,14 +1060,23 @@ void NetSession::poll(float dt, World& w, const Input& local_in) {
                 flush_tx(server);
             }
             if (picked) {
+                if (local_in.potion) pending_pot = true;
+                bool changed = (std::fabs(local_in.dx - sent_dx) > 0.01f) ||
+                               (std::fabs(local_in.dy - sent_dy) > 0.01f) ||
+                               (local_in.attack != sent_atk) ||
+                               pending_pot;
                 sync_acc += dt;
-                if (sync_acc >= NET_SYNC_INTERVAL) {
+                if (changed || sync_acc >= NET_SYNC_INTERVAL) {
                     sync_acc = 0.0f;
+                    sent_dx = local_in.dx;
+                    sent_dy = local_in.dy;
+                    sent_atk = local_in.attack;
                     Json j = Json::object();
                     j.o["dx"] = Json::num(local_in.dx);
                     j.o["dy"] = Json::num(local_in.dy);
                     j.o["atk"] = Json::boolean(local_in.attack);
-                    j.o["pot"] = Json::boolean(local_in.potion);
+                    j.o["pot"] = Json::boolean(pending_pot);
+                    pending_pot = false;
                     queue_msg(server, "IN " + j.dump());
                     flush_tx(server);
                 }
