@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Publish an in-game update of MicroRPG 7, with NO release: the four game zips and update/manifest.json
-# go on the v7 branch of GitHub and GitLab, and every copy of 7.3.0 or newer finds them at its next
+# go on the main branch of GitHub and GitLab (and on v7, the branch copies up to 7.3.11 read), and every copy of 7.3.0 or newer finds them at its next
 # start (the menu then offers only Update and Quit). Releases are only for a new install base.
 #   tools/publish-update.sh VERSION "what changed for the player" ["more" ...]
 # Commit the code first: the tree must be clean. VERSION must already be in CMakeLists.txt and net.h.
@@ -47,12 +47,14 @@ git add update
 git commit -q -m "MicroRPG $VERSION update: $1" -m "Published as an in-game update (update/manifest.json), no release." \
   -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
-echo "==> push v7 to GitHub and GitLab"
-git push -q origin main:v7
-git push -q gitlab main:v7
+echo "==> push main (and the v7 mirror read by copies up to 7.3.11) to GitHub and GitLab"
+git push -q origin main:main main:v7
+git push -q gitlab main:main main:v7
 
 echo "==> the forges serve it"
-for url in "https://raw.githubusercontent.com/Kxinha/MicroRPG/v7/update/manifest.json" \
+for url in "https://raw.githubusercontent.com/Kxinha/MicroRPG/main/update/manifest.json" \
+           "https://gitlab.com/kxinha/MicroRPG/-/raw/main/update/manifest.json" \
+           "https://raw.githubusercontent.com/Kxinha/MicroRPG/v7/update/manifest.json" \
            "https://gitlab.com/kxinha/MicroRPG/-/raw/v7/update/manifest.json"; do
   for i in $(seq 1 30); do
     if curl -fsSL -H 'Cache-Control: no-cache' "$url?t=$(date +%s)" 2>/dev/null | grep -q "\"version\": \"$VERSION\""; then

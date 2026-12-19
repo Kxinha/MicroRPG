@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # MicroRPG installer for Linux, https://github.com/Kxinha/MicroRPG
 #
-#   curl -fsSL https://raw.githubusercontent.com/Kxinha/MicroRPG/v7/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/Kxinha/MicroRPG/main/install.sh | bash
 #
 # It installs the package for this distro (.pkg.tar.zst with pacman, .deb with
 # apt, .rpm with dnf or zypper) after checking its sha256 against the release's
@@ -230,7 +230,7 @@ main() {
     if [ "$format" = appimage ]; then
         install_appimage "$tmp/$name"
         msg "MicroRPG installed for $(id -un). Open it from the menu or run: microrpg"
-        msg "Run the installer again to update. To remove it: curl -fsSL https://raw.githubusercontent.com/Kxinha/MicroRPG/v7/install.sh | bash -s -- --uninstall"
+        msg "Run the installer again to update. To remove it: curl -fsSL https://raw.githubusercontent.com/Kxinha/MicroRPG/main/install.sh | bash -s -- --uninstall"
         return
     fi
 
