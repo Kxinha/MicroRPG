@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(MicroRPG7 VERSION 7.4.6 LANGUAGES C CXX)
+project(MicroRPG7 VERSION 7.4.7 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -56,7 +56,7 @@ add_executable(microrpg_netstress src/headless/net_stress.cpp)
 target_link_libraries(microrpg_netstress PRIVATE mrpg_core)
 target_compile_options(microrpg_netstress PRIVATE ${MRPG_WARN})
 
-add_executable(microrpg_tests tests/test_main.cpp tests/test_floor.cpp tests/test_combat.cpp tests/test_progress.cpp tests/test_gear.cpp tests/test_shop.cpp tests/test_powers.cpp tests/test_enemy_ai.cpp tests/test_boss.cpp tests/test_elites.cpp tests/test_mutators.cpp tests/test_events.cpp tests/test_deep.cpp tests/test_forge.cpp tests/test_eternal.cpp tests/test_ach_market.cpp tests/test_magic.cpp tests/test_curses_pylons_pacts.cpp tests/test_bounties_goals_market.cpp tests/test_arms_events.cpp tests/test_pet_trial_ascend.cpp tests/test_ranking_chars.cpp tests/test_net_updater.cpp tests/test_audio_pack.cpp tests/test_skills.cpp tests/test_spells.cpp tests/test_minions.cpp tests/test_ultimate.cpp tests/test_talents.cpp tests/test_attrs.cpp tests/test_bot.cpp tests/test_tiles.cpp tests/test_sight.cpp tests/test_save.cpp tests/test_party.cpp tests/test_online.cpp tests/test_update7.cpp tests/test_synth.cpp)
+add_executable(microrpg_tests tests/test_main.cpp tests/test_floor.cpp tests/test_combat.cpp tests/test_progress.cpp tests/test_gear.cpp tests/test_shop.cpp tests/test_powers.cpp tests/test_enemy_ai.cpp tests/test_boss.cpp tests/test_elites.cpp tests/test_mutators.cpp tests/test_events.cpp tests/test_deep.cpp tests/test_forge.cpp tests/test_eternal.cpp tests/test_ach_market.cpp tests/test_magic.cpp tests/test_curses_pylons_pacts.cpp tests/test_bounties_goals_market.cpp tests/test_arms_events.cpp tests/test_pet_trial_ascend.cpp tests/test_ranking_chars.cpp tests/test_net_updater.cpp tests/test_audio_pack.cpp tests/test_skills.cpp tests/test_spells.cpp tests/test_minions.cpp tests/test_ultimate.cpp tests/test_talents.cpp tests/test_attrs.cpp tests/test_bot.cpp tests/test_tiles.cpp tests/test_sight.cpp tests/test_save.cpp tests/test_party.cpp tests/test_online.cpp tests/test_update7.cpp tests/test_synth.cpp tests/test_class_audit.cpp)
 target_link_libraries(microrpg_tests PRIVATE mrpg_core)
 target_compile_options(microrpg_tests PRIVATE ${MRPG_WARN})
 

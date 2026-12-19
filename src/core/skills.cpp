@@ -124,7 +124,7 @@ void World::cast_class_skill() {
         slashes.push_back({hx, hy, 1.3f * area, 0.18f, true});
         for (Enemy& e : enemies)
             if (e.hp > 0 && V2{e.x - hx, e.y - hy}.len() <= 1.3f * area && has_los(hero.x, hero.y, e.x, e.y)) {
-                envenom(e, 4.0f, 0.6f * m);
+                envenom(e, 4.0f * lng, 0.6f * m);
                 hit_enemy(e, (int)(hero.atk * 4 * m), true, f);
             }
     } else if (c == "Mage") { // Arcane Nova: 6 bolts all around, one more per rank

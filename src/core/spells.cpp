@@ -179,8 +179,8 @@ void World::spell_effect(int i) {
 
     if (n == "Shield Bash") {
         V2 hc = reach(at, face, 1.0f);
-        slashes.push_back({hc.x, hc.y, 1.2f, 0.2f, true});
-        for (Enemy* e : around(hc, 1.4f * area)) { stun_enemy(*e, 1.6f); hit(*e, (int)(atk * 1.5f), face); }
+        slashes.push_back({hc.x, hc.y, 1.4f * area, 0.2f, true});
+        for (Enemy* e : around(hc, 1.4f * area)) { stun_enemy(*e, 1.6f * lng); hit(*e, (int)(atk * 1.5f), face); }
     } else if (n == "War Cry") {
         for_each_ally_near(at, 5.0f * area, true, true, [&](int) {
             hero.rage_t = std::max(hero.rage_t, 6.0f * lng);
@@ -192,8 +192,8 @@ void World::spell_effect(int i) {
     } else if (n == "Leap Slam") {
         V2 land = reach(at, face, aimed(3.5f));
         hero.x = land.x; hero.y = land.y; hero.invuln = std::max(hero.invuln, 0.4f);
-        slashes.push_back({land.x, land.y, 3.2f, 0.3f, true});
-        for (Enemy* e : around(land, 2.1f * area)) { e->slow_t = std::max(e->slow_t, 2.5f); hit(*e, (int)(atk * 2.4f), away(*e, land)); }
+        slashes.push_back({land.x, land.y, 2.1f * area, 0.3f, true});
+        for (Enemy* e : around(land, 2.1f * area)) { e->slow_t = std::max(e->slow_t, 2.5f * lng); hit(*e, (int)(atk * 2.4f), away(*e, land)); }
     } else if (n == "Poison Blade") {
         hero.venom = 14 + 2 * up; hero.venom_m = m;
         spawn_float(hero.x, hero.y - 0.5f, "VENOM", 2);
@@ -205,8 +205,8 @@ void World::spell_effect(int i) {
     } else if (n == "Fan of Knives") {
         for (int k = 0; k < 16; k++) { Shot& kn = shot(from_angle(k * TAU / 16), 9.0f, (int)(atk * 1.9f), 0.7f * area, false); kn.psn = m; kn.look = 'b'; }
     } else if (n == "Frost Nova") {
-        for (Enemy* e : around(at, 3.0f * area)) { stun_enemy(*e, 2.5f); hit(*e, (int)(atk * 1.8f), away(*e, at)); }
-        slashes.push_back({.x = at.x, .y = at.y, .rad = 3.0f, .t = 0.35f, .crit = false, .fx = 'i'});
+        for (Enemy* e : around(at, 3.0f * area)) { stun_enemy(*e, 2.5f * lng); hit(*e, (int)(atk * 1.8f), away(*e, at)); }
+        slashes.push_back({.x = at.x, .y = at.y, .rad = 3.0f * area, .t = 0.35f, .crit = false, .fx = 'i'});
     } else if (n == "Flame Wave") { // four patches of fire in a line up to the cursor
         V2 end = reach(at, face, std::max(2.2f, aimed(4.5f, 5.5f)));
         float ln = std::max(1.2f, V2{end.x - at.x, end.y - at.y}.len());
@@ -218,7 +218,7 @@ void World::spell_effect(int i) {
             for (Enemy* e : around(spot, 1.05f * area)) {
                 if (std::find(done.begin(), done.end(), e->id) != done.end()) continue;
                 done.push_back(e->id);
-                ignite(*e, 4.0f, 0.4f * m);
+                ignite(*e, 4.0f * lng, 0.4f * m);
                 hit(*e, (int)(atk * 1.6f), face);
             }
         }
@@ -230,7 +230,7 @@ void World::spell_effect(int i) {
             done.push_back(b->id);
             V2 to{b->x, b->y};
             slashes.push_back({.x = to.x, .y = to.y, .rad = 0.7f, .t = 0.3f, .crit = true, .bolt = true, .bx = from.x, .by = from.y});
-            stun_enemy(*b, 0.4f);
+            stun_enemy(*b, 0.4f * lng);
             hit(*b, (int)(atk * 2.6f), (to - from).norm());
             from = to;
         }
@@ -265,7 +265,7 @@ void World::spell_effect(int i) {
     } else if (n == "Rain of Arrows") {
         add_ground(GroundKind::Rain, reach(at, face, aimed(4.0f, 6.5f)), 5.0f * lng, std::max(1, (int)(atk * 1.3f)), 2.3f * area);
     } else if (n == "Lightning Bolt") {
-        { Shot& lb = shot(face, 11.0f, (int)(atk * 1.8f), 0.9f, false); lb.stun = 0.8f; lb.look = 'r'; }
+        { Shot& lb = shot(face, 11.0f, (int)(atk * 1.8f), 0.9f, false); lb.stun = 0.8f * lng; lb.look = 'r'; }
     } else if (n == "Healing Wave") {
         for_each_ally_near(at, 7.0f * ha, true, true, [&](int) {
             heal_hero(std::max(4, (int)(hero.max_hp * 0.22f * hm)), true);
@@ -273,8 +273,8 @@ void World::spell_effect(int i) {
         });
         slashes.push_back({.x = at.x, .y = at.y, .rad = 7.0f * ha, .t = 0.45f, .crit = false, .fx = 'h'});
     } else if (n == "Earthquake") {
-        for (Enemy* e : around(at, 3.6f * area)) { stun_enemy(*e, 1.2f); hit(*e, atk * 2, away(*e, at)); }
-        slashes.push_back({at.x, at.y, 3.8f, 0.4f, true});
+        for (Enemy* e : around(at, 3.6f * area)) { stun_enemy(*e, 1.2f * lng); hit(*e, atk * 2, away(*e, at)); }
+        slashes.push_back({at.x, at.y, 3.6f * area, 0.4f, true});
     } else if (n == "Bone Shield") {
         int self_pid = active_pid;
         int self_bones = std::max(4, (int)(hero.max_hp * 0.35f * m));
@@ -323,13 +323,13 @@ void World::spell_effect(int i) {
     } else if (n == "Bladestorm") {
         add_ground(GroundKind::Storm, at, 3.0f * lng, (int)(atk * 0.9f), 1.9f * area);
     } else if (n == "Avatar of War") {
-        hero.rage_t = 10.0f * lng; hero.guard_t = 10.0f * lng;
+        hero.rage_t = std::max(hero.rage_t, 10.0f * lng); hero.guard_t = std::max(hero.guard_t, 10.0f * lng);
         spawn_float(hero.x, hero.y - 0.6f, "AVATAR OF WAR", 1);
         slashes.push_back({at.x, at.y, 3.0f, 0.45f, true});
     } else if (n == "Shadow Dance") {
         std::vector<int> done; V2 from = at;
-        for (int jump = 0; jump < 5; jump++) {
-            Enemy* b = nearest(from, 6.0f, done);
+        for (int jump = 0; jump < 5 + more; jump++) {
+            Enemy* b = nearest(from, 6.0f * area, done);
             if (!b) break;
             done.push_back(b->id);
             V2 to{b->x, b->y};
@@ -358,13 +358,13 @@ void World::spell_effect(int i) {
             else { // the mark bursts
                 slashes.push_back({bpos.x, bpos.y, 2.6f * area, 0.45f, true});
                 spawn_float(bpos.x, bpos.y - 0.6f, "MARK BURST", 1);
-                for (Enemy* e : around(bpos, 2.6f * area)) { envenom(*e, 4.0f, 0.8f * m); hit(*e, atk * 4, away(*e, bpos)); }
+                for (Enemy* e : around(bpos, 2.6f * area)) { envenom(*e, 4.0f * lng, 0.8f * m); hit(*e, atk * 4, away(*e, bpos)); }
             }
         }
     } else if (n == "Meteor") {
         V2 spot = reach(at, face, aimed(5.0f, 6.5f));
-        slashes.push_back({.x = spot.x, .y = spot.y, .rad = 2.6f, .t = 0.5f, .crit = true, .fx = 'f'});
-        for (Enemy* e : around(spot, 2.6f * area)) { ignite(*e, 3.0f, 0.5f * m); hit(*e, (int)(atk * 4.5f), away(*e, spot)); }
+        slashes.push_back({.x = spot.x, .y = spot.y, .rad = 2.6f * area, .t = 0.5f, .crit = true, .fx = 'f'});
+        for (Enemy* e : around(spot, 2.6f * area)) { ignite(*e, 3.0f * lng, 0.5f * m); hit(*e, (int)(atk * 4.5f), away(*e, spot)); }
         add_ground(GroundKind::Fire, spot, 10.0f * lng, std::max(1, (int)(atk * 0.6f)), 2.4f * area); // the crater burns
     } else if (n == "Blizzard") {
         add_ground(GroundKind::Frost, reach(at, face, aimed(3.0f, 5.5f)), 7.0f * lng, std::max(1, (int)(atk * 0.9f)), 3.2f * area);
@@ -390,7 +390,7 @@ void World::spell_effect(int i) {
             heal_hero(std::max(4, (int)(hero.max_hp * 0.25f * m)), true);
             spawn_float(hero.x, hero.y - 0.5f, "LAST STAND", 4);
         });
-        slashes.push_back({.x = at.x, .y = at.y, .rad = 3.5f, .t = 0.45f, .crit = false, .fx = 'h'});
+        slashes.push_back({.x = at.x, .y = at.y, .rad = 6.0f * ha, .t = 0.45f, .crit = false, .fx = 'h'});
     } else if (n == "Explosive Arrow") {
         Shot& s = shot(face, 11.0f, atk * 2, 1.1f, false);
         s.look = 'a';
@@ -410,7 +410,8 @@ void World::spell_effect(int i) {
             });
         }
     } else if (n == "Storm Totem") {
-        Ground& g = add_ground(GroundKind::StormTotem, reach(at, face, 0.8f), 12.0f * lng, (int)(atk * 1.6f), 5.0f * area);
+        float fet = 1.0f + gpow("Fetish") / 100.0f;
+        Ground& g = add_ground(GroundKind::StormTotem, reach(at, face, 0.8f), 12.0f * lng * fet, (int)(atk * 1.6f), 5.0f * area);
         g.cd = 0.3f;
     } else if (n == "Call of the Wild") {
         for (int k = 0; k < 3 + more; k++) {
@@ -523,7 +524,7 @@ void World::tick_grounds() {
                 break;
             case GroundKind::Storm:
                 g.cd = 0.3f;
-                slashes.push_back({c.x, c.y, 1.8f, 0.2f, false});
+                slashes.push_back({c.x, c.y, g.r, 0.2f, false});
                 each(g.r, [&](Enemy& e) { hit(e, g.dmg, V2{e.x - c.x, e.y - c.y}.norm()); });
                 break;
             case GroundKind::Frost: {

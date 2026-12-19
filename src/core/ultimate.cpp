@@ -42,7 +42,10 @@ int World::class_passive(Enemy& e, int dmg) {
         return (int)(dmg * (1.0f + 0.4f * clampf((d - 1.5f) / 5.0f, 0.0f, 1.0f)));
     } else if (c == "Paladin") {
         if (n % 4 == 0) {
-            heal_hero(std::max(1, (int)(hero.max_hp * 0.03f * deep_heal())), true);
+            V2 origin{hero.x, hero.y};
+            for_each_ally_near(origin, 6.0f, true, true, [&](int) {
+                heal_hero(std::max(1, (int)(hero.max_hp * 0.03f * deep_heal())), true);
+            });
             slashes.push_back({.x = e.x, .y = e.y, .rad = 0.9f, .t = 0.25f, .crit = false, .fx = 'h'});
             return dmg * 2;
         }
@@ -54,13 +57,26 @@ int World::class_passive(Enemy& e, int dmg) {
                 if (o.id == e.id || o.hp <= 0 || V2{o.x - e.x, o.y - e.y}.len() > 3.5f || !has_los(e.x, e.y, o.x, o.y)) continue;
                 left--;
                 int hurt = std::max(1, (int)(dmg * 0.6f));
-                o.hp -= hurt; o.flash = 0.14f; // the dead are swept later
+                o.hp -= hurt; o.flash = 0.14f; o.last_pid = active_pid; o.chase = true; o.asleep = false; // the dead are swept later
                 slashes.push_back({o.x, o.y, 0.5f, 0.25f, true});
                 spawn_float(o.x, o.y, "-" + std::to_string(hurt), 0);
             }
         }
     } else if (c == "Cleric") {
-        if (n % 3 == 0 && hero.hp < hero.max_hp) heal_hero(std::max(1, (int)(hero.max_hp * 0.04f * deep_heal())), true);
+        if (n % 3 == 0) {
+            V2 origin{hero.x, hero.y};
+            int hurt_pid = -1;
+            float best_r = 1.0f;
+            for_each_ally_near(origin, 8.0f, true, true, [&](int pid) {
+                float r = (float)hero.hp / (float)std::max(1, hero.max_hp);
+                if (r < best_r) { best_r = r; hurt_pid = pid; }
+            });
+            if (hurt_pid > 0) {
+                with_hero_pid(hurt_pid, [&]() {
+                    heal_hero(std::max(1, (int)(hero.max_hp * 0.04f * deep_heal())), true);
+                });
+            }
+        }
     }
     return dmg;
 }
@@ -125,7 +141,7 @@ bool World::cast_ult() {
             slashes.push_back({.x = spot.x, .y = spot.y, .rad = 1.6f * area, .t = 0.45f, .crit = true, .fx = 'f'});
             for (Enemy& o : enemies)
                 if (o.hp > 0 && V2{o.x - spot.x, o.y - spot.y}.len() <= 1.6f * area && has_los(spot.x, spot.y, o.x, o.y)) {
-                    ignite(o, 3.0f, 0.5f * m);
+                    ignite(o, 3.0f * lng, 0.5f * m);
                     hit_enemy(o, (int)(hero.atk * 2.2f * m), true, V2{o.x - spot.x, o.y - spot.y}.norm());
                 }
             add_ground(GroundKind::Fire, spot, 6.0f * lng, std::max(1, (int)(hero.atk * 0.5f * m)), 1.4f * area).nu = true;
@@ -165,11 +181,12 @@ bool World::cast_ult() {
         }
         add_ground(GroundKind::Rain, at, 6.0f * lng, std::max(1, (int)(hero.atk * 1.2f * m)), 4.0f * area).nu = true; // then a storm of arrows
     } else if (c == "Shaman") {
+        float fet = 1.0f + gpow("Fetish") / 100.0f;
         for (int k = 0; k < 4; k++) {
             V2 tp = at + V2{std::cos(k * TAU / 4), std::sin(k * TAU / 4)} * 1.3f;
             if (!can_stand(tp.x, tp.y)) tp = at;
             Minion t;
-            t.mk = "totem"; t.x = tp.x; t.y = tp.y; t.t = t.life = 10.0f * lng; t.cd = k * 0.15f;
+            t.mk = "totem"; t.x = tp.x; t.y = tp.y; t.t = t.life = 10.0f * lng * fet; t.cd = k * 0.15f;
             t.dmg = (int)(hero.atk * 1.5f * m) + 1; t.army = true; t.r = 3.5f * area; t.m = m;
             t.owner_pid = active_pid;
             minions.push_back(t);
@@ -193,7 +210,7 @@ bool World::cast_ult() {
             minions.push_back(t);
         }
     } else { // Warrior: Earthsplitter
-        slashes.push_back({hero.x, hero.y, 4.0f, 0.3f, true});
+        slashes.push_back({hero.x, hero.y, 3.4f * area, 0.3f, true});
         ult_strike(3.4f * area, 3.0f * m, 99, true);
     }
     hero.ult = 0; // after the hits, so an ultimate never recharges itself

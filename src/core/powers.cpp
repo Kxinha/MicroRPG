@@ -42,7 +42,7 @@ int World::weapon_power(Enemy& e, const std::string& kind, int v, int dmg, bool 
         for (Enemy& o : enemies) {
             if (o.id == e.id || o.hp <= 0 || V2{o.x - e.x, o.y - e.y}.len() > 2.5f) continue;
             int hurt = std::max(1, dmg * v / 100);
-            o.hp -= hurt; o.flash = 0.14f;
+            o.hp -= hurt; o.flash = 0.14f; o.last_pid = active_pid; o.chase = true; o.asleep = false;
             spawn_float(o.x, o.y, "-" + std::to_string(hurt), 0);
             break;
         }
@@ -54,8 +54,19 @@ int World::weapon_power(Enemy& e, const std::string& kind, int v, int dmg, bool 
     }
     else if (kind == "Flail") { if (unholy(e.k)) return plus(); }
     else if (kind == "Longbow") { if (dist >= 4.0f) return plus(); }
-    else if (kind == "Club") { // heals the most hurt hero near: alone, that is you
-        if (hero.alive && hero.hp < hero.max_hp) hero.hp = std::min(hero.max_hp, hero.hp + std::max(1, hero.max_hp * v / 100));
+    else if (kind == "Club") { // Ancestral Mend: heals the most hurt ally near you
+        V2 origin{hero.x, hero.y};
+        int hurt_pid = -1;
+        float best_r = 1.0f;
+        for_each_ally_near(origin, 7.0f, true, true, [&](int pid) {
+            float r = (float)hero.hp / (float)std::max(1, hero.max_hp);
+            if (r < best_r) { best_r = r; hurt_pid = pid; }
+        });
+        if (hurt_pid > 0) {
+            with_hero_pid(hurt_pid, [&]() {
+                heal_hero(std::max(1, hero.max_hp * v / 100), true);
+            });
+        }
     }
     else if (kind == "Maul") {
         if (rng.below(100) < v) {
@@ -65,7 +76,7 @@ int World::weapon_power(Enemy& e, const std::string& kind, int v, int dmg, bool 
                 if (!o.boss && V2{o.x - e.x, o.y - e.y}.len() < 1.8f) o.stun_t = std::max(o.stun_t, 0.9f);
         }
     }
-    else if (kind == "Poleaxe") { if (enemy_has_affix(e, "Armored") || e.shd > 0 || e.stun_t > 0 || e.k == 'N') return plus(); }
+    else if (kind == "Poleaxe") { if (enemy_has_affix(e, "Armored") || e.shd > 0 || e.stun_t > 0 || e.ai == Ai::Shield) return plus(); }
     else if (kind == "Halberd") { if (dist >= 1.4f) return plus(); }
     else if (kind == "Mace") {
         if (rng.below(100) < v) { // port: Arms.shred(e, 0.25, 4.0)
