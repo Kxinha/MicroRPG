@@ -1136,6 +1136,7 @@ int main(int argc, char** argv) {
                         if (shop_click) { pending_in.buy = shop_click; shop_click = 0; } // clicked on the strip last frame
                     } else if (!auto_play) {
                         if (hc > HUD_CAST && hc < HUD_CAST + 6) pending_in.spell = hc - HUD_CAST; // clicked: aims where the hero faces
+                        if (hc >= HUD_STAFF && hc < HUD_STAFF + 3) pending_in.staff_spell = hc - HUD_STAFF + 1;
                         for (int k = 0; k < 5; k++)
                             if (cfg.pressed((ActId)(ACT_SP1 + k)) && !ctrl) {
                                 pending_in.spell = k + 1; // aimed spells land on the cursor

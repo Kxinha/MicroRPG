@@ -15,6 +15,7 @@ enum HudAct {
     HUD_RANK = 10,    // + ability 0..6: spend a point
     HUD_DASH = 20, HUD_POTION = 21,
     HUD_BAG = 30, HUD_TALENTS = 31, HUD_MAP = 32, HUD_PAUSE = 33,
+    HUD_STAFF = 40,   // + staff spell 0..2 (keys 6, 7, 8)
 };
 
 struct TipLine { std::string text; Color col; };
