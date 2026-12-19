@@ -1,30 +1,31 @@
 {
-  "version": "7.3.8",
+  "version": "7.3.9",
   "date": "2026-12-19",
   "notes": [
-    "Multiplayer: smooth guest movement & interpolation at high FPS (30 Hz sync + local prediction), shared fog-of-war/minimap/lighting/aiming/doors for guests",
-    "Fix Return button letting you reload a floor after dying"
+    "Multiplayer: full guest controls (dash, skills, spells, ultimate, pickups, coins, bag I, talents T, own HUD, shared XP)",
+    "Multiplayer: 60 Hz direct sync (no interpolation lag) with 9x smaller delta packets for 6-player games",
+    "Fix yellow vertical seam artifact on torch and fire glows"
   ],
   "files": {
     "windows": {
-      "file": "MicroRPG-7.3.8-windows-x86_64.zip",
-      "sha256": "d7b1b6a73956e3009a9ac7485343d237bdb4ca67268b9eddaceb532a7ae13ec8",
-      "size": 8083659
+      "file": "MicroRPG-7.3.9-windows-x86_64.zip",
+      "sha256": "15cfd366614a965f1a148df820478e911d3958f81969fa0267e8a91d7c7e6804",
+      "size": 8137171
     },
     "windows32": {
-      "file": "MicroRPG-7.3.8-windows-x86_32.zip",
-      "sha256": "de46bd24bf1a98b810e8e1a100c2e2205f8e4f58481aa7d83cc028752b8257b9",
-      "size": 8137607
+      "file": "MicroRPG-7.3.9-windows-x86_32.zip",
+      "sha256": "3b9b7953c26fc5c5db115428e30a9ba6cb1787bb2e1e59e65e7b54e5b68e47a8",
+      "size": 8190119
     },
     "linux": {
-      "file": "MicroRPG-7.3.8-linux-x86_64.zip",
-      "sha256": "c336ed76124e2c478511bf171404e5aec9946d1094dec866e02540f17ea9ce73",
-      "size": 5279426
+      "file": "MicroRPG-7.3.9-linux-x86_64.zip",
+      "sha256": "ee652b512349c5c288ad8c6b7ad69c5d60c6134d89d8e3f3c8b2d852bc338f18",
+      "size": 5302801
     },
     "linux32": {
-      "file": "MicroRPG-7.3.8-linux-x86_32.zip",
-      "sha256": "3c89fa9b9d33b8356792cd34ac973506776d6629c6b5ffef8ac17c68347dca00",
-      "size": 5369363
+      "file": "MicroRPG-7.3.9-linux-x86_32.zip",
+      "sha256": "627f3a77bd4d182e3d22f3703b24f017eeb84fdd2eb2c5a3576f00b5128bb67b",
+      "size": 5394520
     }
   }
 }
