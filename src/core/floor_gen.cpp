@@ -70,15 +70,17 @@ int World::mode_pay() const {
 }
 
 void World::next_floor() {
-    pet_rescue_floor();
+    for_each_hero_pid([&](int) { pet_rescue_floor(); });
     pact_on_stairs();
     bounty_on_stairs();
     bool was_hell = is_hell(floor_num);
     if (is_hell_end(floor_num) && !hell_pot) stat_add("hell_clean", 1);
     floor_num++;
     if (is_hell(floor_num) && !was_hell) hell_pot = false;
-    if (et.potfloor > 0) hero.pot += (int)et.potfloor;
-    if (et.ult0 > 0) hero.ult = std::max(hero.ult, (int)et.ult0);
+    for_each_hero_pid([&](int) {
+        if (et.potfloor > 0) hero.pot += (int)et.potfloor;
+        if (et.ult0 > 0) hero.ult = std::max(hero.ult, (int)et.ult0);
+    });
     gen_floor();
     int g = goal_floor();
     if (g > 0 && floor_num >= g && !won) {
@@ -91,7 +93,7 @@ void World::next_floor() {
         spawn_float(hero.x, hero.y - 0.8f, big + " COMPLETE!", 1);
         log_line = mode_name() + " complete. Every hero earns " + std::to_string(pay) + " Soul Ember" + (pay > 1 ? "s" : "");
     }
-    check_milestone();
+    for_each_hero_pid([&](int) { check_milestone(); });
 }
 
 int World::biome_idx() const {
@@ -641,6 +643,7 @@ void World::gen_floor() {
     hero.y = pos.y + 0.5f;
     party_sync_floor();
     if (!hero.alive) { hero.alive = true; hero.hp = std::max(1, hero.max_hp / 2); }
+    hero.rev_t = 0.0f;
     hero.best_fl = std::max(hero.best_fl, floor_num);
     explored.clear(); // a new floor starts unexplored
     vis_key.clear();

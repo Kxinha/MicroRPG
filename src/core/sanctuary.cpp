@@ -184,7 +184,8 @@ bool World::use_merc() {
         return true;
     }
     hero.gold -= c;
-    std::erase_if(minions, [](const Minion& t) { return t.merc; });
+    int my_opid = active_pid;
+    std::erase_if(minions, [&](const Minion& t) { return t.merc && t.owner_pid == my_opid; });
     int mhp = std::max(10, (int)((float)hero.max_hp * d->hp_mult));
     int dmg = std::max(2, (int)((float)hero.atk * d->atk_mult));
     Minion m{};
@@ -198,6 +199,7 @@ bool World::use_merc() {
     m.dmg = dmg;
     m.hp = m.mhp = mhp;
     m.until = merc_until(floor_num);
+    m.owner_pid = my_opid;
     minions.push_back(m);
     stat_add("mercs", 1);
     log_line = std::string(d->name) + " hired until floor " + std::to_string(m.until);
@@ -215,10 +217,12 @@ void World::refresh_mercs() {
         if (!t.merc) continue;
         const MercDef* d = merc_def_of(t.mn);
         if (!d) continue;
-        int mhp = std::max(10, (int)((float)hero.max_hp * d->hp_mult));
-        int dmg = std::max(2, (int)((float)hero.atk * d->atk_mult));
-        t.mhp = t.hp = mhp;
-        t.dmg = dmg;
+        with_hero_pid(t.owner_pid, [&]() {
+            int mhp = std::max(10, (int)((float)hero.max_hp * d->hp_mult));
+            int dmg = std::max(2, (int)((float)hero.atk * d->atk_mult));
+            t.mhp = t.hp = mhp;
+            t.dmg = dmg;
+        });
     }
 }
 
@@ -297,6 +301,13 @@ const Item* World::market_near() const {
     return best;
 }
 
+bool World::market_bought(const Item& it, int pid) const {
+    int p = pid > 0 ? pid : active_pid;
+    uint32_t bit = 1u << ((uint32_t)(std::max(1, p) - 1) & 31u);
+    if (p == 1 && it.sec) return true;
+    return (it.bought_mask & bit) != 0;
+}
+
 bool World::use_market() {
     Item* best = nullptr;
     float bd = 0.95f;
@@ -306,7 +317,7 @@ bool World::use_market() {
         if (d < bd) { bd = d; best = &it; }
     }
     if (!best) return false;
-    if (best->sec) { log_line = "You already bought this one"; return true; }
+    if (market_bought(*best)) { log_line = "You already bought this one"; return true; }
     int cost = best->v;
     if (!best->mk.empty() && knows_school_spell(best->mk)) {
         log_line = "You already know this spell";
@@ -317,9 +328,11 @@ bool World::use_market() {
         log_line = "Not enough gold, " + std::to_string(cost) + "G needed";
         return true;
     }
+    uint32_t bit = 1u << ((uint32_t)(std::max(1, active_pid) - 1) & 31u);
     if (!best->mk.empty()) {
         hero.gold -= cost;
-        best->sec = true;
+        best->bought_mask |= bit;
+        if (active_pid == 1) best->sec = true;
         learn_school_spell(best->mk);
         stat_add("market", 1);
         return true;
@@ -332,7 +345,8 @@ bool World::use_market() {
         return true;
     }
     hero.gold -= cost;
-    best->sec = true;
+    best->bought_mask |= bit;
+    if (active_pid == 1) best->sec = true;
     give_gear(best->gear);
     stat_add("market", 1);
     spawn_float(hero.x, hero.y - 0.8f, "BOUGHT", 4);

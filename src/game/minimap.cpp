@@ -68,7 +68,17 @@ void draw_marks(const World& w, Vector2 o, Rectangle view, float s, float m, int
     for (const Rune& ru : w.runes)
         if (explored(ru.x, ru.y)) marks.push_back({ru.x, ru.y, 2.2f, ru.st == 2 ? gcol(0.35f, 1.0f, 0.85f) : gcol(0.5f, 0.7f, 1.0f)});
     if (w.trial.present && explored(w.trial.x, w.trial.y)) marks.push_back({w.trial.x, w.trial.y, 2.0f, gcol(0.78f, 0.5f, 1.0f)});
-    int amulets = w.gpow("Amulet"), left = w.enemies_left(); // Hunter's Eye: the last foes show anywhere
+    int amulets = w.gpow("Amulet");
+    if (local_pid > 1) {
+        for (const PartyHero& ph : w.party) {
+            if (ph.pid == local_pid) {
+                amulets = items::power(ph.gear[NECK].kind, ph.gear[NECK].tier);
+                if (ph.gear[NECK].kind != "Amulet") amulets = 0;
+                break;
+            }
+        }
+    }
+    int left = w.enemies_left(); // Hunter's Eye: the last foes show anywhere
     bool radar = !w.is_safe && !w.enemies.empty() && amulets > 0 && ((int)w.enemies.size() <= amulets || (left > 0 && left <= amulets));
     for (const Enemy& e : w.enemies) {
         if (e.hp <= 0 || !in_view(e.x, e.y) || w.hunter_hidden(e)) continue; // Hunted: seen only up close
@@ -111,14 +121,15 @@ void MiniMap::update(const World& wd) {
         img = GenImageColor(w, h, BLANK);
         tex = LoadTextureFromImage(img);
         SetTextureFilter(tex, TEXTURE_FILTER_POINT);
-        vis_rev = map_rev = -1;
+        vis_rev = map_rev = floor_num = -1;
         last_hx = last_hy = -999;
         last_party.clear();
         full = true;
     }
-    if (wd.vis_rev == vis_rev && wd.map.rev == map_rev) return;
+    if (wd.floor_num != floor_num) full = true;
+    if (!full && wd.vis_rev == vis_rev && wd.map.rev == map_rev) return;
     if (wd.map.rev != map_rev || last_hx < 0) full = true;
-    vis_rev = wd.vis_rev; map_rev = wd.map.rev;
+    vis_rev = wd.vis_rev; map_rev = wd.map.rev; floor_num = wd.floor_num;
     Color liquid = liquid_col(wd.liquid());
     Color* px = (Color*)img.data;
     int hx = (int)wd.hero.x, hy = (int)wd.hero.y;

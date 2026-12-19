@@ -201,11 +201,21 @@ void World::magic_touch(Enemy& e, int sch, int dmg) {
         }
         break;
     case 5: ignite(e, 3.0f, 0.45f); break;                  // Demonic (burn + heavy bleed-equivalent DoT)
-    case 6:                                                 // Divine
-        if (hero.alive && hero.hp < hero.max_hp) {
-            heal_hero(std::max(1, (int)((float)hero.max_hp * 0.03f * deep_heal())));
+    case 6: {                                               // Divine: heals most hurt nearby ally
+        V2 at{hero.x, hero.y};
+        int hurt_pid = -1;
+        float best_r = 1.0f;
+        for_each_ally_near(at, 9.0f, true, true, [&](int pid) {
+            float r = (float)hero.hp / (float)std::max(1, hero.max_hp);
+            if (r < best_r) { best_r = r; hurt_pid = pid; }
+        });
+        if (hurt_pid > 0) {
+            with_hero_pid(hurt_pid, [&]() {
+                heal_hero(std::max(1, (int)((float)hero.max_hp * 0.03f * deep_heal())), true);
+            });
         }
         break;
+    }
     default: break;
     }
 }
@@ -246,6 +256,7 @@ bool World::cast_school_spell(const std::string& id, bool staff) {
         Shot s(at.x, at.y, face.x * spd, face.y * spd, 1.3f, dmg, true, false);
         s.pierce = (id == "bone_spear") || (attr_rank(AT_MPIERCE) > 0 && rng.randf() < attr_val(AT_MPIERCE) / 100.0f);
         s.el = sch;
+        s.owner_pid = active_pid;
         shots.push_back(s);
         break;
     }
@@ -265,8 +276,11 @@ bool World::cast_school_spell(const std::string& id, bool staff) {
         }
         if (drained > 0 && hero.alive)
             heal_hero(std::min((int)((float)drained * 0.15f * deep_heal()), (int)((float)hero.max_hp * 0.2f)), true);
-        if (sch == 6 && hero.alive)
-            heal_hero(std::max(1, (int)((float)hero.max_hp * 0.08f * deep_heal())), true);
+        if (sch == 6) {
+            for_each_ally_near(at, 6.0f * size, true, true, [&](int) {
+                heal_hero(std::max(1, (int)((float)hero.max_hp * 0.08f * deep_heal())), true);
+            });
+        }
         break;
     }
     case MagicKind::Zone: {

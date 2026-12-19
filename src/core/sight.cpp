@@ -36,6 +36,7 @@ void World::refresh_visibility() {
         mix((uint64_t)(int)ph.x);
         mix((uint64_t)(int)ph.y);
         mix((uint64_t)(ph.alive ? 1 : 0));
+        if (ph.full_init) mix((uint64_t)ph.full.vis);
     }
     VisKey key{map.w, map.h, map.rev, (int)hero.x, (int)hero.y, sight(), hero.alive, phash};
     if (key == vis_key) return;
@@ -67,7 +68,13 @@ void World::update_visibility() {
     int hx = (int)hero.x, hy = (int)hero.y;
     if (hero.alive) see_from(hx, hy, srad);
     for (const PartyHero& ph : party) {
-        if (ph.alive) see_from((int)ph.x, (int)ph.y, srad);
+        if (!ph.alive) continue;
+        int prad = srad;
+        if (ph.full_init) {
+            int pv = dark ? std::max(3, ph.full.vis - 2) : std::min(14, ph.full.vis + 5);
+            prad = (!is_safe && curse_has("gloom")) ? std::min(pv, 1) : pv;
+        }
+        see_from((int)ph.x, (int)ph.y, prad);
     }
     for (V2i q : lit) { // braziers near the host or any alive party hero (30 x 24 tiles around)
         bool near = (hero.alive && std::abs(q.x - hx) < 30 && std::abs(q.y - hy) < 24);

@@ -61,6 +61,27 @@ float hero_dist(const World& w, const Item& it) {
     }
     return best;
 }
+const Hero* local_hero_of(const World& w, int pid) {
+    if (pid > 1) {
+        for (const PartyHero& ph : w.party)
+            if (ph.pid == pid && ph.full_init) return &ph.full;
+    }
+    return &w.hero;
+}
+int local_gold_of(const World& w, int pid) {
+    if (pid > 1) {
+        for (const PartyHero& ph : w.party)
+            if (ph.pid == pid) return ph.gold;
+    }
+    return w.hero.gold;
+}
+bool hero_knows_spell(const Hero& h, const std::string& id) {
+    int idx = magic_find(id);
+    if (idx < 0) return false;
+    if (std::find(h.book.begin(), h.book.end(), id) != h.book.end()) return true;
+    const SchoolSpellDef& d = MAGIC_SPELLS[idx];
+    return h.at[(size_t)MAGIC_SCHOOLS[d.school].attr_sub] >= MAGIC_LEARN_AT[d.tier];
+}
 } // namespace
 
 // port: curses.gd LIST glyph and col, the mark of each sigil
@@ -250,8 +271,9 @@ void loot(const Pen& P, const Item& it, Vector2 c) {
 void market(const Pen& P, const Item& it, Vector2 c) {
     const float k = P.k;
     const World& w = P.w;
+    const Hero* lh = local_hero_of(w, P.v.local_pid);
     bool scroll = !it.mk.empty();
-    bool mine = it.sec || (scroll && w.knows_school_spell(it.mk));
+    bool mine = w.market_bought(it, P.v.local_pid) || (scroll && hero_knows_spell(*lh, it.mk));
     int ti = scroll ? 0 : it.gear.tier;
     Color col = scroll ? school_col(it.mk) : rarity_color(ti);
     P.shadow({c.x, c.y + 12 * k}, 11);
@@ -265,7 +287,7 @@ void market(const Pen& P, const Item& it, Vector2 c) {
         P.glow({c.x, c.y - 14 * k}, 15.0f + (float)ti * 1.5f, ui::alpha(col, mine ? 0.18f : 0.42f));
         icon(P, {c.x - 13 * k, c.y - (28 - bob) * k}, 26, it.gear.kind, ti);
     }
-    bool rich = w.hero.gold >= it.v;
+    bool rich = local_gold_of(w, P.v.local_pid) >= it.v;
     std::string tag = mine ? (scroll ? "KNOWN" : "OWNED") : short_num(it.v) + "G";
     P.words({c.x - 40 * k, c.y + 26 * k}, tag, 12, mine ? ui::UI_GREEN : rich ? ui::UI_GOLD : ui::alpha(ui::UI_RED, 0.85f), 80, 1);
 }
@@ -412,20 +434,22 @@ void draw_items(const Pen& P) {
             break;
         }
         case 'T': { // port: _draw_pet_perch, the Bat Familiar on its perch
+            const Hero* lh = local_hero_of(w, P.v.local_pid);
             Color pcl = gc(0.75f, 0.85f, 1.0f);
             P.line(add(c, -16 * k, 6 * k), add(c, 16 * k, 6 * k), gc(0.45f, 0.32f, 0.18f), 4);
             P.line(add(c, 0, 6 * k), add(c, 0, 20 * k), gc(0.35f, 0.24f, 0.14f), 4);
             P.shadow(add(c, 0, 20 * k), 12);
             Vector2 bp = add(c, 0, (-6 + std::sin(t * 2) * 2) * k);
             P.glow(bp, 24, ui::alpha(pcl, 0.3f));
-            P.sprite("pet_bat", bp, 30.0f * (1.0f + std::sin(t * 14) * 0.05f), false, gc(1, 1, 1, w.hero.has_pet ? 0.45f : 1.0f));
+            P.sprite("pet_bat", bp, 30.0f * (1.0f + std::sin(t * 14) * 0.05f), false, gc(1, 1, 1, lh->has_pet ? 0.45f : 1.0f));
             P.words(add(c, -80 * k, 38 * k), "Bat Familiar", 15, pcl, 160, 1);
             break;
         }
         case 'S': { // port: _draw_scroll, a spell scroll: its icon over a glow of its school
+            const Hero* lh = local_hero_of(w, P.v.local_pid);
             Color col = school_col(it.mk);
             float bob = std::sin(t * 3 + it.x * 2) * 2;
-            bool mine = w.knows_school_spell(it.mk);
+            bool mine = hero_knows_spell(*lh, it.mk);
             P.rect({c.x - 2 * k, c.y - 46 * k, 4 * k, 46 * k}, ui::alpha(col, mine ? 0.12f : 0.3f));
             P.glow(add(c, 0, -4 * k), 20, ui::alpha(col, mine ? 0.25f : 0.55f));
             ui::box({c.x - 13 * k, c.y - (17 - bob) * k, 26 * k, 26 * k}, gc(0.93f, 0.85f, 0.62f, 0.9f), gc(0.45f, 0.3f, 0.12f), 3 * k, 2 * k);

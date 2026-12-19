@@ -66,6 +66,7 @@ struct Hero {
     float invuln = 0;            // short time without damage after a hit
     float flash = 0;
     bool alive = true;
+    float rev_t = 0;             // co-op revive progress while downed (0..2.5 s)
     float poison_t = 0, poison_tick = 0; int psn_d = 1; // poisoned: 1 damage a second, never kills
     float slow_t = 0;            // 40% slower
     float mp = 0, max_mp = 0;    // mana, or Fury for Warrior, Rogue and Ranger (starts empty, hits fill it)
@@ -164,7 +165,7 @@ struct Enemy {
     bool enr = false;            // boss enraged (below half life)
     float sp_t = 0, zn_t = 2.5f; // boss special and ground zone timers
     float mech_t = 6, cr_t = 0;  // deep boss mechanic timer, Crush wind up
-    int mech_n = 0;
+    int mech_n = 0, cr_pid = 1;  // Crush target pid (1 = host, >=2 = guest)
     bool dw = false;             // Deathbound boss (Dark Wish: ignores armor/dodge/block)
     bool iron = false;           // Sigil of Iron: halves stun/slow
     bool pk_drop = false;        // Pact of the Swarm elite: drops gear on death
@@ -191,6 +192,7 @@ struct Item {
     int v = 0;
     bool sec = false;            // a hidden chest (vault odds)
     bool mim = false;            // a Mimic chest (floor 15+)
+    uint32_t bought_mask = 0;    // Market pedestal per-pid purchase bitmask (bit (pid-1)&31)
     std::string mk{};            // hiring post kind ("guard", "archer", "imp") when k == 'H'
     Gear gear{};                 // the piece, when k is 'G'
 };
@@ -223,6 +225,7 @@ struct Shot {
     float bf_t = 0, bf_r = 0; int bf_dmg = 0; // and the fire it leaves
     std::vector<int> hit_ids;    // pierce: who was already hit
     int el = -1;                 // school index 0..6 for school bolts (-1 = none)
+    int owner_pid = 1;           // hero pid that fired this shot (1 = host, >=2 = guest)
     uint32_t seq = 0;
     char look = 0;               // only drawn: 'a' arrow, 'b' bolt, 's' spirit, 'r' arc, 'i' ice, 0 flame
 };
@@ -240,6 +243,7 @@ struct Minion {
     std::string mn{};            // merc key ("guard", "archer", "imp")
     int until = 0;               // last floor of contract (yy9)
     bool fade = false;           // school summon: fades after 25 s even for Summoner
+    int owner_pid = 1;           // hero pid that owns this minion/totem/merc
 };
 
 // port: spell ground (world.gd totems of kind fire, toxic, frost, storm, holy, trap, rain, stormt, bones)
@@ -252,6 +256,7 @@ struct Ground {
     float st = 2.2f;             // trap stun
     float m = 1;                 // power (poison, heal)
     bool nu = false;             // left by an ultimate: never charges the next one
+    int owner_pid = 1;           // hero pid that cast this ground
 };
 
 struct Float { float x, y, t; std::string text; int kind; uint32_t seq = 0; }; // kind 0 hit, 1 crit, 2 heal, 3 hurt, 4 info
@@ -322,6 +327,7 @@ struct PartyHero {
     int best_fl = 1, gold = 0;
     float spd = 3.5f, cd = 0, invuln = 0, flash = 0;
     bool alive = true;
+    float rev_t = 0;  // co-op revive progress while downed (0..2.5 s)
     int ping_ms = -1; // runtime LAN ping in ms (not persisted)
     std::array<Gear, SLOT_N> gear{};
     Hero full{};          // authoritative full Hero state for co-op guests (abilities, spells, bag, attrs, buffs)

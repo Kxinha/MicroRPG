@@ -542,7 +542,7 @@ void card(Ctx& x) {
     txt({40, 52}, std::to_string(lv), 11, UI_GOLD, 22, 1);
     txt({68, 26}, nm.substr(0, 14), 13, col, 76); // port: the name, in the class color
     draw_actor(x.art, "sp_i_gold", {152, 21}, 18, WHITE);
-    txt({162, 26}, short_num(h.gold), 12, UI_GOLD);
+    txt({162, 26}, short_num(me ? me->gold : h.gold), 12, UI_GOLD);
     txt({68, 46}, "ATK " + short_num(atk) + "   DEF " + short_num(def), 11, UI_DIM);
 }
 

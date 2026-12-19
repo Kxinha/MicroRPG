@@ -163,7 +163,11 @@ float World::collapse_radius() const {
 }
 
 bool World::hunter_hidden(const Enemy& e) const {
-    return e.stk && std::hypot(e.x - hero.x, e.y - hero.y) > HUNTER_SEEN;
+    if (!e.stk) return false;
+    if (hero.alive && std::hypot(e.x - hero.x, e.y - hero.y) <= HUNTER_SEEN) return false;
+    for (const PartyHero& ph : party)
+        if (ph.alive && std::hypot(e.x - ph.x, e.y - ph.y) <= HUNTER_SEEN) return false;
+    return true;
 }
 
 void World::true_damage_hero(float frac, const std::string& src) {
@@ -185,20 +189,26 @@ void World::mut_tick(bool moved) {
     bool sec = (int)time_s != (int)(time_s - TICK_DT);
     bool half = (int)(time_s * 2.0f) != (int)((time_s - TICK_DT) * 2.0f);
 
-    if (hero.alive && !mutator.empty()) {
-        if (sec && has_mut("Bleeding") && hero.hp > 1) {
-            int d = std::max(1, (int)(hero.max_hp * BLEED));
-            hero.hp = std::max(1, hero.hp - d);
+    if (any_hero_alive() && !mutator.empty()) {
+        if (sec && has_mut("Bleeding")) {
+            for_each_hero_pid([&](int) {
+                if (hero.alive && hero.hp > 1) {
+                    int d = std::max(1, (int)(hero.max_hp * BLEED));
+                    hero.hp = std::max(1, hero.hp - d);
+                }
+            });
         }
-        if (has_mut("Leech Floor")) {
+        if (has_mut("Leech Floor") && hero.alive) {
             bool still = !moved && hero.dash_t <= 0 && hero.chan_t <= 0;
             hero.lch = still ? hero.lch + TICK_DT : 0.0f;
             if (half && hero.lch > LEECH_WAIT && hero.invuln <= 0) true_damage_hero(LEECH * 0.5f, "the hungry floor");
         }
         if (half && has_mut("Collapse")) {
             float rad = collapse_radius();
-            if (std::hypot(hero.x - (stairs.x + 0.5f), hero.y - (stairs.y + 0.5f)) > rad && hero.invuln <= 0)
-                true_damage_hero(COLLAPSE_BURN * 0.5f, "the collapse");
+            for_each_hero_pid([&](int) {
+                if (hero.alive && std::hypot(hero.x - (stairs.x + 0.5f), hero.y - (stairs.y + 0.5f)) > rad && hero.invuln <= 0)
+                    true_damage_hero(COLLAPSE_BURN * 0.5f, "the collapse");
+            });
             if (rad < col_r0) {
                 for (Enemy& e : enemies)
                     if (!e.boss && e.hp > 0 && std::hypot(e.x - (stairs.x + 0.5f), e.y - (stairs.y + 0.5f)) > rad) { e.hp = 0; e.boom = true; }
@@ -209,16 +219,21 @@ void World::mut_tick(bool moved) {
         }
         if (has_mut("No Retreat") && !mut_paid && floor_kills >= need_kills) {
             mut_paid = true;
-            hero.gold += 60 + floor_num * 20;
-            roll_gear_drop(Source::Chest, {hero.x, hero.y});
-            roll_gear_drop(Source::Chest, {hero.x, hero.y});
-            log_line = "No Retreat survived. A chest for the hero";
+            for_each_hero_pid([&](int) {
+                if (!hero.alive) return;
+                hero.gold += 60 + floor_num * 20;
+                roll_gear_drop(Source::Chest, {hero.x, hero.y});
+                roll_gear_drop(Source::Chest, {hero.x, hero.y});
+            });
+            log_line = "No Retreat survived. A chest for every hero";
         }
-        if (sec) hero.thb = 0.0f;
+        if (sec) {
+            for_each_hero_pid([&](int) { hero.thb = 0.0f; });
+        }
     }
 
     // port: world.gd _tick_reaper
-    if (reaper.active && hero.alive) {
+    if (reaper.active && any_hero_alive()) {
         float before = reaper.left;
         reaper.left -= TICK_DT;
         if (before > 60.0f && reaper.left <= 60.0f) log_line = "The Reaper arrives in one minute";
@@ -230,7 +245,16 @@ void World::mut_tick(bool moved) {
                 log_line = "The Reaper is here. It cannot die. Reach the stairs";
             }
             reaper.cd = std::max(0.0f, reaper.cd - TICK_DT);
-            float dx = hero.x - reaper.x, dy = hero.y - reaper.y;
+            int target_pid = 1;
+            float best_d = 1e9f;
+            V2 target_p{hero.x, hero.y};
+            if (hero.alive) best_d = std::hypot(hero.x - reaper.x, hero.y - reaper.y);
+            for (const PartyHero& ph : party) {
+                if (!ph.alive) continue;
+                float d = std::hypot(ph.x - reaper.x, ph.y - reaper.y);
+                if (d < best_d) { best_d = d; target_pid = ph.pid; target_p = {ph.x, ph.y}; }
+            }
+            float dx = target_p.x - reaper.x, dy = target_p.y - reaper.y;
             float dist = std::hypot(dx, dy);
             float spd = std::min(3.2f, 1.5f - reaper.left * 0.008f);
             if (dist > 0.05f) {
@@ -238,9 +262,13 @@ void World::mut_tick(bool moved) {
                 reaper.x += dx / dist * step;
                 reaper.y += dy / dist * step;
             }
-            if (dist < 0.9f && reaper.cd <= 0.0f && hero.invuln <= 0.5f) {
-                reaper.cd = 1.3f;
-                true_damage_hero(0.4f, "the Reaper");
+            if (dist < 0.9f && reaper.cd <= 0.0f) {
+                with_hero_pid(target_pid, [&]() {
+                    if (hero.alive && hero.invuln <= 0.5f) {
+                        reaper.cd = 1.3f;
+                        true_damage_hero(0.4f, "the Reaper");
+                    }
+                });
             }
         }
     }

@@ -7,7 +7,7 @@
 struct MiniMap {
     Image img{};
     Texture2D tex{};
-    int w = 0, h = 0, vis_rev = -1, map_rev = -1;
+    int w = 0, h = 0, vis_rev = -1, map_rev = -1, floor_num = -1;
     int last_hx = -999, last_hy = -999;
     std::vector<V2i> last_party;
     std::vector<Color> sub;
