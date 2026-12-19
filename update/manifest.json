@@ -1,32 +1,30 @@
 {
-  "version": "7.4.4",
+  "version": "7.4.5",
   "date": "2026-12-19",
   "notes": [
-    "Summoner fixes: Scythe Soul Harvest now actually counts your skeletons & skeleton archers, and Phylactery Bone Lord now boosts Bone Army and Raise Archer damage too",
-    "Warlord aspect and 4-piece Black Legion set now boost all minion and totem damage (+20% to +65%); Echo aspect (free casts) and Multicast attribute (double bolts) are now active",
-    "Multiplayer Summoner: minion, archer, demon and DoT kills by guest Summoners now properly grant Soul Eater (+6% mana), ultimate charge and kill credit; disconnecting cleans up stray minions and Bone Shield",
-    "Summon Demon fireballs now ignite enemies; Bone Golem and Summon Demon scale to 2 at Rank 5 and 3 at Rank 10 with Wide/Lasting Empower support; Sanctuary heals Summoner minions and Thorns mutator no longer drains you from minion hits"
+    "Pressing R on the death screen now works in both Singleplayer and Multiplayer (Host & Guest), returning your hero/party alive to the last Sanctuary reached (keeping level, gear and bag)",
+    "Restored the Multiplayer Curse Voting system: activating any curse sigil or Dark Wish in co-op starts a 20 s party vote (Yes must outnumber No) with a live vote panel, Y/N keys, clickable buttons and refused banner"
   ],
   "files": {
     "windows": {
-      "file": "MicroRPG-7.4.4-windows-x86_64.zip",
-      "sha256": "956f0b3dbe6f62dabc233f3143a508a0d7b6f477e7fe66740c6803b11c1c57ae",
-      "size": 8467429
+      "file": "MicroRPG-7.4.5-windows-x86_64.zip",
+      "sha256": "58e3102926f5c495cf516d23e2de7543020ab7169e0319e205604f898b6b6244",
+      "size": 8498835
     },
     "windows32": {
-      "file": "MicroRPG-7.4.4-windows-x86_32.zip",
-      "sha256": "7a126f561e0a148521d3518302eaa87abd75344d958598f4fcbe395337a4c895",
-      "size": 8530660
+      "file": "MicroRPG-7.4.5-windows-x86_32.zip",
+      "sha256": "3eab65f27e2a1274306f63ff0a72c7b8a40c23a5a5b82c03b54ab18afe8a24bd",
+      "size": 8566917
     },
     "linux": {
-      "file": "MicroRPG-7.4.4-linux-x86_64.zip",
-      "sha256": "e01a7ec6e84525e5c94e06e278a7b910c12bfeac06211df9b8aa725fe34d3ead",
-      "size": 5443935
+      "file": "MicroRPG-7.4.5-linux-x86_64.zip",
+      "sha256": "d5014c2e1b9e8460e1311c1c000c632f3759ee53ecd9d6c257b42acae58d1d91",
+      "size": 5457415
     },
     "linux32": {
-      "file": "MicroRPG-7.4.4-linux-x86_32.zip",
-      "sha256": "e26d824b842cdcdb5937f13536776e67c8c8868bbcbd59b0bffc6651a9447084",
-      "size": 5546346
+      "file": "MicroRPG-7.4.5-linux-x86_32.zip",
+      "sha256": "14af48073fd3231527aa1818053be07dec35d1f7c26d86376143f3cba3a8336e",
+      "size": 5563097
     }
   }
 }
