@@ -1,32 +1,30 @@
 {
-  "version": "7.4.1",
+  "version": "7.4.2",
   "date": "2026-12-19",
   "notes": [
-    "Multiplayer: every drop (gold, gear, gems, relics, potions, chests, scrolls, shrines and pylons) is now for everyone so nobody steals an ally's loot",
-    "Floor mutators and floor rules now appear as debuff icons at the top with hover tooltips instead of a wide text banner, and the PARTY counter badge was removed",
-    "Dash / Run can now be rebound to any keyboard key or mouse button (RMB, MMB, MB4, MB5) without shortcut conflicts",
-    "Host ping now always displays 0 ms; curse sigils now play real layered boss-spawn roars instead of synthesized sounds"
+    "Dash is now triggered by double-tapping movement keys (WW, AA, SS, DD) in any direction, with an optional extra key in Controls",
+    "Run is now its own separate configurable key in Options > Controls (default Shift) with immediate response"
   ],
   "files": {
     "windows": {
-      "file": "MicroRPG-7.4.1-windows-x86_64.zip",
-      "sha256": "110c06332411527e39b017e6e594043b82fa4587e4dc956bd3c34801c0b9e780",
-      "size": 8351483
+      "file": "MicroRPG-7.4.2-windows-x86_64.zip",
+      "sha256": "ddc9f5bf726fb4244e9d405a04874ce55257e88d49f877a011be7a7f63675549",
+      "size": 8354500
     },
     "windows32": {
-      "file": "MicroRPG-7.4.1-windows-x86_32.zip",
-      "sha256": "47a46985ef734f03853a536fdefabb08d8e494ff574827e0769268ae6aa7336b",
-      "size": 8411871
+      "file": "MicroRPG-7.4.2-windows-x86_32.zip",
+      "sha256": "b2421c2754b6630b4f8643dbbb56626757cc5cdaf21e9c2c55ef6f6ec59c6276",
+      "size": 8415672
     },
     "linux": {
-      "file": "MicroRPG-7.4.1-linux-x86_64.zip",
-      "sha256": "31949c54dbf17c1fba63f63affe74374e1f2a328cb575a30d3b1412fc5ca2aeb",
-      "size": 5386848
+      "file": "MicroRPG-7.4.2-linux-x86_64.zip",
+      "sha256": "183de36751224bd262a08e897ea34f8160dd038bd54ec6f5a544135c6098aa66",
+      "size": 5388220
     },
     "linux32": {
-      "file": "MicroRPG-7.4.1-linux-x86_32.zip",
-      "sha256": "fd6e2153aa25cd63dddcea887917f468c2fa148ccec4eb746f377a74bd242f5d",
-      "size": 5488737
+      "file": "MicroRPG-7.4.2-linux-x86_32.zip",
+      "sha256": "c8394f7f95bcb21a167cc69149fd4d3e0a782b7e6c76ad33e01539a84cbff015",
+      "size": 5490170
     }
   }
 }
