@@ -52,8 +52,18 @@ int join_page(const CharRoster& roster, MultiUI& st, const Art& art, int sw, int
     }
     if (IsKeyPressed(KEY_DELETE)) st.addr.clear();
     if (ctrl && IsKeyPressed(KEY_V)) paste_ip(st);
-    for (int c = GetCharPressed(); c > 0; c = GetCharPressed())
+    bool got_char = false;
+    for (int c = GetCharPressed(); c > 0; c = GetCharPressed()) {
+        got_char = true;
         if (!ctrl && st.addr.size() < 40 && c < 128 && (std::isalnum(c) || c == '.' || c == '-' || c == ':' || c == '_')) st.addr += (char)c;
+    }
+    if (!ctrl && !got_char && st.addr.size() < 40) {
+        auto kp_hit = [](int k) { return IsKeyPressed(k) || IsKeyPressedRepeat(k); };
+        for (int k = 0; k < 10 && st.addr.size() < 40; k++)
+            if (kp_hit(KEY_KP_0 + k)) st.addr += (char)('0' + k);
+        if (st.addr.size() < 40 && kp_hit(KEY_KP_DECIMAL)) st.addr += '.';
+        if (st.addr.size() < 40 && kp_hit(KEY_KP_SUBTRACT)) st.addr += '-';
+    }
 
     menu_back(art);
     Rectangle r{(float)sw * 0.5f - 250, (float)sh * 0.5f - 200, 500, 400};
@@ -67,8 +77,12 @@ int join_page(const CharRoster& roster, MultiUI& st, const Art& art, int sw, int
     Rectangle b{x, y + 100, w - 116, 40};
     box(b, gcol(0.03f, 0.04f, 0.07f), UI_BLUE, 6, 2);
     bool blink = (int)(GetTime() * 2.0) % 2 == 0;
-    if (st.addr.empty()) t({b.x + 12, b.y + 26}, std::string("26.12.34.56") + (blink ? "_" : ""), 17, alpha(UI_DIM, 0.5f));
-    else t({b.x + 12, b.y + 26}, st.addr + (blink ? "_" : ""), 17, UI_TEXT);
+    std::string shown = (st.addr.empty() ? std::string("26.12.34.56") : st.addr) + (blink ? "_" : "");
+    float inner_w = b.width - 24.0f;
+    float over = st.addr.empty() ? 0.0f : std::max(0.0f, tw(shown, 17) - inner_w);
+    scissor({b.x + 4, b.y + 2, b.width - 8, b.height - 4});
+    t({b.x + 12 - over, b.y + 26}, shown, 17, st.addr.empty() ? alpha(UI_DIM, 0.5f) : UI_TEXT);
+    scissor_end();
     if (btn_text({x + w - 108, y + 100, 108, 40}, "^V", "Paste", false, UI_GOLD)) paste_ip(st);
     t({x, y + 158}, "IP or IP:port.  Ctrl+V pastes, Delete clears", 11, UI_DIM);
     if (btn_text({x, y + 170, w, 42}, "ENT", "Join", false, UI_GREEN, "connect & choose a saved hero or new (up to 6)")) go = true;
@@ -99,7 +113,7 @@ int draw_multi_screen(const CharRoster& roster, MultiUI& st, const Art& art, int
     int act = 0;
     bool change = false;
     if (IsKeyPressed(KEY_ONE) || IsKeyPressed(KEY_H)) act = 1;
-    if (IsKeyPressed(KEY_TWO) || IsKeyPressed(KEY_J)) { st.page = 1; st.error.clear(); return 0; }
+    if (IsKeyPressed(KEY_TWO) || IsKeyPressed(KEY_J)) { while (GetCharPressed() > 0) {} st.page = 1; st.error.clear(); return 0; }
     if (IsKeyPressed(KEY_N) || IsKeyPressed(KEY_TAB)) change = true;
     if (IsKeyPressed(KEY_C)) copy_ip(st, st.addrs.empty() ? "" : st.addrs[0].ip);
     if (IsKeyPressed(KEY_THREE) || IsKeyPressed(KEY_ESCAPE)) return -1;
@@ -121,7 +135,7 @@ int draw_multi_screen(const CharRoster& roster, MultiUI& st, const Art& art, int
         t({nb.x, nb.y + 25}, rc->cls + " LV " + std::to_string(rc->lv) + (rc->cid == roster.auto_cid ? ", always" : ""), 12, UI_DIM, nb.width - 12, 2);
     }
     if (btn_text({x, y + 116, w, 46}, "1", "Host a game", false, UI_GREEN, "up to 6 heroes, you pick the mode")) act = 1;
-    if (btn_text({x, y + 170, w, 46}, "2", "Join by IP", false, UI_BLUE, "type or paste the address")) { st.page = 1; st.error.clear(); }
+    if (btn_text({x, y + 170, w, 46}, "2", "Join by IP", false, UI_BLUE, "type or paste the address")) { while (GetCharPressed() > 0) {} st.page = 1; st.error.clear(); }
     info_box({x, y + 228, w, 78}, "Works in the same house or on a virtual LAN like Radmin VPN or ZeroTier.", w);
     // the addresses of this PC, to send to friends
     t({x, y + 328}, "YOUR ADDRESS FOR FRIENDS (when you host)", 11, UI_DIM);

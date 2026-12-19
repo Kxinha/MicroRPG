@@ -65,7 +65,7 @@ int update_boot(const std::string& data_dir, int argc, char** argv) {
     for (const auto& e : fs::directory_iterator(dir, ec)) {
         if (!e.is_directory(ec)) continue;
         std::string name = e.path().filename().string();
-        bool keep = name == b.version && version_cmp(b.version, MRPG_VERSION) > 0;
+        bool keep = name == b.version && version_cmp(b.version, MRPG_VERSION) >= 0;
         if (!keep) fs::remove_all(e.path(), ec);
     }
     const std::string exe = dir + "/" + b.version + "/" + EXE;

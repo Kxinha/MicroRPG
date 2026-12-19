@@ -369,7 +369,11 @@ int main(int argc, char** argv) {
     int exit_code = 0;
     std::string spath = slot_path(sdir, slot);
     const std::string last_file = sdir + "/last_slot.txt";
-    if (can_save) { std::ifstream f(sdir + "/last_ip.txt"); std::getline(f, multi_ui.addr); } // port: the last host joined
+    if (can_save) {
+        std::ifstream f(sdir + "/last_ip.txt");
+        std::string raw;
+        if (std::getline(f, raw)) multi_ui.addr = net_clean_addr(raw);
+    } // port: the last host joined
     auto save_cfg = [&]() { if (can_save) save_settings(cfg_path, cfg); };
     SaveMeta metas[MAX_SLOTS];
     auto read_metas = [&]() {
