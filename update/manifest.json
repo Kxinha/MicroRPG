@@ -1,32 +1,32 @@
 {
-  "version": "7.4.3",
+  "version": "7.4.4",
   "date": "2026-12-19",
   "notes": [
-    "Boss overhaul (floors xx5 & xx9): much larger open boss arenas packed with guards & honor adds, plus multi-pattern specials, AoE barrages, fissures, waves and reinforcements",
-    "Inventory key now opens AND closes the bag (configurable in Controls), and holding TAB shows full floor, hero and party stats (with live 0ms host ping)",
-    "Sanctuary companions (mercenaries) are now solo-only, far tankier with regen & heals, and much stronger in combat (real taunt + guard aura, piercing double-arrows, igniting fireballs)",
-    "Inventory button renamed to Auto Equip; fixed Swap the worst, Sell when full, and Auto Equip to properly compare upgrades while protecting locked items, socketed gems and active set bonuses"
+    "Summoner fixes: Scythe Soul Harvest now actually counts your skeletons & skeleton archers, and Phylactery Bone Lord now boosts Bone Army and Raise Archer damage too",
+    "Warlord aspect and 4-piece Black Legion set now boost all minion and totem damage (+20% to +65%); Echo aspect (free casts) and Multicast attribute (double bolts) are now active",
+    "Multiplayer Summoner: minion, archer, demon and DoT kills by guest Summoners now properly grant Soul Eater (+6% mana), ultimate charge and kill credit; disconnecting cleans up stray minions and Bone Shield",
+    "Summon Demon fireballs now ignite enemies; Bone Golem and Summon Demon scale to 2 at Rank 5 and 3 at Rank 10 with Wide/Lasting Empower support; Sanctuary heals Summoner minions and Thorns mutator no longer drains you from minion hits"
   ],
   "files": {
     "windows": {
-      "file": "MicroRPG-7.4.3-windows-x86_64.zip",
-      "sha256": "496ae76583c94b715940e5c71bfacc7da9bd9508aebf9e3a123c94baa6c25a21",
-      "size": 8459979
+      "file": "MicroRPG-7.4.4-windows-x86_64.zip",
+      "sha256": "956f0b3dbe6f62dabc233f3143a508a0d7b6f477e7fe66740c6803b11c1c57ae",
+      "size": 8467429
     },
     "windows32": {
-      "file": "MicroRPG-7.4.3-windows-x86_32.zip",
-      "sha256": "ac7558c262c8f69cc66c5fac77782909dfe7d0598b9c702e8a2f20e22e3de2ed",
-      "size": 8521398
+      "file": "MicroRPG-7.4.4-windows-x86_32.zip",
+      "sha256": "7a126f561e0a148521d3518302eaa87abd75344d958598f4fcbe395337a4c895",
+      "size": 8530660
     },
     "linux": {
-      "file": "MicroRPG-7.4.3-linux-x86_64.zip",
-      "sha256": "15fa74e2346c86b2a37bf9ca7ee402935d1ac621667fac306111d9deed5b170b",
-      "size": 5441025
+      "file": "MicroRPG-7.4.4-linux-x86_64.zip",
+      "sha256": "e01a7ec6e84525e5c94e06e278a7b910c12bfeac06211df9b8aa725fe34d3ead",
+      "size": 5443935
     },
     "linux32": {
-      "file": "MicroRPG-7.4.3-linux-x86_32.zip",
-      "sha256": "a753284008f291b654bf4ba29d2777a6d3877277c5efadfcd28bb04bbfd35b0d",
-      "size": 5544723
+      "file": "MicroRPG-7.4.4-linux-x86_32.zip",
+      "sha256": "e26d824b842cdcdb5937f13536776e67c8c8868bbcbd59b0bffc6651a9447084",
+      "size": 5546346
     }
   }
 }
