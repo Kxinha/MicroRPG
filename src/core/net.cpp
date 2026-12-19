@@ -425,6 +425,23 @@ std::string build_sync_delta(NetSession& ns, const World& w) {
     fnv_mix(rules_h, (uint64_t)w.hell_wish);
     fnv_mix(rules_h, (uint64_t)w.void_wish);
     fnv_str(rules_h, w.pact);
+    fnv_mix(rules_h, (uint64_t)w.last_sanctuary);
+    fnv_mix(rules_h, (uint64_t)(w.curse_vote.active ? 1 : 0));
+    if (w.curse_vote.active) {
+        fnv_str(rules_h, w.curse_vote.key);
+        fnv_mix(rules_h, (uint64_t)w.curse_vote.by_pid);
+        fnv_str(rules_h, w.curse_vote.by_name);
+        fnv_mix(rules_h, (uint64_t)qcs(w.curse_vote.end_t));
+        fnv_mix(rules_h, (uint64_t)w.curse_vote.yes_pids.size());
+        for (int p : w.curse_vote.yes_pids) fnv_mix(rules_h, (uint64_t)p);
+        fnv_mix(rules_h, (uint64_t)w.curse_vote.no_pids.size());
+        for (int p : w.curse_vote.no_pids) fnv_mix(rules_h, (uint64_t)p);
+    }
+    fnv_str(rules_h, w.vote_out.key);
+    fnv_mix(rules_h, (uint64_t)(w.vote_out.ok ? 1 : 0));
+    fnv_mix(rules_h, (uint64_t)w.vote_out.yes);
+    fnv_mix(rules_h, (uint64_t)w.vote_out.no);
+    fnv_mix(rules_h, (uint64_t)std::lround((double)w.vote_out.t * 10.0));
 
     uint8_t wmask = 0;
     if (w.floor_kills != ns.last_floor_kills || w.need_kills != ns.last_need_kills) wmask |= 1;
@@ -458,6 +475,26 @@ std::string build_sync_delta(NetSession& ns, const World& w) {
         b.i16((int16_t)std::clamp(w.hell_wish, 0, 32767));
         b.i16((int16_t)std::clamp(w.void_wish, 0, 32767));
         b.str8(w.pact);
+        b.i32(w.last_sanctuary);
+        uint8_t vflags = (uint8_t)((w.curse_vote.active ? 1 : 0) | (!w.vote_out.key.empty() ? 2 : 0));
+        b.u8(vflags);
+        if (vflags & 1) {
+            b.str8(w.curse_vote.key);
+            b.u8((uint8_t)std::clamp(w.curse_vote.by_pid, 1, 255));
+            b.str8(w.curse_vote.by_name);
+            b.f32(w.curse_vote.end_t);
+            b.u8((uint8_t)std::min<size_t>(w.curse_vote.yes_pids.size(), 32));
+            for (size_t i = 0; i < w.curse_vote.yes_pids.size() && i < 32; i++) b.u8((uint8_t)std::clamp(w.curse_vote.yes_pids[i], 1, 255));
+            b.u8((uint8_t)std::min<size_t>(w.curse_vote.no_pids.size(), 32));
+            for (size_t i = 0; i < w.curse_vote.no_pids.size() && i < 32; i++) b.u8((uint8_t)std::clamp(w.curse_vote.no_pids[i], 1, 255));
+        }
+        if (vflags & 2) {
+            b.str8(w.vote_out.key);
+            b.u8((uint8_t)(w.vote_out.ok ? 1 : 0));
+            b.u8((uint8_t)std::clamp(w.vote_out.yes, 0, 255));
+            b.u8((uint8_t)std::clamp(w.vote_out.no, 0, 255));
+            b.f32(w.vote_out.t);
+        }
     }
 
     // 2. Host hero live state (quantized + bitmasked deltas)
@@ -791,6 +828,38 @@ bool apply_sync_delta(World& w, const char* data, size_t len) {
         w.hell_wish = (int)r.i16();
         w.void_wish = (int)r.i16();
         w.pact = r.str8();
+        w.last_sanctuary = r.i32();
+        uint8_t vflags = r.u8();
+        if (!r.ok) return false;
+        if (vflags & 1) {
+            w.curse_vote.active = true;
+            w.curse_vote.key = r.str8();
+            w.curse_vote.by_pid = (int)r.u8();
+            w.curse_vote.by_name = r.str8();
+            w.curse_vote.end_t = r.f32();
+            uint8_t yn = r.u8();
+            if (!r.ok) return false;
+            w.curse_vote.yes_pids.resize(yn);
+            for (uint8_t i = 0; i < yn; i++) w.curse_vote.yes_pids[i] = (int)r.u8();
+            uint8_t nn = r.u8();
+            if (!r.ok) return false;
+            w.curse_vote.no_pids.resize(nn);
+            for (uint8_t i = 0; i < nn; i++) w.curse_vote.no_pids[i] = (int)r.u8();
+            w.curse_vote.yes = (int)w.curse_vote.yes_pids.size();
+            w.curse_vote.no = (int)w.curse_vote.no_pids.size();
+            w.curse_vote.left = std::max(0.0f, w.curse_vote.end_t - w.time_s);
+        } else {
+            w.curse_vote = CurseVote{};
+        }
+        if (vflags & 2) {
+            w.vote_out.key = r.str8();
+            w.vote_out.ok = r.u8() != 0;
+            w.vote_out.yes = (int)r.u8();
+            w.vote_out.no = (int)r.u8();
+            w.vote_out.t = r.f32();
+        } else {
+            w.vote_out = VoteOut{};
+        }
     }
 
     Hero& h = w.hero;
@@ -1657,9 +1726,9 @@ void NetSession::poll(float dt, World& w, const Input& local_in) {
             if (w.floor_num != fl_before) { party_acc = 0.0f; break; }
         }
         if (stepped_party) w.refresh_visibility();
-        // If a guest triggered stairs/floor transition or just joined, send SNAP immediately on this frame!
+        // If a guest triggered stairs/floor transition, sanctuary restart, or just joined, send SNAP immediately on this frame!
         for (const NetPeer& p : peers) {
-            if (p.greeted && p.joined && (!p.has_snap || p.synced_floor != w.floor_num || p.synced_seed != w.map_seed)) {
+            if (p.greeted && p.joined && (!p.has_snap || p.synced_floor != w.floor_num || p.synced_seed != w.map_seed || p.synced_gen != w.floor_gen_seq)) {
                 send_snap = true;
                 sync_acc = 0.0f;
                 break;
@@ -1671,7 +1740,7 @@ void NetSession::poll(float dt, World& w, const Input& local_in) {
             bool any_full = false, any_delta = false;
             for (const NetPeer& p : peers) {
                 if (!p.greeted || !p.joined) continue;
-                if (!p.has_snap || p.synced_floor != w.floor_num || p.synced_seed != w.map_seed) any_full = true;
+                if (!p.has_snap || p.synced_floor != w.floor_num || p.synced_seed != w.map_seed || p.synced_gen != w.floor_gen_seq) any_full = true;
                 else any_delta = true;
             }
             if (any_full) {
@@ -1687,12 +1756,13 @@ void NetSession::poll(float dt, World& w, const Input& local_in) {
         for (size_t i = peers.size(); i-- > 0;) {
             NetPeer& p = peers[i];
             if (send_snap && p.greeted && p.joined) {
-                if (!p.has_snap || p.synced_floor != w.floor_num || p.synced_seed != w.map_seed) {
+                if (!p.has_snap || p.synced_floor != w.floor_num || p.synced_seed != w.map_seed || p.synced_gen != w.floor_gen_seq) {
                     if (!full_payload.empty()) {
                         queue_msg(p, full_payload);
                         p.has_snap = true;
                         p.synced_floor = w.floor_num;
                         p.synced_seed = w.map_seed;
+                        p.synced_gen = w.floor_gen_seq;
                         p.my_hud_hash = 0;
                         p.my_bag_hash = 0;
                     }

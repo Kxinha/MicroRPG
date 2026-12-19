@@ -709,12 +709,18 @@ int main(int argc, char** argv) {
         hero_sel = 0;
         screen = Screen::Heroes;
     }
-    else if (shot_screen == "pause" || shot_screen == "pause-options" || shot_screen == "dead" || shot_screen == "victory") {
-        w.init_game(seed, cls, shot_screen == "victory" ? 50 : floor, shot_screen == "victory" ? "TRIAL" : "ENDLESS");
+    else if (shot_screen == "pause" || shot_screen == "pause-options" || shot_screen == "dead" || shot_screen == "victory" || shot_screen == "vote") {
+        w.init_game(seed, cls, shot_screen == "victory" ? 50 : (shot_screen == "vote" ? 10 : floor), shot_screen == "victory" ? "TRIAL" : "ENDLESS");
         enter_play();
         if (shot_screen == "pause") pause_open = true;
         else if (shot_screen == "pause-options") { pause_open = true; opt_back = Screen::Play; screen = Screen::Options; }
         else if (shot_screen == "victory") { w.won = true; w.hero.lv = 32; w.hero.kills = 480; w.hero.boss_kills = 9; w.hero.gold = 4200; }
+        else if (shot_screen == "vote") {
+            w.is_multiplayer = true;
+            w.party_join(2, "Lyra", "Mage");
+            w.party_join(3, "Bram", "Warrior");
+            w.with_hero_pid(2, [&]() { w.curse_vote_start("tyrant"); });
+        }
         else { w.hero.alive = false; w.hero.hp = 0; w.log_line = "Slain by Orc Brute on floor " + std::to_string(w.floor_num); }
     }
     bool quit = false;
@@ -1076,6 +1082,11 @@ int main(int argc, char** argv) {
                     } else if (hc == HUD_PAUSE) {
                         pause_open = true; pause_sel = -1; status.clear(); esc_used = true;
                     }
+                    // port: main.gd curse vote keyboard shortcuts (Y = yes, N = no)
+                    if (w.curse_vote.active) {
+                        if (cfg.action_of(KEY_Y) < 0 && IsKeyPressed(KEY_Y)) net.send_bag_act(w, "vote", 1);
+                        else if (cfg.action_of(KEY_N) < 0 && IsKeyPressed(KEY_N)) net.send_bag_act(w, "vote", 0);
+                    }
                     // port: main.gd _ping_here and the call1..3 shouts (G or middle mouse, F5 F6 F7)
                     if (cfg.pressed(ACT_PING) || (cfg.action_of(BIND_MOUSE_MIDDLE) < 0 && IsMouseButtonPressed(MOUSE_BUTTON_MIDDLE))) ping_here("");
                     if (cfg.pressed(ACT_CALL1)) net.send_shout(w, "Follow me");
@@ -1292,6 +1303,11 @@ int main(int argc, char** argv) {
                 if (wiped && net.running) {
                     for (const PartyHero& ph : w.party) if (ph.alive) { wiped = false; break; }
                 }
+                if (!wiped && death_handled) {
+                    death_handled = false;
+                    last_floor = w.floor_num;
+                    if (!net.running || net.is_host) save_now();
+                }
                 if (wiped && !death_handled && (!net.running || net.is_host)) {
                     death_handled = true;
                     if (can_save) {
@@ -1345,6 +1361,12 @@ int main(int argc, char** argv) {
             with_local_hero([&]() { draw_enemy_radar(w, cw, ch, my_pid); });
             draw_hud(w, art, cfg, hud, cw, ch, auto_play, bag_open || tal_open || pause_open || map_open, my_pid);
             curse_fx.draw_screen(w, view, cw, ch);
+            if (!(bag_open || tal_open || pause_open || map_open || dead_screen || win_up)) {
+                bool over_vote = false;
+                int vact = draw_curse_vote(w, my_pid, cw, ch, over_vote);
+                if (over_vote) hud.over = true;
+                if (vact == 1 || vact == 0) net.send_bag_act(w, "vote", vact);
+            }
             if (prof_on) t_hud += GetTime() - ph0;
             if (!(bag_open || tal_open || pause_open || map_open) && my_alive) { // port: _draw_hud, shop strip, stand card, door prompt
                 bool over_shop = false;
@@ -1382,13 +1404,22 @@ int main(int argc, char** argv) {
                 else if (act == 0) { save_now(); leave_net(); read_metas(); screen = Screen::Menu; }
                 else if (act == 1) { save_now(); quit = true; }
                 else if (act == 2) victory_hidden = true;
-            } else if (dead_screen) { // port: _draw_dead, Again keeps the class and the slot
+            } else if (dead_screen) { // R returns to the last Sanctuary reached alive (works in Solo & MP)
                 int act = -1;
                 with_local_hero([&]() { act = draw_dead(w, std::max(w.hero.best_fl, w.floor_num), cw, ch); });
-                if (IsKeyPressed(KEY_R) && !net.running) act = 0;
+                if (IsKeyPressed(KEY_R)) act = 0;
                 if (IsKeyPressed(KEY_M)) act = 1;
                 if (IsKeyPressed(KEY_Q)) act = 2;
-                if (act == 0 && !net.running) new_run(w.hero.cls);
+                if (act == 0) {
+                    if (!net.running || net.is_host) {
+                        w.restart_at_sanctuary();
+                        death_handled = false;
+                        last_floor = w.floor_num;
+                        save_now();
+                    } else {
+                        net.send_bag_act(w, "restart", 0);
+                    }
+                }
                 else if (act == 1) { leave_net(); read_metas(); screen = Screen::Menu; }
                 else if (act == 2) quit = true;
             } else if (pause_open) {

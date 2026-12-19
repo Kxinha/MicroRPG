@@ -12,7 +12,7 @@ struct World;
 #if defined(MRPG_TEST_VERSION) // tests/update_e2e.sh builds a fake newer game
 constexpr const char* MRPG_VERSION = MRPG_TEST_VERSION;
 #else
-constexpr const char* MRPG_VERSION = "7.4.4";
+constexpr const char* MRPG_VERSION = "7.4.5";
 #endif
 constexpr uint16_t NET_DEFAULT_PORT = 7777;
 constexpr float NET_SYNC_INTERVAL = TICK_DT; // 60 Hz (1:1 with the 60 Hz simulation)
@@ -40,9 +40,10 @@ struct NetPeer {
     int rtt_ms = -1;         // last measured round-trip time in ms (-1 = unknown yet)
     uint32_t rtt_seq = 0;    // sequence of in-flight RTT probe
     int64_t rtt_sent_ms = 0; // steady_clock ms when probe was sent (0 = none in flight)
-    bool has_snap = false;   // received full SNAP for synced_floor / synced_seed
+    bool has_snap = false;   // received full SNAP for synced_floor / synced_seed / synced_gen
     int synced_floor = -1;
     uint64_t synced_seed = 0;
+    int synced_gen = -1;
     uint64_t my_hud_hash = 0;
     uint64_t my_bag_hash = 0;
     uint64_t tx_total = 0, rx_total = 0; // bytes queued to / read from this link (stats, net_stress)

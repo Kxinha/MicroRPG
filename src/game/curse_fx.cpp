@@ -220,3 +220,93 @@ void CurseFx::draw_screen(const World& w, const View& v, int sw, int sh) const {
         banner(H * 0.42f, W, ui::UI_GOLD, "THE CURSES LIFT", gcol(1.0f, 0.85f, 0.4f), sub, gcol(1.0f, 0.92f, 0.7f), la);
     }
 }
+
+// port: hud_fx.gd draw_vote — multiplayer curse sigil party vote panel + refused banner
+int draw_curse_vote(const World& w, int my_pid, int sw, int sh, bool& hover) {
+    const float W = (float)sw, H = (float)sh;
+    auto short_upper = [](const std::string& k) {
+        CurseInfo ci = curse_info(k);
+        std::string sn = ci.known ? ci.name : k;
+        for (const char* pre : {"Sigil of the ", "Sigil of "})
+            if (sn.rfind(pre, 0) == 0) { sn = sn.substr(std::string(pre).size()); break; }
+        for (char& ch : sn) ch = (char)std::toupper((unsigned char)ch);
+        return sn;
+    };
+
+    if (!w.curse_vote.active) {
+        const VoteOut& vo = w.vote_out;
+        float age = w.time_s - vo.t;
+        if (vo.key.empty() || vo.ok || age < 0.0f || age > 3.0f) return -1;
+        CurseInfo ci = curse_info(vo.key);
+        if (!ci.known) return -1;
+        float la = std::clamp(std::min(age * 4.0f, (3.0f - age) * 2.0f), 0.0f, 1.0f);
+        float y0 = H * 0.30f;
+        ui::dot(ui::DOT_SOLID, {0, y0 - 26.0f, W, 54.0f}, gcol(0.04f, 0.04f, 0.06f, 0.65f * la));
+        ui::to({0, y0}, "THE PARTY REFUSED " + short_upper(vo.key), 22, gcol(0.75f, 0.9f, 1.0f, la), W, 1);
+        ui::to({0, y0 + 20.0f}, std::to_string(vo.yes) + " yes, " + std::to_string(vo.no) + " no", 13, gcol(0.8f, 0.8f, 0.85f, la), W, 1);
+        return -1;
+    }
+
+    const CurseVote& v = w.curse_vote;
+    CurseInfo ci = curse_info(v.key);
+    if (!ci.known) return -1;
+    Color col = curse_col(v.key, ci.is_void);
+    bool voted_yes = std::find(v.yes_pids.begin(), v.yes_pids.end(), my_pid) != v.yes_pids.end();
+    bool voted_no  = std::find(v.no_pids.begin(), v.no_pids.end(), my_pid) != v.no_pids.end();
+    bool voted = voted_yes || voted_no;
+
+    float pw = std::min(560.0f, W - 40.0f);
+    std::vector<std::pair<std::string, Color>> lines;
+    lines.push_back({ci.desc, ui::UI_RED});
+    if (ci.is_wish) {
+        lines.push_back({"Only spell buffs, yours or a friend's, still shield you from them", ui::UI_DIM});
+        bool hell = v.key == "deathwish";
+        int cnt = (hell ? w.hell_wish : w.void_wish) + 1;
+        lines.push_back({std::string("With this one ") + (hell ? "Hell" : "the Void") + " comes " + std::to_string(cnt * 10) + "% more often", ui::UI_GOLD});
+    }
+    float lh = (float)ui::fs(13) + 5.0f;
+    float th = 0.0f;
+    std::vector<int> nls;
+    for (const auto& l : lines) {
+        int nl = std::clamp((int)std::ceil(ui::tw(l.first, 13) / std::max(120.0f, pw - 40.0f)), 1, 3);
+        nls.push_back(nl);
+        th += (float)nl * lh;
+    }
+    float ph = 82.0f + th + 82.0f;
+    Rectangle r{W * 0.5f - pw * 0.5f, H * 0.16f, pw, ph};
+    if (ui::hovered(r)) hover = true;
+
+    float pulse = 0.5f + 0.5f * std::sin((float)GetTime() * 4.0f);
+    ui::glow({r.x + pw * 0.5f, r.y + ph * 0.5f}, pw * 0.55f, ui::alpha(col, 0.12f + 0.06f * pulse));
+    ui::box(r, gcol(0.04f, 0.02f, 0.06f, 0.95f), col, 8, 2);
+    glyph(curse_glyph(v.key), {r.x + 36.0f, r.y + 38.0f}, 16.0f, ui::mix(col, WHITE, 0.3f));
+    ui::title({r.x + 66.0f, r.y + 34.0f}, "BIND " + short_upper(v.key) + "?", 22, ui::mix(col, WHITE, 0.35f), pw - 80.0f);
+    std::string who = v.by_name.empty() ? "A hero" : v.by_name;
+    ui::t({r.x + 66.0f, r.y + 56.0f}, who + " wants it. Yes must outnumber no", 13, ui::UI_DIM, pw - 80.0f);
+
+    float ly = r.y + 84.0f;
+    for (size_t i = 0; i < lines.size(); i++) {
+        ui::multiline({r.x + 20.0f, ly}, lines[i].first, 13, pw - 40.0f, 3, lines[i].second);
+        ly += (float)nls[i] * lh;
+    }
+
+    float left = std::clamp(v.end_t - w.time_s, 0.0f, 20.0f);
+    int total_h = 1 + (int)w.party.size();
+    std::string cnt_txt = "Yes " + std::to_string((int)v.yes_pids.size()) + "   No " + std::to_string((int)v.no_pids.size()) +
+                          "   of " + std::to_string(total_h) + " heroes";
+    ui::t({r.x + 20.0f, r.y + ph - 68.0f}, cnt_txt, 13, ui::UI_TEXT, 320.0f);
+    ui::t({r.x + pw - 120.0f, r.y + ph - 68.0f}, std::to_string((int)std::ceil(left)) + " s", 13, ui::UI_DIM, 100.0f, 2);
+    Rectangle bar{r.x + 20.0f, r.y + ph - 60.0f, pw - 40.0f, 5.0f};
+    ui::dot(ui::DOT_SOLID, bar, gcol(1.0f, 1.0f, 1.0f, 0.12f));
+    ui::dot(ui::DOT_SOLID, {bar.x, bar.y, bar.width * (left / 20.0f), bar.height}, ui::alpha(col, 0.85f));
+
+    if (voted) {
+        ui::t({r.x, r.y + ph - 20.0f}, std::string("You voted ") + (voted_yes ? "yes" : "no") + ". Waiting for the party", 14, ui::UI_DIM, pw, 1);
+        return -1;
+    }
+    float bw = (pw - 56.0f) * 0.5f;
+    int pick = -1;
+    if (ui::btn_text({r.x + 20.0f, r.y + ph - 46.0f, bw, 34.0f}, "Y", "Yes, bind it", false, ui::UI_RED)) pick = 1;
+    if (ui::btn_text({r.x + 36.0f + bw, r.y + ph - 46.0f, bw, 34.0f}, "N", "No", false, ui::UI_GREEN)) pick = 0;
+    return pick;
+}

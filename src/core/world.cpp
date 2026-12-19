@@ -906,6 +906,7 @@ void World::tick(const Input& in) {
     tick_runes();
     mut_tick(mv.len() > 0.05f);
     curse_tick();
+    curse_vote_tick();
     bounty_tick();
     tick_floor_event();
     tick_trial();

@@ -388,6 +388,18 @@ struct Ping {
 struct CurseVote {
     bool active = false;
     std::string key;
+    int by_pid = 1;
+    std::string by_name;
+    std::vector<int> yes_pids;
+    std::vector<int> no_pids;
+    float end_t = 0.0f;         // world.time_s when vote expires (20 s from start)
+    int yes = 0, no = 0;        // live valid vote counts (kept in sync by curse_vote_check)
+    float left = 0.0f;          // seconds remaining
+};
+
+struct VoteOut {
+    std::string key;
+    bool ok = false;
     int yes = 0, no = 0;
-    float left = 0;
+    float t = -99.0f;           // world.time_s when the vote resolved (for refused banner)
 };

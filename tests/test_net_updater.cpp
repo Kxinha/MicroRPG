@@ -634,7 +634,7 @@ TEST(net_guest_stairs_runes_sanctuary_and_floor_transition) {
     }
     CHECK(wg.floor_num == 10 && wg.is_safe);
 
-    // Find a Curse sigil 'K' and let guest bind it with R -> syncs immediately to guest without floor change
+    // Find a Curse sigil 'K' and let guest propose it with R -> starts party vote (must not bind unilaterally)
     Item sigil{};
     for (const Item& it : wh.items) if (it.k == 'K') { sigil = it; break; }
     CHECK(sigil.k == 'K');
@@ -642,6 +642,15 @@ TEST(net_guest_stairs_runes_sanctuary_and_floor_transition) {
     wh.party_ensure_full(wh.party[0]);
     Input press_r{}; press_r.door = true;
     guest.poll(TICK_DT, wg, press_r);
+    for (int i = 0; i < 30 && !wg.curse_vote.active; i++) {
+        wh.tick(idle);
+        host.poll(TICK_DT, wh, idle);
+        guest.poll(TICK_DT, wg, idle);
+        usleep(1500);
+    }
+    CHECK(wh.curse_vote.active && wg.curse_vote.active && wh.curses.empty());
+    // Host votes Yes -> curse binds and syncs immediately to guest without floor change
+    host.send_bag_act(wh, "vote", 1);
     for (int i = 0; i < 30 && wg.curses.empty(); i++) {
         wh.tick(idle);
         host.poll(TICK_DT, wh, idle);
@@ -873,4 +882,119 @@ TEST(net_tab_stats_sync_for_host_and_guest) {
     CHECK(wg.hero.disp_atk >= wh.hero.atk + 20);
     CHECK(wg.party[0].disp_atk > wh.party[0].atk);
     CHECK(host.ping_ms() == 0);
+}
+
+TEST(sanctuary_restart_returns_to_last_sanctuary_solo_and_mp) {
+    // 1. Solo after Sanctuary F10: dying on F14 returns to F10 alive with hero/gear/gold kept and no Tribute farmed
+    World ws;
+    ws.init_game(3101, "Warrior", 10);
+    CHECK(ws.is_safe && ws.last_sanctuary == 10 && ws.restart_floor() == 10);
+    ws.curses.push_back("famine");
+    ws.hero.lv = 15; ws.hero.gold = 1234;
+    ws.floor_num = 14; ws.gen_floor();
+    CHECK(!ws.is_safe && ws.last_sanctuary == 10);
+    ws.hero.alive = false; ws.hero.hp = 0; ws.hero.poison_t = 5.0f;
+    ws.restart_at_sanctuary();
+    CHECK(ws.floor_num == 10 && ws.is_safe);
+    CHECK(ws.hero.alive && ws.hero.hp == ws.hero.max_hp && ws.hero.poison_t == 0.0f);
+    CHECK(ws.hero.lv == 15 && ws.hero.gold == 1234); // no Tribute gold paid on wipe!
+    CHECK(ws.curses.empty());
+
+    // 2. Solo before F10: dying on F4 returns to F1 alive at full HP/MP keeping hero progress
+    World w1;
+    w1.init_game(3102, "Mage", 4);
+    w1.hero.lv = 5; w1.hero.gold = 300;
+    w1.hero.alive = false; w1.hero.hp = 0; w1.hero.mp = 0;
+    w1.restart_at_sanctuary();
+    CHECK(w1.floor_num == 1 && w1.hero.alive && w1.hero.hp == w1.hero.max_hp && w1.hero.mp == w1.hero.max_mp);
+    CHECK(w1.hero.lv == 5 && w1.hero.gold == 300);
+
+    // 3. Multiplayer TCP: wipe on F14 -> Guest sends "restart" -> whole party revives in Sanctuary F10
+    World wh, wg;
+    wh.init_game(3103, "Paladin", 10);
+    wh.floor_num = 14; wh.gen_floor();
+    NetSession host, guest;
+    CHECK(host.host(0));
+    guest.local_name = "Ally"; guest.local_cls = "Summoner";
+    CHECK(guest.join("127.0.0.1", host.port));
+    Input idle{};
+    auto pump = [&](int n) {
+        for (int i = 0; i < n; i++) { host.poll(0.05f, wh, idle); guest.poll(0.05f, wg, idle); usleep(2000); }
+    };
+    for (int i = 0; i < 60 && (wh.party.empty() || wg.party.empty() || wg.floor_num != 14); i++) pump(1);
+    CHECK(wh.party.size() == 1 && wg.floor_num == 14);
+
+    // Wipe both Host and Guest
+    wh.hero.alive = false; wh.hero.hp = 0;
+    wh.party[0].alive = false; wh.party[0].hp = 0;
+    wh.party[0].full.alive = false; wh.party[0].full.hp = 0;
+    pump(6);
+    CHECK(!wg.hero.alive && !wg.party[0].alive);
+
+    // Guest presses R (sends "restart") -> Host restarts party at Sanctuary F10 & sends SNAP
+    guest.send_bag_act(wg, "restart", 0);
+    for (int i = 0; i < 60 && (wg.floor_num != 10 || !wg.hero.alive || !wg.party[0].alive); i++) pump(1);
+    CHECK(wh.floor_num == 10 && wh.is_safe && wh.hero.alive && wh.party[0].alive);
+    CHECK(wg.floor_num == 10 && wg.is_safe && wg.hero.alive && wg.party[0].alive);
+}
+
+TEST(mp_curse_vote_sync_pass_refuse_and_timeout) {
+    World wh, wg;
+    wh.init_game(4201, "Warrior", 10);
+    CHECK(wh.is_safe);
+    NetSession host, guest;
+    CHECK(host.host(0));
+    guest.local_name = "Lyra"; guest.local_cls = "Mage";
+    CHECK(guest.join("127.0.0.1", host.port));
+    Input idle{};
+    auto pump = [&](int n) {
+        for (int i = 0; i < n; i++) { host.poll(0.05f, wh, idle); guest.poll(0.05f, wg, idle); usleep(2000); }
+    };
+    for (int i = 0; i < 60 && (wh.party.empty() || wg.party.empty() || !wg.is_safe); i++) pump(1);
+    CHECK(wh.party.size() == 1 && wg.party.size() == 1);
+
+    // Find a sanctuary curse sigil 'K' and move Host next to it
+    std::string sig_k;
+    for (const Item& it : wh.items) {
+        if (it.k == 'K') { sig_k = it.mk; wh.hero.x = it.x; wh.hero.y = it.y; break; }
+    }
+    CHECK(!sig_k.empty());
+
+    // Host uses sigil -> starts vote instead of binding immediately!
+    CHECK(wh.use_curse());
+    CHECK(!wh.curse_has(sig_k));
+    CHECK(wh.curse_vote.active && wh.curse_vote.key == sig_k && wh.curse_vote.yes == 1);
+    // Second use while voting does not start a new vote or bind
+    CHECK(wh.use_curse());
+    CHECK(!wh.curse_has(sig_k) && wh.curse_vote.yes == 1);
+
+    // Guest receives live curse_vote over SYNC
+    for (int i = 0; i < 40 && !wg.curse_vote.active; i++) pump(1);
+    CHECK(wg.curse_vote.active && wg.curse_vote.key == sig_k && wg.curse_vote.yes == 1);
+
+    // Guest votes NO -> 1 yes, 1 no -> refused immediately, sigil stays on floor, vote_out synced
+    guest.send_bag_act(wg, "vote", 0);
+    for (int i = 0; i < 40 && (wh.curse_vote.active || wg.curse_vote.active); i++) pump(1);
+    CHECK(!wh.curse_vote.active && !wg.curse_vote.active);
+    CHECK(!wh.curse_has(sig_k) && !wg.curse_has(sig_k));
+    CHECK(wg.vote_out.key == sig_k && !wg.vote_out.ok && wg.vote_out.yes == 1 && wg.vote_out.no == 1);
+
+    // Host proposes again -> Guest votes YES -> 2 yes, 0 no -> curse bound on both Host and Guest!
+    CHECK(wh.use_curse());
+    for (int i = 0; i < 40 && !wg.curse_vote.active; i++) pump(1);
+    guest.send_bag_act(wg, "vote", 1);
+    for (int i = 0; i < 40 && !wg.curse_has(sig_k); i++) pump(1);
+    CHECK(wh.curse_has(sig_k) && wg.curse_has(sig_k));
+    CHECK(!wh.curse_vote.active && !wg.curse_vote.active);
+
+    // Timeout test with 3 heroes: 1 yes, 0 no after 20 s -> passes by votes cast
+    World wt;
+    wt.init_game(4202, "Warrior", 10);
+    wt.party_join(2, "A", "Mage");
+    wt.party_join(3, "B", "Rogue");
+    CHECK(wt.curse_vote_start("famine"));
+    CHECK(wt.curse_vote.active);
+    wt.time_s += 21.0f;
+    wt.curse_vote_tick();
+    CHECK(!wt.curse_vote.active && wt.curse_has("famine"));
 }

@@ -129,20 +129,46 @@ const Item* World::curse_near() const {
     return nullptr;
 }
 
+void World::bind_curse(int pid, const std::string& k) {
+    const CurseDef* d = curse_def(k);
+    if (!d) return;
+    if (!curse_has(k)) curses.push_back(k);
+    for (size_t i = 0; i < items.size(); i++) {
+        if (items[i].k == 'K' && items[i].mk == k) {
+            items.erase(items.begin() + (ptrdiff_t)i);
+            break;
+        }
+    }
+    if (k == "deathwish") hell_wish++;
+    else if (k == "lifeless") void_wish++;
+    int valid_pid = 1;
+    if (pid > 1) {
+        for (const PartyHero& ph : party) if (ph.pid == pid) { valid_pid = pid; break; }
+    }
+    with_hero_pid(valid_pid, [&]() {
+        stat_add("curses", 1);
+        if (curse_heat() >= 5) stat_max("heat5", 1);
+        spawn_float(hero.x, hero.y - 0.9f, std::string("BOUND: ") + d->name, 3);
+    });
+    log_line = std::string(d->name) + " bound until floor " + std::to_string((floor_num / 10) * 10 + 10);
+}
+
 bool World::use_curse() {
     for (size_t i = 0; i < items.size(); i++) {
         if (items[i].k != 'K' || std::hypot(items[i].x - hero.x, items[i].y - hero.y) >= 1.4f) continue;
         std::string k = items[i].mk;
         const CurseDef* d = curse_def(k);
         if (!d) return false;
-        if (!curse_has(k)) curses.push_back(k);
-        items.erase(items.begin() + (ptrdiff_t)i);
-        if (k == "deathwish") hell_wish++;
-        else if (k == "lifeless") void_wish++;
-        stat_add("curses", 1);
-        if (curse_heat() >= 5) stat_max("heat5", 1);
-        spawn_float(hero.x, hero.y - 0.9f, std::string("BOUND: ") + d->name, 3);
-        log_line = std::string(d->name) + " bound until floor " + std::to_string((floor_num / 10) * 10 + 10);
+        if (curse_vote.active) {
+            CurseInfo cur = curse_info(curse_vote.key);
+            log_line = "The party is still voting on " + (cur.known ? cur.name : std::string("a sigil"));
+            return true;
+        }
+        if (!party.empty()) { // multiplayer (2+ heroes): the party votes first
+            curse_vote_start(k);
+            return true;
+        }
+        bind_curse(active_pid, k);
         return true;
     }
     return false;

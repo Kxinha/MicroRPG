@@ -478,22 +478,28 @@ int draw_pause(int sel, const PauseInfo& pi, int sw, int sh) {
     return hit;
 }
 
-// port: _draw_dead
+// port: _draw_dead (R returns to the last Sanctuary reached alive, keeping your hero)
 int draw_dead(const World& w, int best_floor, int sw, int sh) {
     int hit = -1;
     DrawRectangleRec({-1, -1, (float)sw + 2, (float)sh + 2}, Color{31, 5, 8, 140});
-    Rectangle r{(float)sw * 0.5f - 190, (float)sh * 0.5f - 115, 380, 230};
+    Rectangle r{(float)sw * 0.5f - 210, (float)sh * 0.5f - 124, 420, 248};
     box(r, UI_BG, UI_RED, 10, 2);
-    t(at(r, 0, 46), "YOU FELL", 30, UI_RED, 380, 1);
-    t(at(r, 0, 76), "Floor " + std::to_string(w.floor_num) + ", " + w.biome_name(), 15, UI_TEXT, 380, 1);
+    t(at(r, 0, 44), "YOU FELL", 30, UI_RED, r.width, 1);
+    t(at(r, 0, 74), "Floor " + std::to_string(w.floor_num) + ", " + w.biome_name(), 15, UI_TEXT, r.width, 1);
     char buf[128];
     std::snprintf(buf, sizeof buf, "%s LV %d   |   best floor %d", w.hero.cls.c_str(), w.hero.lv, best_floor);
-    t(at(r, 0, 98), buf, 13, UI_DIM, 380, 1);
-    if (w.mode == "DAILY") t(at(r, 0, 122), w.daily_ranked ? "Daily: this was the ranked run. Again is practice" : "Daily practice run", 13, DAILY_COL, 380, 1);
-    else if (!w.log_line.empty()) t(at(r, 0, 122), w.log_line, 12, UI_DIM, 380, 1);
-    if (btn_text({r.x + 20, r.y + 172, 110, 40}, "R", "Again", false, UI_GREEN)) hit = 0;
-    if (btn_text({r.x + 135, r.y + 172, 110, 40}, "M", "Menu", false, UI_BLUE)) hit = 1;
-    if (btn_text({r.x + 250, r.y + 172, 110, 40}, "Q", "Quit", false, UI_RED)) hit = 2;
+    t(at(r, 0, 96), buf, 13, UI_DIM, r.width, 1);
+    if (w.mode == "DAILY") t(at(r, 0, 120), w.daily_ranked ? "Daily: this was the ranked run. Restart is practice" : "Daily practice run", 13, DAILY_COL, r.width, 1);
+    else if (!w.log_line.empty()) t(at(r, 0, 120), w.log_line, 12, UI_DIM, r.width, 1);
+    int rfl = w.restart_floor();
+    std::string rsub = rfl >= 10
+        ? ("Return to Sanctuary (Floor " + std::to_string(rfl) + ") with your hero")
+        : "Return to Floor 1 with your hero";
+    t(at(r, 0, 150), rsub, 12, UI_GREEN, r.width, 1);
+    std::string rlbl = rfl >= 10 ? "Sanctuary" : "Restart";
+    if (btn_text({r.x + 20, r.y + 184, 134, 40}, "R", rlbl, false, UI_GREEN)) hit = 0;
+    if (btn_text({r.x + 162, r.y + 184, 114, 40}, "M", "Menu", false, UI_BLUE)) hit = 1;
+    if (btn_text({r.x + 284, r.y + 184, 116, 40}, "Q", "Quit", false, UI_RED)) hit = 2;
     return hit;
 }
 

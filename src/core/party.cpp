@@ -223,6 +223,7 @@ void World::party_leave(int pid, bool keep) {
             std::erase_if(pings, [&](const Ping& g) { return g.pid == pid; });
             std::erase_if(minions, [&](const Minion& t) { return t.owner_pid == pid; });
             std::erase_if(grounds, [&](const Ground& g) { return g.owner_pid == pid; });
+            if (curse_vote.active) curse_vote_check();
             return;
         }
     }
@@ -379,6 +380,14 @@ void World::party_input(int pid, const Input& in) {
 }
 
 bool World::party_bag_act(int pid, const std::string& cmd, int a1, int a2, const std::string& s) {
+    if (cmd == "vote") return curse_vote_cast(pid, a1 != 0);
+    if (cmd == "restart") {
+        if (!any_hero_alive()) {
+            restart_at_sanctuary();
+            return true;
+        }
+        return false;
+    }
     for (PartyHero& ph : party) {
         if (ph.pid != pid) continue;
         party_ensure_full(ph);
@@ -594,26 +603,88 @@ bool World::drop_gift_gear(int inv_idx) {
 
 bool World::curse_vote_start(const std::string& key) {
     if (curse_vote.active || !is_safe) return false;
-    curse_vote = CurseVote{true, key, 1, 0, 20.0f};
-    log_line = "Party vote started for curse " + key + " (1 yes, 0 no)";
+    CurseInfo ci = curse_info(key);
+    if (!ci.known) return false;
+    int proposer = active_pid;
+    std::string pname = party_name(proposer);
+    if (pname.empty()) pname = hero.name.empty() ? "Hero" : hero.name;
+    curse_vote = CurseVote{};
+    curse_vote.active = true;
+    curse_vote.key = key;
+    curse_vote.by_pid = proposer;
+    curse_vote.by_name = pname;
+    curse_vote.yes_pids = {proposer};
+    curse_vote.no_pids.clear();
+    curse_vote.end_t = time_s + 20.0f;
+    curse_vote.yes = 1;
+    curse_vote.no = 0;
+    curse_vote.left = 20.0f;
+    log_line = pname + " wants to bind " + ci.name + ". Vote yes or no";
+    curse_vote_check();
+    return true;
+}
+
+bool World::curse_vote_cast(int pid, bool yes) {
+    if (!curse_vote.active) return false;
+    bool valid = (pid == 1);
+    if (!valid) {
+        for (const PartyHero& ph : party) if (ph.pid == pid) { valid = true; break; }
+    }
+    if (!valid) return false;
+    auto has_pid = [](const std::vector<int>& v, int p) { return std::find(v.begin(), v.end(), p) != v.end(); };
+    if (has_pid(curse_vote.yes_pids, pid) || has_pid(curse_vote.no_pids, pid)) return false;
+    (yes ? curse_vote.yes_pids : curse_vote.no_pids).push_back(pid);
+    curse_vote_check();
     return true;
 }
 
 bool World::curse_vote_cast(bool yes) {
     if (!curse_vote.active) return false;
-    if (yes) curse_vote.yes++;
-    else curse_vote.no++;
-    int total = 1 + (int)party.size();
-    if (curse_vote.yes * 2 > total) {
-        if (!curse_has(curse_vote.key)) curses.push_back(curse_vote.key);
-        log_line = "Party bound curse " + curse_vote.key;
-        curse_vote = CurseVote{};
-        return true;
-    }
-    if (curse_vote.no * 2 >= total) {
-        log_line = "Party refused curse " + curse_vote.key;
-        curse_vote = CurseVote{};
-        return true;
-    }
+    auto voted = [&](int p) {
+        return std::find(curse_vote.yes_pids.begin(), curse_vote.yes_pids.end(), p) != curse_vote.yes_pids.end() ||
+               std::find(curse_vote.no_pids.begin(), curse_vote.no_pids.end(), p) != curse_vote.no_pids.end();
+    };
+    if (!voted(active_pid)) return curse_vote_cast(active_pid, yes);
+    if (!voted(1)) return curse_vote_cast(1, yes);
+    for (const PartyHero& ph : party)
+        if (!voted(ph.pid)) return curse_vote_cast(ph.pid, yes);
     return false;
+}
+
+void World::curse_vote_tick() {
+    if (!curse_vote.active) return;
+    if (!is_safe) { curse_vote = CurseVote{}; return; }
+    curse_vote_check();
+}
+
+void World::curse_vote_check() {
+    if (!curse_vote.active) return;
+    auto in_party = [&](int p) {
+        if (p == 1) return true;
+        for (const PartyHero& ph : party) if (ph.pid == p) return true;
+        return false;
+    };
+    int y = 0, n = 0;
+    for (int p : curse_vote.yes_pids) if (in_party(p)) y++;
+    for (int p : curse_vote.no_pids) if (in_party(p)) n++;
+    curse_vote.yes = y;
+    curse_vote.no = n;
+    curse_vote.left = std::max(0.0f, curse_vote.end_t - time_s);
+    int total = 1 + (int)party.size();
+    int rem = std::max(0, total - y - n);
+    bool decided = false, ok = false;
+    if (y > n + rem) { decided = true; ok = true; }          // yes strictly outnumbers no even if rest say no
+    else if (y + rem <= n) { decided = true; ok = false; }   // yes cannot strictly outnumber no
+    else if (time_s >= curse_vote.end_t) { decided = true; ok = (y > n); } // time up: votes cast decide
+    if (!decided) return;
+    std::string k = curse_vote.key;
+    int by = curse_vote.by_pid;
+    curse_vote = CurseVote{};
+    vote_out = VoteOut{k, ok, y, n, time_s};
+    if (ok) {
+        bind_curse(by, k);
+    } else {
+        CurseInfo ci = curse_info(k);
+        log_line = "The party refused " + (ci.known ? ci.name : k) + ", " + std::to_string(y) + " yes and " + std::to_string(n) + " no";
+    }
 }

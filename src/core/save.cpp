@@ -243,6 +243,19 @@ void io_shot(Io& io, Shot& s) {
 void io_world(Io& io, World& w) {
     io.f("seed", w.map_seed); io.f("mode", w.mode); io.f("won", w.won); io.f("day", w.daily_day); io.f("drk", w.daily_ranked); io.f("gambles", w.gambles); io.f("hell_pot", w.hell_pot);
     io.f("curse_won", w.curse_won); io.f("hell_wish", w.hell_wish); io.f("void_wish", w.void_wish); io.f("pact", w.pact); io.f("mkt_w", w.mkt_w);
+    io.f("last_sanct", w.last_sanctuary);
+    io.f("cv_act", w.curse_vote.active); io.f("cv_k", w.curse_vote.key); io.f("cv_by", w.curse_vote.by_pid);
+    io.f("cv_nm", w.curse_vote.by_name); io.f("cv_end", w.curse_vote.end_t);
+    io.f("cv_y", w.curse_vote.yes); io.f("cv_n", w.curse_vote.no); io.f("cv_l", w.curse_vote.left);
+    if (Json* vy = io.child("cv_yp", Json::ARR)) {
+        if (!io.rd) for (int p : w.curse_vote.yes_pids) vy->a.push_back(Json::num(p));
+        else { w.curse_vote.yes_pids.clear(); for (const Json& v : vy->a) w.curse_vote.yes_pids.push_back((int)v.n); }
+    }
+    if (Json* vn = io.child("cv_np", Json::ARR)) {
+        if (!io.rd) for (int p : w.curse_vote.no_pids) vn->a.push_back(Json::num(p));
+        else { w.curse_vote.no_pids.clear(); for (const Json& v : vn->a) w.curse_vote.no_pids.push_back((int)v.n); }
+    }
+    io.f("vo_k", w.vote_out.key); io.f("vo_ok", w.vote_out.ok); io.f("vo_y", w.vote_out.yes); io.f("vo_n", w.vote_out.no); io.f("vo_t", w.vote_out.t);
     io.f("bn_k", w.bounty.k); io.f("bn_need", w.bounty.need); io.f("bn_have", w.bounty.have); io.f("bn_t0", w.bounty.t0);
     io.f("bn_lim", w.bounty.lim); io.f("bn_done", w.bounty.done); io.f("bn_fail", w.bounty.fail); io.f("bn_id", w.bounty.id);
     io.f("nm_act", w.nemesis.active); io.f("nm_k", w.nemesis.k); io.f("nm_nm", w.nemesis.nm); io.f("nm_af", w.nemesis.af);
@@ -259,6 +272,7 @@ void io_world(Io& io, World& w) {
         else { w.curses.clear(); for (const Json& v : cu->a) w.curses.push_back(v.s); }
     }
     io.f("floor", w.floor_num); io.f("layout", w.layout);
+    if (io.rd && w.last_sanctuary <= 1 && w.floor_num >= 10) w.last_sanctuary = (w.floor_num / 10) * 10;
     io.f("mutator", w.mutator); io.f("mut_s0", w.mut_sub[0]); io.f("mut_s1", w.mut_sub[1]);
     io.f("col_t0", w.col_t0); io.f("col_r0", w.col_r0); io.f("col_dur", w.col_dur); io.f("mut_paid", w.mut_paid);
     io.f("rp_act", w.reaper.active); io.f("rp_on", w.reaper.on); io.f("rp_left", w.reaper.left);

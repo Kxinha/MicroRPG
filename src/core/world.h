@@ -73,6 +73,9 @@ struct World {
     std::vector<PartyHero> party_away; // port: net.gd roster, friends' heroes kept in a multiplayer save while they are not playing
     bool is_multiplayer = false;  // runtime flag: true whenever hosting/joining LAN co-op (mercenaries are solo-only)
     CurseVote curse_vote{};       // multiplayer curse sigil vote
+    VoteOut vote_out{};           // last resolved multiplayer vote (shows refused banner for 3 s)
+    int last_sanctuary = 1;       // last sanctuary floor reached alive (or 1 before F10), for R restart
+    int floor_gen_seq = 0;        // increments every gen_floor() so MP sends SNAP even on Floor 1 -> Floor 1 restart
     EternalBonuses et{};          // permanent Eternal Talents bonuses of this PC
     int floor_num = 1;
     std::string layout;          // "", "Cavern", "Pillar Hall", "Catacombs"
@@ -126,6 +129,8 @@ struct World {
     void init_game(uint64_t seed, const std::string& cls = "Warrior", int start_floor = 1, const std::string& run_mode = "ENDLESS");
     void gen_floor();
     void next_floor();
+    int restart_floor() const;
+    void restart_at_sanctuary();
     int goal_floor() const;
     std::string mode_name() const;
     int mode_pay() const;
@@ -406,7 +411,10 @@ struct World {
     int drop_gift_gold(int amount);
     bool drop_gift_gear(int inv_idx);
     bool curse_vote_start(const std::string& key);
+    bool curse_vote_cast(int pid, bool yes);
     bool curse_vote_cast(bool yes);
+    void curse_vote_tick();
+    void curse_vote_check();
 
     // --- bat familiar pet (pet.cpp) ---
     int pet_cost() const;
@@ -563,6 +571,7 @@ struct World {
     int curse_bosses() const;
     void place_curses();
     const Item* curse_near() const;
+    void bind_curse(int pid, const std::string& key);
     bool use_curse();
     void curse_tribute();
     void curse_on_spawn(Enemy& e, bool boss);

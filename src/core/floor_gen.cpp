@@ -43,6 +43,9 @@ void World::init_game(uint64_t seed, const std::string& cls, int start_floor, co
     hero.crit += et.crit / 100.0f; // port: set_eternal, Keen Eye, Cruelty, Deadeye
     hero.ls += et.ls / 100.0f;     // Vampiric Soul
     hero.pot += (int)et.pot;
+    last_sanctuary = is_safe_floor(floor_num) ? floor_num : (floor_num >= 10 ? (floor_num / 10) * 10 : 1);
+    curse_vote = CurseVote{};
+    vote_out = VoteOut{};
     gen_floor();
 }
 
@@ -95,6 +98,67 @@ void World::next_floor() {
         log_line = mode_name() + " complete. Every hero earns " + std::to_string(pay) + " Soul Ember" + (pay > 1 ? "s" : "");
     }
     for_each_hero_pid([&](int) { check_milestone(); });
+}
+
+int World::restart_floor() const {
+    if (last_sanctuary >= 10) return last_sanctuary;
+    return floor_num >= 10 ? (floor_num / 10) * 10 : 1;
+}
+
+void World::restart_at_sanctuary() {
+    int target = restart_floor();
+    // Clear failed floor curses without paying Tribute so dying cannot farm rewards
+    curses.clear();
+    curse_q.clear();
+    curse_vote = CurseVote{};
+    vote_out = VoteOut{};
+    for (Minion& t : betrayed) {
+        if (target <= t.until) minions.push_back(t);
+    }
+    betrayed.clear();
+    pact.clear();
+    bounty = {};
+    event = {};
+    reaper = {};
+    trial = {};
+    zones.clear();
+    shots.clear();
+    slashes.clear();
+    grounds.clear();
+    won = false;
+    if (mode == "DAILY") daily_ranked = false;
+
+    auto revive_hero_full = [&]() {
+        hero.alive = true;
+        hero.hp = hero.max_hp;
+        if (!uses_fury()) hero.mp = hero.max_mp;
+        hero.sta = STA_MAX;
+        hero.winded = false;
+        hero.rev_t = 0.0f;
+        hero.invuln = 1.5f;
+        hero.poison_t = 0.0f; hero.slow_t = 0.0f; hero.doom_t = 0.0f; hero.psn_d = 1;
+        hero.bld_t = 0.0f; hero.bld_d = 0.0f; hero.bld_acc = 0.0f;
+        hero.chan_t = 0.0f; hero.cd = 0.0f; hero.skill_cd = 0.0f;
+        for (float& sc : hero.sp_cd) sc = 0.0f;
+        foe_cure_hero();
+    };
+    for_each_hero_pid([&](int) { revive_hero_full(); });
+
+    floor_num = target;
+    gen_floor();
+    // Ensure everyone stays full HP/MP even when retrying from Floor 1 (before first Sanctuary)
+    for_each_hero_pid([&](int) {
+        hero.alive = true;
+        hero.hp = hero.max_hp;
+        if (!uses_fury()) hero.mp = hero.max_mp;
+        hero.sta = STA_MAX;
+        hero.invuln = 1.5f;
+    });
+    for (Minion& t : minions) {
+        if (t.mhp > 0 && !t.merc && !t.fade) t.hp = t.mhp;
+    }
+    log_line = is_safe ? ("Returned to Sanctuary (Floor " + std::to_string(target) + ")")
+                       : ("Returned to Floor " + std::to_string(target));
 }
 
 int World::biome_idx() const {
@@ -443,7 +507,10 @@ void World::place_stars(const Rect& r, V2i stairs_at) {
 }
 
 void World::gen_floor() {
+    floor_gen_seq++;
     is_safe = is_safe_floor(floor_num);
+    if (is_safe && any_hero_alive()) last_sanctuary = floor_num;
+    curse_vote = CurseVote{};
     mkt_w = (is_safe && floor_num >= 10) ? 16 : 0;
     V2i fsz = floor_size(floor_num);
     int w = fsz.x, h = fsz.y;

@@ -92,7 +92,7 @@ bool card_for(const World& w, Card& c, int local_pid) {
         else c = {"BAT FAMILIAR", pc, {money(w.pet_cost()), {"Picks up gold, gems and gear for you", UI_TEXT},
                   {"Saves the best pieces left behind on a floor", UI_TEXT}, {"Yours for the rest of the run", UI_GREEN}}, "Buy"};
     }
-    if (const Item* it = nearest(w, 'K', 1.4f)) { // a curse sigil
+    if (!w.curse_vote.active) if (const Item* it = nearest(w, 'K', 1.4f)) { // a curse sigil
         CurseInfo ci = curse_info(it->mk);
         if (ci.known) {
             found = true;
@@ -122,6 +122,7 @@ bool card_for(const World& w, Card& c, int local_pid) {
                 if (em > embers(n - 1))
                     c.lines.push_back({"Curse number " + std::to_string(n) + ": " + std::to_string(em) + " Soul Ember" + (em == 1 ? "" : "s") + " on the Tribute", UI_VIOLET});
             }
+            if (!w.party.empty()) c.lines.push_back({"The party votes first, yes must outnumber no", UI_VIOLET});
         }
     }
     if (const Item* it = nearest(w, 'A', 1.4f)) { // a pact altar

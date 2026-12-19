@@ -28,3 +28,7 @@ struct CurseFx {
     void draw_world(const World& w, const Art& art, const View& v) const; // the shockwave out of the sigil
     void draw_screen(const World& w, const View& v, int sw, int sh) const; // flash, glyph, banner, bleed
 };
+
+// port: hud_fx.gd draw_vote — multiplayer party vote panel for sanctuary curse sigils & dark wishes.
+// Returns 1 if Yes clicked, 0 if No clicked, -1 otherwise; sets hover=true when mouse is over the panel.
+int draw_curse_vote(const World& w, int my_pid, int sw, int sh, bool& hover);
