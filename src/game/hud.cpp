@@ -1,5 +1,6 @@
 #include "ui.h"
 #include "hud.h"
+#include "hud_fx.h"
 
 #include <algorithm>
 #include <cmath>
@@ -154,8 +155,8 @@ const PartyHero* local_party_hero(const World& w, int pid) {
     return nullptr;
 }
 
-void tip(Hud& h, Vector2 at, const std::string& title, std::vector<TipLine> lines, Color col) {
-    h.tip_on = true; h.tip_at = at; h.tip_title = title; h.tip_lines = std::move(lines); h.tip_col = col;
+void tip(Hud& h, Vector2 at, const std::string& title, std::vector<TipLine> lines, Color col, bool below = false) {
+    hud_tip(h, at, title, std::move(lines), col, below);
 }
 
 // port: hud.gd _slot. Returns true when the mouse is over it; a release there sets the click.
@@ -612,7 +613,7 @@ std::string compass(float dx, float dy) { // port: main.gd _compass
 }
 
 // port: main.gd _draw_objective (no modes, runes or trials yet)
-void objective(Ctx& x, int sw) {
+void objective(Ctx& x, int sw, bool in_menu) {
     const World& w = x.w;
     float x0 = 212;
     float wd = std::min((float)sw - 12 - (float)std::min(w.map.w, 60) * 3 - 10 - x0, 420.0f);
@@ -652,9 +653,11 @@ void objective(Ctx& x, int sw) {
         txt({x0 + 8, sub_y + 16}, rt, 11, UI_RED, wd - 16, 1);
         sub_y += 26;
     }
-    // Active floor rules badges (hud_fx.gd style: curses, pact, rare event, bounty, nemesis, party)
+    // Active curses & dark wishes as framed debuff-like squares with hover tooltips (port: hud_fx.gd)
+    float curse_h = draw_curse_icons(w, x.hud, x0, sub_y, wd, in_menu);
+    if (curse_h > 0.0f) sub_y += curse_h + 6.0f;
+    // Active floor rules badges (pact, rare event, bounty, nemesis, party)
     std::vector<std::pair<std::string, Color>> tags;
-    if (!w.curses.empty()) tags.push_back({"CURSES x" + std::to_string(w.curses.size()), UI_VIOLET});
     if (!w.pact.empty()) tags.push_back({"PACT: " + w.pact, UI_GOLD});
     if (!w.event.k.empty() && !w.event.done) tags.push_back({"EVENT: " + w.event.k, Color{255, 165, 70, 255}});
     if (!w.bounty.k.empty() && !w.bounty.done && !w.bounty.fail) tags.push_back({"BOUNTY", UI_GOLD});
@@ -673,35 +676,47 @@ void objective(Ctx& x, int sw) {
 }
 
 // port: hud.gd _draw_tip, drawn last of all
-void draw_tip(Hud& h, int sw) {
+void draw_tip(Hud& h, int sw, int sh) {
     if (!h.tip_on) return;
-    const float w = 270;
-    float hh = 34;
-    for (const TipLine& l : h.tip_lines) hh += 14 * (1 + (float)((int)ui::tw(l.text, 10) / (int)(w - 24))) + 3;
-    float px = std::clamp(h.tip_at.x - w * 0.5f, 6.0f, (float)sw - w - 6), py = std::max(6.0f, h.tip_at.y - hh);
+    const float w = 270.0f;
+    const float inner_w = w - 24.0f;
+    struct Wrapped { std::string text; Color col; bool end_para; };
+    std::vector<Wrapped> rows;
+    for (const TipLine& l : h.tip_lines) { // wrap by words first so height is exact
+        std::string line, word;
+        size_t start_n = rows.size();
+        for (size_t i = 0; i <= l.text.size(); i++) {
+            char c = i < l.text.size() ? l.text[i] : ' ';
+            if (c != ' ') { word += c; continue; }
+            std::string next = line.empty() ? word : line + " " + word;
+            if (!line.empty() && ui::tw(next, 10) > inner_w) { rows.push_back({line, l.col, false}); line = word; }
+            else line = next;
+            word.clear();
+        }
+        if (!line.empty()) rows.push_back({line, l.col, true});
+        else if (rows.size() > start_n) rows.back().end_para = true;
+    }
+    float hh = 34.0f;
+    for (const Wrapped& r : rows) hh += 14.0f + (r.end_para ? 3.0f : 0.0f);
+    float px = std::clamp(h.tip_at.x - w * 0.5f, 6.0f, (float)sw - w - 6.0f);
+    float py = h.tip_below ? std::min((float)sh - hh - 6.0f, h.tip_at.y) : std::max(6.0f, h.tip_at.y - hh);
     Rectangle r{px, py, w, hh};
     box(grow(r, 3), rgba(0, 0, 0, 0.55f), {0, 0, 0, 0}, 9);
     grad(r, rgba(0.10f, 0.09f, 0.11f, 0.98f), rgba(0.035f, 0.03f, 0.04f, 0.98f));
     box(r, {0, 0, 0, 0}, rgba(0.62f, 0.48f, 0.24f), 4, 2);
     box(grow(r, -4), {0, 0, 0, 0}, alpha(h.tip_col, 0.22f), 3, 1);
     to({px + 12, py + 22}, h.tip_title, 14, h.tip_col);
-    float y = py + 28;
-    for (const TipLine& l : h.tip_lines) { // wrap by words
-        std::string line, word;
-        auto flush = [&]() { txt({px + 12, y + 12}, line, 10, l.col); y += 14; line.clear(); };
-        for (size_t i = 0; i <= l.text.size(); i++) {
-            char c = i < l.text.size() ? l.text[i] : ' ';
-            if (c != ' ') { word += c; continue; }
-            std::string next = line.empty() ? word : line + " " + word;
-            if (!line.empty() && ui::tw(next, 10) > w - 24) { flush(); line = word; }
-            else line = next;
-            word.clear();
-        }
-        if (!line.empty()) flush();
-        y += 3;
+    float y = py + 28.0f;
+    for (const Wrapped& wr : rows) {
+        txt({px + 12, y + 12}, wr.text, 10, wr.col);
+        y += 14.0f + (wr.end_para ? 3.0f : 0.0f);
     }
 }
 } // namespace
+
+void hud_tip(Hud& h, Vector2 at, const std::string& title, std::vector<TipLine> lines, Color col, bool below) {
+    h.tip_on = true; h.tip_below = below; h.tip_at = at; h.tip_title = title; h.tip_lines = std::move(lines); h.tip_col = col;
+}
 
 std::string short_num(int n) { // port: main.gd _short
     char b[32];
@@ -737,10 +752,10 @@ void draw_goals_box(const RunGoals& goals, const World& w, int sw) {
 
 void draw_hud(const World& w, const Art& art, const Settings& cfg, Hud& hud, int sw, int sh, bool auto_play, bool in_menu, int local_pid) {
     Ctx x{w, art, cfg, hud, local_pid};
-    hud.tip_on = false; hud.over = false; hud.click = HUD_NONE;
+    hud.tip_on = false; hud.tip_below = false; hud.over = false; hud.click = HUD_NONE;
     card(x);
     if (!in_menu) party_cards(x);
-    objective(x, sw);
+    objective(x, sw, in_menu);
     if (auto_play) { // F1 bot (a port test tool): Godot shows no frame counter, only this mark
         const char* b = "AUTO";
         txt({(float)sw - ui::tw(b, 12) - 12, (float)(w.is_safe ? 24 : 24 + std::min(w.map.h, 42) * 3 + 12)}, b, 12, rgba(0.63f, 0.86f, 0.63f));
@@ -754,7 +769,7 @@ void draw_hud(const World& w, const Art& art, const Settings& cfg, Hud& hud, int
     bar_row(x, sw, sh);
     buffs(x, sw, sh);
     side(x, sw, sh);
-    draw_tip(hud, sw);
+    draw_tip(hud, sw, sh);
 }
 
 void draw_perf_hud(int fps, bool net_active, int ping_ms, bool in_play) {

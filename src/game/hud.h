@@ -24,8 +24,10 @@ struct Hud {
     float bmax[32]{};                // longest time seen of each running buff, for its sweep
     std::string log_seen; double log_at = 0;
     // the tooltip of this frame, drawn last
-    bool tip_on = false; Vector2 tip_at{}; std::string tip_title; std::vector<TipLine> tip_lines; Color tip_col{};
+    bool tip_on = false; bool tip_below = false; Vector2 tip_at{}; std::string tip_title; std::vector<TipLine> tip_lines; Color tip_col{};
 };
+
+void hud_tip(Hud& h, Vector2 at, const std::string& title, std::vector<TipLine> lines, Color col, bool below = false);
 
 // in_menu: the bag, ability screen or pause is open (only the card and floor box show)
 // local_pid: 1 = host/solo, >= 2 = guest's assigned party pid

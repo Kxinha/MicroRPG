@@ -16,19 +16,6 @@ Color gc(float r, float g, float b, float a = 1.0f) { return gcol(r, g, b, a); }
 Vector2 add(Vector2 a, float x, float y) { return {a.x + x, a.y + y}; }
 Color lerp_white(Color c, float k) { return ui::mix(c, Color{255, 255, 255, c.a}, k); }
 
-// port: curses.gd LIST glyph and col, the mark of each sigil
-const char* curse_glyph(const std::string& k) {
-    static const char* const G[][2] = {{"tyrant", "crown"}, {"horde", "swarm"}, {"iron", "iron"}, {"fury", "sword"}, {"chosen", "star"},
-        {"haste", "haste"}, {"embers", "flame"}, {"splitter", "split"}, {"vengeance", "rage"}, {"brittle", "crack"}, {"famine", "flask"},
-        {"gloom", "eye"}, {"sloth", "anchor"}, {"ruin", "broken"}, {"betrayal", "dagger"}, {"deathwish", "horns"}, {"lifeless", "abyss"}};
-    for (const auto& g : G) if (k == g[0]) return g[1];
-    return "";
-}
-Color curse_col(const std::string& k, bool is_void) {
-    if (k == "deathwish") return gc(1.0f, 0.26f, 0.1f);
-    if (k == "lifeless") return gc(0.66f, 0.24f, 1.0f);
-    return is_void ? gc(0.58f, 0.30f, 1.0f) : gc(1.0f, 0.22f, 0.18f);
-}
 std::string short_name(const std::string& name) { // hud_fx.gd short_name
     for (const char* pre : {"Sigil of the ", "Sigil of "})
         if (name.rfind(pre, 0) == 0) return name.substr(std::string(pre).size());
@@ -67,6 +54,20 @@ void icon(const Pen& P, Vector2 top_left, float px, const std::string& kind, int
 }
 float hero_dist(const World& w, const Item& it) { return std::hypot(it.x - w.hero.x, it.y - w.hero.y); }
 } // namespace
+
+// port: curses.gd LIST glyph and col, the mark of each sigil
+const char* curse_glyph(const std::string& k) {
+    static const char* const G[][2] = {{"tyrant", "crown"}, {"horde", "swarm"}, {"iron", "iron"}, {"fury", "sword"}, {"chosen", "star"},
+        {"haste", "haste"}, {"embers", "flame"}, {"splitter", "split"}, {"vengeance", "rage"}, {"brittle", "crack"}, {"famine", "flask"},
+        {"gloom", "eye"}, {"sloth", "anchor"}, {"ruin", "broken"}, {"betrayal", "dagger"}, {"deathwish", "horns"}, {"lifeless", "abyss"}};
+    for (const auto& g : G) if (k == g[0]) return g[1];
+    return "";
+}
+Color curse_col(const std::string& k, bool is_void) {
+    if (k == "deathwish") return gc(1.0f, 0.26f, 0.1f);
+    if (k == "lifeless") return gc(0.66f, 0.24f, 1.0f);
+    return is_void ? gc(0.58f, 0.30f, 1.0f) : gc(1.0f, 0.22f, 0.18f);
+}
 
 // ---------- shapes ----------
 
