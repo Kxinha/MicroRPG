@@ -261,6 +261,7 @@ void World::hero_attack() {
             shots.push_back({hero.x + d.x * 0.4f, hero.y + d.y * 0.4f, d.x * wd->pspd, d.y * wd->pspd, wd->life,
                              (int)std::round(dmg), true, crit, wd->cd});
             shots.back().look = shot_look(wt, hero.cls);
+            shots.back().owner_pid = active_pid;
         };
         fire(base);
         if (weapon_type() == "Throwing" && gpow("Throwing") > 0 && rng.below(100) < gpow("Throwing")) {
@@ -295,7 +296,7 @@ int World::melee_blow(const std::string& wt, const WeaponDef& wd, float dmg, boo
         hx = nx; hy = ny;
     }
     Slash blade{hx, hy, rad, 0.15f, crit};
-    blade.ox = hero.x; blade.oy = hero.y; blade.swing = wt == "Spear" ? 's' : 'w'; blade.mine = true; blade.n = n;
+    blade.ox = hero.x; blade.oy = hero.y; blade.swing = wt == "Spear" ? 's' : 'w'; blade.mine = (active_pid == 1); blade.n = n;
     slashes.push_back(blade);
     std::vector<std::pair<float, size_t>> near;
     for (size_t i = 0; i < enemies.size(); i++) {
@@ -630,6 +631,7 @@ void World::use_door() {
     // never close a door on someone
     auto on = [&](float x, float y) { return (int)std::floor(x) == best_x && (int)std::floor(y) == best_y; };
     if (on(hero.x, hero.y)) return;
+    for (const PartyHero& ph : party) if (on(ph.x, ph.y)) return;
     for (const Enemy& e : enemies) if (on(e.x, e.y)) return;
     map.set(best_x, best_y, tile::DOOR);
     flow.clear();
@@ -735,6 +737,8 @@ void World::tick_hero_step(const Input& in) {
     pickup();
     tile_effects();
     tick_portals();
+    tick_pylons();
+    tick_pet();
     foe_tick_hero();
 }
 
@@ -747,31 +751,27 @@ void World::tick(const Input& in) {
     std::erase_if(floats, [](const Float& f) { return f.t <= 0; });
     for (Ping& g : pings) g.t -= TICK_DT; // port: _tick, the marks fade after 6 s
     std::erase_if(pings, [](const Ping& g) { return g.t <= 0; });
-    bool any_alive = hero.alive;
-    for (const PartyHero& ph : party) if (ph.alive) { any_alive = true; break; }
-    if (!any_alive) return;
-    if (hero.alive) {
-        tick_zones();
-        if (!hero.alive && party.empty()) return;
-    }
+    if (!any_hero_alive()) return;
+    tick_zones();
+    if (!any_hero_alive()) return;
     V2 mv{in.dx, in.dy};
     if (hero.alive) {
         active_pid = 1;
         tick_hero_step(in);
-        if (!hero.alive && party.empty()) return;
+        if (!any_hero_alive()) return;
+    }
+    if (!party.empty()) {
+        tick_party_revive();
+        tick_party_auras();
     }
     tick_runes();
-    if (hero.alive) {
-        mut_tick(mv.len() > 0.05f);
-        curse_tick();
-        tick_pylons();
-        bounty_tick();
-        tick_floor_event();
-        tick_trial();
-        tick_pet();
-        tick_void_pulse();
-        if (!hero.alive && party.empty()) return;
-    }
+    mut_tick(mv.len() > 0.05f);
+    curse_tick();
+    bounty_tick();
+    tick_floor_event();
+    tick_trial();
+    tick_void_pulse();
+    if (!any_hero_alive()) return;
     tick_shots();
     tick_grounds();
     tick_minions();

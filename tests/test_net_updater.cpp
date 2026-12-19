@@ -548,3 +548,278 @@ TEST(net_guest_60hz_full_abilities_and_compact_delta) {
     CHECK(wh.is_visible(23, 5) && wh.is_explored(23, 5));
     CHECK(wg.is_visible(21, 5) && wg.is_visible(23, 5) && wg.is_explored(23, 5));
 }
+
+TEST(net_guest_stairs_runes_sanctuary_and_floor_transition) {
+    // 1. Floor 25 with an unlit Rune blocking stairs: guest charges rune, slays wardens, and enters stairs -> Floor 26!
+    World wh, wg;
+    wh.init_game(4242, "Warrior", 25);
+    wh.enemies.clear();
+    wh.floor_kills = wh.need_kills; // only the rune locks stairs now
+    if (wh.runes.empty()) wh.runes.push_back(Rune{(float)wh.spawn.x + 1.5f, (float)wh.spawn.y + 0.5f, 0, 0.0f});
+    wh.runes.resize(1);
+    wh.runes[0].st = 0; wh.runes[0].chg = 0.0f;
+    CHECK(!wh.stairs_unlocked());
+
+    NetSession host, guest;
+    CHECK(host.host(0));
+    guest.local_name = "Kxinha"; guest.local_cls = "Mage";
+    CHECK(guest.join("127.0.0.1", host.port));
+
+    Input idle{};
+    for (int i = 0; i < 60 && !(wh.party.size() == 1 && wg.party.size() == 1 && wg.party[0].full_init); i++) {
+        host.poll(TICK_DT, wh, idle);
+        guest.poll(TICK_DT, wg, idle);
+        usleep(1500);
+    }
+    CHECK(wh.party.size() == 1 && wg.party.size() == 1 && wg.party[0].full_init);
+
+    // Move guest onto the rune (host stays far away) and tick 1.6s -> guest wakes wardens!
+    wh.hero.x = (float)wh.spawn.x + 0.5f; wh.hero.y = (float)wh.spawn.y + 0.5f;
+    wh.party[0].x = wh.runes[0].x; wh.party[0].y = wh.runes[0].y;
+    wh.party_ensure_full(wh.party[0]);
+    for (int i = 0; i < 100 && wh.runes[0].st == 0; i++) {
+        wh.tick(idle);
+        host.poll(TICK_DT, wh, idle);
+        guest.poll(TICK_DT, wg, idle);
+    }
+    CHECK(wh.runes[0].st == 1); // Guest woke the rune wardens!
+    // Clear wardens -> rune lights -> stairs unlock!
+    wh.enemies.clear();
+    wh.tick(idle);
+    CHECK(wh.runes[0].st == 2);
+    CHECK(wh.stairs_unlocked());
+
+    // Place guest 1 tile left of stairs and walk right onto stairs via real guest input!
+    int sx = wh.stairs.x, sy = wh.stairs.y;
+    float gx0 = (float)sx - 0.55f, gy0 = (float)sy + 0.5f;
+    if (!wh.can_stand(gx0, gy0)) gx0 = (float)sx + 0.5f;
+    wh.party[0].x = gx0; wh.party[0].y = gy0;
+    wh.party_ensure_full(wh.party[0]);
+    Input walk_r{}; walk_r.dx = 1.0f;
+    int prev_snaps = guest.snapshots_rx;
+    for (int i = 0; i < 40 && !(wh.floor_num == 26 && wg.floor_num == 26); i++) {
+        guest.poll(TICK_DT, wg, walk_r);
+        wh.tick(idle);
+        host.poll(TICK_DT, wh, idle);
+        usleep(1500);
+    }
+    CHECK(wh.floor_num == 26);
+    CHECK(wg.floor_num == 26);
+    CHECK(guest.snapshots_rx > prev_snaps);
+    CHECK(wg.party.size() == 1);
+    CHECK(!wg.map.solid((int)wg.party[0].x, (int)wg.party[0].y));
+
+    // 2. Sanctuary (Floor 10): guest binds a Curse (live SYNC), buys shop upgrade (MY sync),
+    //    both guest & host buy their own copy of the same Market pedestal, then guest takes stairs -> Floor 11!
+    wh.floor_num = 10;
+    wh.gen_floor();
+    CHECK(wh.is_safe);
+    wh.hero.gold = 999999;
+    wh.party[0].gold = 999999;
+    wh.party_ensure_full(wh.party[0]);
+    for (int i = 0; i < 30 && wg.floor_num != 10; i++) {
+        host.poll(TICK_DT, wh, idle);
+        guest.poll(TICK_DT, wg, idle);
+        usleep(1500);
+    }
+    CHECK(wg.floor_num == 10 && wg.is_safe);
+
+    // Find a Curse sigil 'K' and let guest bind it with R -> syncs immediately to guest without floor change
+    Item sigil{};
+    for (const Item& it : wh.items) if (it.k == 'K') { sigil = it; break; }
+    CHECK(sigil.k == 'K');
+    wh.party[0].x = sigil.x; wh.party[0].y = sigil.y;
+    wh.party_ensure_full(wh.party[0]);
+    Input press_r{}; press_r.door = true;
+    guest.poll(TICK_DT, wg, press_r);
+    for (int i = 0; i < 30 && wg.curses.empty(); i++) {
+        wh.tick(idle);
+        host.poll(TICK_DT, wh, idle);
+        guest.poll(TICK_DT, wg, idle);
+        usleep(1500);
+    }
+    CHECK(!wh.curses.empty());
+    CHECK(wg.curses.size() == wh.curses.size());
+    CHECK(wg.curses[0] == wh.curses[0]);
+
+    // Guest buys shop slot 1 (+2 ATK) -> u_atk syncs to guest via MY
+    int atk0 = wh.party[0].atk;
+    Input buy1{}; buy1.buy = 1;
+    guest.poll(TICK_DT, wg, buy1);
+    for (int i = 0; i < 30 && wg.party[0].full.u_atk == 0; i++) {
+        wh.tick(idle);
+        host.poll(TICK_DT, wh, idle);
+        guest.poll(TICK_DT, wg, idle);
+        usleep(1500);
+    }
+    CHECK(wh.party[0].atk == atk0 + 2);
+    CHECK(wg.party[0].full.u_atk == 1);
+
+    // Per-hero Market pedestal: guest buys a pedestal, host can STILL buy their own copy!
+    size_t mkt_idx = wh.items.size();
+    for (size_t i = 0; i < wh.items.size(); i++)
+        if (wh.items[i].k == 'M' && wh.items[i].mk.empty()) { mkt_idx = i; break; }
+    CHECK(mkt_idx < wh.items.size());
+    wh.party[0].x = wh.items[mkt_idx].x; wh.party[0].y = wh.items[mkt_idx].y;
+    wh.party_ensure_full(wh.party[0]);
+    guest.poll(TICK_DT, wg, press_r);
+    for (int i = 0; i < 30 && !wh.market_bought(wh.items[mkt_idx], wh.party[0].pid); i++) {
+        wh.tick(idle);
+        host.poll(TICK_DT, wh, idle);
+        guest.poll(TICK_DT, wg, idle);
+        usleep(1500);
+    }
+    CHECK(wh.market_bought(wh.items[mkt_idx], wh.party[0].pid));
+    CHECK(!wh.market_bought(wh.items[mkt_idx], 1)); // Host has NOT bought their copy yet
+    wh.hero.x = wh.items[mkt_idx].x; wh.hero.y = wh.items[mkt_idx].y;
+    wh.use_market();
+    CHECK(wh.market_bought(wh.items[mkt_idx], 1)); // Host bought their own copy too!
+
+    // Guest walks onto Sanctuary stairs -> BOTH advance to Floor 11!
+    wh.party[0].x = (float)wh.stairs.x - 0.55f;
+    wh.party[0].y = (float)wh.stairs.y + 0.5f;
+    wh.party_ensure_full(wh.party[0]);
+    for (int i = 0; i < 40 && !(wh.floor_num == 11 && wg.floor_num == 11); i++) {
+        guest.poll(TICK_DT, wg, walk_r);
+        wh.tick(idle);
+        host.poll(TICK_DT, wh, idle);
+        usleep(1500);
+    }
+    CHECK(wh.floor_num == 11);
+    CHECK(wg.floor_num == 11);
+}
+
+TEST(net_coop_revive_host_down_spells_minions_boss_void) {
+    // Open test arena for co-op revive, host-down ticking, party spells, minions/shots ownership, boss zones & Void pulse
+    World wh, wg;
+    wh.init_game(5151, "Cleric", 1);
+    wh.enemies.clear();
+    wh.map.reset(30, 14, tile::WALL);
+    for (int y = 1; y < 13; y++) for (int x = 1; x < 29; x++) wh.map.set(x, y, tile::FLOOR);
+    wh.hero.x = 5.5f; wh.hero.y = 6.5f;
+    wh.is_safe = false;
+
+    NetSession host, guest;
+    CHECK(host.host(0));
+    guest.local_name = "Ally"; guest.local_cls = "Summoner";
+    CHECK(guest.join("127.0.0.1", host.port));
+
+    Input idle{};
+    for (int i = 0; i < 60 && !(wh.party.size() == 1 && wg.party.size() == 1 && wg.party[0].full_init); i++) {
+        host.poll(TICK_DT, wh, idle);
+        guest.poll(TICK_DT, wg, idle);
+        usleep(1500);
+    }
+    CHECK(wh.party.size() == 1 && wg.party.size() == 1);
+
+    // 1. Host dies while Guest is alive: simulation keeps ticking and Guest revives Host by standing near for 2.5s!
+    wh.hero.alive = false; wh.hero.hp = 0; wh.hero.rev_t = 0.0f;
+    wh.party[0].x = wh.hero.x + 0.5f; wh.party[0].y = wh.hero.y;
+    wh.party_ensure_full(wh.party[0]);
+    bool saw_rev_sync = false;
+    for (int i = 0; i < 165 && !wh.hero.alive; i++) {
+        wh.tick(idle);
+        host.poll(TICK_DT, wh, idle);
+        if (i % 5 == 0) {
+            usleep(1000);
+            guest.poll(TICK_DT, wg, idle);
+            if (!wg.hero.alive && wg.hero.rev_t > 0.2f) saw_rev_sync = true;
+        }
+    }
+    CHECK(saw_rev_sync);   // Guest saw live revive progress over host's grave!
+    CHECK(wh.hero.alive);  // Host revived after 2.5s!
+    CHECK(wh.hero.hp >= wh.hero.max_hp / 2);
+
+    // 2. Guest dies while Host (Cleric) is alive -> Cleric Resurrection (F) revives Guest at full HP!
+    wh.party[0].alive = false; wh.party[0].hp = 0;
+    wh.party_ensure_full(wh.party[0]);
+    wh.hero.ult = 100;
+    CHECK(wh.cast_ult());
+    CHECK(wh.party[0].alive);
+    CHECK(wh.party[0].hp == wh.party[0].max_hp);
+
+    // 3. Cleric Mass Heal (E) heals wounded Guest nearby & Cleric aura (grace_t) shares with Guest!
+    wh.party[0].hp = 1;
+    wh.party_ensure_full(wh.party[0]);
+    wh.hero.mp = wh.hero.max_mp;
+    wh.hero.skill_cd = 0;
+    wh.cast_class_skill();
+    CHECK(wh.party[0].hp > 1);
+    wh.tick(idle);
+    CHECK(wh.party[0].full.grace_t > 0.0f);
+
+    // 4. Guest Summoner raises a Skeleton far from Host -> Skeleton follows GUEST (owner_pid == 2), NOT Host!
+    wh.hero.x = 4.5f; wh.hero.y = 6.5f;
+    wh.party[0].x = 22.5f; wh.party[0].y = 6.5f;
+    wh.party_ensure_full(wh.party[0]);
+    wh.party[0].full.mp = wh.party[0].full.max_mp;
+    wh.party[0].full.skill_cd = 0;
+    Input sk{}; sk.skill = true;
+    wh.party_input(wh.party[0].pid, sk);
+    CHECK(!wh.minions.empty());
+    CHECK(wh.minions.back().owner_pid == wh.party[0].pid);
+    for (int i = 0; i < 30; i++) wh.tick(idle);
+    CHECK(std::hypot(wh.minions.back().x - wh.party[0].x, wh.minions.back().y - wh.party[0].y) < 3.0f);
+
+    // 4b. Guest Bone Shield ground follows GUEST (owner_pid == 2), NOT Host!
+    wh.party[0].lv = 10;
+    wh.party[0].full.lv = 10;
+    wh.party[0].full.mp = wh.party[0].full.max_mp;
+    wh.party[0].full.sp_cd[1] = 0;
+    Input cast2{}; cast2.spell = 2; // Summoner spell 2 = Bone Shield
+    wh.party_input(wh.party[0].pid, cast2);
+    CHECK(!wh.grounds.empty());
+    CHECK(wh.grounds.back().owner_pid == wh.party[0].pid);
+    for (int i = 0; i < 15; i++) wh.tick(idle);
+    CHECK(std::hypot(wh.grounds.back().x - wh.party[0].x, wh.grounds.back().y - wh.party[0].y) < 0.2f);
+
+    // 4c. Guest Ranger arrow credits Fury & ult to GUEST, not Host!
+    wh.party_join(3, "Robin", "Ranger");
+    PartyHero& rng_g = wh.party[1];
+    rng_g.x = 18.5f; rng_g.y = 6.5f; rng_g.fx = 1.0f; rng_g.fy = 0.0f;
+    wh.party_ensure_full(rng_g);
+    rng_g.full.mp = 0.0f; rng_g.full.ult = 0;
+    wh.hero.ult = 0;
+    wh.spawn_minion('S', 20.5f, 6.5f);
+    wh.enemies.back().x = 20.5f; wh.enemies.back().y = 6.5f;
+    wh.enemies.back().hp = wh.enemies.back().max_hp = 500;
+    Input shoot{}; shoot.attack = true; shoot.aim_x = 2.0f; shoot.aim_y = 0.0f;
+    wh.party_input(3, shoot);
+    CHECK(!wh.shots.empty());
+    CHECK(wh.shots.back().owner_pid == 3);
+    for (int i = 0; i < 30 && !wh.shots.empty(); i++) wh.tick(idle);
+    CHECK(wh.party[1].full.mp > 0.0f);  // Guest Ranger gained Fury!
+    CHECK(wh.party[1].full.ult > 0);    // Guest Ranger gained Ult charge!
+    CHECK(wh.hero.ult == 0);            // Host did NOT steal Guest's Ult charge!
+    wh.enemies.clear();
+
+    // 5. Boss ground zone damages Guest inside its radius!
+    wh.party[0].invuln = 0.0f;
+    wh.party[0].full.bone = 0; wh.party[0].full.bone_t = 0.0f;
+    wh.party_ensure_full(wh.party[0]);
+    int hp_before = wh.party[0].hp;
+    wh.add_zone({wh.party[0].x, wh.party[0].y}, 2.0f, 0.05f, 12);
+    for (int i = 0; i < 10; i++) wh.tick(idle);
+    CHECK(wh.party[0].hp < hp_before);
+
+    // 6. Void Dark Pulse damages unsheltered Guest and shelters Guest standing next to a lit brazier!
+    int vf = -1;
+    for (int f = 81; f <= 5001; f += 10) if (wh.is_void(f)) { vf = f; break; }
+    CHECK(vf > 0);
+    wh.floor_num = vf;
+    wh.is_safe = false;
+    wh.won = false;
+    CHECK(wh.biome_idx() == VOID_BIOME);
+    wh.lit.clear();
+    wh.void_t = 0.02f;
+    wh.party[0].alive = true; wh.party[0].hp = wh.party[0].max_hp; wh.party[0].invuln = 0.0f;
+    wh.party_ensure_full(wh.party[0]);
+    int vhp0 = wh.party[0].hp;
+    for (int i = 0; i < 5; i++) wh.tick(idle);
+    CHECK(wh.party[0].hp < vhp0); // Unsheltered guest took Void dark pulse damage!
+    wh.lit.push_back({(int)wh.party[0].x, (int)wh.party[0].y});
+    wh.void_t = 0.02f;
+    int vhp1 = wh.party[0].hp;
+    for (int i = 0; i < 5; i++) wh.tick(idle);
+    CHECK(wh.party[0].hp == vhp1); // Sheltered guest took 0 Void pulse damage!
+}

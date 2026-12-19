@@ -19,7 +19,13 @@ int World::pet_cost() const {
 }
 
 void World::place_pet_perch() {
-    if (!is_safe || floor_num < PET_FROM || hero.has_pet) return;
+    if (!is_safe || floor_num < PET_FROM) return;
+    bool all_have = hero.has_pet;
+    if (all_have) {
+        for (const PartyHero& ph : party)
+            if (!ph.full_init || !ph.full.has_pet) { all_have = false; break; }
+    }
+    if (all_have) return;
     int cx = sanct_cx() + 6;
     int cy = map.h / 2;
     for (int d = 0; d < 5; d++) {
@@ -58,7 +64,9 @@ bool World::buy_pet() {
         hero.has_pet = true;
         hero.pet_x = hero.x - 0.7f;
         hero.pet_y = hero.y - 0.7f;
-        items.erase(items.begin() + (ptrdiff_t)i);
+        bool all_have = true;
+        for_each_hero_pid([&](int) { if (!hero.has_pet) all_have = false; });
+        if (all_have) items.erase(items.begin() + (ptrdiff_t)i);
         stat_add("pets", 1);
         spawn_float(hero.x, hero.y - 0.8f, "BAT FAMILIAR!", 1);
         log_line = "The Bat Familiar follows you now";

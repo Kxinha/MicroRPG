@@ -103,6 +103,7 @@ void World::heal_hero(int amount, bool care) {
 Ground& World::add_ground(GroundKind k, V2 at, float life, int dmg, float r) {
     Ground g;
     g.kind = k; g.x = at.x; g.y = at.y; g.t = g.life = life; g.dmg = dmg; g.r = r;
+    g.owner_pid = active_pid;
     grounds.push_back(g);
     return grounds.back();
 }
@@ -159,6 +160,7 @@ void World::spell_effect(int i) {
     auto shot = [&](V2 dir, float spd, int dmg, float life, bool pierce) -> Shot& {
         Shot s{at.x + dir.x * 0.4f, at.y + dir.y * 0.4f, dir.x * spd, dir.y * spd, life, std::max(1, dmg), true, true, 0};
         s.pierce = pierce;
+        s.owner_pid = active_pid;
         shots.push_back(s);
         return shots.back();
     };
@@ -178,8 +180,11 @@ void World::spell_effect(int i) {
         slashes.push_back({hc.x, hc.y, 1.2f, 0.2f, true});
         for (Enemy* e : around(hc, 1.4f * area)) { stun_enemy(*e, 1.6f); hit(*e, (int)(atk * 1.5f), face); }
     } else if (n == "War Cry") {
-        hero.rage_t = std::max(hero.rage_t, 6.0f * lng); hero.haste_t = 6.0f * lng;
-        spawn_float(hero.x, hero.y - 0.5f, "RAGE", 1);
+        for_each_ally_near(at, 5.0f * area, true, true, [&](int) {
+            hero.rage_t = std::max(hero.rage_t, 6.0f * lng);
+            hero.haste_t = std::max(hero.haste_t, 6.0f * lng);
+            spawn_float(hero.x, hero.y - 0.5f, "RAGE", 1);
+        });
         slashes.push_back({at.x, at.y, 5.0f * area, 0.3f, true});
         taunt_area(up, 5.0f * lng); // and every enemy around turns on the warrior
     } else if (n == "Leap Slam") {
@@ -230,20 +235,26 @@ void World::spell_effect(int i) {
         if (done.empty()) spawn_float(hero.x, hero.y - 0.6f, "NO TARGET", 0);
     } else if (n == "Judgment") {
         shot(face, 8.5f, (int)(atk * 2.6f), 1.2f, true).look = 's'; // a hammer of light
-        heal_hero(std::max(2, (int)(hero.max_hp * 0.06f * m)), true);
+        for_each_ally_near(at, 7.0f * ha, true, true, [&](int) {
+            heal_hero(std::max(2, (int)(hero.max_hp * 0.06f * m)), true);
+        });
     } else if (n == "Consecrate" || n == "Sanctuary") { // one circle per hero, it walks with you
-        std::erase_if(grounds, [](const Ground& g) { return g.kind == GroundKind::Holy; });
+        int my_opid = active_pid;
+        std::erase_if(grounds, [&](const Ground& g) { return g.kind == GroundKind::Holy && g.owner_pid == my_opid; });
         Ground& g = add_ground(GroundKind::Holy, at, 8.0f * lng, std::max(1, (int)(atk * 0.7f)), 3.5f * ha);
         g.m = hm;
     } else if (n == "Divine Shield") {
-        hero.invuln = std::max(hero.invuln, 2.5f * lng);
-        spawn_float(hero.x, hero.y - 0.5f, "SHIELDED", 4);
+        for_each_ally_near(at, 6.0f * ha, true, true, [&](int) {
+            hero.invuln = std::max(hero.invuln, 2.5f * lng);
+            spawn_float(hero.x, hero.y - 0.5f, "SHIELDED", 4);
+        });
     } else if (n == "Snare Trap") {
+        int my_opid = active_pid;
         int mine = 0;
-        for (const Ground& g : grounds) mine += g.kind == GroundKind::Trap;
+        for (const Ground& g : grounds) mine += (g.kind == GroundKind::Trap && g.owner_pid == my_opid);
         if (mine >= 3 + more)
             for (size_t k = 0; k < grounds.size(); k++)
-                if (grounds[k].kind == GroundKind::Trap) { grounds.erase(grounds.begin() + (long)k); break; }
+                if (grounds[k].kind == GroundKind::Trap && grounds[k].owner_pid == my_opid) { grounds.erase(grounds.begin() + (long)k); break; }
         V2 tp = reach(at, face, aimed(1.0f, 3.0f));
         Ground& g = add_ground(GroundKind::Trap, tp, 25.0f, atk * 3, 1.9f * area);
         g.st = 2.2f * lng;
@@ -254,18 +265,25 @@ void World::spell_effect(int i) {
     } else if (n == "Lightning Bolt") {
         { Shot& lb = shot(face, 11.0f, (int)(atk * 1.8f), 0.9f, false); lb.stun = 0.8f; lb.look = 'r'; }
     } else if (n == "Healing Wave") {
-        heal_hero(std::max(4, (int)(hero.max_hp * 0.22f * hm)), true);
-        hero.haste_t = 5.0f * lng;
+        for_each_ally_near(at, 7.0f * ha, true, true, [&](int) {
+            heal_hero(std::max(4, (int)(hero.max_hp * 0.22f * hm)), true);
+            hero.haste_t = std::max(hero.haste_t, 5.0f * lng);
+        });
         slashes.push_back({.x = at.x, .y = at.y, .rad = 7.0f * ha, .t = 0.45f, .crit = false, .fx = 'h'});
     } else if (n == "Earthquake") {
         for (Enemy* e : around(at, 3.6f * area)) { stun_enemy(*e, 1.2f); hit(*e, atk * 2, away(*e, at)); }
         slashes.push_back({at.x, at.y, 3.8f, 0.4f, true});
     } else if (n == "Bone Shield") {
-        hero.bone = std::max(hero.bone, std::max(4, (int)(hero.max_hp * 0.35f * m)));
-        hero.bone_t = 10.0f * lng;
-        std::erase_if(grounds, [](const Ground& g) { return g.kind == GroundKind::Bones; });
+        int self_pid = active_pid;
+        int self_bones = std::max(4, (int)(hero.max_hp * 0.35f * m));
+        for_each_ally_near(at, 6.0f * area, true, true, [&](int pid) {
+            int b = (pid == self_pid) ? self_bones : std::max(2, self_bones / 2);
+            hero.bone = std::max(hero.bone, b);
+            hero.bone_t = std::max(hero.bone_t, 10.0f * lng);
+            spawn_float(hero.x, hero.y - 0.5f, "BONE SHIELD", 2);
+        });
+        std::erase_if(grounds, [&](const Ground& g) { return g.kind == GroundKind::Bones && g.owner_pid == self_pid; });
         add_ground(GroundKind::Bones, at, 10.0f * lng, std::max(1, (int)(atk * 0.7f)), 1.9f * area);
-        spawn_float(hero.x, hero.y - 0.5f, "BONE SHIELD", 2);
     } else if (n == "Soul Harvest") {
         int got = 0;
         for (Enemy* e : around(at, 4.0f * area)) {
@@ -273,13 +291,33 @@ void World::spell_effect(int i) {
             slashes.push_back({e->x, e->y, 0.6f, 0.3f, false});
             got++;
         }
-        if (got > 0) heal_hero(std::max(2, (int)(hero.max_hp * 0.05f * m * std::min(got, 10))), true);
+        if (got > 0) {
+            int self_pid = active_pid;
+            for_each_ally_near(at, 6.0f * area, true, true, [&](int pid) {
+                float share = (pid == self_pid) ? 0.05f : 0.025f;
+                heal_hero(std::max(2, (int)(hero.max_hp * share * m * std::min(got, 10))), true);
+            });
+        }
     } else if (n == "Smite") {
         shot(face, 10.0f, atk * 2, 1.0f, false).look = 'r';
-        if (hero.hp < hero.max_hp) heal_hero(std::max(2, (int)(hero.max_hp * 0.07f * hm * (1.0f + gpow("Scepter") / 100.0f))), true);
+        float scep = 1.0f + gpow("Scepter") / 100.0f;
+        int hurt_pid = -1;
+        float best_r = 1.0f;
+        for_each_ally_near(at, 8.0f * ha, true, true, [&](int pid) {
+            float r = (float)hero.hp / (float)std::max(1, hero.max_hp);
+            if (r < best_r) { best_r = r; hurt_pid = pid; }
+        });
+        if (hurt_pid > 0) {
+            with_hero_pid(hurt_pid, [&]() {
+                heal_hero(std::max(2, (int)(hero.max_hp * 0.07f * hm * scep)), true);
+            });
+        }
     } else if (n == "Guardian Angel") {
-        hero.angel_t = 10.0f * lng; hero.ward_t = 10.0f * lng;
-        spawn_float(hero.x, hero.y - 0.5f, "ANGEL", 4);
+        for_each_ally_near(at, 7.0f * ha, true, true, [&](int) {
+            hero.angel_t = std::max(hero.angel_t, 10.0f * lng);
+            hero.ward_t = std::max(hero.ward_t, 10.0f * lng);
+            spawn_float(hero.x, hero.y - 0.5f, "ANGEL", 4);
+        });
     } else if (n == "Bladestorm") {
         add_ground(GroundKind::Storm, at, 3.0f * lng, (int)(atk * 0.9f), 1.9f * area);
     } else if (n == "Avatar of War") {
@@ -329,14 +367,27 @@ void World::spell_effect(int i) {
     } else if (n == "Blizzard") {
         add_ground(GroundKind::Frost, reach(at, face, aimed(3.0f, 5.5f)), 7.0f * lng, std::max(1, (int)(atk * 0.9f)), 3.2f * area);
     } else if (n == "Lay on Hands") {
-        heal_hero(hero.max_hp, true);
-        hero.poison_t = 0; hero.doom_t = 0;
-        slashes.push_back({.x = hero.x, .y = hero.y, .rad = 1.4f, .t = 0.45f, .crit = false, .fx = 'h'});
-        spawn_float(hero.x, hero.y - 0.7f, "LAY ON HANDS", 4);
+        int hurt_pid = active_pid;
+        float best_r = 2.0f;
+        for_each_ally_near(at, 12.0f * ha, true, true, [&](int pid) {
+            float r = (float)hero.hp / (float)std::max(1, hero.max_hp);
+            if (r < best_r) { best_r = r; hurt_pid = pid; }
+        });
+        with_hero_pid(hurt_pid, [&]() {
+            heal_hero(hero.max_hp, true);
+            hero.poison_t = 0; hero.doom_t = 0;
+            slashes.push_back({.x = hero.x, .y = hero.y, .rad = 1.4f, .t = 0.45f, .crit = false, .fx = 'h'});
+            spawn_float(hero.x, hero.y - 0.7f, "LAY ON HANDS", 4);
+        });
+        for_each_ally_near(at, 7.0f * ha, true, true, [&](int pid) {
+            if (pid != hurt_pid) heal_hero(std::max(4, (int)(hero.max_hp * 0.30f * hm)), true);
+        });
     } else if (n == "Last Stand") {
-        hero.guard_t = 8.0f * lng;
-        heal_hero(std::max(4, (int)(hero.max_hp * 0.25f * m)), true);
-        spawn_float(hero.x, hero.y - 0.5f, "LAST STAND", 4);
+        for_each_ally_near(at, 6.0f * ha, true, true, [&](int) {
+            hero.guard_t = std::max(hero.guard_t, 8.0f * lng);
+            heal_hero(std::max(4, (int)(hero.max_hp * 0.25f * m)), true);
+            spawn_float(hero.x, hero.y - 0.5f, "LAST STAND", 4);
+        });
         slashes.push_back({.x = at.x, .y = at.y, .rad = 3.5f, .t = 0.45f, .crit = false, .fx = 'h'});
     } else if (n == "Explosive Arrow") {
         Shot& s = shot(face, 11.0f, atk * 2, 1.1f, false);
@@ -344,8 +395,18 @@ void World::spell_effect(int i) {
         s.boom = 2.0f * area; s.boom_dmg = (int)(atk * 3.6f);
         s.bf_t = 5.0f * lng; s.bf_dmg = std::max(1, (int)(atk * 0.5f)); s.bf_r = 1.7f * area; // the ground keeps burning
     } else if (n == "Chain Heal") {
-        heal_hero(std::max(4, (int)(hero.max_hp * 0.3f * hm)), true); // alone: one jump, on the hero
-        hero.ward_t = std::max(hero.ward_t, 4.0f * lng);
+        std::vector<std::pair<float, int>> targets;
+        for_each_ally_near(at, 8.0f * ha, true, true, [&](int pid) {
+            targets.push_back({(float)hero.hp / (float)std::max(1, hero.max_hp), pid});
+        });
+        std::sort(targets.begin(), targets.end());
+        if (targets.size() > 4) targets.resize(4);
+        for (const auto& tp : targets) {
+            with_hero_pid(tp.second, [&]() {
+                heal_hero(std::max(4, (int)(hero.max_hp * 0.3f * hm)), true);
+                hero.ward_t = std::max(hero.ward_t, 4.0f * lng);
+            });
+        }
     } else if (n == "Storm Totem") {
         Ground& g = add_ground(GroundKind::StormTotem, reach(at, face, 0.8f), 12.0f * lng, (int)(atk * 1.6f), 5.0f * area);
         g.cd = 0.3f;
@@ -366,13 +427,18 @@ void World::spell_effect(int i) {
         spawn_float(hero.x, hero.y - 0.6f, "DEMON SUMMONED", 1);
     } else if (n == "Holy Nova") {
         for (Enemy* e : around(at, 3.2f * area)) hit(*e, (int)(atk * 2.2f), away(*e, at));
-        heal_hero(std::max(3, (int)(hero.max_hp * 0.15f * hm)), true);
+        for_each_ally_near(at, 5.0f * ha, true, true, [&](int) {
+            heal_hero(std::max(3, (int)(hero.max_hp * 0.15f * hm)), true);
+        });
         slashes.push_back({.x = at.x, .y = at.y, .rad = 5.0f * ha, .t = 0.4f, .crit = false, .fx = 'h'});
     } else if (n == "Divine Hymn") {
-        heal_hero(std::max(6, (int)(hero.max_hp * 0.5f * hm)), true);
-        hero.invuln = std::max(hero.invuln, 2.5f * lng); hero.rage_t = std::max(hero.rage_t, 8.0f * lng);
-        hero.poison_t = 0; hero.slow_t = 0; hero.doom_t = 0;
-        spawn_float(hero.x, hero.y - 0.5f, "HYMN", 4);
+        for_each_ally_near(at, 10.0f * ha, true, true, [&](int) {
+            heal_hero(std::max(6, (int)(hero.max_hp * 0.5f * hm)), true);
+            hero.invuln = std::max(hero.invuln, 2.5f * lng);
+            hero.rage_t = std::max(hero.rage_t, 8.0f * lng);
+            hero.poison_t = 0; hero.slow_t = 0; hero.doom_t = 0;
+            spawn_float(hero.x, hero.y - 0.5f, "HYMN", 4);
+        });
         slashes.push_back({.x = at.x, .y = at.y, .rad = 10.0f * ha, .t = 0.6f, .crit = false, .fx = 'h'});
     }
     sweep_dead();
@@ -416,89 +482,96 @@ void World::tick_grounds() {
         g.cd = std::max(0.0f, g.cd - TICK_DT);
         if (g.t <= 0) { grounds.erase(grounds.begin() + (long)i); continue; }
         bool follows = g.kind == GroundKind::Holy || g.kind == GroundKind::Storm || g.kind == GroundKind::Bones;
-        if (follows) { g.x = hero.x; g.y = hero.y; }
+        int opid = g.owner_pid;
+        if (follows) {
+            with_hero_pid(opid, [&]() { g.x = hero.x; g.y = hero.y; });
+        }
         if (g.cd > 0) continue;
         V2 c{g.x, g.y};
-        auto each = [&](float rad, auto fn) {
-            for (Enemy& e : enemies)
-                if (e.hp > 0 && V2{e.x - c.x, e.y - c.y}.len() <= rad && has_los(c.x, c.y, e.x, e.y)) fn(e);
-        };
-        auto hit = [&](Enemy& e, int dmg, V2 kb) { hit_enemy(e, std::max(1, dmg), true, kb); };
         bool used = false;
-        // port: _ground_src, so burning ground and ultimate ground do not feed the ultimate
-        ground_src = (g.kind == GroundKind::Fire || g.kind == GroundKind::Toxic || g.kind == GroundKind::Bones) ? (g.nu ? 2 : 1)
-                   : (g.kind == GroundKind::Rain && g.nu) ? 2 : 0;
-        switch (g.kind) {
-        case GroundKind::Trap: // blows up under the first one and holds everyone near
-            for (Enemy& e : enemies) {
-                if (e.hp <= 0 || V2{e.x - c.x, e.y - c.y}.len() >= 0.8f || e.ai == Ai::Phase) continue;
-                slashes.push_back({c.x, c.y, g.r, 0.35f, true});
-                spawn_float(c.x, c.y - 0.4f, "SNARED!", 4);
-                float st = g.st; int dmg = g.dmg; float r = g.r;
-                each(r, [&](Enemy& o) { stun_enemy(o, st); hit(o, dmg, V2{o.x - c.x, o.y - c.y}.norm()); });
-                used = true;
+        with_hero_pid(opid, [&]() {
+            auto each = [&](float rad, auto fn) {
+                for (Enemy& e : enemies)
+                    if (e.hp > 0 && V2{e.x - c.x, e.y - c.y}.len() <= rad && has_los(c.x, c.y, e.x, e.y)) fn(e);
+            };
+            auto hit = [&](Enemy& e, int dmg, V2 kb) { hit_enemy(e, std::max(1, dmg), true, kb); };
+            // port: _ground_src, so burning ground and ultimate ground do not feed the ultimate
+            ground_src = (g.kind == GroundKind::Fire || g.kind == GroundKind::Toxic || g.kind == GroundKind::Bones) ? (g.nu ? 2 : 1)
+                       : (g.kind == GroundKind::Rain && g.nu) ? 2 : 0;
+            switch (g.kind) {
+            case GroundKind::Trap: // blows up under the first one and holds everyone near
+                for (Enemy& e : enemies) {
+                    if (e.hp <= 0 || V2{e.x - c.x, e.y - c.y}.len() >= 0.8f || e.ai == Ai::Phase) continue;
+                    slashes.push_back({c.x, c.y, g.r, 0.35f, true});
+                    spawn_float(c.x, c.y - 0.4f, "SNARED!", 4);
+                    float st = g.st; int dmg = g.dmg; float r = g.r;
+                    each(r, [&](Enemy& o) { stun_enemy(o, st); hit(o, dmg, V2{o.x - c.x, o.y - c.y}.norm()); });
+                    used = true;
+                    break;
+                }
+                break;
+            case GroundKind::Holy:
+                g.cd = 0.5f;
+                each(g.r, [&](Enemy& e) { hit(e, g.dmg, {0, 0}); });
+                for_each_ally_near(c, g.r, true, true, [&](int) {
+                    hero.ward_t = std::max(hero.ward_t, 1.0f);
+                    if (hero.hp < hero.max_hp) heal_hero(std::max(1, (int)(hero.max_hp * 0.03f * g.m)), true);
+                });
+                break;
+            case GroundKind::Storm:
+                g.cd = 0.3f;
+                slashes.push_back({c.x, c.y, 1.8f, 0.2f, false});
+                each(g.r, [&](Enemy& e) { hit(e, g.dmg, V2{e.x - c.x, e.y - c.y}.norm()); });
+                break;
+            case GroundKind::Frost: {
+                g.cd = 0.4f;
+                float a = rng.randf() * TAU, d = rng.randf() * 2.6f;
+                slashes.push_back({c.x + std::cos(a) * d, c.y + std::sin(a) * d, 0.6f, 0.25f, false});
+                each(g.r, [&](Enemy& e) {
+                    e.slow_t = std::max(e.slow_t, 1.0f);
+                    if (rng.randf() < 0.15f) stun_enemy(e, 0.8f);
+                    hit(e, g.dmg, {0, 0});
+                });
                 break;
             }
-            break;
-        case GroundKind::Holy:
-            g.cd = 0.5f;
-            each(g.r, [&](Enemy& e) { hit(e, g.dmg, {0, 0}); });
-            if (V2{hero.x - c.x, hero.y - c.y}.len() <= g.r) {
-                hero.ward_t = std::max(hero.ward_t, 1.0f);
-                if (hero.hp < hero.max_hp) heal_hero(std::max(1, (int)(hero.max_hp * 0.03f * g.m)), true);
+            case GroundKind::StormTotem: {
+                g.cd = 0.5f;
+                for_each_ally_near(c, g.r, true, true, [&](int) {
+                    hero.haste_t = std::max(hero.haste_t, 1.5f);
+                });
+                std::vector<std::pair<float, Enemy*>> near;
+                each(6.0f, [&](Enemy& e) { near.push_back({V2{e.x - c.x, e.y - c.y}.len(), &e}); });
+                std::sort(near.begin(), near.end(), [](auto& a, auto& b) { return a.first < b.first; });
+                for (size_t k = 0; k < std::min<size_t>(2, near.size()); k++) {
+                    Enemy& e = *near[k].second;
+                    slashes.push_back({e.x, e.y, 0.6f, 0.22f, true});
+                    stun_enemy(e, 0.3f);
+                    hit(e, g.dmg, {0, 0});
+                }
+                break;
             }
-            break;
-        case GroundKind::Storm:
-            g.cd = 0.3f;
-            slashes.push_back({c.x, c.y, 1.8f, 0.2f, false});
-            each(g.r, [&](Enemy& e) { hit(e, g.dmg, V2{e.x - c.x, e.y - c.y}.norm()); });
-            break;
-        case GroundKind::Frost: {
-            g.cd = 0.4f;
-            float a = rng.randf() * TAU, d = rng.randf() * 2.6f;
-            slashes.push_back({c.x + std::cos(a) * d, c.y + std::sin(a) * d, 0.6f, 0.25f, false});
-            each(g.r, [&](Enemy& e) {
-                e.slow_t = std::max(e.slow_t, 1.0f);
-                if (rng.randf() < 0.15f) stun_enemy(e, 0.8f);
-                hit(e, g.dmg, {0, 0});
-            });
-            break;
-        }
-        case GroundKind::StormTotem: {
-            g.cd = 0.5f;
-            if (V2{hero.x - c.x, hero.y - c.y}.len() <= g.r) hero.haste_t = std::max(hero.haste_t, 1.5f);
-            std::vector<std::pair<float, Enemy*>> near;
-            each(6.0f, [&](Enemy& e) { near.push_back({V2{e.x - c.x, e.y - c.y}.len(), &e}); });
-            std::sort(near.begin(), near.end(), [](auto& a, auto& b) { return a.first < b.first; });
-            for (size_t k = 0; k < std::min<size_t>(2, near.size()); k++) {
-                Enemy& e = *near[k].second;
-                slashes.push_back({e.x, e.y, 0.6f, 0.22f, true});
-                stun_enemy(e, 0.3f);
-                hit(e, g.dmg, {0, 0});
+            case GroundKind::Fire:
+                g.cd = 0.5f;
+                each(g.r, [&](Enemy& e) { ignite(e, 1.5f, 0.25f); hit(e, g.dmg, {0, 0}); });
+                break;
+            case GroundKind::Toxic:
+                g.cd = 0.5f;
+                each(g.r, [&](Enemy& e) { envenom(e, 2.5f, 0.5f * g.m); hit(e, g.dmg, {0, 0}); });
+                break;
+            case GroundKind::Bones:
+                g.cd = 0.4f;
+                each(g.r, [&](Enemy& e) { hit(e, g.dmg, V2{e.x - c.x, e.y - c.y}.norm()); });
+                break;
+            case GroundKind::Rain: {
+                g.cd = 0.3f;
+                float a = rng.randf() * TAU, d = rng.randf() * g.r * 0.85f;
+                slashes.push_back({c.x + std::cos(a) * d, c.y + std::sin(a) * d, 0.45f, 0.18f, false});
+                each(g.r, [&](Enemy& e) { hit(e, g.dmg, {0, 0}); });
+                break;
             }
-            break;
-        }
-        case GroundKind::Fire:
-            g.cd = 0.5f;
-            each(g.r, [&](Enemy& e) { ignite(e, 1.5f, 0.25f); hit(e, g.dmg, {0, 0}); });
-            break;
-        case GroundKind::Toxic:
-            g.cd = 0.5f;
-            each(g.r, [&](Enemy& e) { envenom(e, 2.5f, 0.5f * g.m); hit(e, g.dmg, {0, 0}); });
-            break;
-        case GroundKind::Bones:
-            g.cd = 0.4f;
-            each(g.r, [&](Enemy& e) { hit(e, g.dmg, V2{e.x - c.x, e.y - c.y}.norm()); });
-            break;
-        case GroundKind::Rain: {
-            g.cd = 0.3f;
-            float a = rng.randf() * TAU, d = rng.randf() * g.r * 0.85f;
-            slashes.push_back({c.x + std::cos(a) * d, c.y + std::sin(a) * d, 0.45f, 0.18f, false});
-            each(g.r, [&](Enemy& e) { hit(e, g.dmg, {0, 0}); });
-            break;
-        }
-        }
-        ground_src = 0;
+            }
+            ground_src = 0;
+        });
         if (used) grounds.erase(grounds.begin() + (long)i);
     }
     sweep_dead();

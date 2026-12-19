@@ -163,11 +163,13 @@ void World::curse_tribute() {
     curse_won += n;
     stat_max("curse_won", curse_won);
     int em = (n >= 5) ? 2 : (n >= 2 ? 1 : 0);
-    for (int i = 0; i < n * 2; i++) roll_gear_drop(Source::Boss, {hero.x, hero.y});
     int g = (300 + floor_num * 90) * n;
-    hero.gold += g;
+    for_each_hero_pid([&](int) {
+        for (int i = 0; i < n * 2; i++) roll_gear_drop(Source::Boss, {hero.x, hero.y});
+        hero.gold += g;
+        spawn_float(hero.x, hero.y - 0.9f, "TRIBUTE +" + std::to_string(g) + "G", 1);
+    });
     if (em > 0) ember_out.push_back({em, std::to_string(n) + " curses survived to floor " + std::to_string(floor_num), "curse"});
-    spawn_float(hero.x, hero.y - 0.9f, "TRIBUTE +" + std::to_string(g) + "G", 1);
     log_line = "The curses lift. Tribute paid for " + std::to_string(n) + (n == 1 ? " curse" : " curses");
     curses.clear();
 }
@@ -201,10 +203,12 @@ void World::curse_on_death(const Enemy& e) {
     V2 at{e.x, e.y};
     if (curse_has("embers")) {
         add_zone(at, 1.2f, 2.2f, std::max(1, e.atk));
-        if (hero.alive && hero.invuln <= 0 && std::hypot(hero.x - at.x, hero.y - at.y) < 2.2f) {
-            true_damage(0.35f, "an exploding corpse");
-            hero.invuln = 0.3f;
-        }
+        for_each_hero_pid([&](int) {
+            if (hero.alive && hero.invuln <= 0 && std::hypot(hero.x - at.x, hero.y - at.y) < 2.2f) {
+                true_damage(0.35f, "an exploding corpse");
+                hero.invuln = 0.3f;
+            }
+        });
         slashes.push_back({.x = at.x, .y = at.y, .rad = 2.2f, .t = 0.35f, .crit = true, .fx = 'f'});
     }
     if (curse_has("vengeance")) {
@@ -245,19 +249,22 @@ void World::curse_tick() {
         curse_q.clear();
         return;
     }
-    if (curse_has("fury") && hero.alive && hero.bld_t > 0.0f) {
-        hero.bld_t = std::max(0.0f, hero.bld_t - TICK_DT);
-        hero.bld_acc += hero.bld_d * TICK_DT;
-        if (hero.bld_acc >= 1.0f) {
-            int n = (int)hero.bld_acc;
-            hero.bld_acc -= (float)n;
-            hero.hp -= n;
-            hero.flash = 0.1f;
-            if (hero.hp <= 0) {
-                hero.hp = 0; hero.alive = false; hero.bld_t = 0;
-                log_line = "Bled out from Sigil of Fury";
+    if (curse_has("fury")) {
+        for_each_hero_pid([&](int) {
+            if (!hero.alive || hero.bld_t <= 0.0f) return;
+            hero.bld_t = std::max(0.0f, hero.bld_t - TICK_DT);
+            hero.bld_acc += hero.bld_d * TICK_DT;
+            if (hero.bld_acc >= 1.0f) {
+                int n = (int)hero.bld_acc;
+                hero.bld_acc -= (float)n;
+                hero.hp -= n;
+                hero.flash = 0.1f;
+                if (hero.hp <= 0) {
+                    hero.hp = 0; hero.alive = false; hero.bld_t = 0;
+                    log_line = "Bled out from Sigil of Fury";
+                }
             }
-        }
+        });
     }
     if (curse_has("horde") && !curse_q.empty()) {
         if (floor_kills >= need_kills && !boss_alive()) {

@@ -131,21 +131,37 @@ bool World::cast_ult() {
             add_ground(GroundKind::Fire, spot, 6.0f * lng, std::max(1, (int)(hero.atk * 0.5f * m)), 1.4f * area).nu = true;
         }
     } else if (c == "Cleric") {
-        hero.hp = hero.max_hp;
-        hero.invuln = std::max(hero.invuln, 2.0f * lng);
-        hero.poison_t = 0; hero.slow_t = 0; hero.doom_t = 0;
-        hero.renew_t = 8.0f * lng; hero.rage_t = std::max(hero.rage_t, 8.0f * lng);
+        for_each_hero_pid([&](int) {
+            bool was_down = !hero.alive;
+            hero.alive = true;
+            hero.rev_t = 0.0f;
+            hero.hp = hero.max_hp;
+            hero.invuln = std::max(hero.invuln, 2.0f * lng);
+            hero.poison_t = 0; hero.slow_t = 0; hero.doom_t = 0;
+            hero.renew_t = std::max(hero.renew_t, 8.0f * lng);
+            hero.rage_t = std::max(hero.rage_t, 8.0f * lng);
+            if (was_down) spawn_float(hero.x, hero.y - 0.8f, "REVIVED!", 2);
+        });
         ult_strike(4.0f * area, 1.5f * m, 99, true);
     } else if (c == "Paladin") {
-        hero.hp = std::min(hero.max_hp, hero.hp + (int)(hero.max_hp * 0.6f * m));
-        hero.invuln = std::max(hero.invuln, 3.0f * lng); hero.ward_t = 10.0f * lng;
-        hero.poison_t = 0; hero.slow_t = 0; hero.doom_t = 0;
+        for_each_hero_pid([&](int) {
+            bool was_down = !hero.alive;
+            hero.alive = true;
+            hero.rev_t = 0.0f;
+            int heal = std::max(1, (int)((float)hero.max_hp * 0.6f * m));
+            hero.hp = was_down ? std::min(hero.max_hp, heal) : std::min(hero.max_hp, hero.hp + heal);
+            hero.invuln = std::max(hero.invuln, 3.0f * lng);
+            hero.ward_t = std::max(hero.ward_t, 10.0f * lng);
+            hero.poison_t = 0; hero.slow_t = 0; hero.doom_t = 0;
+            if (was_down) spawn_float(hero.x, hero.y - 0.8f, "REVIVED!", 2);
+        });
         ult_strike(3.0f * area, 1.5f * m, 99, true);
     } else if (c == "Ranger") {
         for (int k = 0; k < 24; k++) {
             float a = k * TAU / 24;
             shots.push_back({hero.x, hero.y, std::cos(a) * 8.0f, std::sin(a) * 8.0f, 1.3f, (int)(hero.atk * 2.0f * m), true, true});
             shots.back().look = 'a';
+            shots.back().owner_pid = active_pid;
         }
         add_ground(GroundKind::Rain, at, 6.0f * lng, std::max(1, (int)(hero.atk * 1.2f * m)), 4.0f * area).nu = true; // then a storm of arrows
     } else if (c == "Shaman") {
@@ -155,10 +171,12 @@ bool World::cast_ult() {
             Minion t;
             t.mk = "totem"; t.x = tp.x; t.y = tp.y; t.t = t.life = 10.0f * lng; t.cd = k * 0.15f;
             t.dmg = (int)(hero.atk * 1.5f * m) + 1; t.army = true; t.r = 3.5f * area; t.m = m;
+            t.owner_pid = active_pid;
             minions.push_back(t);
         }
     } else if (c == "Summoner") {
-        std::erase_if(minions, [](const Minion& t) { return t.army; }); // only the last army goes
+        int my_opid = active_pid;
+        std::erase_if(minions, [&](const Minion& t) { return t.army && t.owner_pid == my_opid; }); // only the last army goes
         int army = ARMY_MAX + more * 2;
         for (int k = 0; k < army; k++) {
             V2 sp = at + V2{std::cos(k * TAU / army), std::sin(k * TAU / army)} * 1.0f;
@@ -167,6 +185,7 @@ bool World::cast_ult() {
             t.mk = "skel"; t.x = sp.x; t.y = sp.y; t.t = t.life = 99; t.cd = k * 0.1f; t.army = true;
             t.dmg = std::max(3, (int)(hero.atk * 1.1f * m));
             t.hp = t.mhp = std::max(5, (int)(hero.max_hp * 0.35f * m * (1.0f + gpow("Phylactery") / 100.0f)));
+            t.owner_pid = active_pid;
             minions.push_back(t);
         }
     } else { // Warrior: Earthsplitter

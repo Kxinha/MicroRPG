@@ -16,7 +16,7 @@ constexpr float TAU_F = 6.2831853f;
 
 void World::build_flow() {
     V2i h{(int)hero.x, (int)hero.y};
-    if (!flow.empty() && (h == flow_from || time_s - flow_time < 0.3f)) return;
+    if (!flow.empty() && ((party.empty() && h == flow_from) || time_s - flow_time < 0.3f)) return;
     flow_from = h;
     flow_time = time_s;
     size_t n = (size_t)(map.w * map.h);
@@ -28,12 +28,24 @@ void World::build_flow() {
             if ((size_t)idx < n) flow[(size_t)idx] = -1;
         flow_touched.clear();
     }
-    if (!map.inside(h.x, h.y)) return;
     flow_q.clear();
-    int hidx = h.y * map.w + h.x;
-    flow[(size_t)hidx] = 0;
-    flow_touched.push_back(hidx);
-    flow_q.push_back(h);
+    auto seed = [&](int x, int y) {
+        if (!map.inside(x, y)) return;
+        int idx = y * map.w + x;
+        if (flow[(size_t)idx] == 0) return;
+        flow[(size_t)idx] = 0;
+        flow_touched.push_back(idx);
+        flow_q.push_back({x, y});
+    };
+    if (hero.alive) seed((int)hero.x, (int)hero.y);
+    for (const PartyHero& ph : party) {
+        if (ph.pid == active_pid) {
+            if (ph.full.alive) seed((int)ph.full.x, (int)ph.full.y);
+        } else if (ph.alive) {
+            seed((int)ph.x, (int)ph.y);
+        }
+    }
+    if (flow_q.empty()) return;
     const V2i n4[4] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
     for (size_t head = 0; head < flow_q.size(); head++) {
         V2i c = flow_q[head];
@@ -177,7 +189,7 @@ void World::spawn_treasure_goblin(V2i ep) {
 // ---------- the tick ----------
 
 void World::tick_enemies() {
-    if (!hero.alive) return;
+    if (!any_hero_alive()) return;
     // statuses that hurt, then the dead (port: burn, then the death sweep before the AI)
     for (Enemy& e : enemies) {
         if (e.burn_t <= 0 && e.psn_t <= 0 && e.bld_t <= 0 && e.shred_t <= 0) continue;
@@ -467,21 +479,24 @@ void World::tick_shots() {
                 hit = true;
                 return true;
             };
-            if (use_grid) {
-                int gx0 = std::clamp((int)(s.x - 0.6f) / CELL, 0, gw - 1);
-                int gx1 = std::clamp((int)(s.x + 0.6f) / CELL, 0, gw - 1);
-                int gy0 = std::clamp((int)(s.y - 0.6f) / CELL, 0, gh - 1);
-                int gy1 = std::clamp((int)(s.y + 0.6f) / CELL, 0, gh - 1);
-                cand.clear();
-                for (int gy = gy0; gy <= gy1; gy++)
-                    for (int gx = gx0; gx <= gx1; gx++)
-                        for (int idx = ghead[(size_t)(gy * gw + gx)]; idx >= 0; idx = gnext[(size_t)idx])
-                            cand.push_back((size_t)idx);
-                if (cand.size() > 1 && (gx0 != gx1 || gy0 != gy1)) std::sort(cand.begin(), cand.end());
-                for (size_t ei : cand) if (try_hit(ei)) break;
-            } else {
-                for (size_t ei = 0; ei < enemies.size(); ei++) if (try_hit(ei)) break;
-            }
+            auto run_hits = [&]() {
+                if (use_grid) {
+                    int gx0 = std::clamp((int)(s.x - 0.6f) / CELL, 0, gw - 1);
+                    int gx1 = std::clamp((int)(s.x + 0.6f) / CELL, 0, gw - 1);
+                    int gy0 = std::clamp((int)(s.y - 0.6f) / CELL, 0, gh - 1);
+                    int gy1 = std::clamp((int)(s.y + 0.6f) / CELL, 0, gh - 1);
+                    cand.clear();
+                    for (int gy = gy0; gy <= gy1; gy++)
+                        for (int gx = gx0; gx <= gx1; gx++)
+                            for (int idx = ghead[(size_t)(gy * gw + gx)]; idx >= 0; idx = gnext[(size_t)idx])
+                                cand.push_back((size_t)idx);
+                    if (cand.size() > 1 && (gx0 != gx1 || gy0 != gy1)) std::sort(cand.begin(), cand.end());
+                    for (size_t ei : cand) if (try_hit(ei)) break;
+                } else {
+                    for (size_t ei = 0; ei < enemies.size(); ei++) if (try_hit(ei)) break;
+                }
+            };
+            with_hero_pid(s.owner_pid, run_hits);
         } else if (hero.alive && (hero.x - s.x) * (hero.x - s.x) + (hero.y - s.y) * (hero.y - s.y) < 0.45f * 0.45f) {
             damage_hero(s.dmg, "Projectile");
             hit = true;

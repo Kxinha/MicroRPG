@@ -575,15 +575,20 @@ static void draw_marks(const Pen& P) {
     }
 }
 
-// port: main.gd _draw_pets, the bat flaps over the hero
+// port: main.gd _draw_pets, the bat flaps over every hero who owns one
 static void draw_pet(const Pen& P) {
     const World& w = P.w;
-    const Hero& h = w.hero;
-    if (!h.has_pet || (!w.is_safe && w.curse_has("betrayal"))) return;
-    Vector2 c = P.at(h.pet_x, h.pet_y);
+    if (!w.is_safe && w.curse_has("betrayal")) return;
     float flap = 1.0f + std::sin(P.time * 18.0f) * 0.06f;
-    P.shadow({c.x, c.y + 16 * P.k}, 10);
-    P.sprite("pet_bat", c, 26 * flap, h.x < h.pet_x);
+    auto one = [&](float hx, float px, float py) {
+        if (!seen(w, px, py)) return;
+        Vector2 c = P.at(px, py);
+        P.shadow({c.x, c.y + 16 * P.k}, 10);
+        P.sprite("pet_bat", c, 26 * flap, hx < px);
+    };
+    if (w.hero.has_pet) one(w.hero.x, w.hero.pet_x, w.hero.pet_y);
+    for (const PartyHero& ph : w.party)
+        if (ph.full.has_pet) one(ph.x, ph.full.pet_x, ph.full.pet_y);
 }
 
 // port: main.gd PING_COL, PING_TXT and _draw_pings: two rings spread out, a bobbing diamond, the words,

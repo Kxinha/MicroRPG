@@ -131,6 +131,7 @@ void World::boss_mech(Enemy& e) {
     switch (pool[(size_t)n % pool.size()]) {
     case 0:
         e.cr_t = CRUSH_T;
+        e.cr_pid = active_pid;
         log_line = e.name + " readies Crush. Break line of sight or get away";
         break;
     case 1:
@@ -148,18 +149,20 @@ void World::boss_mech(Enemy& e) {
 // port: runs for every boss, even when its victim hides
 void World::tick_crush(Enemy& e) {
     if (e.cr_t <= 0) return;
-    if (!hero.alive) { e.cr_t = 0; return; }
-    e.cr_t = std::max(0.0f, e.cr_t - TICK_DT);
-    if (e.cr_t > 0) return;
-    if (V2{hero.x - e.x, hero.y - e.y}.len() > 9.0f || !has_los(e.x, e.y, hero.x, hero.y)) {
-        spawn_float(hero.x, hero.y, "ESCAPED", 2);
-        return;
-    }
-    if (hero.invuln > 0.5f) { spawn_float(hero.x, hero.y, "BLOCKED", 2); return; }
-    slashes.push_back({hero.x, hero.y, 1.6f, 0.25f, true});
-    float dmg = is_tank(hero) ? 0.25f + 0.10f * depth01() : 0.60f + 0.32f * depth01();
-    if (!is_tank(hero) && party_tank_intercept()) dmg *= 0.5f;
-    true_damage(dmg, "a CRUSH");
+    with_hero_pid(e.cr_pid, [&]() {
+        if (!hero.alive) { e.cr_t = 0; return; }
+        e.cr_t = std::max(0.0f, e.cr_t - TICK_DT);
+        if (e.cr_t > 0) return;
+        if (V2{hero.x - e.x, hero.y - e.y}.len() > 9.0f || !has_los(e.x, e.y, hero.x, hero.y)) {
+            spawn_float(hero.x, hero.y, "ESCAPED", 2);
+            return;
+        }
+        if (hero.invuln > 0.5f) { spawn_float(hero.x, hero.y, "BLOCKED", 2); return; }
+        slashes.push_back({hero.x, hero.y, 1.6f, 0.25f, true});
+        float dmg = is_tank(hero) ? 0.25f + 0.10f * depth01() : 0.60f + 0.32f * depth01();
+        if (!is_tank(hero) && party_tank_intercept()) dmg *= 0.5f;
+        true_damage(dmg, "a CRUSH");
+    });
 }
 
 // port
@@ -175,13 +178,23 @@ void World::tick_doom() {
 
 // port: the fewer shoulders, the heavier. A tank counts as two. Nobody inside: everybody pays.
 void World::burst_soak(const Zone& z) {
-    if (!hero.alive) return;
-    if (V2{hero.x - z.x, hero.y - z.y}.len() > z.rad) { true_damage(0.55f, "the Burden"); return; }
-    int heads = is_tank(hero) ? 2 : 1;
-    for (const PartyHero& p : party)
-        if (p.alive && V2{p.x - z.x, p.y - z.y}.len() <= z.rad)
-            heads += (p.cls == "Warrior" || p.cls == "Paladin") ? 2 : 1;
-    true_damage(clampf(0.35f / heads, 0.12f, 0.9f), "the Burden");
+    if (!any_hero_alive()) return;
+    int heads = 0;
+    for_each_hero_pid([&](int) {
+        if (hero.alive && V2{hero.x - z.x, hero.y - z.y}.len() <= z.rad)
+            heads += is_tank(hero) ? 2 : 1;
+    });
+    if (heads <= 0) {
+        for_each_hero_pid([&](int) {
+            if (hero.alive) true_damage(0.55f, "the Burden");
+        });
+        return;
+    }
+    float share = clampf(0.35f / (float)heads, 0.12f, 0.9f);
+    for_each_hero_pid([&](int) {
+        if (hero.alive && V2{hero.x - z.x, hero.y - z.y}.len() <= z.rad)
+            true_damage(share, "the Burden");
+    });
 }
 
 // port: red circles warn first, then hit the hero if still inside
@@ -237,10 +250,12 @@ void World::tick_zones() {
         zones.erase(zones.begin() + (long)i);
         if (z.soak) { burst_soak(z); continue; }
         slashes.push_back({z.x, z.y, z.rad * 1.4f, 0.2f, true});
-        if (!hero.alive || hero.invuln > 0) continue;
-        if (V2{hero.x - z.x, hero.y - z.y}.len() <= z.rad) {
-            damage_hero(z.dmg, "Boss attack");
-            if (z.slow) hero.slow_t = 2.0f;
-        }
+        for_each_hero_pid([&](int) {
+            if (!hero.alive || hero.invuln > 0) return;
+            if (V2{hero.x - z.x, hero.y - z.y}.len() <= z.rad) {
+                damage_hero(z.dmg, "Boss attack");
+                if (z.slow) hero.slow_t = 2.0f;
+            }
+        });
     }
 }

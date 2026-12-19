@@ -102,7 +102,7 @@ void io_hero(Io& io, Hero& h) {
     for (int i = 0; i < AB_N; i++) io_ints(io, ("aug" + std::to_string(i)).c_str(), h.aug[(size_t)i].data(), AUG_N);
     io.f("combo", h.combo); io.f("combo_t", h.combo_t); io.f("relics", h.relics); io.f("best_fl", h.best_fl); io.f("boss_kills", h.boss_kills);
     io.f("u_atk", h.u_atk); io.f("u_hp", h.u_hp); io.f("u_def", h.u_def); io.f("u_spd", h.u_spd);
-    io.f("phx", h.phx); io.f("swf", h.swf); io.f("udf", h.udf); io.f("knuckle_n", h.knuckle_n); io.f("cd", h.cd); io.f("invuln", h.invuln); io.f("alive", h.alive); io.f("ported", h.ported);
+    io.f("phx", h.phx); io.f("swf", h.swf); io.f("udf", h.udf); io.f("knuckle_n", h.knuckle_n); io.f("cd", h.cd); io.f("invuln", h.invuln); io.f("alive", h.alive); io.f("rev_t", h.rev_t); io.f("ported", h.ported);
     io_ints(io, "ve", h.ve.data(), h.ve.size());
     if (Json* gm = io.child("gems", Json::OBJ)) {
         if (!io.rd) for (const auto& kv : h.gems) gm->o[kv.first] = Json::num(kv.second);
@@ -169,7 +169,7 @@ void io_enemy(Io& io, Enemy& e) {
     io.f("shd", e.shd); io.f("orb_t", e.orb_t); io.f("blink_t", e.blink_t); io.f("split", e.split); io.f("stk", e.stk); io.f("rune", e.rune); io.f("mim", e.mim); io.f("risen", e.risen);
     io.f("asleep", e.asleep); io.f("nokb", e.nokb); io.f("boss_kind", e.boss_kind); io.f("rk", e.rk);
     io.f("psn_t", e.psn_t); io.f("psn_tick", e.psn_tick); io.f("psn_d", e.psn_d); io.f("dtn_t", e.dtn_t); io.f("tnt_t", e.tnt_t);
-    io.f("enr", e.enr); io.f("sp_t", e.sp_t); io.f("zn_t", e.zn_t); io.f("mech_t", e.mech_t); io.f("cr_t", e.cr_t); io.f("mech_n", e.mech_n);
+    io.f("enr", e.enr); io.f("sp_t", e.sp_t); io.f("zn_t", e.zn_t); io.f("mech_t", e.mech_t); io.f("cr_t", e.cr_t); io.f("mech_n", e.mech_n); io.f("cr_pid", e.cr_pid);
     io.f("dw", e.dw); io.f("iron", e.iron); io.f("pk_drop", e.pk_drop); io.f("sg", e.sg); io.f("atk0", e.atk0); io.f("vg", e.vg);
     io.f("wanted", e.wanted); io.f("nem", e.nem); io.f("gf", e.gf);
     io.f("bld_t", e.bld_t); io.f("bld_tick", e.bld_tick); io.f("bld_d", e.bld_d); io.f("hd", e.hd); io.f("trial_e", e.trial_e);
@@ -177,6 +177,7 @@ void io_enemy(Io& io, Enemy& e) {
 
 void io_item(Io& io, Item& it) {
     io.f("k", it.k); io.f("x", it.x); io.f("y", it.y); io.f("v", it.v); io.f("sec", it.sec); io.f("mim", it.mim); io.f("mk", it.mk);
+    int bm = (int)it.bought_mask; io.f("bm", bm); it.bought_mask = (uint32_t)bm;
     if (it.k == 'G' || it.k == 'M' || io.rd) if (Json* g = io.child("gear", Json::OBJ)) { Io sub{io.rd, g}; io_gear(sub, it.gear); }
 }
 
@@ -188,7 +189,7 @@ void io_party(Io& io, PartyHero& ph) {
     io.f("x", ph.x); io.f("y", ph.y); io.f("fx", ph.fx); io.f("fy", ph.fy);
     io.f("hp", ph.hp); io.f("max_hp", ph.max_hp); io.f("atk", ph.atk); io.f("def", ph.def);
     io.f("lv", ph.lv); io.f("pot", ph.pot); io.f("best_fl", ph.best_fl); io.f("gold", ph.gold);
-    io.f("spd", ph.spd); io.f("alive", ph.alive);
+    io.f("spd", ph.spd); io.f("alive", ph.alive); io.f("rev_t", ph.rev_t);
     if (Json* g = io.child("gear", Json::ARR)) {
         if (!io.rd) for (Gear& x : ph.gear) { g->a.push_back(Json::object()); Io sub{false, &g->a.back()}; io_gear(sub, x); }
         else for (size_t i = 0; i < ph.gear.size() && i < g->a.size(); i++) { Io sub{true, &g->a[i]}; io_gear(sub, ph.gear[i]); }
@@ -217,20 +218,20 @@ void io_zone(Io& io, Zone& z) {
 void io_ground(Io& io, Ground& g) {
     io_enum(io, "kind", g.kind);
     io.f("x", g.x); io.f("y", g.y); io.f("t", g.t); io.f("life", g.life); io.f("cd", g.cd); io.f("dmg", g.dmg);
-    io.f("r", g.r); io.f("st", g.st); io.f("m", g.m); io.f("nu", g.nu);
+    io.f("r", g.r); io.f("st", g.st); io.f("m", g.m); io.f("nu", g.nu); io.f("opid", g.owner_pid);
 }
 
 void io_minion(Io& io, Minion& t) {
     io.f("mk", t.mk); io.f("x", t.x); io.f("y", t.y); io.f("t", t.t); io.f("life", t.life); io.f("cd", t.cd);
     io.f("hit_t", t.hit_t); io.f("dmg", t.dmg); io.f("hp", t.hp); io.f("mhp", t.mhp); io.f("m", t.m); io.f("r", t.r);
-    io.f("roar", t.roar); io.f("army", t.army); io.f("merc", t.merc); io.f("mn", t.mn); io.f("until", t.until); io.f("fade", t.fade);
+    io.f("roar", t.roar); io.f("army", t.army); io.f("merc", t.merc); io.f("mn", t.mn); io.f("until", t.until); io.f("fade", t.fade); io.f("opid", t.owner_pid);
 }
 
 void io_shot(Io& io, Shot& s) {
     io.f("x", s.x); io.f("y", s.y); io.f("vx", s.vx); io.f("vy", s.vy); io.f("t", s.t); io.f("dmg", s.dmg);
     io.f("from_hero", s.from_hero); io.f("crit", s.crit); io.f("fury", s.fury); io.f("pierce", s.pierce);
     io.f("stun", s.stun); io.f("psn", s.psn); io.f("boom", s.boom); io.f("boom_dmg", s.boom_dmg);
-    io.f("bf_t", s.bf_t); io.f("bf_r", s.bf_r); io.f("bf_dmg", s.bf_dmg); io.f("el", s.el);
+    io.f("bf_t", s.bf_t); io.f("bf_r", s.bf_r); io.f("bf_dmg", s.bf_dmg); io.f("el", s.el); io.f("opid", s.owner_pid);
     Json* a = io.child("hit", Json::ARR);
     if (!a) return;
     if (!io.rd) for (int id : s.hit_ids) a->a.push_back(Json::num(id));

@@ -221,9 +221,18 @@ void draw_blows(const Pen& P) {
         else if (sl.fx == 'f') scol = gc(1.0f, 0.45f, 0.12f, std::clamp(sl.t * 3.0f, 0.1f, 0.7f));
         float srad = sl.rad * 36.0f * 0.55f; // Godot px
         Vector2 sc = P.at(sl.x, sl.y);
-        if (sl.swing) { // a weapon: the blade stays with a hero who keeps walking
+        if (sl.swing) { // a weapon: the blade stays with the hero who swung it
             float ox = sl.ox, oy = sl.oy;
-            if (sl.mine) { ox = w.hero.x; oy = w.hero.y; }
+            if (sl.mine) {
+                ox = w.hero.x; oy = w.hero.y;
+            } else {
+                for (const PartyHero& ph : w.party) {
+                    if (ph.alive && std::hypot(ph.x - sl.ox, ph.y - sl.oy) < 1.0f) {
+                        ox = ph.x; oy = ph.y;
+                        break;
+                    }
+                }
+            }
             draw_swing(P, P.at(ox, oy), P.at(ox + sl.x - sl.ox, oy + sl.y - sl.oy), sl);
             continue;
         }
@@ -613,8 +622,9 @@ static void draw_minions(const Pen& P) {
 
 namespace {
 struct Body { // what the drawing needs of the hero or of a party guest
-    std::string cls; const std::array<Gear, SLOT_N>* gear; float x, y, fx, fy, flash, cd, wcd, invuln;
-    int hp, max_hp; bool alive, moving, mine;
+    std::string cls; const std::array<Gear, SLOT_N>* gear; float x, y, fx, fy, flash, cd, wcd, invuln, rev_t;
+    int hp, max_hp; bool alive, moving, is_host;
+    const Hero* fx_hero;
 };
 } // namespace
 
@@ -624,23 +634,31 @@ static void draw_body(const Pen& P, const Body& b) {
     Vector2 c = P.at(b.x, b.y);
     if (!b.alive) { // downed: a grave so the others know where to stand
         P.sprite("grave", add(c, 0, -6 * k), 36);
-        P.ring(c, 1.3f * 36.0f, gc(0.4f, 0.95f, 0.55f, 0.35f), 1.5f);
+        P.ring(c, 1.3f * 36.0f, gc(0.4f, 0.95f, 0.55f, b.rev_t > 0.0f ? 0.8f : 0.35f), b.rev_t > 0.0f ? 2.5f : 1.5f);
+        if (b.rev_t > 0.0f) {
+            float prog = std::clamp(b.rev_t / 2.5f, 0.0f, 1.0f);
+            P.arc(c, 22, -PI_F * 0.5f, -PI_F * 0.5f + TAU * prog, gc(0.35f, 1.0f, 0.55f, 0.95f), 3.5f);
+            P.rect({c.x - 16 * k, c.y - 32 * k, 32 * k, 5 * k}, gc(0, 0, 0, 0.78f));
+            P.rect({c.x - 15 * k, c.y - 31 * k, 30 * k * prog, 3 * k}, gc(0.35f, 1.0f, 0.55f));
+            P.words(add(c, -48 * k, -38 * k), "REVIVING", 11, gc(0.45f, 1.0f, 0.6f), 96, 1);
+        }
         return;
     }
-    const Hero& h = w.hero;
-    Tint4 mod = b.flash > 0 ? Tint4{3, 3, 3, 1} : (b.mine && h.dash_t > 0) ? Tint4{0.7f, 1.2f, 1.5f, 1} : Tint4{};
+    const Hero* fh = b.fx_hero;
+    Tint4 mod = b.flash > 0 ? Tint4{3, 3, 3, 1} : (fh && fh->dash_t > 0) ? Tint4{0.7f, 1.2f, 1.5f, 1} : Tint4{};
     P.shadow(add(c, 0, 11 * k), 11);
     if (b.moving) c.y -= std::fabs(std::sin(t * 11)) * 3 * k;
     if (b.cd > b.wcd - 0.12f) c = add(c, b.fx * 5 * k, b.fy * 5 * k); // attack lunge
-    if (b.mine) {
-        if (w.fury_full()) { // burning with fury
+    if (fh) {
+        bool fury_cls = (fh->cls == "Warrior" || fh->cls == "Rogue" || fh->cls == "Ranger");
+        if (fury_cls && fh->mp >= 99.5f) { // burning with fury
             P.glow(c, 34 + std::sin(t * 10) * 4, gc(1.0f, 0.35f, 0.05f, 0.6f));
             static const char* const FL[3] = {"flame0", "flame1", "flame2"};
             for (int i = 0; i < 3; i++)
                 P.sprite(FL[(i + (int)(t * 10)) % 3], add(c, ((float)i * 13 - 13) * k, (8 - std::fabs(std::sin(t * 5 + (float)i)) * 5) * k), 22, i == 1, gc(1, 1, 1, 0.75f));
         }
-        if (h.rage_t > 0) P.glow(c, 30, gc(1.0f, 0.25f, 0.15f, 0.5f));
-        if (h.hide_t > 0) mod.a = 0.3f;
+        if (fh->rage_t > 0) P.glow(c, 30, gc(1.0f, 0.25f, 0.15f, 0.5f));
+        if (fh->hide_t > 0) mod.a = 0.3f;
     }
     // the paper doll; a flash or a dash brightens it past the art, through the x2 shader
     const Shader sh = mod2x_shader();
@@ -649,14 +667,14 @@ static void draw_body(const Pen& P, const Body& b) {
     Color tint = bright && sh.id > 0 ? half(mod) : gc(std::min(1.0f, mod.r), std::min(1.0f, mod.g), std::min(1.0f, mod.b), mod.a);
     draw_doll_gear(P.art, b.cls, *b.gear, add(c, 0, -6 * k), 42 * k, b.fx > 0.05f, tint);
     if (bright && sh.id > 0) EndShaderMode();
-    if (b.mine) {
-        if (h.bone > 0) // Bone Shield: little skulls spin around
+    if (fh) {
+        if (fh->bone > 0) // Bone Shield: little skulls spin around
             for (int i = 0; i < 6; i++) {
                 float ba = t * 2.5f + (float)i * TAU / 6;
                 P.sprite("skel", add(c, std::cos(ba) * 22 * k, std::sin(ba) * 0.6f * 22 * k), 14, false, gc(1, 1, 1, 0.8f));
             }
-        if (h.angel_t > 0) P.arc(add(c, 0, -30 * k), 9, PI_F, TAU, gc(1.0f, 0.9f, 0.4f, 0.9f), 2.5f);
-        if (w.et.crown > 0) { // The Eternal, top of the Eternal Talents: a small gold crown
+        if (fh->angel_t > 0) P.arc(add(c, 0, -30 * k), 9, PI_F, TAU, gc(1.0f, 0.9f, 0.4f, 0.9f), 2.5f);
+        if (b.is_host && w.et.crown > 0) { // The Eternal, top of the Eternal Talents: a small gold crown
             Vector2 cc = add(c, 0, -(40 + std::sin(w.time_s * 2) * 1.5f) * k);
             const float CX[7] = {-8, -8, -4, 0, 4, 8, 8}, CY[7] = {4, -3, 0, -6, 0, -3, 4};
             Vector2 pts[8];
@@ -665,17 +683,17 @@ static void draw_body(const Pen& P, const Body& b) {
             fill_poly(pts, 7, gc(1.0f, 0.8f, 0.25f));
             polyline(pts, 8, gc(0.45f, 0.25f, 0.0f), 1.2f * k);
         }
-        if (h.guard_t > 0) P.ring(c, 22, gc(1.0f, 0.85f, 0.35f, 0.75f), 3);
-        if (h.chan_t > 0) { // channeling a strong spell: a glow that grows and a cast bar
-            float cr = 1.0f - h.chan_t / std::max(0.05f, h.chan_max);
+        if (fh->guard_t > 0) P.ring(c, 22, gc(1.0f, 0.85f, 0.35f, 0.75f), 3);
+        if (fh->chan_t > 0) { // channeling a strong spell: a glow that grows and a cast bar
+            float cr = 1.0f - fh->chan_t / std::max(0.05f, fh->chan_max);
             P.glow(c, 20 + 24 * cr, gc(0.7f, 0.5f, 1.0f, 0.55f));
             P.arc(c, 26 - 8 * cr, t * 6, t * 6 + TAU * 0.7f, gc(0.8f, 0.65f, 1.0f, 0.9f), 2.5f);
             P.rect({c.x - 20 * k, c.y + 22 * k, 40 * k, 5 * k}, gc(0, 0, 0, 0.7f));
             P.rect({c.x - 20 * k, c.y + 22 * k, 40 * k * cr, 5 * k}, gc(0.75f, 0.55f, 1.0f));
         }
-        if (h.venom > 0) P.circ(add(c, b.fx * 16 * k, b.fy * 16 * k), 4, gc(0.4f, 1.0f, 0.3f, 0.8f));
-        if (h.doom_t > 0) {
-            P.arc(c, 19, 0, TAU * std::clamp(h.doom_t / 10.0f, 0.05f, 1.0f), ui::UI_VIOLET, 4); // boss.cpp DOOM_T
+        if (fh->venom > 0) P.circ(add(c, b.fx * 16 * k, b.fy * 16 * k), 4, gc(0.4f, 1.0f, 0.3f, 0.8f));
+        if (fh->doom_t > 0) {
+            P.arc(c, 19, 0, TAU * std::clamp(fh->doom_t / 10.0f, 0.05f, 1.0f), ui::UI_VIOLET, 4); // boss.cpp DOOM_T
             P.words(add(c, -40 * k, -36 * k), "HEAL ME", 15, ui::UI_VIOLET, 80, 1);
         }
     }
@@ -688,27 +706,35 @@ static void draw_heroes(const Pen& P) {
     struct PrevMove { float x = 0.0f, y = 0.0f; double moved_t = -1.0; bool set = false; };
     static std::unordered_map<int, PrevMove> prev_party;
     double now = GetTime();
+    Vector2 m = GetMousePosition();
     for (const PartyHero& ph : w.party) {
-        if (!ph.alive && !seen(w, ph.x, ph.y)) continue;
+        if (!ph.alive && !w.is_explored((int)ph.x, (int)ph.y)) continue;
         PrevMove& pm = prev_party[ph.pid];
         if (!pm.set) { pm = {ph.x, ph.y, -1.0, true}; }
         else if (std::hypot(ph.x - pm.x, ph.y - pm.y) > 0.0002f) { pm.x = ph.x; pm.y = ph.y; pm.moved_t = now; }
         bool moving = ph.alive && (now - pm.moved_t) < 0.09;
         const WeaponDef* wd = weapon_def(ph.gear[WEAPON].kind);
-        Body b{ph.cls, &ph.gear, ph.x, ph.y, ph.fx, ph.fy, ph.flash, ph.cd, wd ? wd->cd : 0.5f, ph.invuln, ph.hp, ph.max_hp, ph.alive, moving, false};
+        const Hero* fx_h = ph.full_init ? &ph.full : nullptr;
+        Body b{ph.cls, &ph.gear, ph.x, ph.y, ph.fx, ph.fy, ph.flash, ph.cd, wd ? wd->cd : 0.5f, ph.invuln, ph.rev_t,
+               ph.hp, ph.max_hp, ph.alive, moving, false, fx_h};
         draw_body(P, b);
         // names stay hidden so they do not cover the fight: hover a hero to read it
-        Vector2 c = P.at(ph.x, ph.y), m = GetMousePosition();
-        if (ph.alive && std::hypot(m.x - c.x, m.y - c.y) < 30 * P.k)
+        Vector2 c = P.at(ph.x, ph.y);
+        if (ph.pid != P.v.local_pid && std::hypot(m.x - c.x, m.y - c.y) < 30 * P.k)
             P.words(add(c, -90 * P.k, -38 * P.k), ph.name + "  " + std::to_string(ph.lv), 16, ui::lighter(gc(0.55f, 0.8f, 1.0f), 0.25f), 180, 1);
     }
     const Hero& h = w.hero;
     static float last_x = -1, last_y = -1, moved_at = -10;
     if (h.x != last_x || h.y != last_y) { last_x = h.x; last_y = h.y; moved_at = w.time_s; }
     const WeaponDef* wd = weapon_def(w.weapon_type());
-    Body b{h.cls, &h.gear, h.x, h.y, h.fx, h.fy, h.flash, h.cd, wd ? wd->cd : 0.5f, h.invuln, h.hp, h.max_hp, h.alive,
-           w.time_s - moved_at < 0.12f, true};
+    Body b{h.cls, &h.gear, h.x, h.y, h.fx, h.fy, h.flash, h.cd, wd ? wd->cd : 0.5f, h.invuln, h.rev_t,
+           h.hp, h.max_hp, h.alive, w.time_s - moved_at < 0.12f, true, &h};
     draw_body(P, b);
+    if (P.v.local_pid > 1) {
+        Vector2 hc = P.at(h.x, h.y);
+        if (std::hypot(m.x - hc.x, m.y - hc.y) < 30 * P.k)
+            P.words(add(hc, -90 * P.k, -38 * P.k), h.name + "  " + std::to_string(h.lv), 16, ui::UI_GOLD, 180, 1);
+    }
 }
 
 // port: main.gd _draw, the edge of a Collapse floor and the Crush beam of a boss
@@ -726,8 +752,14 @@ static void draw_crush(const Pen& P) {
     }
     for (const Enemy& e : w.enemies) { // Crush: a beam to the victim, red for the soft ones and blue when a tank holds it
         if (!e.boss || e.cr_t <= 0) continue;
-        Vector2 cb = P.at(w.hero.x, w.hero.y);
-        bool held = w.hero.cls == "Warrior" || w.hero.cls == "Paladin"; // boss.cpp is_tank
+        float vx = w.hero.x, vy = w.hero.y;
+        std::string vcls = w.hero.cls;
+        if (e.cr_pid > 1) {
+            for (const PartyHero& ph : w.party)
+                if (ph.pid == e.cr_pid) { vx = ph.x; vy = ph.y; vcls = ph.cls; break; }
+        }
+        Vector2 cb = P.at(vx, vy);
+        bool held = vcls == "Warrior" || vcls == "Paladin"; // boss.cpp is_tank
         Color ccol = held ? gc(0.4f, 0.75f, 1.0f) : gc(1.0f, 0.25f, 0.2f);
         P.line(P.at(e.x, e.y), cb, ui::alpha(ccol, 0.55f), 9.0f - 2.5f * e.cr_t);
         P.ring(cb, 18 + 26 * e.cr_t / 2.6f, ccol, 3); // boss.cpp CRUSH_T

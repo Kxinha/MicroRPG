@@ -365,20 +365,26 @@ bool World::in_light(float x, float y) const {
 
 // port: _tick_void
 void World::tick_void_pulse() {
-    if (biome_idx() != VOID_BIOME || is_safe || won || !hero.alive) return;
+    if (biome_idx() != VOID_BIOME || is_safe || won || !any_hero_alive()) return;
     float before = void_t;
     void_t -= TICK_DT;
     if (before > 3.0f && void_t <= 3.0f) {
         log_line = "The Void stirs. Get to the light";
-        if (!in_light(hero.x, hero.y)) spawn_float(hero.x, hero.y - 0.9f, "THE DARK STIRS", 3);
+        for_each_hero_pid([&](int) {
+            if (hero.alive && !in_light(hero.x, hero.y))
+                spawn_float(hero.x, hero.y - 0.9f, "THE DARK STIRS", 3);
+        });
     }
     if (void_t > 0.0f) return;
     void_t = VOID_PULSE * (is_boss_floor(floor_num) ? 1.4f : 1.0f);
-    if (in_light(hero.x, hero.y)) { // a lit brazier or a fallen star shelters the hero
-        spawn_float(hero.x, hero.y - 0.6f, "SHELTERED", 2);
-        return;
-    }
-    true_damage_hero(VOID_PULSE_DMG, "the dark of the Void");
+    for_each_hero_pid([&](int) {
+        if (!hero.alive) return;
+        if (in_light(hero.x, hero.y)) { // a lit brazier or a fallen star shelters the hero
+            spawn_float(hero.x, hero.y - 0.6f, "SHELTERED", 2);
+            return;
+        }
+        true_damage_hero(VOID_PULSE_DMG, "the dark of the Void");
+    });
 }
 
 void World::void_on_kill(const Enemy& e) {

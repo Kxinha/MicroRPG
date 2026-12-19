@@ -333,7 +333,73 @@ struct World {
     void party_ensure_full(PartyHero& ph);
     void party_pull_full(PartyHero& ph);
     void party_sync_floor();
+    void tick_party_revive();
+    void tick_party_auras();
+    bool any_hero_alive() const;
     bool party_tank_intercept() const;
+    template <class Fn> void with_hero_pid(int pid, Fn&& fn) {
+        if (pid == active_pid) { fn(); return; }
+        int prev = active_pid;
+        if (prev == 1) {
+            for (PartyHero& ph : party) {
+                if (ph.pid != pid) continue;
+                party_ensure_full(ph);
+                active_pid = pid;
+                std::swap(hero, ph.full);
+                fn();
+                std::swap(hero, ph.full);
+                active_pid = 1;
+                party_pull_full(ph);
+                return;
+            }
+            return;
+        }
+        PartyHero* cur = nullptr;
+        for (PartyHero& ph : party) if (ph.pid == prev) { cur = &ph; break; }
+        if (!cur) return;
+        if (pid == 1) {
+            active_pid = 1;
+            std::swap(hero, cur->full);
+            fn();
+            std::swap(hero, cur->full);
+            active_pid = prev;
+            return;
+        }
+        PartyHero* dst = nullptr;
+        for (PartyHero& ph : party) if (ph.pid == pid) { dst = &ph; break; }
+        if (!dst) return;
+        std::swap(hero, cur->full);
+        party_pull_full(*cur);
+        party_ensure_full(*dst);
+        active_pid = pid;
+        std::swap(hero, dst->full);
+        fn();
+        std::swap(hero, dst->full);
+        party_pull_full(*dst);
+        party_ensure_full(*cur);
+        active_pid = prev;
+        std::swap(hero, cur->full);
+    }
+    template <class Fn> void for_each_hero_pid(Fn&& fn) {
+        std::vector<int> pids;
+        pids.reserve(1 + party.size());
+        pids.push_back(1);
+        for (const PartyHero& ph : party) pids.push_back(ph.pid);
+        for (int pid : pids) with_hero_pid(pid, [&]() { fn(pid); });
+    }
+    template <class Fn> void for_each_ally_near(V2 origin, float radius, bool include_self, bool need_alive, Fn&& fn) {
+        int self_pid = active_pid;
+        float r2 = radius * radius;
+        for_each_hero_pid([&](int pid) {
+            if (!include_self && pid == self_pid) return;
+            if (need_alive && !hero.alive) return;
+            if (radius > 0.0f) {
+                float dx = hero.x - origin.x, dy = hero.y - origin.y;
+                if (dx * dx + dy * dy > r2) return;
+            }
+            fn(pid);
+        });
+    }
     int drop_gift_gold(int amount);
     bool drop_gift_gear(int inv_idx);
     bool curse_vote_start(const std::string& key);
@@ -531,6 +597,7 @@ struct World {
     int sanct_cx() const;
     void build_market();
     const Item* market_near() const;
+    bool market_bought(const Item& it, int pid = 0) const;
     bool use_market();
     int stat(const std::string& k) const;
     void stat_add(const std::string& k, int n = 1);

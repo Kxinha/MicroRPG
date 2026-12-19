@@ -76,8 +76,8 @@ void World::light_rune(int i) {
     Rune& ru = runes[(size_t)i];
     ru.st = 2;
     spawn_float(ru.x, ru.y - 0.6f, "RUNE LIT!", 1);
-    items.push_back(Item{'C', ru.x, ru.y, 15 + floor_num * 5, false, false, {}});
-    if (hero.alive) refill();
+    items.push_back(Item{'C', ru.x, ru.y, 15 + floor_num * 5, false, false, 0, {}, {}});
+    for_each_hero_pid([&](int) { if (hero.alive) refill(); });
     int left = runes_left();
     log_line = left == 0 ? "All runes lit" : "Rune lit, " + std::to_string(left) + " left";
 }
@@ -87,6 +87,10 @@ void World::tick_runes() {
         Rune& ru = runes[i];
         if (ru.st == 0) {
             bool on_it = hero.alive && std::hypot(hero.x - ru.x, hero.y - ru.y) < 0.8f;
+            if (!on_it) {
+                for (const PartyHero& ph : party)
+                    if (ph.alive && std::hypot(ph.x - ru.x, ph.y - ru.y) < 0.8f) { on_it = true; break; }
+            }
             ru.chg = on_it ? std::min(RUNE_CHARGE, ru.chg + TICK_DT) : 0.0f;
             if (ru.chg >= RUNE_CHARGE) wake_rune((int)i);
         } else if (ru.st == 1) {
@@ -229,16 +233,27 @@ void World::roll_floor_event() {
 }
 
 void World::tick_floor_event() {
-    if (event.k.empty() || !hero.alive) return;
+    if (event.k.empty() || !any_hero_alive()) return;
+    V2 anchor{hero.x, hero.y};
+    if (!hero.alive) {
+        for (const PartyHero& ph : party) if (ph.alive) { anchor = {ph.x, ph.y}; break; }
+    }
     event.t += TICK_DT;
     if (event.k == "rain") {
         if (event.t > 45.0f) return;
         event.acc += TICK_DT;
         while (event.acc >= 0.55f) {
             event.acc -= 0.55f;
+            V2 base = anchor;
+            if (!party.empty()) {
+                std::vector<V2> alive_pos;
+                if (hero.alive) alive_pos.push_back({hero.x, hero.y});
+                for (const PartyHero& ph : party) if (ph.alive) alive_pos.push_back({ph.x, ph.y});
+                if (!alive_pos.empty()) base = alive_pos[(size_t)rng.below((int)alive_pos.size())];
+            }
             for (int tries = 0; tries < 8; tries++) {
-                int cx = (int)std::floor(hero.x + (rng.randf() * 10.0f - 5.0f));
-                int cy = (int)std::floor(hero.y + (rng.randf() * 10.0f - 5.0f));
+                int cx = (int)std::floor(base.x + (rng.randf() * 10.0f - 5.0f));
+                int cy = (int)std::floor(base.y + (rng.randf() * 10.0f - 5.0f));
                 if (map.at(cx, cy) == tile::FLOOR && is_visible(cx, cy)) {
                     Item coin{}; coin.k = '$'; coin.x = cx + 0.5f; coin.y = cy + 0.5f; coin.v = 3 + floor_num * 2;
                     items.push_back(coin);
@@ -258,8 +273,8 @@ void World::tick_floor_event() {
                 for (int tries = 0; tries < 40; tries++) {
                     float a = lr.randf() * 6.2831853f;
                     float r = 9.0f + lr.randf() * 5.0f;
-                    int cx = (int)std::floor(hero.x + std::cos(a) * r);
-                    int cy = (int)std::floor(hero.y + std::sin(a) * r);
+                    int cx = (int)std::floor(anchor.x + std::cos(a) * r);
+                    int cy = (int)std::floor(anchor.y + std::sin(a) * r);
                     if (map.at(cx, cy) == tile::FLOOR && !is_visible(cx, cy)) { at = {cx + 0.5f, cy + 0.5f}; break; }
                 }
                 if (at.x < 0.0f) continue;
@@ -271,22 +286,32 @@ void World::tick_floor_event() {
                     event.left++;
                 }
             }
-            spawn_float(hero.x, hero.y - 1.0f, "HORDE WAVE " + std::to_string(event.wave), 3);
+            spawn_float(anchor.x, anchor.y - 1.0f, "HORDE WAVE " + std::to_string(event.wave), 3);
             log_line = "The horde, wave " + std::to_string(event.wave) + " of 3";
         } else if (event.wave >= 3 && event.left <= 0 && !event.done) {
             event.done = true;
-            Item chest{}; chest.k = 'C'; chest.x = hero.x + 0.6f; chest.y = hero.y; chest.v = 20 + floor_num * 6; chest.sec = true;
-            items.push_back(chest);
-            stat_add("horde", 1);
+            for_each_hero_pid([&](int) {
+                if (!hero.alive) return;
+                Item chest{}; chest.k = 'C'; chest.x = hero.x + 0.6f; chest.y = hero.y; chest.v = 20 + floor_num * 6; chest.sec = true;
+                items.push_back(chest);
+                stat_add("horde", 1);
+            });
             log_line = "The horde is broken. A chest for every hero";
         }
     } else if (event.k == "merchant") {
-        if (!event.has_offer && std::hypot(hero.x - event.x, hero.y - event.y) < 4.0f) {
-            event.has_offer = true;
-            float roll = rng.randf();
-            int r_idx = (roll < 0.10f) ? 5 : (roll < 0.45f ? 4 : 3);
-            event.offer_gear = make_item(rng.below(SLOT_N), r_idx);
-            event.offer_price = std::max(10, (int)std::lround((float)items::sell_value(event.offer_gear) * 5.0f + (float)floor_num * 25.0f));
+        if (!event.has_offer) {
+            bool near_m = hero.alive && std::hypot(hero.x - event.x, hero.y - event.y) < 4.0f;
+            if (!near_m) {
+                for (const PartyHero& ph : party)
+                    if (ph.alive && std::hypot(ph.x - event.x, ph.y - event.y) < 4.0f) { near_m = true; break; }
+            }
+            if (near_m) {
+                event.has_offer = true;
+                float roll = rng.randf();
+                int r_idx = (roll < 0.10f) ? 5 : (roll < 0.45f ? 4 : 3);
+                event.offer_gear = make_item(rng.below(SLOT_N), r_idx);
+                event.offer_price = std::max(10, (int)std::lround((float)items::sell_value(event.offer_gear) * 5.0f + (float)floor_num * 25.0f));
+            }
         }
     }
 }
@@ -391,7 +416,7 @@ int World::trial_waves() const {
 }
 
 void World::tick_trial() {
-    if (!trial.present || !hero.alive) return;
+    if (!trial.present || !any_hero_alive()) return;
     auto start_wave = [&](int n) {
         trial.wave = n;
         int waves = trial_waves();
@@ -426,7 +451,11 @@ void World::tick_trial() {
     };
 
     if (trial.wave == 0) {
-        bool on = std::hypot(hero.x - trial.x, hero.y - trial.y) < 0.6f;
+        bool on = hero.alive && std::hypot(hero.x - trial.x, hero.y - trial.y) < 0.6f;
+        if (!on) {
+            for (const PartyHero& ph : party)
+                if (ph.alive && std::hypot(ph.x - trial.x, ph.y - trial.y) < 0.6f) { on = true; break; }
+        }
         trial.chg = on ? std::min(1.5f, trial.chg + TICK_DT) : 0.0f;
         if (trial.chg >= 1.5f) start_wave(1);
         return;
@@ -441,7 +470,9 @@ void World::tick_trial() {
     if (left > 0) return;
     int waves = trial_waves();
     if (trial.wave >= waves) { finish_trial(); return; }
-    if (trial.wave % 5 == 0) heal_hero((int)((float)hero.max_hp * 0.25f));
+    if (trial.wave % 5 == 0) {
+        for_each_hero_pid([&](int) { if (hero.alive) heal_hero((int)((float)hero.max_hp * 0.25f)); });
+    }
     start_wave(trial.wave + 1);
 }
 
@@ -451,12 +482,13 @@ void World::finish_trial() {
     int waves = trial_waves();
     int prizes = std::max(1, waves / 4);
     int gold = (20 + floor_num * 6) * waves / 3;
-    if (hero.alive) {
+    spawn_float(tx, ty - 0.6f, "TRIAL WON", 4);
+    for_each_hero_pid([&](int) {
+        if (!hero.alive) return;
         stat_add("trial", 1);
         hero.gold += gold;
         hero.hp = std::min(hero.max_hp, hero.hp + (int)((float)hero.max_hp * 0.4f));
-        spawn_float(tx, ty - 0.6f, "TRIAL WON", 4);
         for (int i = 0; i < prizes; i++) roll_gear_drop(Source::Prize, {hero.x, hero.y});
-    }
+    });
     log_line = "Trial complete. " + std::to_string(prizes) + (prizes == 1 ? " prize" : " prizes");
 }

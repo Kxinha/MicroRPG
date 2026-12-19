@@ -228,6 +228,7 @@ uint64_t hash_items_sig(const std::vector<Item>& items) {
         fnv_mix(h, (uint64_t)qpos(it.y));
         fnv_mix(h, (uint64_t)it.v);
         fnv_mix(h, (uint64_t)it.sec | ((uint64_t)it.mim << 1));
+        fnv_mix(h, (uint64_t)it.bought_mask);
     }
     return h;
 }
@@ -312,7 +313,7 @@ EnemyNetSnap make_enemy_snap(const Enemy& e) {
     if (e.tele_t > 0.0f) fnv_mix(h, qcs(e.tele_t));
     if (e.chg_t > 0.0f) { fnv_mix(h, qcs(e.chg_t)); fnv_mix(h, (uint8_t)qdir(e.chg_dx)); fnv_mix(h, (uint8_t)qdir(e.chg_dy)); }
     if (e.fuse > 0.0f) fnv_mix(h, qcs(e.fuse));
-    if (e.cr_t > 0.0f) fnv_mix(h, qcs(e.cr_t));
+    if (e.cr_t > 0.0f) { fnv_mix(h, qcs(e.cr_t)); fnv_mix(h, (uint64_t)e.cr_pid); }
     s.thash = (uint32_t)(h ^ (h >> 32));
     return s;
 }
@@ -393,6 +394,7 @@ void reset_sync_baseline(NetSession& ns, const World& w) {
     ns.last_hero_mp_h = 0;
     ns.last_hero_cd_h = 0;
     ns.last_hero_buff_h = 0;
+    ns.last_rules_h = 0;
     ns.last_party_stats_h.clear();
     ns.last_party_gear_h.clear();
     ns.last_sync_eids.clear();
@@ -415,6 +417,12 @@ std::string build_sync_delta(NetSession& ns, const World& w) {
     // 1. World scalars (bitmask: 0 bytes for unchanged fields)
     b.i32((int32_t)w.tick_n);
     b.f32(w.time_s);
+    uint64_t rules_h = 14695981039346656037ull ^ (uint64_t)w.curses.size();
+    for (const std::string& ck : w.curses) fnv_str(rules_h, ck);
+    fnv_mix(rules_h, (uint64_t)w.hell_wish);
+    fnv_mix(rules_h, (uint64_t)w.void_wish);
+    fnv_str(rules_h, w.pact);
+
     uint8_t wmask = 0;
     if (w.floor_kills != ns.last_floor_kills || w.need_kills != ns.last_need_kills) wmask |= 1;
     if (w.fx_seq != ns.last_fx_seq || w.won != ns.last_won || std::fabs(w.void_t - ns.last_void_t) > 0.05f) wmask |= 2;
@@ -423,6 +431,7 @@ std::string build_sync_delta(NetSession& ns, const World& w) {
     if (w.trial.present) wmask |= 16;
     if (!w.bounty.k.empty()) wmask |= 32;
     if (!w.event.k.empty()) wmask |= 64;
+    if (rules_h != ns.last_rules_h) { wmask |= 128; ns.last_rules_h = rules_h; }
     b.u8(wmask);
     if (wmask & 1) {
         b.i32(w.floor_kills); b.i32(w.need_kills);
@@ -437,6 +446,13 @@ std::string build_sync_delta(NetSession& ns, const World& w) {
     if (wmask & 16) { b.u16(qcs(w.trial.chg)); b.u8((uint8_t)w.trial.wave); b.i32(w.trial.left); }
     if (wmask & 32) { b.i32(w.bounty.have); b.u8((uint8_t)(w.bounty.done | (w.bounty.fail << 1))); }
     if (wmask & 64) { b.u16(qcs(w.event.t)); b.u8((uint8_t)w.event.wave); b.i32(w.event.left); b.u8((uint8_t)w.event.done); }
+    if (wmask & 128) {
+        b.u8((uint8_t)std::min<size_t>(w.curses.size(), 255));
+        for (size_t i = 0; i < w.curses.size() && i < 255; i++) b.str8(w.curses[i]);
+        b.i16((int16_t)std::clamp(w.hell_wish, 0, 32767));
+        b.i16((int16_t)std::clamp(w.void_wish, 0, 32767));
+        b.str8(w.pact);
+    }
 
     // 2. Host hero live state (quantized + bitmasked deltas)
     const Hero& h = w.hero;
@@ -467,6 +483,7 @@ std::string build_sync_delta(NetSession& ns, const World& w) {
     if (hb_h != ns.last_hero_buff_h)  { hmask |= 8; ns.last_hero_buff_h = hb_h; }
     if (h.has_pet) hmask |= 16;
     if (!h.pyl.empty()) hmask |= 32;
+    if (!h.alive && h.rev_t > 0.0f) hmask |= 64;
     b.u8(hmask);
     if (hmask & 1) {
         b.i32(h.hp); b.i32(h.max_hp); b.i32(h.atk); b.i32(h.def);
@@ -481,6 +498,7 @@ std::string build_sync_delta(NetSession& ns, const World& w) {
     if (hmask & 8) write_hero_buffs(b, h);
     if (hmask & 16) { b.u16(qpos(h.pet_x)); b.u16(qpos(h.pet_y)); }
     if (hmask & 32) { b.str8(h.pyl); b.u16(qcs(h.pyl_t)); }
+    if (hmask & 64) b.u16(qcs(h.rev_t));
 
     // 3. Party heroes (compact; name/cls sent only when newly seen; stats/gear only when changed)
     b.u8((uint8_t)std::min<size_t>(w.party.size(), 255));
@@ -501,6 +519,8 @@ std::string build_sync_delta(NetSession& ns, const World& w) {
         if (is_new || ns.last_party_stats_h[ph.pid] != ps) { pm |= 4; ns.last_party_stats_h[ph.pid] = ps; }
         if (ph.flash > 0.0f || ph.cd > 0.0f || ph.invuln > 0.0f) pm |= 8;
         if (is_new || ns.last_party_gear_h[ph.pid] != pg) { pm |= 16; ns.last_party_gear_h[ph.pid] = pg; }
+        if (!ph.alive && ph.rev_t > 0.0f) pm |= 32;
+        if (ph.full_init && ph.full.has_pet) pm |= 64;
         b.u8((uint8_t)ph.pid);
         b.u8(pm);
         b.u16(qpos(ph.x)); b.u16(qpos(ph.y)); b.i8(qdir(ph.fx)); b.i8(qdir(ph.fy));
@@ -517,6 +537,8 @@ std::string build_sync_delta(NetSession& ns, const World& w) {
                 b.u8((uint8_t)std::clamp(ph.gear[(size_t)sl].tier, 0, 255));
             }
         }
+        if (pm & 32) b.u16(qcs(ph.rev_t));
+        if (pm & 64) { b.u16(qpos(ph.full.pet_x)); b.u16(qpos(ph.full.pet_y)); }
     }
 
     // 4. Pings
@@ -614,6 +636,7 @@ std::string build_sync_delta(NetSession& ns, const World& w) {
             const Item& it = w.items[i];
             b.u8((uint8_t)it.k); b.u16(qpos(it.x)); b.u16(qpos(it.y)); b.i32(it.v);
             b.u8((uint8_t)(it.sec | (it.mim << 1))); b.str8(it.mk);
+            if (it.k == 'M') b.u32(it.bought_mask);
             if (it.k == 'G' || it.k == 'M') write_gear_brief(b, it.gear);
         }
     } else {
@@ -709,7 +732,7 @@ std::string build_sync_delta(NetSession& ns, const World& w) {
             if (tm & 32) b.u16(qcs(e.tele_t));
             if (tm & 64) { b.u16(qcs(e.chg_t)); b.i8(qdir(e.chg_dx)); b.i8(qdir(e.chg_dy)); }
             if (tm & 128) b.u16(qcs(e.fuse));
-            if (tm & 256) b.u16(qcs(e.cr_t));
+            if (tm & 256) { b.u16(qcs(e.cr_t)); b.u8((uint8_t)std::clamp(e.cr_pid, 1, 255)); }
         }
     }
     return b.buf;
@@ -733,6 +756,15 @@ bool apply_sync_delta(World& w, const char* data, size_t len) {
     else { w.trial.present = false; }
     if (wmask & 32) { w.bounty.have = r.i32(); uint8_t bnf = r.u8(); w.bounty.done = (bnf & 1) != 0; w.bounty.fail = (bnf & 2) != 0; }
     if (wmask & 64) { w.event.t = uqcs(r.u16()); w.event.wave = (int)r.u8(); w.event.left = r.i32(); w.event.done = r.u8() != 0; }
+    if (wmask & 128) {
+        uint8_t cn = r.u8();
+        if (!r.ok) return false;
+        w.curses.resize(cn);
+        for (uint8_t i = 0; i < cn; i++) w.curses[i] = r.str8();
+        w.hell_wish = (int)r.i16();
+        w.void_wish = (int)r.i16();
+        w.pact = r.str8();
+    }
 
     Hero& h = w.hero;
     h.x = uqpos(r.u16()); h.y = uqpos(r.u16()); h.fx = uqdir(r.i8()); h.fy = uqdir(r.i8());
@@ -754,6 +786,7 @@ bool apply_sync_delta(World& w, const char* data, size_t len) {
     if (hmask & 8) read_hero_buffs(r, h);
     if (hmask & 16) { h.pet_x = uqpos(r.u16()); h.pet_y = uqpos(r.u16()); }
     if (hmask & 32) { h.pyl = r.str8(); h.pyl_t = uqcs(r.u16()); } else { h.pyl.clear(); h.pyl_t = 0.0f; }
+    h.rev_t = (hmask & 64) ? uqcs(r.u16()) : 0.0f;
 
     // Party heroes (preserve existing full Hero state & metadata per pid!)
     uint8_t pn = r.u8();
@@ -786,6 +819,14 @@ bool apply_sync_delta(World& w, const char* data, size_t len) {
                 ph.gear[(size_t)sl].tier = (int)r.u8();
             }
         }
+        ph.rev_t = (pm & 32) ? uqcs(r.u16()) : 0.0f;
+        if (pm & 64) {
+            ph.full.has_pet = true;
+            ph.full.pet_x = uqpos(r.u16());
+            ph.full.pet_y = uqpos(r.u16());
+        } else {
+            ph.full.has_pet = false;
+        }
         if (ph.gear[WEAPON].kind.empty() && !ph.cls.empty()) {
             ph.gear[WEAPON].slot = WEAPON;
             ph.gear[WEAPON].kind = std::string(items::class_weapons(ph.cls)[0]);
@@ -796,6 +837,7 @@ bool apply_sync_delta(World& w, const char* data, size_t len) {
             ph.full.hp = ph.hp; ph.full.max_hp = ph.max_hp; ph.full.atk = ph.atk; ph.full.def = ph.def;
             ph.full.lv = ph.lv; ph.full.pot = ph.pot; ph.full.gold = ph.gold; ph.full.spd = ph.spd;
             ph.full.flash = ph.flash; ph.full.cd = ph.cd; ph.full.invuln = ph.invuln; ph.full.alive = ph.alive;
+            ph.full.rev_t = ph.rev_t;
         }
     }
 
@@ -898,6 +940,7 @@ bool apply_sync_delta(World& w, const char* data, size_t len) {
             it.k = (char)r.u8(); it.x = uqpos(r.u16()); it.y = uqpos(r.u16()); it.v = r.i32();
             uint8_t itf = r.u8(); it.sec = (itf & 1) != 0; it.mim = (itf & 2) != 0;
             it.mk = r.str8();
+            if (it.k == 'M') it.bought_mask = r.u32();
             if (it.k == 'G' || it.k == 'M') read_gear_brief(r, it.gear);
         }
     }
@@ -961,7 +1004,7 @@ bool apply_sync_delta(World& w, const char* data, size_t len) {
                 if (tm & 64) { e.chg_t = uqcs(r.u16()); e.chg_dx = uqdir(r.i8()); e.chg_dy = uqdir(r.i8()); }
                 else { e.chg_t = 0.0f; }
                 e.fuse   = (tm & 128) ? uqcs(r.u16()) : 0.0f;
-                e.cr_t   = (tm & 256) ? uqcs(r.u16()) : 0.0f;
+                if (tm & 256) { e.cr_t = uqcs(r.u16()); e.cr_pid = (int)r.u8(); } else { e.cr_t = 0.0f; }
             }
             if (!r.ok) return false;
         }
@@ -982,6 +1025,11 @@ std::string build_my_sync(NetPeer& p, const PartyHero& ph) {
     fnv_mix(hh, (uint64_t)h.ult); fnv_mix(hh, (uint64_t)h.combo); fnv_mix(hh, (uint64_t)h.venom);
     fnv_mix(hh, (uint64_t)h.xp); fnv_mix(hh, (uint64_t)h.kills); fnv_mix(hh, (uint64_t)h.tp);
     fnv_mix(hh, (uint64_t)h.bag); fnv_mix(hh, (uint64_t)h.asc);
+    fnv_mix(hh, (uint64_t)h.u_atk); fnv_mix(hh, (uint64_t)h.u_hp); fnv_mix(hh, (uint64_t)h.u_def);
+    fnv_mix(hh, (uint64_t)h.u_spd); fnv_mix(hh, (uint64_t)h.vis);
+    fnv_mix(hh, (uint64_t)h.m_atk); fnv_mix(hh, (uint64_t)h.m_def); fnv_mix(hh, (uint64_t)h.arm_hp);
+    fnv_mix(hh, (uint64_t)h.relics); fnv_mix(hh, (uint64_t)h.boss_kills); fnv_mix(hh, (uint64_t)h.best_fl);
+    fnv_mix(hh, (uint64_t)h.has_pet); fnv_mix(hh, qcs(h.chan_t));
     fnv_mix(hh, (uint64_t)(h.auto_equip | (h.sell_full << 1) | (h.swap_worst << 2)));
     for (int v : h.ab) fnv_mix(hh, (uint64_t)v);
     for (const auto& row : h.aug) for (int v : row) fnv_mix(hh, (uint64_t)v);
@@ -1019,6 +1067,14 @@ std::string build_my_sync(NetPeer& p, const PartyHero& ph) {
         b.u16(qcs(h.combo_t)); b.u8((uint8_t)std::clamp(h.venom, 0, 255));
         b.i32(h.xp); b.i32(h.kills); b.i16((int16_t)h.tp); b.u8((uint8_t)std::clamp(h.bag, 10, 255));
         b.u8((uint8_t)std::clamp(h.asc, 0, 255));
+        b.u16((uint16_t)std::clamp(h.u_atk, 0, 65535)); b.u16((uint16_t)std::clamp(h.u_hp, 0, 65535));
+        b.u16((uint16_t)std::clamp(h.u_def, 0, 65535)); b.u16((uint16_t)std::clamp(h.u_spd, 0, 65535));
+        b.u8((uint8_t)std::clamp(h.vis, 1, 255));
+        b.u16((uint16_t)std::clamp(h.m_atk, 1, 65535)); b.u16((uint16_t)std::clamp(h.m_def, 1, 65535));
+        b.i32(h.arm_hp); b.u16((uint16_t)std::clamp(h.relics, 0, 65535));
+        b.u16((uint16_t)std::clamp(h.boss_kills, 0, 65535)); b.i32(h.best_fl);
+        b.u8((uint8_t)h.has_pet);
+        b.u16(qcs(h.chan_t)); b.u16(qcs(h.chan_max));
         for (int v : h.ab) b.u8((uint8_t)std::clamp(v, 0, 255));
         for (const auto& row : h.aug) for (int v : row) b.u8((uint8_t)std::clamp(v, 0, 255));
         for (int v : h.at) b.u8((uint8_t)std::clamp(v, 0, 255));
@@ -1066,6 +1122,13 @@ bool apply_my_sync(World& w, int local_pid, const char* data, size_t len) {
         for (float& sc : h.sp_cd) sc = uqcs(r.u16());
         h.ult = (int)r.u8(); h.combo = (int)r.u8(); h.combo_t = uqcs(r.u16()); h.venom = (int)r.u8();
         h.xp = r.i32(); h.kills = r.i32(); h.tp = (int)r.i16(); h.bag = (int)r.u8(); h.asc = (int)r.u8();
+        h.u_atk = (int)r.u16(); h.u_hp = (int)r.u16(); h.u_def = (int)r.u16(); h.u_spd = (int)r.u16();
+        h.vis = (int)r.u8();
+        h.m_atk = (int)r.u16(); h.m_def = (int)r.u16();
+        h.arm_hp = r.i32(); h.relics = (int)r.u16();
+        h.boss_kills = (int)r.u16(); h.best_fl = r.i32();
+        h.has_pet = r.u8() != 0;
+        h.chan_t = uqcs(r.u16()); h.chan_max = uqcs(r.u16());
         for (int& v : h.ab) v = (int)r.u8();
         for (auto& row : h.aug) for (int& v : row) v = (int)r.u8();
         for (int& v : h.at) v = (int)r.u8();
@@ -1205,6 +1268,7 @@ void NetSession::close() {
     last_hero_mp_h = 0;
     last_hero_cd_h = 0;
     last_hero_buff_h = 0;
+    last_rules_h = 0;
     last_party_stats_h.clear();
     last_party_gear_h.clear();
     last_enemies.clear();
@@ -1514,7 +1578,7 @@ void NetSession::poll(float dt, World& w, const Input& local_in) {
                         std::string cmd = ar.str8();
                         int a1 = ar.i32(), a2 = ar.i32();
                         std::string s = ar.str8();
-                        if (ar.ok) w.party_bag_act(p.pid, cmd, a1, a2, s);
+                        if (ar.ok && w.party_bag_act(p.pid, cmd, a1, a2, s)) send_snap = true;
                     }
                 } else if (msg.rfind("IN ", 0) == 0) {
                     Json j;
@@ -1538,16 +1602,27 @@ void NetSession::poll(float dt, World& w, const Input& local_in) {
         party_acc += std::min(dt, 0.25f);
         bool stepped_party = false;
         while (party_acc >= TICK_DT) {
+            int fl_before = w.floor_num;
             for (NetPeer& p : peers) {
                 if (p.greeted && p.joined) {
                     w.party_input(p.pid, p.last_in);
                     clear_one_shot(p.last_in);
                     stepped_party = true;
+                    if (w.floor_num != fl_before) break;
                 }
             }
             party_acc -= TICK_DT;
+            if (w.floor_num != fl_before) { party_acc = 0.0f; break; }
         }
         if (stepped_party) w.refresh_visibility();
+        // If a guest triggered stairs/floor transition or just joined, send SNAP immediately on this frame!
+        for (const NetPeer& p : peers) {
+            if (p.greeted && p.joined && (!p.has_snap || p.synced_floor != w.floor_num || p.synced_seed != w.map_seed)) {
+                send_snap = true;
+                sync_acc = 0.0f;
+                break;
+            }
+        }
         std::string full_payload;
         std::string delta_payload;
         if (send_snap && guest_count() > 0) {

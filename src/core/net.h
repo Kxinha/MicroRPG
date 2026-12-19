@@ -12,7 +12,7 @@ struct World;
 #if defined(MRPG_TEST_VERSION) // tests/update_e2e.sh builds a fake newer game
 constexpr const char* MRPG_VERSION = MRPG_TEST_VERSION;
 #else
-constexpr const char* MRPG_VERSION = "7.3.9";
+constexpr const char* MRPG_VERSION = "7.3.10";
 #endif
 constexpr uint16_t NET_DEFAULT_PORT = 7777;
 constexpr float NET_SYNC_INTERVAL = TICK_DT; // 60 Hz (1:1 with the 60 Hz simulation)
@@ -90,6 +90,7 @@ struct NetSession {
     bool last_won = false;
     std::string last_log_line;
     uint64_t last_hero_stats_h = 0, last_hero_mp_h = 0, last_hero_cd_h = 0, last_hero_buff_h = 0;
+    uint64_t last_rules_h = 0;
     std::unordered_map<int, uint64_t> last_party_stats_h;
     std::unordered_map<int, uint64_t> last_party_gear_h;
     std::unordered_map<int, EnemyNetSnap> last_enemies;

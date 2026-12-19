@@ -130,14 +130,20 @@ void World::cast_class_skill() {
             float a = k * TAU / bolts;
             shots.push_back({hero.x, hero.y, std::cos(a) * 6.0f, std::sin(a) * 6.0f, 1.1f, (int)(hero.atk * 1.8f * m) + 2, true, false, 0});
             shots.back().look = 'r';
+            shots.back().owner_pid = active_pid;
         }
-    } else if (c == "Paladin") { // Holy Aegis: heal and 2 s without damage
-        int heal = (int)(std::max(6 + hero.lv * 2, (int)(hero.max_hp * 0.15f)) * m);
-        hero.hp = std::min(hero.max_hp, hero.hp + heal);
-        hero.invuln = 2.0f * lng;
+    } else if (c == "Paladin") { // Holy Aegis: heal and 2 s without damage (shared with nearby allies)
+        V2 origin{hero.x, hero.y};
+        float rad = 6.0f * area;
+        int base_lv = hero.lv;
+        for_each_ally_near(origin, rad, true, true, [&](int) {
+            int heal = (int)(std::max(6 + base_lv * 2, (int)(hero.max_hp * 0.15f)) * m);
+            heal_hero(heal, true);
+            hero.invuln = std::max(hero.invuln, 2.0f * lng);
+        });
         taunt_area(up, 4.0f * lng);
-        slashes.push_back({.x = hero.x, .y = hero.y, .rad = 6.0f * area, .t = 0.4f, .crit = false, .fx = 'h'});
-        spawn_float(hero.x, hero.y, "AEGIS +" + std::to_string(heal), 2);
+        slashes.push_back({.x = hero.x, .y = hero.y, .rad = rad, .t = 0.4f, .crit = false, .fx = 'h'});
+        spawn_float(hero.x, hero.y - 0.5f, "AEGIS!", 2);
     } else if (c == "Ranger") { // Volley: three strong arrows
         float base = std::atan2(hero.fy, hero.fx);
         std::vector<float> fan = up < 4 ? std::vector<float>{-0.22f, 0.0f, 0.22f} : std::vector<float>{-0.36f, -0.18f, 0.0f, 0.18f, 0.36f};
@@ -145,13 +151,20 @@ void World::cast_class_skill() {
             float a = base + s;
             shots.push_back({hero.x, hero.y, std::cos(a) * 7.8f, std::sin(a) * 7.8f, 1.3f, (int)(hero.atk * 2.4f * m) + 2, true, false, 0});
             shots.back().look = 'a';
+            shots.back().owner_pid = active_pid;
         }
-    } else if (c == "Cleric") { // Mass Heal: heals and cures (renew comes with the spells)
-        int heal = (int)(std::max(6 + hero.lv * 2, (int)(hero.max_hp * 0.22f)) * heal_pow(up) * hfierce * (1.0f + gpow("Relic") / 100.0f));
-        heal_hero(heal, true);
-        hero.poison_t = 0; hero.slow_t = 0;
-        hero.renew_t = std::max(hero.renew_t, 4.0f * lng);
-        slashes.push_back({.x = hero.x, .y = hero.y, .rad = 8.0f * heal_area(up) * hwide, .t = 0.45f, .crit = false, .fx = 'h'});
+    } else if (c == "Cleric") { // Mass Heal: heals and cures nearby allies
+        V2 origin{hero.x, hero.y};
+        float rad = 8.0f * heal_area(up) * hwide;
+        int base_lv = hero.lv;
+        float hp_mult = heal_pow(up) * hfierce * (1.0f + gpow("Relic") / 100.0f);
+        for_each_ally_near(origin, rad, true, true, [&](int) {
+            int heal = (int)(std::max(6 + base_lv * 2, (int)(hero.max_hp * 0.22f)) * hp_mult);
+            heal_hero(heal, true);
+            hero.poison_t = 0; hero.slow_t = 0;
+            hero.renew_t = std::max(hero.renew_t, 4.0f * lng);
+        });
+        slashes.push_back({.x = hero.x, .y = hero.y, .rad = rad, .t = 0.45f, .crit = false, .fx = 'h'});
     } else if (c == "Shaman") { // Spirit Totem
         plant_totem(m, lng, more, heal_area(up) * hwide, heal_pow(up) * hfierce);
     } else { // Summoner: Raise Skeleton, six at most

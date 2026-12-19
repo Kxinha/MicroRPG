@@ -4,5 +4,5 @@
 #include "../core/world.h"
 
 int draw_shop(const World& w, int sw, int sh, bool& hover); // sanctuary only; the slot clicked (1 to 7) or 0, hover = mouse on it
-void draw_info_card(const World& w, int sw, int sh);
+void draw_info_card(const World& w, int sw, int sh, int local_pid = 1);
 void draw_door_prompt(const World& w, int sw, int sh, int local_pid = 1);

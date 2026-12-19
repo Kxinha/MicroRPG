@@ -37,15 +37,16 @@ const Item* nearest(const World& w, char k, float reach) {
     return best;
 }
 
-bool card_for(const World& w, Card& c) {
+bool card_for(const World& w, Card& c, int local_pid) {
     const Hero& h = w.hero;
     bool found = false;
     auto money = [&](int cost) { return std::make_pair(price(cost), h.gold >= cost ? UI_GOLD : UI_RED); };
     if (const Item* it = nearest(w, 'M', 0.95f)) { // a pedestal of the Market
         found = true;
+        bool bought = w.market_bought(*it, local_pid);
         if (!it->mk.empty()) { // a scroll
             int si = magic_find(it->mk);
-            bool mine = it->sec || w.knows_school_spell(it->mk);
+            bool mine = bought || w.knows_school_spell(it->mk);
             Color col = si < 0 ? gcol(0.93f, 0.85f, 0.62f) : Color{MAGIC_SCHOOLS[MAGIC_SPELLS[si].school].r, MAGIC_SCHOOLS[MAGIC_SPELLS[si].school].g, MAGIC_SCHOOLS[MAGIC_SPELLS[si].school].b, 255};
             c = {upper(std::string(si < 0 ? "Spell" : MAGIC_SPELLS[si].name) + " scroll"), col, {}, mine ? "" : "Buy"};
             if (si >= 0) c.lines.push_back({std::string(MAGIC_SPELLS[si].words) + ".", UI_TEXT});
@@ -55,14 +56,14 @@ bool card_for(const World& w, Card& c) {
         } else {
             const Gear& g = it->gear;
             Color col = rarity_color(g.tier);
-            c = {upper(g.name), col, {}, it->sec ? "" : "Buy"};
+            c = {upper(g.name), col, {}, bought ? "" : "Buy"};
             c.lines.push_back({std::string(RARITIES[std::clamp(g.tier, 0, RARITY_N - 1)]) + " " + std::string(items::kind_name(g.kind)) + "  +" +
                                std::to_string(g.v) + " " + power_line(g), col});
             if (const WeaponDef* wd = weapon_def(g.kind)) c.lines.push_back({wd->ranged ? "Ranged" : "Melee", UI_TEXT});
             std::string pw = power_text(g);
             if (!pw.empty()) { const PowerDef* pd = items::power_def(g.kind); c.lines.push_back({std::string(pd ? pd->name : "Power") + ": " + pw, UI_GOLD}); }
             if (g.slot >= 0 && g.slot < SLOT_N && items::score(g) > items::score(h.gear[(size_t)g.slot]) + 0.01f) c.lines.push_back({"Better than what you wear", UI_GREEN});
-            if (it->sec) c.lines.push_back({"You bought your copy", UI_DIM});
+            if (bought) c.lines.push_back({"You bought your copy", UI_DIM});
             else { c.lines.push_back(money(it->v)); c.lines.push_back({"Every hero buys their own copy", UI_DIM}); }
         }
     }
@@ -165,9 +166,9 @@ int draw_shop(const World& w, int sw, int sh, bool& hover) {
     return clicked_slot;
 }
 
-void draw_info_card(const World& w, int sw, int sh) {
+void draw_info_card(const World& w, int sw, int sh, int local_pid) {
     Card c;
-    if (!card_for(w, c)) return;
+    if (!card_for(w, c, local_pid)) return;
     float bw = tw_em(c.title, 16);
     for (const auto& l : c.lines) bw = std::max(bw, tw_em(l.first, 14));
     if (!c.key.empty()) bw = std::max(bw, tw_em(c.key, 14) + 40.0f);

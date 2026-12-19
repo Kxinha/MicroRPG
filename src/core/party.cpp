@@ -68,6 +68,8 @@ int World::party_join(int pid, const std::string& name, const std::string& cls) 
         V2i spot = free_party_spot(*this, {(int)hero.x, (int)hero.y});
         ph.x = spot.x + 0.5f;
         ph.y = spot.y + 0.5f;
+        party_ensure_full(ph);
+        party_pull_full(ph);
         party.push_back(ph);
         if (1 + (int)party.size() >= 6) stat_max("party6", 1);
         log_line = ph.name + " (" + ph.cls + ") is back in the party";
@@ -140,7 +142,9 @@ int World::party_join_saved(int pid, const std::string& hid, const std::string& 
         ph.x = spot.x + 0.5f;
         ph.y = spot.y + 0.5f;
         ph.invuln = 2.0f;
-        if (!ph.alive && is_safe) { ph.alive = true; ph.hp = ph.max_hp; }
+        if (!ph.alive && is_safe) { ph.alive = true; ph.hp = ph.max_hp; ph.rev_t = 0.0f; }
+        party_ensure_full(ph);
+        party_pull_full(ph);
         party.push_back(ph);
         if (1 + (int)party.size() >= 6) stat_max("party6", 1);
         log_line = ph.name + " (" + ph.cls + ") is back in the party";
@@ -309,7 +313,8 @@ void World::party_ensure_full(PartyHero& ph) {
     f.x = ph.x; f.y = ph.y; f.fx = ph.fx; f.fy = ph.fy;
     f.hp = ph.hp; f.max_hp = ph.max_hp; f.atk = ph.atk; f.def = ph.def;
     f.lv = ph.lv; f.pot = ph.pot; f.gold = ph.gold; f.best_fl = ph.best_fl;
-    f.spd = ph.spd; f.alive = ph.alive;
+    f.spd = ph.spd; f.cd = ph.cd; f.invuln = ph.invuln; f.flash = ph.flash;
+    f.alive = ph.alive; f.rev_t = ph.rev_t;
     f.gear = ph.gear;
 }
 
@@ -323,7 +328,7 @@ void World::party_pull_full(PartyHero& ph) {
     ph.lv = f.lv; ph.pot = f.pot; ph.gold = f.gold;
     ph.best_fl = std::max(ph.best_fl, std::max(f.best_fl, std::max(1, floor_num)));
     ph.spd = f.spd; ph.cd = f.cd; ph.invuln = f.invuln; ph.flash = f.flash;
-    ph.alive = f.alive;
+    ph.alive = f.alive; ph.rev_t = f.rev_t;
     ph.gear = f.gear;
 }
 
@@ -405,9 +410,11 @@ void World::party_sync_floor() {
         party[i].x = spot.x + 0.5f;
         party[i].y = spot.y + 0.5f;
         party[i].best_fl = std::max(party[i].best_fl, std::max(1, floor_num));
+        party[i].rev_t = 0.0f;
         if (is_safe) { party[i].alive = true; party[i].hp = party[i].max_hp; }
         else if (!party[i].alive) { party[i].alive = true; party[i].hp = std::max(1, party[i].max_hp / 2); }
         party_ensure_full(party[i]);
+        party[i].full.rev_t = 0.0f;
         if (is_safe) {
             party[i].full.poison_t = 0; party[i].full.slow_t = 0; party[i].full.doom_t = 0;
             party[i].full.sta = STA_MAX;
@@ -418,8 +425,114 @@ void World::party_sync_floor() {
     }
 }
 
+bool World::any_hero_alive() const {
+    if (hero.alive) return true;
+    for (const PartyHero& ph : party) {
+        if (ph.pid == active_pid) {
+            if (ph.full.alive) return true;
+        } else if (ph.alive) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void World::tick_party_revive() {
+    constexpr float REVIVE_DIST = 1.45f;
+    constexpr float REVIVE_TIME = 2.5f;
+    float rate = 1.0f + et.revive / 100.0f;
+    float hp_frac = std::clamp(0.5f + et.revhp / 100.0f, 0.1f, 1.0f);
+
+    if (!hero.alive) {
+        bool helper = false;
+        for (const PartyHero& ph : party)
+            if (ph.alive && std::hypot(ph.x - hero.x, ph.y - hero.y) <= REVIVE_DIST) { helper = true; break; }
+        hero.rev_t = helper ? (hero.rev_t + TICK_DT * rate) : std::max(0.0f, hero.rev_t - TICK_DT * 0.5f);
+        if (hero.rev_t >= REVIVE_TIME) {
+            hero.alive = true;
+            hero.hp = std::clamp((int)((float)hero.max_hp * hp_frac), 1, hero.max_hp);
+            hero.invuln = 2.0f;
+            hero.rev_t = 0.0f;
+            hero.poison_t = 0.0f; hero.slow_t = 0.0f; hero.doom_t = 0.0f;
+            spawn_float(hero.x, hero.y - 0.8f, "REVIVED!", 2);
+            log_line = hero.name + " was revived";
+        }
+    } else {
+        hero.rev_t = 0.0f;
+    }
+
+    for (size_t i = 0; i < party.size(); i++) {
+        PartyHero& ph = party[i];
+        if (ph.alive) {
+            ph.rev_t = 0.0f;
+            if (ph.full_init) ph.full.rev_t = 0.0f;
+            continue;
+        }
+        bool helper = hero.alive && std::hypot(hero.x - ph.x, hero.y - ph.y) <= REVIVE_DIST;
+        if (!helper) {
+            for (size_t j = 0; j < party.size(); j++) {
+                if (j == i || !party[j].alive) continue;
+                if (std::hypot(party[j].x - ph.x, party[j].y - ph.y) <= REVIVE_DIST) { helper = true; break; }
+            }
+        }
+        ph.rev_t = helper ? (ph.rev_t + TICK_DT * rate) : std::max(0.0f, ph.rev_t - TICK_DT * 0.5f);
+        if (ph.full_init) ph.full.rev_t = ph.rev_t;
+        if (ph.rev_t >= REVIVE_TIME) {
+            party_ensure_full(ph);
+            ph.full.alive = true;
+            ph.full.hp = std::clamp((int)((float)ph.full.max_hp * hp_frac), 1, ph.full.max_hp);
+            ph.full.invuln = 2.0f;
+            ph.full.rev_t = 0.0f;
+            ph.full.poison_t = 0.0f; ph.full.slow_t = 0.0f; ph.full.doom_t = 0.0f;
+            party_pull_full(ph);
+            spawn_float(ph.x, ph.y - 0.8f, "REVIVED!", 2);
+            log_line = ph.name + " was revived";
+        }
+    }
+}
+
+void World::tick_party_auras() {
+    if (party.empty()) return;
+    constexpr float AURA_SHARE_R2 = 7.0f * 7.0f;
+    struct Src { float x, y; int kind; }; // 0 Cleric, 1 Shaman, 2 Paladin
+    Src srcs[6];
+    int sn = 0;
+    auto push_src = [&](bool alive, const std::string& cls, float x, float y) {
+        if (!alive || sn >= 6) return;
+        if (cls == "Cleric") srcs[sn++] = {x, y, 0};
+        else if (cls == "Shaman") srcs[sn++] = {x, y, 1};
+        else if (cls == "Paladin") srcs[sn++] = {x, y, 2};
+    };
+    push_src(hero.alive, hero.cls, hero.x, hero.y);
+    for (const PartyHero& ph : party) push_src(ph.alive, ph.cls, ph.x, ph.y);
+    if (sn == 0) return;
+
+    auto apply_to = [&](Hero& h) {
+        if (!h.alive) return;
+        for (int i = 0; i < sn; i++) {
+            float dx = h.x - srcs[i].x, dy = h.y - srcs[i].y;
+            if (dx * dx + dy * dy > AURA_SHARE_R2) continue;
+            if (srcs[i].kind == 0) h.grace_t = std::max(h.grace_t, 1.2f);
+            else if (srcs[i].kind == 1) h.wind_t = std::max(h.wind_t, 1.2f);
+            else h.prot_t = std::max(h.prot_t, 1.2f);
+        }
+    };
+    apply_to(hero);
+    for (PartyHero& ph : party) {
+        if (!ph.alive) continue;
+        party_ensure_full(ph);
+        apply_to(ph.full);
+    }
+}
+
 bool World::party_tank_intercept() const {
     for (const PartyHero& ph : party) {
+        if (ph.pid == active_pid) {
+            if (ph.full.alive && (ph.full.cls == "Warrior" || ph.full.cls == "Paladin") &&
+                std::hypot(ph.full.x - hero.x, ph.full.y - hero.y) <= 2.5f)
+                return true;
+            continue;
+        }
         if (!ph.alive) continue;
         if ((ph.cls == "Warrior" || ph.cls == "Paladin") && std::hypot(ph.x - hero.x, ph.y - hero.y) <= 2.5f)
             return true;

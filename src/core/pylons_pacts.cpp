@@ -210,11 +210,14 @@ void World::pact_on_kill(const Enemy& e) {
 }
 
 void World::pact_on_stairs() {
-    if (pact == "glass" && hero.alive) {
-        int r = std::min(6, 4 + (rng.randf() < 0.25f ? 1 : 0) + (rng.randf() < 0.05f ? 1 : 0));
-        Gear g = make_item(rng.below(SLOT_N), r);
-        give_gear(g);
-        spawn_float(hero.x, hero.y - 1.0f, "GLASS PACT PAID", 1);
+    if (pact == "glass") {
+        for_each_hero_pid([&](int) {
+            if (!hero.alive) return;
+            int r = std::min(6, 4 + (rng.randf() < 0.25f ? 1 : 0) + (rng.randf() < 0.05f ? 1 : 0));
+            Gear g = make_item(rng.below(SLOT_N), r);
+            give_gear(g);
+            spawn_float(hero.x, hero.y - 1.0f, "GLASS PACT PAID", 1);
+        });
     }
     pact.clear();
 }
