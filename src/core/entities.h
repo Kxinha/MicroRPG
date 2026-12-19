@@ -324,6 +324,8 @@ struct PartyHero {
     bool alive = true;
     int ping_ms = -1; // runtime LAN ping in ms (not persisted)
     std::array<Gear, SLOT_N> gear{};
+    Hero full{};          // authoritative full Hero state for co-op guests (abilities, spells, bag, attrs, buffs)
+    bool full_init = false;
 };
 
 constexpr int MAX_GUEST_HERO_SLOTS = 6;

@@ -3,6 +3,7 @@
 #include <string>
 #include "render.h"
 #include "settings.h"
+#include "../core/net.h"
 
 struct SkillsUI {
     int tab = 1;      // 0 attributes, 1 abilities, 2 spellbook
@@ -16,4 +17,4 @@ struct SkillsUI {
 };
 
 // Draws the screen on the ui canvas (sw x sh) and applies its clicks and keys to World. false = closed.
-bool draw_skills_screen(World& w, const Art& art, const Settings& cfg, SkillsUI& ui, int sw, int sh, bool just_opened);
+bool draw_skills_screen(World& w, const Art& art, const Settings& cfg, SkillsUI& ui, int sw, int sh, bool just_opened, NetSession* net = nullptr);

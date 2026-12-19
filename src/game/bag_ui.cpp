@@ -775,7 +775,11 @@ void draw_bag_screen(const World& w, const Art& art, BagUI& st, int sw, int sh) 
 }
 
 // port: bag.gd key and act
-bool bag_keys(World& w, BagUI& st) {
+bool bag_keys(World& w, BagUI& st, NetSession* net) {
+    bool is_guest = net && net->running && !net->is_host;
+    auto send = [&](const std::string& cmd, int a1 = 0, int a2 = 0, const std::string& s = "") {
+        net->send_bag_act(w, cmd, a1, a2, s);
+    };
     bool shift = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
     int act = st.act;
     st.act = B_NONE;
@@ -839,29 +843,30 @@ bool bag_keys(World& w, BagUI& st) {
     bool has = it && real(*it);
     switch (act) {
     case B_EQUIP:
-        if (st.sel >= 100) w.unequip_item(st.sel - 100);
-        else if (has) w.equip_inv_item(st.sel);
+        if (st.sel >= 100) { if (is_guest) send("uneq", st.sel - 100); else w.unequip_item(st.sel - 100); }
+        else if (has) { if (is_guest) send("eq", st.sel); else w.equip_inv_item(st.sel); }
         break;
-    case B_SELL: if (st.sel < 100 && has) w.sell_inv_item(st.sel); break;
-    case B_LOCK: if (has) w.lock_item(st.sel); break;
-    case B_SORT: w.sort_inv(); st.sel = 0; break;
-    case B_JUNK: w.sell_junk(); st.sel = 0; break;
-    case B_ALL: w.sell_all_inv(); st.sel = 0; break;
-    case B_AEQ: w.toggle_auto_equip(); break;
-    case B_SFL: w.toggle_bag_rule(true); break;
-    case B_SWP: w.toggle_bag_rule(false); break;
-    case B_UPGRADE: if (has) w.upgrade_item(st.sel); break;
-    case B_REFORGE: if (has) w.reforge_item(st.sel); break;
+    case B_SELL: if (st.sel < 100 && has) { if (is_guest) send("sell", st.sel); else w.sell_inv_item(st.sel); } break;
+    case B_LOCK: if (has) { if (is_guest) send("lock", st.sel); else w.lock_item(st.sel); } break;
+    case B_SORT: if (is_guest) send("sort"); else w.sort_inv(); st.sel = 0; break;
+    case B_JUNK: if (is_guest) send("junk"); else w.sell_junk(); st.sel = 0; break;
+    case B_ALL: if (is_guest) send("all"); else w.sell_all_inv(); st.sel = 0; break;
+    case B_AEQ: if (is_guest) send("aeq"); else w.toggle_auto_equip(); break;
+    case B_SFL: if (is_guest) send("sfl"); else w.toggle_bag_rule(true); break;
+    case B_SWP: if (is_guest) send("swp"); else w.toggle_bag_rule(false); break;
+    case B_UPGRADE: if (has) { if (is_guest) send("upg", st.sel); else w.upgrade_item(st.sel); } break;
+    case B_REFORGE: if (has) { if (is_guest) send("ref", st.sel); else w.reforge_item(st.sel); } break;
     case B_TAB: st.tab = (st.tab + 1) % 4; break;
-    case B_DRILL: if (has) w.drill_socket(st.sel); break;
-    case B_UNSOCKET: if (has && st.sock >= 0) w.unsocket_gem(st.sel, st.sock); st.sock = -1; break;
-    case B_SOCKET: if (has && !st.gem_sel.empty()) w.socket_gem(st.sel, st.gem_sel); break;
-    case B_FUSE: if (!st.gem_sel.empty()) w.fuse_gems(st.gem_sel); break;
-    case B_EXTRACT: if (st.sel < 100 && has && asp_def(it->asp) && !it->lk) w.extract_aspect(st.sel); break;
+    case B_DRILL: if (has) { if (is_guest) send("drill", st.sel); else w.drill_socket(st.sel); } break;
+    case B_UNSOCKET: if (has && st.sock >= 0) { if (is_guest) send("unsock", st.sel, st.sock); else w.unsocket_gem(st.sel, st.sock); } st.sock = -1; break;
+    case B_SOCKET: if (has && !st.gem_sel.empty()) { if (is_guest) send("sock", st.sel, 0, st.gem_sel); else w.socket_gem(st.sel, st.gem_sel); } break;
+    case B_FUSE: if (!st.gem_sel.empty()) { if (is_guest) send("fuse", 0, 0, st.gem_sel); else w.fuse_gems(st.gem_sel); } break;
+    case B_EXTRACT: if (st.sel < 100 && has && asp_def(it->asp) && !it->lk) { if (is_guest) send("ext", st.sel); else w.extract_aspect(st.sel); } break;
     case B_IMPRINT:
         if (has && !w.hero.aspb.empty()) {
             int n = (int)w.hero.aspb.size();
-            w.imprint_aspect(st.sel, w.hero.aspb[(size_t)(((st.asp_sel % n) + n) % n)]);
+            const std::string& ak = w.hero.aspb[(size_t)(((st.asp_sel % n) + n) % n)];
+            if (is_guest) send("imp", st.sel, 0, ak); else w.imprint_aspect(st.sel, ak);
         }
         break;
     case B_ASP_PREV: st.asp_sel--; break;
@@ -869,22 +874,25 @@ bool bag_keys(World& w, BagUI& st) {
     case B_ATTUNE: {
         std::vector<std::string> kn = known_sets(w);
         int n = (int)kn.size();
-        if (has && n > 0) w.attune_set(st.sel, kn[(size_t)(((st.set_sel % n) + n) % n)]);
+        if (has && n > 0) {
+            const std::string& sk = kn[(size_t)(((st.set_sel % n) + n) % n)];
+            if (is_guest) send("att", st.sel, 0, sk); else w.attune_set(st.sel, sk);
+        }
         break;
     }
     case B_SET_PREV: st.set_sel--; break;
     case B_SET_NEXT: st.set_sel++; break;
     case B_VOID: {
         int li = ess_of(w, st);
-        if (has && can_void(w, *it, li)) w.infuse_void(st.sel, li);
+        if (has && can_void(w, *it, li)) { if (is_guest) send("void", st.sel, li); else w.infuse_void(st.sel, li); }
         break;
     }
-    case B_OFFHAND: if (st.sel < 100 && has && dual_fits_off(*it)) w.equip_offhand(st.sel); break;
-    case B_DROP: if (st.sel < 100 && has && !it->lk) w.drop_gift_gear(st.sel); break;
+    case B_OFFHAND: if (st.sel < 100 && has && dual_fits_off(*it)) { if (is_guest) send("off", st.sel); else w.equip_offhand(st.sel); } break;
+    case B_DROP: if (st.sel < 100 && has && !it->lk) { if (is_guest) send("drop", st.sel); else w.drop_gift_gear(st.sel); } break;
     case B_GOLD: st.gold_open = !st.gold_open; st.gold_amt.clear(); break;
     case B_GOLD_GO: {
         int amt = std::min(std::atoi(st.gold_amt.c_str()), w.hero.gold);
-        if (amt > 0) { w.drop_gift_gold(amt); st.gold_open = false; st.gold_amt.clear(); }
+        if (amt > 0) { if (is_guest) send("gold", amt); else w.drop_gift_gold(amt); st.gold_open = false; st.gold_amt.clear(); }
         break;
     }
     case B_CATALOG: { // the catalog opens at this piece (or the weapon in hand)

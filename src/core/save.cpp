@@ -193,6 +193,15 @@ void io_party(Io& io, PartyHero& ph) {
         if (!io.rd) for (Gear& x : ph.gear) { g->a.push_back(Json::object()); Io sub{false, &g->a.back()}; io_gear(sub, x); }
         else for (size_t i = 0; i < ph.gear.size() && i < g->a.size(); i++) { Io sub{true, &g->a[i]}; io_gear(sub, ph.gear[i]); }
     }
+    if (!io.rd) {
+        if (ph.full_init) {
+            if (Json* fh = io.child("full", Json::OBJ)) { Io sub{false, fh}; io_hero(sub, ph.full); }
+        }
+    } else if (Json* fh = io.child("full", Json::OBJ)) {
+        Io sub{true, fh};
+        io_hero(sub, ph.full);
+        ph.full_init = true;
+    }
 }
 
 void io_ping(Io& io, Ping& g) {

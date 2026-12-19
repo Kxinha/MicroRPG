@@ -967,15 +967,25 @@ int main(int argc, char** argv) {
             else if (pick >= 1 && pick <= MAX_SLOTS) pick_mp_slot(pick);
         } else { // Play
             view.follow(w, cw, ch, my_pid);
+            auto with_local_hero = [&](auto&& fn) {
+                PartyHero* swp = nullptr;
+                if (my_pid > 1) {
+                    for (PartyHero& ph : w.party) if (ph.pid == my_pid && ph.full_init) { swp = &ph; break; }
+                }
+                if (swp) std::swap(w.hero, swp->full);
+                fn();
+                if (swp) std::swap(w.hero, swp->full);
+            };
             float my_x = w.hero.x, my_y = w.hero.y;
+            bool my_alive = w.hero.alive;
             if (my_pid > 1) {
-                for (const PartyHero& ph : w.party) if (ph.pid == my_pid) { my_x = ph.x; my_y = ph.y; break; }
+                for (const PartyHero& ph : w.party) if (ph.pid == my_pid) { my_x = ph.x; my_y = ph.y; my_alive = ph.alive; break; }
             }
             Input in;
             bool esc_used = false; // the Esc that opened the pause does not close it in the same frame
             bool tal_now = false;
             bool win_up = w.won && !victory_hidden;
-            bool menu_up = pause_open || !w.hero.alive || win_up;
+            bool menu_up = pause_open || !my_alive || win_up;
             if (!menu_up) {
                 if (auto_play) in = bot.think(w);
                 else {
@@ -1000,7 +1010,7 @@ int main(int argc, char** argv) {
                 if (!bag_open && !tal_open && IsKeyPressed(KEY_C)) { cat_back = Screen::Play; cat_ui.fl = w.floor_num; screen = Screen::Catalog; }
                 if (hc == HUD_MAP) map_open = !map_open;
                 if (bag_now) { bag_open = true; bag = BagUI{}; }
-                if (tal_now) { tal_open = true; skills_ui.open(w); }
+                if (tal_now) { tal_open = true; with_local_hero([&]() { skills_ui.open(w); }); }
                 if (cfg.pressed(ACT_MAP) && !bag_open && !tal_open) map_open = !map_open;
                 if (cfg.pressed(ACT_HELP) && !bag_open && !tal_open) { help_back = Screen::Play; screen = Screen::Help; }
                 if (tal_open) {
@@ -1008,7 +1018,7 @@ int main(int argc, char** argv) {
                 } else if (bag_open) {
                     // the bag pauses the game; the clicks of the last frame and the keys go to World calls
                     in = Input{};
-                    if (!bag_now) bag_open = bag_keys(w, bag);
+                    if (!bag_now) with_local_hero([&]() { bag_open = bag_keys(w, bag, &net); });
                     if (bag.want_catalog) { // port: bag.gd act "catalog", the catalog opens at the piece and goes back to the bag
                         bag.want_catalog = false;
                         cat_ui.page = 0;
@@ -1022,7 +1032,7 @@ int main(int argc, char** argv) {
                     // port: main.gd _ping_here and the call1..3 shouts (G or middle mouse, F5 F6 F7)
                     if (cfg.pressed(ACT_PING) || IsMouseButtonPressed(MOUSE_BUTTON_MIDDLE)) ping_here("");
                     if (cfg.pressed(ACT_CALL1)) net.send_shout(w, "Follow me");
-                    if (cfg.pressed(ACT_CALL2)) { net.send_shout(w, "Need healing"); net.send_ping(w, w.hero.x, w.hero.y, "help"); }
+                    if (cfg.pressed(ACT_CALL2)) { net.send_shout(w, "Need healing"); net.send_ping(w, my_x, my_y, "help"); }
                     if (cfg.pressed(ACT_CALL3)) { net.send_shout(w, "Boss here"); ping_here("foe"); }
                     // Godot keys (all rebindable in Options > Controls): latch 1-frame presses into pending_in so
                     // high-FPS (>60 Hz, e.g. 144/3000 FPS) render frames where acc < TICK_DT never drop key presses!
@@ -1081,15 +1091,33 @@ int main(int argc, char** argv) {
             }
 
             // fixed 60 Hz logic, whatever the frame rate (one step per frame while taking a shot)
-            bool frozen = bag_open || tal_open || pause_open || !w.hero.alive || win_up;
+            bool frozen = (!net.running && (bag_open || tal_open || pause_open)) || !my_alive || win_up;
             if (frozen) pending_in = Input{};
             acc += frozen ? 0.0f : (shot.empty() ? GetFrameTime() : TICK_DT);
             if (acc > 0.25f) acc = 0.25f;
             bool first = true;
             double pt0 = prof_on ? GetTime() : 0.0;
             Input net_in = in;
-            if (pending_in.potion) net_in.potion = true;
-            if (pending_in.door) net_in.door = true;
+            if (net.running && !net.is_host) {
+                net_in.door = pending_in.door;
+                net_in.potion = pending_in.potion;
+                net_in.dash = pending_in.dash;
+                net_in.skill = pending_in.skill;
+                net_in.ult = pending_in.ult;
+                net_in.sell_junk = pending_in.sell_junk;
+                net_in.buy = pending_in.buy;
+                net_in.spell = pending_in.spell;
+                net_in.staff_spell = pending_in.staff_spell;
+                net_in.rank_up = pending_in.rank_up;
+                net_in.aug_pick = pending_in.aug_pick;
+                net_in.attr_up = pending_in.attr_up;
+                net_in.slot_code = pending_in.slot_code;
+                if (pending_in.aim_x != 0.0f || pending_in.aim_y != 0.0f) {
+                    net_in.aim_x = pending_in.aim_x;
+                    net_in.aim_y = pending_in.aim_y;
+                }
+                pending_in = Input{};
+            }
             while (acc >= TICK_DT) {
                 Input step = in;
                 if (auto_play) {
@@ -1130,7 +1158,6 @@ int main(int argc, char** argv) {
             if (prof_on) t_tick += GetTime() - pt0;
             if (net.running) {
                 net.poll(std::min(GetFrameTime(), 0.1f), w, net_in);
-                if (!net.is_host) { pending_in.potion = false; pending_in.door = false; }
             }
             if (!w.ember_out.empty()) { // port: net embers_won, each with its reason for the history
                 for (const EmberGain& g : w.ember_out) eternal.add(g.n, g.why, g.kind);
@@ -1221,17 +1248,19 @@ int main(int argc, char** argv) {
             draw_enemy_radar(w, cw, ch, my_pid);
             draw_hud(w, art, cfg, hud, cw, ch, auto_play, bag_open || tal_open || pause_open || map_open, my_pid);
             if (prof_on) t_hud += GetTime() - ph0;
-            if (!(bag_open || tal_open || pause_open || map_open) && w.hero.alive) { // port: _draw_hud, shop strip, stand card, door prompt
+            if (!(bag_open || tal_open || pause_open || map_open) && my_alive) { // port: _draw_hud, shop strip, stand card, door prompt
                 bool over_shop = false;
-                if (int sc = draw_shop(w, cw, ch, over_shop)) shop_click = sc;
+                with_local_hero([&]() {
+                    if (int sc = draw_shop(w, cw, ch, over_shop)) shop_click = sc;
+                    draw_info_card(w, cw, ch);
+                });
                 if (over_shop) hud.over = true; // a click on the shop is not an attack
-                draw_info_card(w, cw, ch);
                 draw_door_prompt(w, cw, ch, my_pid);
             }
             // the big screens cover the HUD in the Godot order: skills, the big map, the bag
-            if (tal_open) tal_open = draw_skills_screen(w, art, cfg, skills_ui, cw, ch, tal_now);
+            if (tal_open) with_local_hero([&]() { tal_open = draw_skills_screen(w, art, cfg, skills_ui, cw, ch, tal_now, &net); });
             if (map_open && !bag_open && !tal_open && !w.curse_no_map()) draw_big_map(w, minimap, cfg.key_name(ACT_MAP), cfg.key_name(ACT_PING), cw, ch, my_pid);
-            if (bag_open) draw_bag_screen(w, art, bag, cw, ch);
+            if (bag_open) with_local_hero([&]() { draw_bag_screen(w, art, bag, cw, ch); });
             if (w.is_safe && !w.won && !bag_open && !tal_open && !map_open) draw_goals_box(goals, w, cw); // port: main.gd, read in every sanctuary
             draw_catalog_card(catalog, art, cw, ch);
 
@@ -1245,12 +1274,13 @@ int main(int argc, char** argv) {
                 else if (act == 0) { save_now(); leave_net(); read_metas(); screen = Screen::Menu; }
                 else if (act == 1) { save_now(); quit = true; }
                 else if (act == 2) victory_hidden = true;
-            } else if (!w.hero.alive) { // port: _draw_dead, Again keeps the class and the slot
-                int act = draw_dead(w, std::max(w.hero.best_fl, w.floor_num), cw, ch);
-                if (IsKeyPressed(KEY_R)) act = 0;
+            } else if (!my_alive) { // port: _draw_dead, Again keeps the class and the slot
+                int act = -1;
+                with_local_hero([&]() { act = draw_dead(w, std::max(w.hero.best_fl, w.floor_num), cw, ch); });
+                if (IsKeyPressed(KEY_R) && !net.running) act = 0;
                 if (IsKeyPressed(KEY_M)) act = 1;
                 if (IsKeyPressed(KEY_Q)) act = 2;
-                if (act == 0) new_run(w.hero.cls);
+                if (act == 0 && !net.running) new_run(w.hero.cls);
                 else if (act == 1) { leave_net(); read_metas(); screen = Screen::Menu; }
                 else if (act == 2) quit = true;
             } else if (pause_open) {

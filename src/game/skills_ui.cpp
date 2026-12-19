@@ -254,7 +254,12 @@ void spellbook(const World& w, const Art& art, const Settings& cfg, SkillsUI& st
 }
 } // namespace
 
-bool draw_skills_screen(World& w, const Art& art, const Settings& cfg, SkillsUI& st, int sw, int sh, bool just_opened) {
+bool draw_skills_screen(World& w, const Art& art, const Settings& cfg, SkillsUI& st, int sw, int sh, bool just_opened, NetSession* net) {
+    bool is_guest = net && net->running && !net->is_host;
+    auto do_ab = [&](int idx) { if (is_guest) net->send_bag_act(w, "ab", idx); else w.upgrade_ability(idx); };
+    auto do_aug = [&](int idx) { if (is_guest) net->send_bag_act(w, "aug", idx); else w.pick_aug(idx); };
+    auto do_attr = [&](int idx) { if (is_guest) net->send_bag_act(w, "attr", idx); else w.spend_attr(idx); };
+    auto do_slot = [&](int code) { if (is_guest) net->send_bag_act(w, "slot", code); else w.set_spell_slot(code); };
     // port: skills.gd key; the T key that opened the screen does not close it on the same frame
     if (!just_opened) {
         if (IsKeyPressed(KEY_ESCAPE) || cfg.pressed(ACT_SKILLS)) return false;
@@ -263,7 +268,7 @@ bool draw_skills_screen(World& w, const Art& art, const Settings& cfg, SkillsUI&
         else if (IsKeyPressed(KEY_LEFT)) st.tab = TABS[(ti + 2) % 3];
         else if (st.tab == 2) {
             for (int k = 1; k <= 5; k++)
-                if (cfg.pressed(BAR_ACTS[k])) w.set_spell_slot((k - 1) * 64 + st.book_sel);
+                if (cfg.pressed(BAR_ACTS[k])) do_slot((k - 1) * 64 + st.book_sel);
             bool upk = IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_W), downk = IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_S);
             if (upk || downk) st.book_sel = ((st.book_sel + (upk ? -4 : 4)) % SCHOOL_SPELL_N + SCHOOL_SPELL_N) % SCHOOL_SPELL_N;
         } else if (st.tab == 0) {
@@ -272,10 +277,10 @@ bool draw_skills_screen(World& w, const Art& art, const Settings& cfg, SkillsUI&
             const AttrGroupDef& g = ATTR_GROUPS[st.attr];
             if (IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_W)) st.sub = std::max(0, st.sub - 1);
             else if (IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_S)) st.sub = std::min(g.count - 1, st.sub + 1);
-            else if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER) || IsKeyPressed(KEY_SPACE)) w.spend_attr(g.first + st.sub);
+            else if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER) || IsKeyPressed(KEY_SPACE)) do_attr(g.first + st.sub);
         } else {
             for (int i = 0; i < AB_N; i++)
-                if (cfg.pressed(BAR_ACTS[i])) w.upgrade_ability(i);
+                if (cfg.pressed(BAR_ACTS[i])) do_ab(i);
         }
     }
 
@@ -308,12 +313,12 @@ bool draw_skills_screen(World& w, const Art& art, const Settings& cfg, SkillsUI&
     // the click of this frame (main.gd _click)
     switch (c.kind) {
     case CL_TAB: st.tab = c.arg; break;
-    case CL_ABILITY: w.upgrade_ability(c.arg); break;
-    case CL_AUG: w.pick_aug(c.arg); break;
+    case CL_ABILITY: do_ab(c.arg); break;
+    case CL_AUG: do_aug(c.arg); break;
     case CL_ATTR_PICK: st.attr = std::clamp(c.arg, 0, ATTR_GROUP_N - 1); st.sub = 0; break;
-    case CL_ATTR: w.spend_attr(c.arg); break;
+    case CL_ATTR: do_attr(c.arg); break;
     case CL_SPELL_PICK: st.book_sel = c.arg; break;
-    case CL_SLOT: if (c.arg >= 0) w.set_spell_slot(c.arg); break;
+    case CL_SLOT: if (c.arg >= 0) do_slot(c.arg); break;
     case CL_NONE: break;
     }
     return true;

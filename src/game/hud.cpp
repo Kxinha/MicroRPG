@@ -752,26 +752,38 @@ void draw_goals_box(const RunGoals& goals, const World& w, int sw) {
     }
 }
 
-void draw_hud(const World& w, const Art& art, const Settings& cfg, Hud& hud, int sw, int sh, bool auto_play, bool in_menu, int local_pid) {
-    Ctx x{w, art, cfg, hud, local_pid};
+void draw_hud(World& w, const Art& art, const Settings& cfg, Hud& hud, int sw, int sh, bool auto_play, bool in_menu, int local_pid) {
     hud.tip_on = false; hud.tip_below = false; hud.over = false; hud.click = HUD_NONE;
+    if (!in_menu) {
+        Ctx px{w, art, cfg, hud, local_pid};
+        party_cards(px);
+    }
+    PartyHero* swapped = nullptr;
+    if (local_pid > 1) {
+        for (PartyHero& ph : w.party) {
+            if (ph.pid == local_pid && ph.full_init) { swapped = &ph; break; }
+        }
+    }
+    if (swapped) std::swap(w.hero, swapped->full);
+    Ctx x{w, art, cfg, hud, swapped ? 1 : local_pid};
     card(x);
-    if (!in_menu) party_cards(x);
     objective(x, sw, in_menu);
     if (auto_play) { // F1 bot (a port test tool): Godot shows no frame counter, only this mark
         const char* b = "AUTO";
         txt({(float)sw - ui::tw(b, 12) - 12, (float)(w.is_safe ? 24 : 24 + std::min(w.map.h, 42) * 3 + 12)}, b, 12, rgba(0.63f, 0.86f, 0.63f));
     }
-    if (in_menu || !w.hero.alive) return;
-    // the log line fades after LOG_T seconds
-    double now = GetTime();
-    if (w.log_line != hud.log_seen) { hud.log_seen = w.log_line; hud.log_at = now; }
-    float la = std::clamp((LOG_T - (float)(now - hud.log_at)) * 1.5f, 0.0f, 1.0f);
-    if (!w.log_line.empty() && la > 0) to({10, (float)sh - (w.is_safe ? 194.0f : 186.0f)}, w.log_line, 12, rgba(0.92f, 0.90f, 0.84f, 0.95f * la), (float)sw - 20, 1);
-    bar_row(x, sw, sh);
-    buffs(x, sw, sh);
-    side(x, sw, sh);
-    draw_tip(hud, sw, sh);
+    if (!in_menu && w.hero.alive) {
+        // the log line fades after LOG_T seconds
+        double now = GetTime();
+        if (w.log_line != hud.log_seen) { hud.log_seen = w.log_line; hud.log_at = now; }
+        float la = std::clamp((LOG_T - (float)(now - hud.log_at)) * 1.5f, 0.0f, 1.0f);
+        if (!w.log_line.empty() && la > 0) to({10, (float)sh - (w.is_safe ? 194.0f : 186.0f)}, w.log_line, 12, rgba(0.92f, 0.90f, 0.84f, 0.95f * la), (float)sw - 20, 1);
+        bar_row(x, sw, sh);
+        buffs(x, sw, sh);
+        side(x, sw, sh);
+        draw_tip(hud, sw, sh);
+    }
+    if (swapped) std::swap(w.hero, swapped->full);
 }
 
 void draw_perf_hud(int fps, bool net_active, int ping_ms, bool in_play) {

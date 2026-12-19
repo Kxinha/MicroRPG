@@ -269,8 +269,9 @@ TEST(net_six_players_void_floor_999_packet_exchange) {
     guests[0].send_ping(wg[0], wh.hero.x + 1.5f, wh.hero.y, "foe");
     guests[1].send_shout(wg[1], "Boss here");
 
-    // Simulate 60 ticks (1 second = 20 Hz delta syncs across all 6 players in combat!)
+    // Simulate 60 ticks (1 second = 60 Hz delta syncs across all 6 players in combat!)
     size_t delta_sum = 0, delta_cnt = 0;
+    bool seen_shout = false;
     int rx_before[5];
     for (int i = 0; i < 5; i++) rx_before[i] = guests[i].snapshots_rx;
 
@@ -279,7 +280,8 @@ TEST(net_six_players_void_floor_999_packet_exchange) {
         for (PartyHero& ph : wh.party) { ph.alive = true; ph.hp = ph.max_hp; }
         wh.tick(host_in);
         pump_all(TICK_DT);
-        if (t % 3 == 2) { delta_sum += host.last_sync_bytes; delta_cnt++; }
+        if (wh.log_line == "[Kael]: Boss here") seen_shout = true;
+        delta_sum += host.last_sync_bytes; delta_cnt++;
         usleep(1000);
     }
     // Flush final packets
@@ -295,13 +297,13 @@ TEST(net_six_players_void_floor_999_packet_exchange) {
         CHECK(wg[i].floor_num == 999);
         CHECK(wg[i].pings.size() >= 1);
     }
-    std::printf("  [6P F999 Void] SNAP=%zu B | avg SYNC=%zu B (%.1fx smaller) | 5 guests 20Hz=%.1f KB/s total | rx/guest=%d pkts/s | max_ping=%d ms\n",
+    std::printf("  [6P F999 Void] SNAP=%zu B | avg SYNC=%zu B (%.1fx smaller) | 5 guests 60Hz=%.1f KB/s total | rx/guest=%d pkts/s | max_ping=%d ms\n",
                 full_snap_b, avg_delta, (double)full_snap_b / (double)std::max<size_t>(1, avg_delta),
-                (double)avg_delta * 20.0 * 5.0 / 1024.0, min_rx_gain, max_ping);
-    CHECK(min_rx_gain >= 15);
-    CHECK(avg_delta < full_snap_b / 80); // >80x smaller than old full SNAP!
+                (double)avg_delta * 60.0 * 5.0 / 1024.0, min_rx_gain, max_ping);
+    CHECK(min_rx_gain >= 50);
+    CHECK(avg_delta < full_snap_b / 400); // >400x smaller than old full SNAP!
     CHECK(host.ping_ms() >= 0 && host.ping_ms() < 500);
-    CHECK(wh.log_line == "[Kael]: Boss here");
+    CHECK(seen_shout);
 }
 
 TEST(net_guest_hero_offers_six_slots_continue_new_and_delete) {
@@ -459,7 +461,7 @@ TEST(net_high_fps_guest_input_is_immediate_and_never_dropped) {
     CHECK(std::fabs(wh.party[0].x - start_x) < 1.0f);
 }
 
-TEST(net_guest_interpolates_smoothly_and_explores_map) {
+TEST(net_guest_60hz_full_abilities_and_compact_delta) {
     World wh, wg;
     wh.init_game(2028, "Mage", 1);
     wh.enemies.clear();
@@ -474,37 +476,60 @@ TEST(net_guest_interpolates_smoothly_and_explores_map) {
 
     NetSession host, guest;
     CHECK(host.host(0));
-    guest.local_name = "Kxinha"; guest.local_cls = "Shaman";
+    guest.local_name = "Kxinha"; guest.local_cls = "Mage";
     CHECK(guest.join("127.0.0.1", host.port));
 
     Input idle{};
-    for (int i = 0; i < 60 && !(wh.party.size() == 1 && guest.snapshots_rx >= 1); i++) {
-        host.poll(0.05f, wh, idle);
-        guest.poll(0.05f, wg, idle);
+    for (int i = 0; i < 60 && !(wh.party.size() == 1 && guest.snapshots_rx >= 1 && wg.party.size() == 1 && wg.party[0].full_init); i++) {
+        host.poll(TICK_DT, wh, idle);
+        guest.poll(TICK_DT, wg, idle);
         usleep(1500);
     }
-    CHECK(wh.party.size() == 1 && wg.party.size() == 1);
+    CHECK(wh.party.size() == 1 && wg.party.size() == 1 && wg.party[0].full_init);
 
-    // Move host 2 tiles right in one SYNC, then pump guest at 1000 FPS without any new SYNC:
-    // guest must smoothly glide w.hero.x toward host position and advance time_s every frame!
-    float old_hx = wg.hero.x;
-    float old_t = wg.time_s;
+    // 60 Hz direct sync: moving host updates guest immediately with no interpolation lag
     wh.hero.x += 2.0f;
-    host.poll(NET_SYNC_INTERVAL + 0.001f, wh, idle);
+    wh.tick(idle);
+    host.poll(TICK_DT, wh, idle);
     usleep(3000);
-    guest.poll(0.001f, wg, idle); // receives SYNC, starts gliding smoothly instead of snapping 2 tiles
-    CHECK(wg.hero.x > old_hx && wg.hero.x < old_hx + 0.5f);
-    CHECK(wg.time_s > old_t);
+    guest.poll(TICK_DT, wg, idle);
+    CHECK(std::fabs(wg.hero.x - wh.hero.x) < 0.05f);
+    // Compact delta: idle tick with no enemy movement is tiny (< 120 bytes!)
+    wh.tick(idle);
+    host.poll(TICK_DT, wh, idle);
+    CHECK(host.last_sync_bytes < 120);
 
-    float mid_hx = wg.hero.x;
-    for (int f = 0; f < 40; f++) guest.poll(0.001f, wg, idle); // 40ms of smooth render frames
-    CHECK(wg.hero.x > mid_hx + 0.5f && wg.hero.x <= wh.hero.x + 0.01f);
+    // Guest Dash (SHIFT) + Class Skill (E: Arcane Nova) + Door (R) + Attribute spend (T) all work via binary BI/ACT!
+    wh.party[0].x = 12.5f; wh.party[0].y = 5.5f;
+    wh.party_ensure_full(wh.party[0]);
+    wh.party[0].full.tp = 2;
+    float sta0 = wh.party[0].full.sta;
+    float mp0 = wh.party[0].full.mp;
+    Input cast{}; cast.dx = 1.0f; cast.dash = true; cast.skill = true;
+    guest.poll(TICK_DT, wg, cast);
+    guest.send_bag_act(wg, "attr", 0);
+    for (int i = 0; i < 20; i++) {
+        host.poll(TICK_DT, wh, idle);
+        guest.poll(TICK_DT, wg, idle);
+        usleep(1500);
+    }
+    CHECK(wh.party[0].full.sta < sta0);        // Dash consumed stamina & moved
+    CHECK(wh.party[0].full.skill_cd > 0.0f);   // Class skill (E) fired on host
+    CHECK(wh.party[0].full.mp < mp0);          // Mage Arcane Nova spent mana
+    CHECK(wh.party[0].full.at[0] == 1);        // Attribute spent via ACT
+    CHECK(wg.party[0].full.skill_cd > 0.0f);   // Guest HUD synced via MY packet!
+    CHECK(wg.party[0].full.at[0] == 1);
 
-    // Client-side prediction: pressing right moves the guest locally on the very next 4000 FPS frame
-    float gx0 = wg.party[0].x;
-    Input move_r{}; move_r.dx = 1.0f;
-    for (int f = 0; f < 40; f++) guest.poll(1.0f / 4000.0f, wg, move_r); // 10ms at 4000 FPS
-    CHECK(wg.party[0].x > gx0 + 0.01f);
+    // Guest picks up gold coins from the floor
+    int g0 = wh.party[0].gold;
+    wh.items.push_back({'$', wh.party[0].x, wh.party[0].y, 42});
+    for (int i = 0; i < 10 && wh.party[0].gold == g0; i++) {
+        host.poll(TICK_DT, wh, idle);
+        guest.poll(TICK_DT, wg, idle);
+        usleep(1000);
+    }
+    CHECK(wh.party[0].gold == g0 + 42);
+    CHECK(wg.party[0].gold == g0 + 42);
 
     // Guest placed in dark area far from host reveals fog of war & opens closed door
     wh.map.set(22, 5, tile::DOOR);
@@ -512,10 +537,10 @@ TEST(net_guest_interpolates_smoothly_and_explores_map) {
     wh.refresh_visibility();
     CHECK(wh.is_visible(21, 5) && wh.is_visible(22, 5) && !wh.is_visible(23, 5));
     Input open_d{}; open_d.door = true;
-    guest.poll(0.016f, wg, open_d);
+    guest.poll(TICK_DT, wg, open_d);
     for (int i = 0; i < 40 && !(wh.map.at(22, 5) == tile::DOOR_OPEN && wg.map.at(22, 5) == tile::DOOR_OPEN); i++) {
-        host.poll(0.02f, wh, idle);
-        guest.poll(0.02f, wg, idle);
+        host.poll(TICK_DT, wh, idle);
+        guest.poll(TICK_DT, wg, idle);
         usleep(1500);
     }
     CHECK(wh.map.at(22, 5) == tile::DOOR_OPEN);

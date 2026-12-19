@@ -4,6 +4,7 @@
 #pragma once
 #include <string>
 #include "render.h"
+#include "../core/net.h"
 
 struct BagUI {
     int sel = 0;              // < 100 a bag cell, 100 + slot a worn piece
@@ -33,4 +34,4 @@ void draw_bag_screen(const World& w, const Art& art, BagUI& ui, int sw, int sh);
 std::string power_text(const Gear& g); // "25% of hits set the enemy on fire", "" when that rarity has none
 std::string power_line(const Gear& g); // what its value gives: "damage", "defense"...
 // keys of bag.gd plus what the mouse asked; false when the bag closes (Esc or I)
-bool bag_keys(World& w, BagUI& ui);
+bool bag_keys(World& w, BagUI& ui, NetSession* net = nullptr);

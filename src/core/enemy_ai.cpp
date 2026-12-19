@@ -216,7 +216,44 @@ void World::tick_enemies() {
             e.boom = true; // gone, not slain: counted for the stairs, no reward (port: _count_kill)
         }
     }
-    for (size_t i = 0; i < enemies.size(); i++) enemy_ai(enemies[i]); // by index: a Jelly may add minions
+    if (party.empty()) {
+        for (size_t i = 0; i < enemies.size(); i++) enemy_ai(enemies[i]); // by index: a Jelly may add minions
+    } else {
+        for (PartyHero& ph : party) party_ensure_full(ph);
+        for (size_t i = 0; i < enemies.size(); i++) {
+            Enemy& e = enemies[i];
+            if (e.hp <= 0) continue;
+            if ((tick_n + e.id) % 12 == 0) {
+                bool near = hero.alive && std::fabs(hero.x - e.x) < WAKE_DIST && std::fabs(hero.y - e.y) < WAKE_DIST;
+                if (!near) {
+                    for (const PartyHero& p : party)
+                        if (p.alive && std::fabs(p.x - e.x) < WAKE_DIST && std::fabs(p.y - e.y) < WAKE_DIST) { near = true; break; }
+                }
+                e.asleep = !near;
+            }
+            if (e.asleep) continue;
+            int best_idx = -1; // -1 = host
+            float best_d2 = hero.alive ? ((hero.x - e.x) * (hero.x - e.x) + (hero.y - e.y) * (hero.y - e.y)) : 1e18f;
+            for (size_t pi = 0; pi < party.size(); pi++) {
+                if (!party[pi].alive) continue;
+                float d2 = (party[pi].x - e.x) * (party[pi].x - e.x) + (party[pi].y - e.y) * (party[pi].y - e.y);
+                if (d2 < best_d2) { best_d2 = d2; best_idx = (int)pi; }
+            }
+            if (best_idx < 0) {
+                enemy_ai(enemies[i]);
+            } else {
+                PartyHero& ph = party[(size_t)best_idx];
+                int prev_active = active_pid;
+                active_pid = ph.pid;
+                std::swap(hero, ph.full);
+                enemy_ai(enemies[i]);
+                std::swap(hero, ph.full);
+                active_pid = prev_active;
+                ph.hp = ph.full.hp; ph.alive = ph.full.alive; ph.x = ph.full.x; ph.y = ph.full.y;
+            }
+        }
+        for (PartyHero& ph : party) party_pull_full(ph);
+    }
     sweep_dead();
 }
 
@@ -449,8 +486,24 @@ void World::tick_shots() {
             damage_hero(s.dmg, "Projectile");
             hit = true;
         } else if (!s.from_hero) {
-            for (Minion& t : minions)
-                if (t.mhp > 0 && t.hp > 0 && (t.x - s.x) * (t.x - s.x) + (t.y - s.y) * (t.y - s.y) < 0.4f * 0.4f) { hurt_minion(t, s.dmg); hit = true; break; }
+            for (PartyHero& ph : party) {
+                if (ph.alive && (ph.x - s.x) * (ph.x - s.x) + (ph.y - s.y) * (ph.y - s.y) < 0.45f * 0.45f) {
+                    party_ensure_full(ph);
+                    int prev_active = active_pid;
+                    active_pid = ph.pid;
+                    std::swap(hero, ph.full);
+                    damage_hero(s.dmg, "Projectile");
+                    std::swap(hero, ph.full);
+                    active_pid = prev_active;
+                    party_pull_full(ph);
+                    hit = true;
+                    break;
+                }
+            }
+            if (!hit) {
+                for (Minion& t : minions)
+                    if (t.mhp > 0 && t.hp > 0 && (t.x - s.x) * (t.x - s.x) + (t.y - s.y) * (t.y - s.y) < 0.4f * 0.4f) { hurt_minion(t, s.dmg); hit = true; break; }
+            }
         }
         if (hit) shots.erase(shots.begin() + (long)i);
     }
