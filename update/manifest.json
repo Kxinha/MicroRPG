@@ -1,30 +1,31 @@
 {
-  "version": "7.4.6",
+  "version": "7.4.7",
   "date": "2026-12-19",
   "notes": [
-    "Reworked the bottom HUD into a compact WoW-style two-row action bar between the HP and Mana/Fury globes: primary abilities (E, 1-5, F) on the bottom row and staff extra spells (6, 7, 8) integrated on the top row (now also clickable)",
-    "Added a framed Stamina gauge above Dash and Potion, tucked rank-up + badges into each slot's top-left corner so they never overlap the second row, and lifted buffs cleanly above the bar"
+    "Class & passive audit: Paladin Righteous Blow now heals all nearby party allies, Cleric Grace heals the most hurt nearby ally (even when Cleric is at full HP), and Shaman Club (Ancestral Mend) heals the most hurt nearby ally",
+    "Shaman fixes: Spirit Rune (Fetish) now extends Storm Totem and Spirit Surge durations too, and Static lightning properly credits kills and wakes enemies",
+    "Empower & weapon fixes: Lasting now extends stuns, burns, slows and poisons on Shield Bash, Leap Slam, Shadowstep, Death Mark, Frost Nova, Flame Wave, Chain Lightning, Meteor, Meteor Shower, Lightning Bolt and Earthquake; Shadow Dance scales jumps/range with rank & Wide; Bow Ricochet credits kills and Poleaxe Sunder works on all shield-bearing enemies"
   ],
   "files": {
     "windows": {
-      "file": "MicroRPG-7.4.6-windows-x86_64.zip",
-      "sha256": "bd9125e7c0c8990035214d81630ce31f7884259e00fe23aec9d30af0c0bda35d",
-      "size": 8499120
+      "file": "MicroRPG-7.4.7-windows-x86_64.zip",
+      "sha256": "d54fa941257c94e1ac9ac0f118aa041c8b890a21aa98eed9ccba769221c39e53",
+      "size": 8505894
     },
     "windows32": {
-      "file": "MicroRPG-7.4.6-windows-x86_32.zip",
-      "sha256": "fff3b71e225f8bbc2372c1fde262c69ab2087de1a4a06ac9b6dd83cb1eceb3fd",
-      "size": 8567605
+      "file": "MicroRPG-7.4.7-windows-x86_32.zip",
+      "sha256": "9bfe4b7a579287747ceea299b98b8639da5976ee066c785bf1cfbd72983472ed",
+      "size": 8572238
     },
     "linux": {
-      "file": "MicroRPG-7.4.6-linux-x86_64.zip",
-      "sha256": "f67ceb3d9f806519d6de08fac4ba73070c081b54fda5a0dd565c66fafdcac1a5",
-      "size": 5457854
+      "file": "MicroRPG-7.4.7-linux-x86_64.zip",
+      "sha256": "31550973298770a262efed78e28df5172cfa73041e948c91ce0a7648f10b992f",
+      "size": 5461537
     },
     "linux32": {
-      "file": "MicroRPG-7.4.6-linux-x86_32.zip",
-      "sha256": "b7d14cb57bac40b49fac1cba16306a437de4f0da6d75e8c95b55cbe01b7a2607",
-      "size": 5563283
+      "file": "MicroRPG-7.4.7-linux-x86_32.zip",
+      "sha256": "3456cb70a82cbae50373ef3301974705a821b0bb58df438f58a6fe6a881409a5",
+      "size": 5566623
     }
   }
 }
