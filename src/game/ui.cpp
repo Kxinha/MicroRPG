@@ -22,7 +22,7 @@ const char* FILES[2] = {"fonts/SourceSans3-Semibold.ttf", "fonts/Cinzel-Bold.ttf
 // SPAN: (ascent + descent) / em of hhea, 1.424 and 1.348; ASC_FRAC: the baseline below the top of the line
 float span(int face) { const FontFace& F = FONT_FACES[face]; return (float)(F.asc + F.desc) / (float)F.upm; }
 float asc_frac(int face) { const FontFace& F = FONT_FACES[face]; return (float)F.asc / (float)(F.asc + F.desc); }
-std::string font_path[2];
+std::vector<unsigned char> font_data[2];
 struct Cached { int face, px; Font font; long used; std::vector<std::pair<int, Texture2D>> rings; }; // rings: outline atlases by radius
 std::vector<Cached> cache;
 long frame_no = 0;
@@ -45,7 +45,8 @@ Font* font_at(int face, int px) {
         for (auto& r : old->rings) UnloadTexture(r.second);
         cache.erase(old);
     }
-    Font f = LoadFontEx(font_path[face].c_str(), px, const_cast<int*>(FONT_CPS), FONT_CP_N);
+    if (font_data[face].empty()) return nullptr;
+    Font f = LoadFontFromMemory(".ttf", font_data[face].data(), (int)font_data[face].size(), px, const_cast<int*>(FONT_CPS), FONT_CP_N);
     if (f.texture.id == 0) return nullptr;
     SetTextureFilter(f.texture, TEXTURE_FILTER_BILINEAR);
     cache.push_back({face, px, f, frame_no, {}});
@@ -311,8 +312,15 @@ void scissor_end() {
 // ---------- fonts ----------
 bool load(const std::string& dir) {
     for (int i = 0; i < 2; i++) {
-        font_path[i] = dir + "/" + FILES[i];
-        if (!FileExists(font_path[i].c_str())) return false;
+        std::string p = dir + "/" + FILES[i];
+        int bytes = 0;
+        unsigned char* raw = LoadFileData(p.c_str(), &bytes);
+        if (!raw || bytes <= 0) {
+            if (raw) UnloadFileData(raw);
+            return false;
+        }
+        font_data[i].assign(raw, raw + bytes);
+        UnloadFileData(raw);
     }
     // the soft shapes texture, made like main.gd _gfx_setup
     // Every cell keeps a transparent/clamped border so bilinear filtering never bleeds into a neighbor
@@ -363,6 +371,8 @@ void unload() {
         for (auto& r : c.rings) UnloadTexture(r.second);
     }
     cache.clear();
+    font_data[0].clear();
+    font_data[1].clear();
     if (dot_tex.id) UnloadTexture(dot_tex);
     if (vig_tex.id) UnloadTexture(vig_tex);
     dot_tex = Texture2D{};
