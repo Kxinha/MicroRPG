@@ -1,30 +1,30 @@
 {
-  "version": "7.4.5",
+  "version": "7.4.6",
   "date": "2026-12-19",
   "notes": [
-    "Pressing R on the death screen now works in both Singleplayer and Multiplayer (Host & Guest), returning your hero/party alive to the last Sanctuary reached (keeping level, gear and bag)",
-    "Restored the Multiplayer Curse Voting system: activating any curse sigil or Dark Wish in co-op starts a 20 s party vote (Yes must outnumber No) with a live vote panel, Y/N keys, clickable buttons and refused banner"
+    "Reworked the bottom HUD into a compact WoW-style two-row action bar between the HP and Mana/Fury globes: primary abilities (E, 1-5, F) on the bottom row and staff extra spells (6, 7, 8) integrated on the top row (now also clickable)",
+    "Added a framed Stamina gauge above Dash and Potion, tucked rank-up + badges into each slot's top-left corner so they never overlap the second row, and lifted buffs cleanly above the bar"
   ],
   "files": {
     "windows": {
-      "file": "MicroRPG-7.4.5-windows-x86_64.zip",
-      "sha256": "58e3102926f5c495cf516d23e2de7543020ab7169e0319e205604f898b6b6244",
-      "size": 8498835
+      "file": "MicroRPG-7.4.6-windows-x86_64.zip",
+      "sha256": "bd9125e7c0c8990035214d81630ce31f7884259e00fe23aec9d30af0c0bda35d",
+      "size": 8499120
     },
     "windows32": {
-      "file": "MicroRPG-7.4.5-windows-x86_32.zip",
-      "sha256": "3eab65f27e2a1274306f63ff0a72c7b8a40c23a5a5b82c03b54ab18afe8a24bd",
-      "size": 8566917
+      "file": "MicroRPG-7.4.6-windows-x86_32.zip",
+      "sha256": "fff3b71e225f8bbc2372c1fde262c69ab2087de1a4a06ac9b6dd83cb1eceb3fd",
+      "size": 8567605
     },
     "linux": {
-      "file": "MicroRPG-7.4.5-linux-x86_64.zip",
-      "sha256": "d5014c2e1b9e8460e1311c1c000c632f3759ee53ecd9d6c257b42acae58d1d91",
-      "size": 5457415
+      "file": "MicroRPG-7.4.6-linux-x86_64.zip",
+      "sha256": "f67ceb3d9f806519d6de08fac4ba73070c081b54fda5a0dd565c66fafdcac1a5",
+      "size": 5457854
     },
     "linux32": {
-      "file": "MicroRPG-7.4.5-linux-x86_32.zip",
-      "sha256": "14af48073fd3231527aa1818053be07dec35d1f7c26d86376143f3cba3a8336e",
-      "size": 5563097
+      "file": "MicroRPG-7.4.6-linux-x86_32.zip",
+      "sha256": "b7d14cb57bac40b49fac1cba16306a437de4f0da6d75e8c95b55cbe01b7a2607",
+      "size": 5563283
     }
   }
 }
