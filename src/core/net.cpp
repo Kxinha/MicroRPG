@@ -83,6 +83,7 @@ void queue_msg(NetPeer& p, const std::string& payload) {
     };
     p.tx.insert(p.tx.end(), hdr, hdr + 4);
     p.tx.insert(p.tx.end(), payload.begin(), payload.end());
+    p.tx_total += 4 + payload.size();
 }
 
 bool flush_tx(NetPeer& p) {
@@ -101,7 +102,7 @@ bool pump_rx(NetPeer& p) {
     uint8_t buf[4096];
     for (;;) {
         auto n = recv(p.fd, reinterpret_cast<char*>(buf), (int)sizeof(buf), 0);
-        if (n > 0) p.rx.insert(p.rx.end(), buf, buf + n);
+        if (n > 0) { p.rx.insert(p.rx.end(), buf, buf + n); p.rx_total += (uint64_t)n; }
         else if (n == 0) return false;
         else if (sock_would_block()) break;
         else return false;
@@ -289,7 +290,7 @@ void hash_gear_into(uint64_t& h, const Gear& g) {
 uint16_t enemy_flags(const Enemy& e) {
     return (uint16_t)((e.chase ? 1 : 0) | (e.asleep ? 2 : 0) | (e.boss ? 4 : 0) | (e.elite ? 8 : 0) |
                       (e.enr ? 16 : 0) | (e.mim ? 32 : 0) | (e.wanted ? 64 : 0) | (e.minion ? 128 : 0) |
-                      (e.stk ? 256 : 0));
+                      (e.stk ? 256 : 0) | (e.dwk == 'h' ? 512 : 0) | (e.dwk == 'v' ? 1024 : 0));
 }
 
 uint16_t enemy_tmask(const Enemy& e) {
@@ -413,6 +414,7 @@ std::string build_sync_delta(NetSession& ns, const World& w) {
     BinWr b;
     b.buf.reserve(512);
     b.buf.append("SYNC ", 5);
+    size_t part_at = 0;
 
     // 1. World scalars (bitmask: 0 bytes for unchanged fields)
     b.i32((int32_t)w.tick_n);
@@ -555,6 +557,7 @@ std::string build_sync_delta(NetSession& ns, const World& w) {
         b.u16(qpos(ru.x)); b.u16(qpos(ru.y)); b.u8((uint8_t)ru.st); b.u16(qcs(ru.chg));
     }
 
+    ns.part_bytes[0] += b.buf.size() - part_at; part_at = b.buf.size();
     // 6. Shots, slashes, zones, grounds, minions (quantized compact binary)
     b.u16((uint16_t)std::min<size_t>(w.shots.size(), 512));
     for (size_t i = 0; i < w.shots.size() && i < 512; i++) {
@@ -563,6 +566,7 @@ std::string build_sync_delta(NetSession& ns, const World& w) {
         b.u16(qcs(s.t)); b.u32(s.seq); b.u8((uint8_t)s.look); b.u8((uint8_t)s.el);
         b.u8((uint8_t)(s.from_hero | (s.crit << 1)));
     }
+    ns.part_bytes[1] += b.buf.size() - part_at; part_at = b.buf.size();
     b.u8((uint8_t)std::min<size_t>(w.slashes.size(), 255));
     for (size_t i = 0; i < w.slashes.size() && i < 255; i++) {
         const Slash& sl = w.slashes[i];
@@ -589,6 +593,7 @@ std::string build_sync_delta(NetSession& ns, const World& w) {
         b.i32(m.hp); b.i32(m.mhp); b.u16(qpos(m.r)); b.u8((uint8_t)(m.army | (m.merc << 1) | (m.fade << 2)));
     }
 
+    ns.part_bytes[2] += b.buf.size() - part_at; part_at = b.buf.size();
     // 6b. Newly spawned damage/status floats (only seq > last_float_seq, capped at 24/tick)
     std::vector<const Float*> new_fl;
     uint32_t hi_fl = ns.last_float_seq;
@@ -604,6 +609,7 @@ std::string build_sync_delta(NetSession& ns, const World& w) {
         b.u16(qpos(f->x)); b.u16(qpos(f->y)); b.u8((uint8_t)f->kind); b.u32(f->seq); b.str8(f->text);
     }
 
+    ns.part_bytes[3] += b.buf.size() - part_at; part_at = b.buf.size();
     // 7. Map tile deltas (only when doors open, braziers light, shrines used)
     std::vector<std::tuple<uint16_t, uint16_t, uint8_t>> tdiffs;
     if (ns.last_sync_floor == w.floor_num && ns.last_sync_seed == w.map_seed &&
@@ -626,6 +632,7 @@ std::string build_sync_delta(NetSession& ns, const World& w) {
         b.u16(std::get<0>(tdiffs[i])); b.u16(std::get<1>(tdiffs[i])); b.u8(std::get<2>(tdiffs[i]));
     }
 
+    ns.part_bytes[4] += b.buf.size() - part_at; part_at = b.buf.size();
     // 8. Items (only transmitted when the item list changed)
     uint64_t isig = hash_items_sig(w.items);
     if (isig != ns.last_sync_items_sig) {
@@ -643,6 +650,7 @@ std::string build_sync_delta(NetSession& ns, const World& w) {
         b.u8(0);
     }
 
+    ns.part_bytes[5] += b.buf.size() - part_at; part_at = b.buf.size();
     // 9. True per-enemy delta sync: 0 bytes for sleeping or unchanged enemies!
     std::vector<int> cur_eids;
     cur_eids.reserve(w.enemies.size());
@@ -735,6 +743,7 @@ std::string build_sync_delta(NetSession& ns, const World& w) {
             if (tm & 256) { b.u16(qcs(e.cr_t)); b.u8((uint8_t)std::clamp(e.cr_pid, 1, 255)); }
         }
     }
+    ns.part_bytes[6] += b.buf.size() - part_at;
     return b.buf;
 }
 
@@ -992,6 +1001,8 @@ bool apply_sync_delta(World& w, const char* data, size_t len) {
                 e.chase = (fl & 1) != 0; e.asleep = (fl & 2) != 0; e.boss = (fl & 4) != 0; e.elite = (fl & 8) != 0;
                 e.enr = (fl & 16) != 0; e.mim = (fl & 32) != 0; e.wanted = (fl & 64) != 0; e.minion = (fl & 128) != 0;
                 e.stk = (fl & 256) != 0;
+                e.dwk = (fl & 512) ? 'h' : ((fl & 1024) ? 'v' : 0);
+                e.dw = e.dwk != 0;
             }
             if (em & 32) {
                 uint16_t tm = r.u16();

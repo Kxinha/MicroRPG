@@ -23,8 +23,8 @@ const CurseDef CURSES[] = {
     {"sloth",     "Sigil of Sloth",            "55% slower, cannot dash or run",                 false, false},
     {"ruin",      "Sigil of Ruin",             "Gear is worth only 30%",                         false, false},
     {"betrayal",  "Sigil of Betrayal",         "Minions/mercs leave, foes +50% HP",              false, false},
-    {"deathwish", "Death Wish",                "3 Deathbound bosses, +10% Hell chance",          false, true},
-    {"lifeless",  "Lifeless Void",             "3 Deathbound bosses, +10% Void chance",          false, true},
+    {"deathwish", "Death Wish",                "3 Hellbound bosses ignore armor, +10% Hell",     false, true},
+    {"lifeless",  "Lifeless Void",             "3 Voidbound bosses ignore armor, +10% Void",     false, true},
 };
 
 const char* VOID_KEYS[10] = {"tyrant", "horde", "iron", "fury", "chosen", "haste", "embers", "splitter", "vengeance", "brittle"};
@@ -177,7 +177,16 @@ void World::curse_tribute() {
 void World::curse_on_spawn(Enemy& e, bool boss) {
     if (boss && curse_wish_on() && !e.dw) {
         e.dw = true;
-        e.name = "Deathbound " + e.name;
+        // Death Wish brings Hellbound bosses, Lifeless Void brings Voidbound ones; with both they alternate
+        bool h = curse_has("deathwish"), v = curse_has("lifeless");
+        if (h && v) {
+            int n = 0;
+            for (const Enemy& o : enemies) if (o.dw && o.hp > 0) n++;
+            e.dwk = (n % 2 == 0) ? 'h' : 'v';
+        } else {
+            e.dwk = v ? 'v' : 'h';
+        }
+        e.name = (e.dwk == 'v' ? "Voidbound " : "Hellbound ") + e.name;
     }
     int hh = curse_heat();
     if (hh <= 0 || is_safe) return;

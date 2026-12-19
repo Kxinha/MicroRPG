@@ -51,6 +51,7 @@ struct GameAudio {
     ZipPack amb_pack;
 
     std::unordered_map<std::string, SfxGroup> sfx;
+    std::unordered_map<std::string, Sound> synth; // made by synth.cpp on first use, no file needed
     std::unordered_map<std::string, double> gap_until;
     std::unordered_map<std::string, int> last_var;
 
@@ -99,6 +100,9 @@ struct GameAudio {
     void play(const std::string& name, float db = 0.0f, float pitch = 1.0f);
     void at(const std::string& name, float x, float y, float db = 0.0f, float pitch = 1.0f);
     void update(float dt, const World& w, bool playing, const UiAudioState& ui);
+    void play_synth(const std::string& name, float db = 0.0f); // one of synth.cpp's sounds
+    // a curse sigil or a dark wish was just bound: a short scare (synth.cpp + a layer from the pack)
+    void curse_bound(const std::string& key, bool is_void, bool is_wish);
 
 private:
     float randf();

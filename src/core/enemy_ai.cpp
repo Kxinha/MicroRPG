@@ -229,7 +229,7 @@ void World::tick_enemies() {
         }
     }
     if (party.empty()) {
-        for (size_t i = 0; i < enemies.size(); i++) enemy_ai(enemies[i]); // by index: a Jelly may add minions
+        for (size_t i = 0; i < enemies.size(); i++) enemy_act(i); // by index: a Jelly may add minions
     } else {
         for (PartyHero& ph : party) party_ensure_full(ph);
         for (size_t i = 0; i < enemies.size(); i++) {
@@ -252,13 +252,13 @@ void World::tick_enemies() {
                 if (d2 < best_d2) { best_d2 = d2; best_idx = (int)pi; }
             }
             if (best_idx < 0) {
-                enemy_ai(enemies[i]);
+                enemy_act(i);
             } else {
                 PartyHero& ph = party[(size_t)best_idx];
                 int prev_active = active_pid;
                 active_pid = ph.pid;
                 std::swap(hero, ph.full);
-                enemy_ai(enemies[i]);
+                enemy_act(i);
                 std::swap(hero, ph.full);
                 active_pid = prev_active;
                 ph.hp = ph.full.hp; ph.alive = ph.full.alive; ph.x = ph.full.x; ph.y = ph.full.y;
@@ -267,6 +267,17 @@ void World::tick_enemies() {
         for (PartyHero& ph : party) party_pull_full(ph);
     }
     sweep_dead();
+}
+
+// port: _dw_flush, what a Deathbound boss shoots or casts while it acts carries its mark
+void World::enemy_act(size_t i) {
+    const bool dw = enemies[i].dw;
+    const char dwk = enemies[i].dwk;
+    const size_t s0 = shots.size(), z0 = zones.size();
+    enemy_ai(enemies[i]);
+    if (!dw) return;
+    for (size_t k = s0; k < shots.size(); k++) if (!shots[k].from_hero) shots[k].dw = true;
+    for (size_t k = z0; k < zones.size(); k++) { zones[k].dw = true; zones[k].dwk = dwk; }
 }
 
 void World::enemy_ai(Enemy& e) {
@@ -307,6 +318,7 @@ void World::enemy_ai(Enemy& e) {
         if (can_stand(nx, e.y)) e.x = nx;
         if (can_stand(e.x, ny)) e.y = ny;
         if (hero.alive && V2{hero.x - e.x, hero.y - e.y}.len() < 0.75f) {
+            pierce_next = e.dw;
             damage_hero(e.atk + 1, e.name + " Charge");
             e.chg_t = 0;
         }
@@ -344,6 +356,7 @@ void World::enemy_ai(Enemy& e) {
         deep_act(e, dir, dist);
         if (dist < 0.8f && e.cd <= 0) {
             e.cd = 0.95f;
+            pierce_next = e.dw;
             damage_hero(elites_melee_atk(e), e.name);
             elites_on_melee(e);
             mut_on_enemy_melee(e);
@@ -498,6 +511,7 @@ void World::tick_shots() {
             };
             with_hero_pid(s.owner_pid, run_hits);
         } else if (hero.alive && (hero.x - s.x) * (hero.x - s.x) + (hero.y - s.y) * (hero.y - s.y) < 0.45f * 0.45f) {
+            pierce_next = s.dw;
             damage_hero(s.dmg, "Projectile");
             hit = true;
         } else if (!s.from_hero) {
@@ -507,7 +521,8 @@ void World::tick_shots() {
                     int prev_active = active_pid;
                     active_pid = ph.pid;
                     std::swap(hero, ph.full);
-                    damage_hero(s.dmg, "Projectile");
+                    pierce_next = s.dw;
+            damage_hero(s.dmg, "Projectile");
                     std::swap(hero, ph.full);
                     active_pid = prev_active;
                     party_pull_full(ph);

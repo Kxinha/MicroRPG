@@ -96,6 +96,7 @@ struct World {
     std::vector<Rune> runes;
     std::vector<Portal> portals;
     int ground_src = 0;          // 0 a blow or spell, 1 burning ground or a cloud, 2 ground left by an ultimate
+    bool pierce_next = false;    // port: _pierce, the next damage_hero comes from a Deathbound boss (skips armor, dodge, block)
     bool off_blow = false;       // port: _off_blow, the blow hit_enemy is landing comes from the off hand weapon
     std::string blow_wt;         // port: _blow_wt, the weapon of the basic attack hit_enemy is landing ("" spells, skills, minions)
     std::string hit_el;          // port: _hit_el, the school of the spell or bolt landing ("" none)
@@ -665,6 +666,7 @@ private:
     void tick_enemies();
     void tick_shots();
     void enemy_ai(Enemy& e);
+    void enemy_act(size_t i);   // enemy_ai + the Deathbound mark on what it shot or cast
     void move_enemy(Enemy& e, V2 dir, float dt);
     V2 path_dir(const Enemy& e);
     V2 walk_dir(Enemy& e, V2 dir);

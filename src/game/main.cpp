@@ -33,6 +33,7 @@
 #include "minimap.h"
 #include "multi_ui.h"
 #include "hud.h"
+#include "curse_fx.h"
 #include "options_ui.h"
 #include "online_net.h"
 #include "pack_fetch.h"
@@ -182,6 +183,8 @@ int main(int argc, char** argv) {
     int start_lv = 1;               // --lv: debug, the hero starts at this level (spell screenshots)
     int shot_page = 0;              // --page: the page of a screen in a picture (catalog, multi)
     bool near_boss = false;         // --boss: debug, a sturdy hero starts next to the boss (boss screenshots)
+    std::string start_wish;
+    std::string bind_key;           // --bind KEY: debug, a sigil is bound on the 3rd frame (CURSE BOUND screenshots)         // --wish h|v|hv: debug, the floor starts under Death Wish and/or Lifeless Void
     bool shot_pings = false;        // --pings: pictures of the party marks (one near, one on a monster, one far away)
     bool shot_low = false;          // --low: pictures with the Low graphics (they draw High otherwise)
     bool shot_fps = false;          // --fps: show the FPS & ping pill in pictures
@@ -221,6 +224,8 @@ int main(int argc, char** argv) {
         else if (a == "--slot") slot = std::clamp(std::atoi(next().c_str()), 1, MAX_SLOTS);
         else if (a == "--load") { load_slot = std::clamp(std::atoi(next().c_str()), 1, MAX_SLOTS); slot = load_slot; direct = true; }
         else if (a == "--boss") { near_boss = true; direct = true; }
+        else if (a == "--wish") { start_wish = next(); direct = true; }
+        else if (a == "--bind") { bind_key = next(); direct = true; }
         else if (a == "--lv") { start_lv = std::atoi(next().c_str()); direct = true; }
         else if (a == "--size") { std::string s = next(); std::sscanf(s.c_str(), "%dx%d", &sw, &sh); }
         else { std::fprintf(stderr, "unknown option %s\n", a.c_str()); return 1; }
@@ -420,6 +425,7 @@ int main(int argc, char** argv) {
     MiniMap minimap;
     bool map_open = false;
     Hud hud;
+    CurseFx curse_fx; // the CURSE BOUND / DARK WISH moment
     int shop_click = 0; // sanctuary shop slot clicked on the strip, bought on the next tick
     float dash_hold = 0; // seconds Shift is held: past 0.22 s the hero runs
 
@@ -447,6 +453,7 @@ int main(int argc, char** argv) {
         pending_in = Input{};
         last_floor = w.floor_num; death_handled = false; status.clear();
         bot = Bot{};
+        curse_fx.reset();
     };
     auto new_run = [&](const std::string& c) { // port: start_solo, a fresh seed every run
         w = World{};
@@ -577,6 +584,11 @@ int main(int argc, char** argv) {
         else {
             w.init_game(seed, cls, floor);
             while (w.hero.lv < start_lv) w.grant_xp(w.xp_for_next(w.hero.lv));
+            if (!start_wish.empty()) {
+                if (start_wish.find('h') != std::string::npos) w.curses.push_back("deathwish");
+                if (start_wish.find('v') != std::string::npos) w.curses.push_back("lifeless");
+                w.gen_floor();
+            }
             if (near_boss) {
                 w.hero.hp = w.hero.max_hp = 99999;
                 for (const Enemy& e : w.enemies) {
@@ -1262,8 +1274,16 @@ int main(int argc, char** argv) {
 
             view.follow(w, cw, ch, my_pid);
             view.hi = cfg.gfx_high(); // port: gfx_high
+            if (!bind_key.empty() && frame == 3 && !w.curse_has(bind_key)) {
+                w.curses.push_back(bind_key);
+                if (bind_key == "deathwish") w.hell_wish++;
+                if (bind_key == "lifeless") w.void_wish++;
+            }
+            with_local_hero([&]() { curse_fx.watch(w, w.hero.x, w.hero.y, &audio); });
+            { Vector2 sk = curse_fx.shake(); view.off.x += sk.x; view.off.y += sk.y; }
             double pw0 = prof_on ? GetTime() : 0.0;
             draw_world(w, art, view, cw, ch);
+            curse_fx.draw_world(w, art, view);
             if (view.hi) ui::vignette(); // port: _draw, the dark edges come before the minimap and the HUD
             double pm0 = prof_on ? GetTime() : 0.0;
             if (prof_on) t_world += pm0 - pw0;
@@ -1274,6 +1294,7 @@ int main(int argc, char** argv) {
             draw_floor_banner(w, cw, ch);
             with_local_hero([&]() { draw_enemy_radar(w, cw, ch, my_pid); });
             draw_hud(w, art, cfg, hud, cw, ch, auto_play, bag_open || tal_open || pause_open || map_open, my_pid);
+            curse_fx.draw_screen(w, view, cw, ch);
             if (prof_on) t_hud += GetTime() - ph0;
             if (!(bag_open || tal_open || pause_open || map_open) && my_alive) { // port: _draw_hud, shop strip, stand card, door prompt
                 bool over_shop = false;

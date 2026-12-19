@@ -12,7 +12,7 @@ struct World;
 #if defined(MRPG_TEST_VERSION) // tests/update_e2e.sh builds a fake newer game
 constexpr const char* MRPG_VERSION = MRPG_TEST_VERSION;
 #else
-constexpr const char* MRPG_VERSION = "7.3.11";
+constexpr const char* MRPG_VERSION = "7.4.0";
 #endif
 constexpr uint16_t NET_DEFAULT_PORT = 7777;
 constexpr float NET_SYNC_INTERVAL = TICK_DT; // 60 Hz (1:1 with the 60 Hz simulation)
@@ -45,6 +45,7 @@ struct NetPeer {
     uint64_t synced_seed = 0;
     uint64_t my_hud_hash = 0;
     uint64_t my_bag_hash = 0;
+    uint64_t tx_total = 0, rx_total = 0; // bytes queued to / read from this link (stats, net_stress)
 };
 
 struct NetSession {
@@ -97,6 +98,9 @@ struct NetSession {
     std::vector<char> last_sync_tiles;
     std::vector<int> last_sync_eids;
     uint64_t last_sync_items_sig = 0;
+    // bytes of each part of the SYNC packets built so far (stats for net_stress): 0 world+heroes, 1 shots,
+    // 2 slashes/zones/grounds/minions, 3 floats, 4 tiles, 5 items, 6 enemies
+    uint64_t part_bytes[7] = {0, 0, 0, 0, 0, 0, 0};
 
     ~NetSession() { close(); }
 

@@ -85,3 +85,63 @@ TEST(pacts_seal_modify_floor_pay_on_stairs_and_save) {
     CHECK(w.pact.empty());
     CHECK(w.hero.inv.size() >= inv0);
 }
+
+// port: Curses.hell_chance / void_chance, each dark wish adds 10% to the roll of every later stretch (cap 95%)
+TEST(dark_wishes_raise_the_odds_of_hell_and_the_void) {
+    auto count = [](bool hell, int wishes) {
+        int n = 0;
+        for (uint64_t s = 1; s <= 400; s++) {
+            World w; w.init_game(s, "Warrior", 1, "ENDLESS");
+            (hell ? w.hell_wish : w.void_wish) = wishes;
+            if (hell ? w.is_hell(61) : w.is_void(91)) n++;
+        }
+        return n;
+    };
+    int h0 = count(true, 0), h3 = count(true, 3), h20 = count(true, 20);
+    CHECK(h0 < 30);                   // 3% base
+    CHECK(h3 > 100 && h3 < 160);      // 33%
+    CHECK(h20 > 360 && h20 < 400);    // capped at 95%, never certain
+    int v0 = count(false, 0), v5 = count(false, 5);
+    CHECK(v0 < 15);                   // 1% base
+    CHECK(v5 > 170 && v5 < 240);      // 51%
+}
+
+// The bosses a wish brings: Hellbound for Death Wish, Voidbound for Lifeless Void, alternating with both
+TEST(wish_bosses_are_hellbound_or_voidbound) {
+    auto bosses = [](std::vector<std::string> c) {
+        World w; w.init_game(77, "Warrior", 11, "ENDLESS");
+        w.curses = c;
+        w.enemies.clear();
+        for (int i = 0; i < 4; i++) {
+            Enemy e; e.k = 'S'; e.name = "Slime King"; e.boss = true; e.hp = e.max_hp = 50; e.atk = 5;
+            w.curse_on_spawn(e, true);
+            w.enemies.push_back(e);
+        }
+        return w.enemies;
+    };
+    for (const Enemy& e : bosses({"deathwish"})) { CHECK(e.dw); CHECK(e.dwk == 'h'); CHECK(e.name == "Hellbound Slime King"); }
+    for (const Enemy& e : bosses({"lifeless"})) { CHECK(e.dw); CHECK(e.dwk == 'v'); CHECK(e.name == "Voidbound Slime King"); }
+    int h = 0, v = 0;
+    for (const Enemy& e : bosses({"deathwish", "lifeless"})) { h += e.dwk == 'h'; v += e.dwk == 'v'; }
+    CHECK(h == 2 && v == 2);
+    for (const Enemy& e : bosses({"famine"})) CHECK(!e.dw);
+}
+
+// port: _pierce, a Deathbound blow skips armor, dodge and block; a normal one does not
+TEST(deathbound_blows_ignore_armor_dodge_and_block) {
+    auto hit = [](bool dw) {
+        World w; w.init_game(5, "Warrior", 11, "ENDLESS");
+        w.enemies.clear();
+        w.hero.def = 400; w.hero.max_hp = w.hero.hp = 100000; w.hero.invuln = 0;
+        w.pierce_next = dw;
+        int hp0 = w.hero.hp;
+        w.damage_hero(1000, "Hellbound Slime King");
+        return hp0 - w.hero.hp;
+    };
+    CHECK(hit(true) == 1000);
+    CHECK(hit(false) < 700);
+    World w; w.init_game(5, "Warrior", 11, "ENDLESS");
+    w.pierce_next = true; w.hero.invuln = 1.0f;
+    w.damage_hero(10, "x");
+    CHECK(!w.pierce_next); // the mark never leaks into the next blow
+}

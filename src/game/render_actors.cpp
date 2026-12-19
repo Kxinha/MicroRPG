@@ -291,8 +291,11 @@ static void draw_monsters(const Pen& P) {
         // a little life: idle bob, bigger on a hit, a chase wobble
         float ph = (float)e.id * 1.7f;
         c.y += std::sin(t * (e.chase ? 7.0f : 3.0f) + ph) * (e.chase ? 2.0f : 1.0f) * k;
+        if (e.dw) sz *= 1.25f; // the bosses of a dark wish stand taller
         if (e.flash > 0) sz *= 1.15f;
         Tint4 mod;
+        if (e.dwk == 'h') mod = {1.75f, 0.7f, 0.4f, 1};                                   // Hellbound: burning red
+        else if (e.dwk == 'v') mod = {0.7f, 0.4f, 1.6f, 0.8f + 0.2f * std::sin(t * 3 + ph)}; // Voidbound: violet, half there
         if (e.flash > 0) mod = {3, 3, 3, 1};
         if (e.fuse > 0 && (int)(t * 12.0f) % 2 == 0) mod = {3, 2, 2, 1};
         bool eyes = false;
@@ -319,6 +322,13 @@ static void draw_monsters(const Pen& P) {
         if (e.boss && e.boss_kind == ARCHDEMON) P.glow(v.c, v.sz * (P.v.hi ? (1.15f + std::sin(t * 4) * 0.08f) : 0.75f), gc(1.0f, 0.4f, 0.05f, 0.6f));
         else if (e.boss && e.boss_kind == VOID_LORD) P.glow(v.c, v.sz * (P.v.hi ? (1.2f + std::sin(t * 2.5f) * 0.12f) : 0.75f), gc(0.55f, 0.2f, 1.0f, 0.65f));
         if (elite_glow && !e.affix.empty()) P.glow(v.c, v.sz * 0.95f, gc(1.0f, 0.8f, 0.2f, 0.55f));
+        if (e.dwk == 'h') { // Hellbound: a furnace under it
+            P.glow(v.c, v.sz * (1.35f + std::sin(t * 6 + v.ph) * 0.1f), gc(1.0f, 0.3f, 0.02f, 0.6f));
+            P.glow(add(v.c, 0, v.sz * 0.35f * k), v.sz * 0.8f, gc(1.0f, 0.75f, 0.2f, 0.45f));
+        } else if (e.dwk == 'v') { // Voidbound: a hole in the light with a violet rim
+            P.glow(v.c, v.sz * (1.45f + std::sin(t * 2.2f + v.ph) * 0.12f), gc(0.55f, 0.18f, 1.0f, 0.55f));
+            P.glow(v.c, v.sz * 0.95f, gc(0.02f, 0.0f, 0.05f, 0.85f));
+        }
     }
     // layer 2, lines and rings under them
     for (const VE& v : vis) {
@@ -343,6 +353,14 @@ static void draw_monsters(const Pen& P) {
         monster_sprite(e, name, sizeof name);
         float spx = v.sz * 1.6f * k;
         Color tint = use_sh ? half(v.mod) : gc(std::min(1.0f, v.mod.r), std::min(1.0f, v.mod.g), std::min(1.0f, v.mod.b), v.mod.a);
+        if (e.dwk == 'v') // Voidbound: two echoes drift around it, a step behind in time
+            for (int i = 0; i < 2; i++) {
+                float s = i == 0 ? 1.0f : -1.0f;
+                Vector2 ec = add(v.c, s * (7 + std::sin(t * 2.3f + v.ph) * 5) * k, std::cos(t * 1.7f + v.ph + (float)i) * 3 * k);
+                Tint4 em{0.5f, 0.25f, 1.4f, 0.28f};
+                Color et = use_sh ? half(em) : gc(0.5f, 0.25f, 1.0f, 0.28f);
+                draw_actor(P.art, name, ec, spx, et, v.flip);
+            }
         if (v.calm && e.chg_t <= 0 && e.tele_t <= 0) draw_actor(P.art, name, v.c, spx, tint, v.flip);
         else if (e.k == 'S' || e.k == 'J') {
             float sq = 1.0f + std::sin(t * 6 + v.ph) * 0.08f;
@@ -388,7 +406,31 @@ static void draw_monsters(const Pen& P) {
             P.line(add(sc, -sp.x, -sp.y), add(sc, sp.x, sp.y), gc(0, 0, 0, 0.6f), 5);
             P.line(add(sc, -sp.x, -sp.y), add(sc, sp.x, sp.y), gc(0.85f, 0.75f, 0.3f, 0.8f), 2.5f);
         }
-        if (e.boss) P.ring(v.c, v.sz * 0.9f + std::sin(t * 5) * 3, gc(0.95f, 0.25f, 0.65f, 0.55f), 2);
+        if (e.dwk == 'h') { // Hellbound: flames circle it and embers rise off it
+            static const char* const FL[3] = {"flame0", "flame1", "flame2"};
+            for (int i = 0; i < 5; i++) {
+                float a = t * 1.6f + (float)i * TAU / 5;
+                Vector2 fp = add(v.c, std::cos(a) * v.sz * 0.75f * k, (std::sin(a) * v.sz * 0.32f + v.sz * 0.25f) * k);
+                P.sprite(FL[(int)(t * 10 + (float)i) % 3], fp, 16, false, gc(1, 0.9f, 0.7f, 0.9f));
+            }
+            for (int i = 0; i < 8; i++) {
+                float u = std::fmod(t * 0.7f + (float)i / 8.0f + v.ph, 1.0f);
+                float ex = std::sin((float)i * 2.4f + t * 2) * v.sz * 0.45f;
+                P.circ(add(v.c, ex * k, (v.sz * 0.4f - u * v.sz * 1.4f) * k), 2.2f * (1.0f - u) + 0.6f, gc(1.0f, 0.6f + 0.3f * u, 0.15f, 1.0f - u));
+            }
+            P.ring(v.c, v.sz * 0.9f + std::sin(t * 9) * 2, gc(1.0f, 0.45f, 0.05f, 0.8f), 2.5f);
+        } else if (e.dwk == 'v') { // Voidbound: broken rings turn around it and stars fall into it
+            for (int i = 0; i < 3; i++) {
+                float a = (i % 2 ? -t : t) * (0.9f + 0.3f * (float)i) + (float)i * 2.1f;
+                P.arc(v.c, v.sz * (0.8f + 0.14f * (float)i), a, a + 1.9f, gc(0.7f, 0.35f, 1.0f, 0.75f - 0.15f * (float)i), 2.5f);
+            }
+            for (int i = 0; i < 7; i++) {
+                float u = std::fmod(t * 0.45f + (float)i / 7.0f + v.ph, 1.0f); // 0 far out, 1 swallowed
+                float a = (float)i * 0.9f + u * 3.0f;
+                float r = v.sz * (1.25f - u * 1.1f);
+                P.circ(add(v.c, std::cos(a) * r * k, std::sin(a) * r * 0.6f * k), 2.0f * (1.0f - u) + 0.8f, gc(0.9f, 0.8f, 1.0f, 0.95f * (1.0f - u * 0.7f)));
+            }
+        } else if (e.boss) P.ring(v.c, v.sz * 0.9f + std::sin(t * 5) * 3, gc(0.95f, 0.25f, 0.65f, 0.55f), 2);
     }
     // layer 6, words over the heads
     for (const VE& v : vis) {
