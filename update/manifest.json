@@ -1,30 +1,32 @@
 {
-  "version": "7.3.11",
+  "version": "7.4.0",
   "date": "2026-12-19",
   "notes": [
-    "Fixed Host Address text occasionally turning invisible when typing (fonts now stay in memory), added Numpad support & box clipping",
-    "Protected active update folder from cleanup when another instance checks version"
+    "Death Wish and Lifeless Void finally raise the chance of Hell and the Void (+10% each), and their bosses' blows ignore armor, dodge and block",
+    "New Hellbound (Death Wish) and Voidbound (Lifeless Void) bosses, each with its own look",
+    "Binding a curse sigil shows the CURSE BOUND moment again, with a scare on screen and a sound",
+    "Faster text drawing, most visible on PCs without a video card"
   ],
   "files": {
     "windows": {
-      "file": "MicroRPG-7.3.11-windows-x86_64.zip",
-      "sha256": "82e4fe0a2fe34ae803853493d109edb497825c474d58658e5ca831ede7e5e6ca",
-      "size": 8219504
+      "file": "MicroRPG-7.4.0-windows-x86_64.zip",
+      "sha256": "268fffd8538d588906b389b94b1e5b87ebb09b6071fc801a62067613bde27b2f",
+      "size": 8288962
     },
     "windows32": {
-      "file": "MicroRPG-7.3.11-windows-x86_32.zip",
-      "sha256": "272fa0cdd1bacdf9fe96d1c4a949810583dbad16ab93dd07aabaf3aad0253965",
-      "size": 8278373
+      "file": "MicroRPG-7.4.0-windows-x86_32.zip",
+      "sha256": "b52ae1a3bf53788631065a9bf6d5126c571f885c3e575c0a6644a879a789c9af",
+      "size": 8346610
     },
     "linux": {
-      "file": "MicroRPG-7.3.11-linux-x86_64.zip",
-      "sha256": "bd52f7c475620934cf099c24ada4bbc38b5489a4442158fa917ed38f6c3497ca",
-      "size": 5322081
+      "file": "MicroRPG-7.4.0-linux-x86_64.zip",
+      "sha256": "122a56599a9c63087494a874b8dc5248e1370dd1f373392ba851cb6057fbfa8a",
+      "size": 5355490
     },
     "linux32": {
-      "file": "MicroRPG-7.3.11-linux-x86_32.zip",
-      "sha256": "948be9ccfc5704fc242dcf4abc56e4f84092f12ce4db9946a05572f935b4355f",
-      "size": 5421923
+      "file": "MicroRPG-7.4.0-linux-x86_32.zip",
+      "sha256": "e0e00e5e71ad9fc317bc95825592c44c290d9a5755b9cf2710ce1e587bd5bbd4",
+      "size": 5457245
     }
   }
 }
