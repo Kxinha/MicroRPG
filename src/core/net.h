@@ -12,7 +12,7 @@ struct World;
 #if defined(MRPG_TEST_VERSION) // tests/update_e2e.sh builds a fake newer game
 constexpr const char* MRPG_VERSION = MRPG_TEST_VERSION;
 #else
-constexpr const char* MRPG_VERSION = "7.4.0";
+constexpr const char* MRPG_VERSION = "7.4.1";
 #endif
 constexpr uint16_t NET_DEFAULT_PORT = 7777;
 constexpr float NET_SYNC_INTERVAL = TICK_DT; // 60 Hz (1:1 with the 60 Hz simulation)
@@ -113,7 +113,7 @@ struct NetSession {
 
     int guest_count() const;
     // Current multiplayer ping in ms (-1 if not running or not yet measured).
-    // Guest: RTT to host. Host: highest RTT across greeted guests (0 if hosting solo).
+    // Guest: RTT to host. Host: always 0.
     int ping_ms() const;
 
     // port: net.gd send_ping / send_callout. The host applies them at once, a guest asks the host.

@@ -89,12 +89,13 @@ void World::place_bounty() {
 
 static void win_bounty(World& w) {
     w.bounty.done = true;
-    if (w.hero.alive) {
+    int g = std::max(1, (int)((float)(40 + w.floor_num * 12) * w.curse_gold_mult()));
+    w.for_each_hero_pid([&](int) {
+        if (!w.hero.alive) return;
         w.roll_gear_drop(Source::Vault, {w.hero.x, w.hero.y});
-        int g = std::max(1, (int)((float)(40 + w.floor_num * 12) * w.curse_gold_mult()));
         w.hero.gold += g;
         w.stat_add("bounties", 1);
-    }
+    });
     w.log_line = std::string("Bounty done, ") + bounty_name(w.bounty.k) + ". Cache paid";
 }
 
@@ -227,13 +228,15 @@ void World::nemesis_on_kill(const Enemy& e) {
     if (e.nem <= 0) return;
     int lv = e.nem;
     nemesis = Nemesis{};
-    if (hero.alive) {
-        int drops = std::min(5, lv + 1);
+    int drops = std::min(5, lv + 1);
+    int g = std::max(1, (int)((float)(100 + floor_num * 30) * (float)lv * curse_gold_mult()));
+    for_each_hero_pid([&](int) {
+        if (!hero.alive) return;
         for (int i = 0; i < drops; i++) roll_gear_drop(Source::Boss, {e.x, e.y});
-        hero.gold += std::max(1, (int)((float)(100 + floor_num * 30) * (float)lv * curse_gold_mult()));
+        hero.gold += g;
         stat_add("nemesis", 1);
         stat_max("nemesis_lv", lv);
         spawn_float(hero.x, hero.y - 1.0f, "NEMESIS SLAIN", 1);
-    }
+    });
     log_line = e.name + " is slain, level " + std::to_string(lv);
 }

@@ -230,6 +230,7 @@ uint64_t hash_items_sig(const std::vector<Item>& items) {
         fnv_mix(h, (uint64_t)it.v);
         fnv_mix(h, (uint64_t)it.sec | ((uint64_t)it.mim << 1));
         fnv_mix(h, (uint64_t)it.bought_mask);
+        fnv_mix(h, (uint64_t)it.owner_pid | ((uint64_t)it.gift_pid << 16));
     }
     return h;
 }
@@ -447,7 +448,10 @@ std::string build_sync_delta(NetSession& ns, const World& w) {
     if (wmask & 8) { b.u8((uint8_t)(w.reaper.active | (w.reaper.on << 1))); b.u16(qcs(w.reaper.left)); b.u16(qpos(w.reaper.x)); b.u16(qpos(w.reaper.y)); }
     if (wmask & 16) { b.u16(qcs(w.trial.chg)); b.u8((uint8_t)w.trial.wave); b.i32(w.trial.left); }
     if (wmask & 32) { b.i32(w.bounty.have); b.u8((uint8_t)(w.bounty.done | (w.bounty.fail << 1))); }
-    if (wmask & 64) { b.u16(qcs(w.event.t)); b.u8((uint8_t)w.event.wave); b.i32(w.event.left); b.u8((uint8_t)w.event.done); }
+    if (wmask & 64) {
+        b.u16(qcs(w.event.t)); b.u8((uint8_t)w.event.wave); b.i32(w.event.left); b.u8((uint8_t)w.event.done);
+        b.u32(w.event.offer_mask);
+    }
     if (wmask & 128) {
         b.u8((uint8_t)std::min<size_t>(w.curses.size(), 255));
         for (size_t i = 0; i < w.curses.size() && i < 255; i++) b.str8(w.curses[i]);
@@ -641,9 +645,13 @@ std::string build_sync_delta(NetSession& ns, const World& w) {
         b.u16((uint16_t)std::min<size_t>(w.items.size(), 65535));
         for (size_t i = 0; i < w.items.size() && i < 65535; i++) {
             const Item& it = w.items[i];
+            uint8_t itf = (uint8_t)((it.sec ? 1 : 0) | (it.mim ? 2 : 0) | (it.bought_mask != 0 ? 4 : 0) |
+                                    (it.owner_pid > 0 ? 8 : 0) | (it.gift_pid > 0 ? 16 : 0));
             b.u8((uint8_t)it.k); b.u16(qpos(it.x)); b.u16(qpos(it.y)); b.i32(it.v);
-            b.u8((uint8_t)(it.sec | (it.mim << 1))); b.str8(it.mk);
-            if (it.k == 'M') b.u32(it.bought_mask);
+            b.u8(itf); b.str8(it.mk);
+            if (itf & 4) b.u32(it.bought_mask);
+            if (itf & 8) b.u8((uint8_t)std::clamp(it.owner_pid, 0, 255));
+            if (itf & 16) b.u8((uint8_t)std::clamp(it.gift_pid, 0, 255));
             if (it.k == 'G' || it.k == 'M') write_gear_brief(b, it.gear);
         }
     } else {
@@ -764,7 +772,10 @@ bool apply_sync_delta(World& w, const char* data, size_t len) {
     if (wmask & 16) { w.trial.present = true; w.trial.chg = uqcs(r.u16()); w.trial.wave = (int)r.u8(); w.trial.left = r.i32(); }
     else { w.trial.present = false; }
     if (wmask & 32) { w.bounty.have = r.i32(); uint8_t bnf = r.u8(); w.bounty.done = (bnf & 1) != 0; w.bounty.fail = (bnf & 2) != 0; }
-    if (wmask & 64) { w.event.t = uqcs(r.u16()); w.event.wave = (int)r.u8(); w.event.left = r.i32(); w.event.done = r.u8() != 0; }
+    if (wmask & 64) {
+        w.event.t = uqcs(r.u16()); w.event.wave = (int)r.u8(); w.event.left = r.i32(); w.event.done = r.u8() != 0;
+        w.event.offer_mask = r.u32();
+    }
     if (wmask & 128) {
         uint8_t cn = r.u8();
         if (!r.ok) return false;
@@ -949,7 +960,9 @@ bool apply_sync_delta(World& w, const char* data, size_t len) {
             it.k = (char)r.u8(); it.x = uqpos(r.u16()); it.y = uqpos(r.u16()); it.v = r.i32();
             uint8_t itf = r.u8(); it.sec = (itf & 1) != 0; it.mim = (itf & 2) != 0;
             it.mk = r.str8();
-            if (it.k == 'M') it.bought_mask = r.u32();
+            if (itf & 4) it.bought_mask = r.u32();
+            if (itf & 8) it.owner_pid = (int)r.u8();
+            if (itf & 16) it.gift_pid = (int)r.u8();
             if (it.k == 'G' || it.k == 'M') read_gear_brief(r, it.gear);
         }
     }
@@ -1430,12 +1443,8 @@ int NetSession::guest_count() const {
 
 int NetSession::ping_ms() const {
     if (!running) return -1;
-    if (!is_host) return connected ? server.rtt_ms : -1;
-    if (guest_count() == 0) return 0;
-    int hi = -1;
-    for (const NetPeer& p : peers)
-        if (p.greeted && p.rtt_ms >= 0 && p.rtt_ms > hi) hi = p.rtt_ms;
-    return hi;
+    if (is_host) return 0;
+    return connected ? server.rtt_ms : -1;
 }
 
 void NetSession::poll(float dt, World& w, const Input& local_in) {

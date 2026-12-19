@@ -120,6 +120,7 @@ void World::roll_gear_drop(Source src, V2 at) {
     it.x = at.x;
     it.y = at.y;
     it.gear = g;
+    it.owner_pid = active_pid;
     items.push_back(it);
 }
 

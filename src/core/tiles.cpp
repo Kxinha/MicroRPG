@@ -11,20 +11,23 @@ std::string World::liquid() const {
     return l.empty() ? "LAVA" : std::string(l);
 }
 
-// port: Shrine of Power, Vitality or Wisdom, one at random
+// port: Shrine of Power, Vitality or Wisdom, one at random (blesses every living hero in the party)
 void World::activate_shrine() {
     int r = rng.below(3);
-    if (r == 0) {
-        hero.atk += 1; spawn_float(hero.x, hero.y, "+1 ATK", 1);
-        log_line = "Shrine of Power. Attack +1";
-    } else if (r == 1) {
-        hero.max_hp += 4; hero.hp = hero.max_hp; spawn_float(hero.x, hero.y, "+4 LIFE", 2);
-        log_line = "Shrine of Vitality. Life +4";
-    } else {
-        int bonus = 15 + floor_num * 5;
-        grant_xp(bonus); spawn_float(hero.x, hero.y, "+" + std::to_string(bonus) + " XP", 2);
-        log_line = "Shrine of Wisdom. " + std::to_string(bonus) + " XP";
-    }
+    int bonus = 15 + floor_num * 5;
+    for_each_hero_pid([&](int) {
+        if (!hero.alive) return;
+        if (r == 0) {
+            hero.atk += 1; spawn_float(hero.x, hero.y, "+1 ATK", 1);
+        } else if (r == 1) {
+            hero.max_hp += 4; hero.hp = hero.max_hp; spawn_float(hero.x, hero.y, "+4 LIFE", 2);
+        } else {
+            grant_xp(bonus); spawn_float(hero.x, hero.y, "+" + std::to_string(bonus) + " XP", 2);
+        }
+    });
+    if (r == 0) log_line = "Shrine of Power. Attack +1";
+    else if (r == 1) log_line = "Shrine of Vitality. Life +4";
+    else log_line = "Shrine of Wisdom. " + std::to_string(bonus) + " XP";
 }
 
 // port: once per hero tick, after the pickups
@@ -51,14 +54,18 @@ void World::tile_effects() {
         activate_shrine();
     } else if (t == tile::SPRING) {
         map.set(tx, ty, tile::FLOOR);
-        if (uses_fury()) { // a spring cannot give fury, so it gives strength
-            hero.rage_t = 12.0f;
-            spawn_float(hero.x, hero.y, "RAGE!", 1);
-            log_line = "Arcane Spring. Damage +30% for 12 s";
-        } else {
-            hero.mp = hero.max_mp;
-            spawn_float(hero.x, hero.y, "FULL MP!", 2);
-            log_line = "Arcane Spring. Mana restored";
-        }
+        bool any_fury = false;
+        for_each_hero_pid([&](int) {
+            if (!hero.alive) return;
+            if (uses_fury()) { // a spring cannot give fury, so it gives strength
+                hero.rage_t = 12.0f;
+                spawn_float(hero.x, hero.y, "RAGE!", 1);
+                any_fury = true;
+            } else {
+                hero.mp = hero.max_mp;
+                spawn_float(hero.x, hero.y, "FULL MP!", 2);
+            }
+        });
+        log_line = (uses_fury() || (party.empty() && any_fury)) ? "Arcane Spring. Damage +30% for 12 s" : "Arcane Spring. Mana restored";
     }
 }

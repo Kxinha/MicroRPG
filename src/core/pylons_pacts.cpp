@@ -85,13 +85,16 @@ void World::place_pylons() {
 
 void World::activate_pylon(const Item& it) {
     std::string k = it.mk.empty() ? "power" : it.mk;
-    hero.pyl = k;
-    hero.pyl_t = PYLON_TIME;
-    hero.zap_t = 0.0f;
-    stat_add("pylons", 1);
     std::string up = pylon_name(k);
     for (char& ch : up) if (ch >= 'a' && ch <= 'z') ch = (char)(ch - 32);
-    spawn_float(hero.x, hero.y - 1.0f, up, 4);
+    for_each_hero_pid([&](int) {
+        if (!hero.alive) return;
+        hero.pyl = k;
+        hero.pyl_t = PYLON_TIME;
+        hero.zap_t = 0.0f;
+        spawn_float(hero.x, hero.y - 1.0f, up, 4);
+    });
+    stat_add("pylons", 1);
     log_line = std::string(pylon_name(k)) + ". " + pylon_info(k) + " for 30 s";
 }
 
@@ -206,16 +209,22 @@ bool World::use_pact() {
 }
 
 void World::pact_on_kill(const Enemy& e) {
-    if (e.pk_drop) roll_gear_drop(Source::Elite, {e.x, e.y});
+    if (!e.pk_drop) return;
+    for_each_hero_pid([&](int) {
+        if (hero.alive) roll_gear_drop(Source::Elite, {e.x, e.y});
+    });
 }
 
 void World::pact_on_stairs() {
     if (pact == "glass") {
-        for_each_hero_pid([&](int) {
+        for_each_hero_pid([&](int pid) {
             if (!hero.alive) return;
             int r = std::min(6, 4 + (rng.randf() < 0.25f ? 1 : 0) + (rng.randf() < 0.05f ? 1 : 0));
             Gear g = make_item(rng.below(SLOT_N), r);
-            give_gear(g);
+            if (!give_gear(g)) {
+                Item drop{}; drop.k = 'G'; drop.x = hero.x; drop.y = hero.y; drop.gear = g; drop.owner_pid = pid;
+                items.push_back(drop);
+            }
             spawn_float(hero.x, hero.y - 1.0f, "GLASS PACT PAID", 1);
         });
     }

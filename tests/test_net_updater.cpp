@@ -157,14 +157,15 @@ TEST(net_loopback_measures_rtt_ping) {
     CHECK(guest.join("127.0.0.1", host.port));
 
     Input in{};
-    for (int i = 0; i < 60 && (guest.ping_ms() < 0 || host.ping_ms() < 0); i++) {
+    for (int i = 0; i < 60 && (guest.ping_ms() < 0 || wh.party.empty() || wh.party[0].ping_ms < 0); i++) {
         host.poll(0.05f, wh, in);
         guest.poll(0.05f, wg, in);
         usleep(2000);
     }
     CHECK(guest.connected);
     CHECK(guest.ping_ms() >= 0 && guest.ping_ms() < 1000);
-    CHECK(host.ping_ms() >= 0 && host.ping_ms() < 1000);
+    CHECK(host.ping_ms() == 0); // host's own ping is always 0, even with guests connected
+    CHECK(!wh.party.empty() && wh.party[0].ping_ms >= 0 && wh.party[0].ping_ms < 1000); // guest RTT still tracked
 }
 
 TEST(net_high_floor_delta_sync_is_compact_and_accurate) {
@@ -302,7 +303,7 @@ TEST(net_six_players_void_floor_999_packet_exchange) {
                 (double)avg_delta * 60.0 * 5.0 / 1024.0, min_rx_gain, max_ping);
     CHECK(min_rx_gain >= 50);
     CHECK(avg_delta < full_snap_b / 400); // >400x smaller than old full SNAP!
-    CHECK(host.ping_ms() >= 0 && host.ping_ms() < 500);
+    CHECK(host.ping_ms() == 0);
     CHECK(seen_shout);
 }
 
@@ -520,8 +521,9 @@ TEST(net_guest_60hz_full_abilities_and_compact_delta) {
     CHECK(wg.party[0].full.skill_cd > 0.0f);   // Guest HUD synced via MY packet!
     CHECK(wg.party[0].full.at[0] == 1);
 
-    // Guest picks up gold coins from the floor
+    // Guest picks up shared gold coins from the floor without stealing them from Host (and owner/mask sync via SYNC)
     int g0 = wh.party[0].gold;
+    int hg0 = wh.hero.gold;
     wh.items.push_back({'$', wh.party[0].x, wh.party[0].y, 42});
     for (int i = 0; i < 10 && wh.party[0].gold == g0; i++) {
         host.poll(TICK_DT, wh, idle);
@@ -530,6 +532,14 @@ TEST(net_guest_60hz_full_abilities_and_compact_delta) {
     }
     CHECK(wh.party[0].gold == g0 + 42);
     CHECK(wg.party[0].gold == g0 + 42);
+    // Shared coin stays available for Host (with guest's taken bit synced) until Host picks it up too!
+    bool guest_bit_synced = false;
+    for (const Item& it : wg.items)
+        if (it.k == '$' && it.v == 42 && wg.item_taken(it, wh.party[0].pid)) guest_bit_synced = true;
+    CHECK(guest_bit_synced);
+    wh.hero.x = wh.party[0].x; wh.hero.y = wh.party[0].y;
+    wh.tick(idle);
+    CHECK(wh.hero.gold == hg0 + 42);
 
     // Guest placed in dark area far from host reveals fog of war & opens closed door
     wh.map.set(22, 5, tile::DOOR);

@@ -1037,7 +1037,7 @@ int main(int argc, char** argv) {
                 hud.click = HUD_NONE;
                 bool bag_now = (cfg.pressed(ACT_INV) || hc == HUD_BAG) && !tal_open && !bag_open; // the key that opens it does not close it
                 tal_now = (cfg.pressed(ACT_SKILLS) || hc == HUD_TALENTS) && !bag_open && !tal_open;
-                if (!bag_open && !tal_open && IsKeyPressed(KEY_C)) { cat_back = Screen::Play; cat_ui.fl = w.floor_num; screen = Screen::Catalog; }
+                if (!bag_open && !tal_open && cfg.action_of(KEY_C) < 0 && IsKeyPressed(KEY_C)) { cat_back = Screen::Play; cat_ui.fl = w.floor_num; screen = Screen::Catalog; }
                 if (hc == HUD_MAP) map_open = !map_open;
                 if (bag_now) { bag_open = true; bag = BagUI{}; }
                 if (tal_now) { tal_open = true; with_local_hero([&]() { skills_ui.open(w); }); }
@@ -1060,7 +1060,7 @@ int main(int argc, char** argv) {
                 } else {
                     if (IsKeyPressed(KEY_ESCAPE) || hc == HUD_PAUSE) { pause_open = true; pause_sel = -1; status.clear(); esc_used = true; }
                     // port: main.gd _ping_here and the call1..3 shouts (G or middle mouse, F5 F6 F7)
-                    if (cfg.pressed(ACT_PING) || IsMouseButtonPressed(MOUSE_BUTTON_MIDDLE)) ping_here("");
+                    if (cfg.pressed(ACT_PING) || (cfg.action_of(BIND_MOUSE_MIDDLE) < 0 && IsMouseButtonPressed(MOUSE_BUTTON_MIDDLE))) ping_here("");
                     if (cfg.pressed(ACT_CALL1)) net.send_shout(w, "Follow me");
                     if (cfg.pressed(ACT_CALL2)) { net.send_shout(w, "Need healing"); net.send_ping(w, my_x, my_y, "help"); }
                     if (cfg.pressed(ACT_CALL3)) { net.send_shout(w, "Boss here"); ping_here("foe"); }
@@ -1070,7 +1070,7 @@ int main(int argc, char** argv) {
                     if (cfg.pressed(ACT_POTION) || hc == HUD_POTION) pending_in.potion = true;
                     if (hc == HUD_DASH) pending_in.dash = true;
                     if (hc >= HUD_RANK && hc < HUD_RANK + AB_N) pending_in.rank_up = hc - HUD_RANK + 1;
-                    bool ctrl = IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL);
+                    bool ctrl = cfg.action_of(KEY_LEFT_CONTROL) < 0 && (IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL));
                     if (ctrl) { // port: Ctrl + an ability key raises its rank
                         for (int k = 0; k < AB_N; k++) if (cfg.pressed(BAR_ACTS[k])) pending_in.rank_up = k + 1;
                     }
@@ -1079,7 +1079,7 @@ int main(int argc, char** argv) {
                     if (!auto_play) {
                         if (cfg.pressed(ACT_DASH)) pending_in.dash = true;
                         in.run = dash_hold >= 0.22f; // stamina.gd RUN_HOLD
-                        if ((cfg.pressed(ACT_SKILL) && !ctrl) || IsMouseButtonPressed(MOUSE_BUTTON_RIGHT) || hc == HUD_CAST)
+                        if ((cfg.pressed(ACT_SKILL) && !ctrl) || (cfg.action_of(BIND_MOUSE_RIGHT) < 0 && IsMouseButtonPressed(MOUSE_BUTTON_RIGHT)) || hc == HUD_CAST)
                             pending_in.skill = true;
                         if ((cfg.pressed(ACT_ULT) && !ctrl) || hc == HUD_CAST + 6)
                             pending_in.ult = true;
@@ -1097,7 +1097,7 @@ int main(int argc, char** argv) {
                                 pending_in.aim_y = m.y - my_y;
                             }
                         for (int k = 0; k < 3; k++)
-                            if (IsKeyPressed(KEY_SIX + k)) {
+                            if (cfg.action_of(KEY_SIX + k) < 0 && IsKeyPressed(KEY_SIX + k)) {
                                 pending_in.staff_spell = k + 1;
                                 Vector2 m = view.to_world(GetMousePosition());
                                 pending_in.aim_x = m.x - my_x;

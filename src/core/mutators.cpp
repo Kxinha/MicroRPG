@@ -33,8 +33,8 @@ bool World::has_mut(const char* k) const {
     return mutator == "Pandemonium" && (mut_sub[0] == k || mut_sub[1] == k);
 }
 
-// port: world.gd MUTATORS and mutators.gd LIST / text(), what a floor mutator does, for the floor banner
-std::string World::mutator_text() const {
+// port: world.gd MUTATORS and mutators.gd LIST / text(), what a floor mutator does
+std::string mutator_rule_text(const std::string& m) {
     static const char* const T[][2] = {
         {"Darkness", "Torches burn low, 2 less sight. +30% XP"}, {"Swarm", "More monsters, each one weaker. +30% XP"},
         {"Gold Rush", "Double gold from everything"}, {"Frenzy", "Monsters 25% faster. +40% XP"},
@@ -56,13 +56,14 @@ std::string World::mutator_text() const {
         {"No Retreat", "The stairs open only when every monster is dead. A chest for every hero then"},
         {"Elite Pack", "Every room has a pack of three elites. Elites often drop strong gear"},
         {"Pandemonium", "Two deadly mutators at once, and the pay of both"}};
-    auto of = [&](const std::string& m) -> std::string {
-        for (const auto& t : T) if (m == t[0]) return t[1];
-        return "";
-    };
+    for (const auto& t : T) if (m == t[0]) return t[1];
+    return "";
+}
+
+std::string World::mutator_text() const {
     if (mutator == "Pandemonium" && !mut_sub[0].empty() && !mut_sub[1].empty())
-        return mut_sub[0] + " and " + mut_sub[1] + " at once. " + of(mut_sub[0]) + " " + of(mut_sub[1]);
-    return of(mutator);
+        return mut_sub[0] + " and " + mut_sub[1] + " at once. " + mutator_rule_text(mut_sub[0]) + " " + mutator_rule_text(mut_sub[1]);
+    return mutator_rule_text(mutator);
 }
 
 std::string World::mutator_desc() const {
@@ -311,8 +312,15 @@ void World::mut_on_kill(const Enemy& e) {
         t.spd = 3.4f; t.chase = true;
     }
     if (e.stk) {
-        int r = 4 + (rng.randf() < 0.2f ? 1 : 0);
-        give_gear(make_item(rng.below(SLOT_N), r));
+        for_each_hero_pid([&](int pid) {
+            if (!hero.alive) return;
+            int r = 4 + (rng.randf() < 0.2f ? 1 : 0);
+            Gear g = make_item(rng.below(SLOT_N), r);
+            if (!give_gear(g)) {
+                Item drop{}; drop.k = 'G'; drop.x = hero.x; drop.y = hero.y; drop.gear = g; drop.owner_pid = pid;
+                items.push_back(drop);
+            }
+        });
         log_line = "You slew The Hunter";
     }
 }

@@ -391,19 +391,25 @@ void World::tick_void_pulse() {
 
 void World::void_on_kill(const Enemy& e) {
     int li = void_lord_of_minion(e.k);
-    if (li >= 0 && !e.boss && rng.randf() < ESS_DROP * (1.0f + et.drop / 100.0f)) {
-        hero.ve[(size_t)li]++;
-        spawn_float(e.x, e.y - 0.5f, std::string("+1 ") + void_essence_name(li), 1);
-    }
-    if (e.boss && e.boss_kind >= VOID_WARDEN && e.boss_kind <= VOID_WARDEN + VOID_LORDS_N - 1) {
-        int lord = e.boss_kind - VOID_WARDEN;
-        hero.ve[(size_t)lord] += 2; // every lord leaves two of its Essences
-        spawn_float(e.x, e.y - 0.5f, std::string("+2 ") + void_essence_name(lord), 1);
-        float odds = (e.boss_kind == VOID_LORD ? 0.40f : 0.10f) * (1.0f + (et.luck + (float)gear_extra_mod("luck")) / 100.0f); // Nhal'Zeth pays 40%
-        if (rng.randf() < odds) {
-            Gear vg = make_item(rng.below(SLOT_N), VOID_T);
-            give_gear(vg);
-            spawn_float(hero.x, hero.y - 0.8f, "*VOID PIECE!*", 1);
+    for_each_hero_pid([&](int pid) {
+        if (!hero.alive) return;
+        if (li >= 0 && !e.boss && rng.randf() < ESS_DROP * (1.0f + et.drop / 100.0f)) {
+            hero.ve[(size_t)li]++;
+            spawn_float(e.x, e.y - 0.5f, std::string("+1 ") + void_essence_name(li), 1);
         }
-    }
+        if (e.boss && e.boss_kind >= VOID_WARDEN && e.boss_kind <= VOID_WARDEN + VOID_LORDS_N - 1) {
+            int lord = e.boss_kind - VOID_WARDEN;
+            hero.ve[(size_t)lord] += 2; // every lord leaves two of its Essences
+            spawn_float(e.x, e.y - 0.5f, std::string("+2 ") + void_essence_name(lord), 1);
+            float odds = (e.boss_kind == VOID_LORD ? 0.40f : 0.10f) * (1.0f + (et.luck + (float)gear_extra_mod("luck")) / 100.0f); // Nhal'Zeth pays 40%
+            if (rng.randf() < odds) {
+                Gear vg = make_item(rng.below(SLOT_N), VOID_T);
+                if (!give_gear(vg)) {
+                    Item drop{}; drop.k = 'G'; drop.x = hero.x; drop.y = hero.y; drop.gear = vg; drop.owner_pid = pid;
+                    items.push_back(drop);
+                }
+                spawn_float(hero.x, hero.y - 0.8f, "*VOID PIECE!*", 1);
+            }
+        }
+    });
 }

@@ -290,9 +290,10 @@ void World::tick_floor_event() {
             log_line = "The horde, wave " + std::to_string(event.wave) + " of 3";
         } else if (event.wave >= 3 && event.left <= 0 && !event.done) {
             event.done = true;
-            for_each_hero_pid([&](int) {
+            for_each_hero_pid([&](int pid) {
                 if (!hero.alive) return;
                 Item chest{}; chest.k = 'C'; chest.x = hero.x + 0.6f; chest.y = hero.y; chest.v = 20 + floor_num * 6; chest.sec = true;
+                chest.owner_pid = pid;
                 items.push_back(chest);
                 stat_add("horde", 1);
             });
@@ -332,15 +333,23 @@ bool World::use_ghost_merchant() {
         event.offer_gear = make_item(rng.below(SLOT_N), r_idx);
         event.offer_price = std::max(10, (int)std::lround((float)items::sell_value(event.offer_gear) * 5.0f + (float)floor_num * 25.0f));
     }
-    if (event.offer_sold) { log_line = "The Ghost Merchant has nothing more for you"; return true; }
+    uint32_t bit = 1u << ((uint32_t)(std::max(1, active_pid) - 1) & 31u);
+    if ((event.offer_mask & bit) != 0 || (active_pid == 1 && event.offer_sold)) {
+        log_line = "The Ghost Merchant has nothing more for you";
+        return true;
+    }
     if (hero.gold < event.offer_price) {
         spawn_float(hero.x, hero.y - 0.6f, "NEED " + std::to_string(event.offer_price) + "G", 3);
         log_line = "Not enough gold, " + std::to_string(event.offer_price) + "G needed";
         return true;
     }
     hero.gold -= event.offer_price;
-    event.offer_sold = true;
-    give_gear(event.offer_gear);
+    event.offer_mask |= bit;
+    if (active_pid == 1) event.offer_sold = true;
+    if (!give_gear(event.offer_gear)) {
+        Item drop{}; drop.k = 'G'; drop.x = hero.x; drop.y = hero.y; drop.gear = event.offer_gear; drop.owner_pid = active_pid;
+        items.push_back(drop);
+    }
     stat_add("ghost", 1);
     log_line = "Bought " + event.offer_gear.name;
     return true;

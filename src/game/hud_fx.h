@@ -1,9 +1,9 @@
-// Floor curse / dark wish icon row under the objective box (port: hud_fx.gd).
-// Each active curse is drawn as a framed debuff-like square with its vector glyph; hovering shows
-// what the curse does and what rewards / Tribute it pays.
+// Floor rules icon row under the objective box (port: hud_fx.gd): curses, dark wishes, floor mutator,
+// pact, rare event, bounty contract, nemesis, hidden shrine, dark floor, Hell/Void and the Reaper.
+// Each rule is drawn as a framed debuff-like square with its vector glyph; hovering shows its explanation.
 #pragma once
 #include "hud.h"
 
-// Draws the curse & dark wish icon row left-aligned at (x0, y0) within max_w.
-// Returns the vertical height consumed (0 when no curses or wishes are active).
+// Draws the floor rule icons row left-aligned at (x0, y0) within max_w.
+// Returns the vertical height consumed (0 when no rules are active).
 float draw_curse_icons(const World& w, Hud& hud, float x0, float y0, float max_w, bool in_menu);

@@ -92,6 +92,7 @@ void World::tick_pet() {
                 if (give_gear(hero.pet_carry_gear)) stat_add("pet", 1);
                 else {
                     Item back{}; back.k = 'G'; back.x = hero.x; back.y = hero.y; back.gear = hero.pet_carry_gear;
+                    back.owner_pid = active_pid;
                     items.push_back(back);
                 }
             }
@@ -105,18 +106,26 @@ void World::tick_pet() {
         for (size_t i = 0; i < items.size(); i++) {
             const Item& it = items[i];
             if (it.k != '$' && it.k != 'G') continue;
+            if (it.gift_pid > 0) continue; // never snatch a player's dropped gift
+            if (it.owner_pid > 0 && it.owner_pid != active_pid) continue;
+            if (it.owner_pid == 0 && item_taken(it, active_pid)) continue;
             if (it.k == 'G' && !gear_fits(it.gear)) continue;
             float d = std::hypot(it.x - hero.x, it.y - hero.y);
             if (d < bd) { bd = d; best = (int)i; }
         }
         if (best >= 0) {
-            const Item& it = items[(size_t)best];
+            Item& it = items[(size_t)best];
             goal = {it.x, it.y};
             if (V2{goal.x - at.x, goal.y - at.y}.len() < 0.35f) {
                 hero.pet_has_carry = true;
                 if (it.k == '$') { hero.pet_carry_gold = it.v; hero.pet_carry_gear = Gear{}; }
                 else { hero.pet_carry_gold = 0; hero.pet_carry_gear = it.gear; }
-                items.erase(items.begin() + (ptrdiff_t)best);
+                if (it.owner_pid > 0) {
+                    items.erase(items.begin() + (ptrdiff_t)best);
+                } else {
+                    mark_item_taken(it, active_pid);
+                    if (all_party_took(it)) items.erase(items.begin() + (ptrdiff_t)best);
+                }
             }
         }
     }
@@ -139,9 +148,13 @@ void World::pet_rescue_floor() {
         hero.pet_carry_gold = 0;
         hero.pet_carry_gear = Gear{};
     }
-    for (const Item& it : items) {
-        if (it.k == 'G' && it.gear.tier >= PET_RESCUE) {
-            if (give_gear(it.gear)) stat_add("pet", 1);
+    for (Item& it : items) {
+        if (it.k != 'G' || it.gift_pid > 0 || it.gear.tier < PET_RESCUE) continue;
+        if (it.owner_pid > 0 && it.owner_pid != active_pid) continue;
+        if (it.owner_pid == 0 && item_taken(it, active_pid)) continue;
+        if (give_gear(it.gear)) {
+            stat_add("pet", 1);
+            if (it.owner_pid == 0) mark_item_taken(it, active_pid);
         }
     }
 }

@@ -29,7 +29,8 @@ const char* ult_name(const std::string& cls); // ultimate.cpp
 bool enemy_has_affix(const Enemy& e, const char* a); // elites.cpp
 std::string enemy_affix_tag(const Enemy& e);
 int elites_melee_atk(const Enemy& e);
-bool is_deadly_mutator(const std::string& m); // mutators.cpp
+bool is_deadly_mutator(const std::string& m);
+std::string mutator_rule_text(const std::string& m); // mutators.cpp
 bool is_elder_floor(int fl); // deep.cpp
 char shot_look(const std::string& wt, const std::string& cls); // world.cpp, the picture of a weapon shot (only drawn)
 struct CurseInfo { bool known = false; std::string name, desc; bool is_void = false, is_wish = false; };
@@ -519,11 +520,16 @@ struct World {
     Gear make_item(int slot, int tier, std::string kind = "");
     Gear default_gear(int slot) const;
     bool try_gear_drop(Source src, V2 at);  // rolls the drop chance first
-    void roll_gear_drop(Source src, V2 at); // always drops a piece
+    void roll_gear_drop(Source src, V2 at); // always drops a piece (owned by active_pid)
     bool give_gear(const Gear& g);        // equip or bag; false when there was no room
     void gear_plan(const Gear& g, bool& equip, std::string& room) const;
     bool gear_fits(const Gear& g) const;  // give_gear would take it
     std::string bag_room(const Gear& g, bool taken_off) const;
+    bool item_taken(const Item& it, int pid = 0) const;
+    void mark_item_taken(Item& it, int pid = 0);
+    bool all_party_took(const Item& it) const;
+    void drop_gold(V2 at, int amount, int pid);
+    void return_unclaimed_gifts();
 
     // --- item powers (powers.cpp) ---
     int gpow(std::string_view kind) const; // power of the worn piece of that kind, 0 without one

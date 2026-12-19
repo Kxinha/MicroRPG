@@ -52,14 +52,12 @@ void icon(const Pen& P, Vector2 top_left, float px, const std::string& kind, int
     float s = px * P.k;
     draw_icon(P.art, std::clamp(tier, 0, RARITY_N - 1), items::icon_row(kind), {top_left.x + s * 0.5f, top_left.y + s * 0.5f}, s, tint);
 }
-float hero_dist(const World& w, const Item& it) {
-    float best = std::hypot(it.x - w.hero.x, it.y - w.hero.y);
-    for (const PartyHero& ph : w.party) {
-        if (!ph.alive) continue;
-        float d = std::hypot(it.x - ph.x, it.y - ph.y);
-        if (d < best) best = d;
+float hero_dist(const World& w, const Item& it, int local_pid) {
+    if (local_pid > 1) {
+        for (const PartyHero& ph : w.party)
+            if (ph.pid == local_pid) return std::hypot(it.x - ph.x, it.y - ph.y);
     }
-    return best;
+    return std::hypot(it.x - w.hero.x, it.y - w.hero.y);
 }
 const Hero* local_hero_of(const World& w, int pid) {
     if (pid > 1) {
@@ -199,15 +197,47 @@ void glyph(const std::string& kind, Vector2 c, float s, Color col) {
         fill_poly(ep, n, col);
         circle(0, 0, 0.3f, dk);
         circle(-0.1f, -0.1f, 0.08f, lerp_white(col, 0.6f));
-    } else if (kind == "flame") {
+    } else if (kind == "flame" || kind == "drop") {
         Vector2 fp[16];
-        fp[0] = P(0.06f, -0.82f);
+        fp[0] = P(kind == "flame" ? 0.06f : 0.0f, -0.82f);
         for (int i = 0; i < 15; i++) { float a = -0.42f + (PI_F + 0.84f) * (float)i / 14.0f; fp[i + 1] = P(std::cos(a) * 0.52f, 0.22f + std::sin(a) * 0.52f); }
         fill_poly(fp, 16, col);
-        Vector2 ip[12];
-        ip[0] = P(0.02f, -0.22f);
-        for (int i = 0; i < 11; i++) { float a = -0.4f + (PI_F + 0.8f) * (float)i / 10.0f; ip[i + 1] = P(std::cos(a) * 0.26f, 0.38f + std::sin(a) * 0.26f); }
-        fill_poly(ip, 12, ui::mix(col, gc(1, 1, 0.8f), 0.6f));
+        if (kind == "flame") {
+            Vector2 ip[12];
+            ip[0] = P(0.02f, -0.22f);
+            for (int i = 0; i < 11; i++) { float a = -0.4f + (PI_F + 0.8f) * (float)i / 10.0f; ip[i + 1] = P(std::cos(a) * 0.26f, 0.38f + std::sin(a) * 0.26f); }
+            fill_poly(ip, 12, ui::mix(col, gc(1, 1, 0.8f), 0.6f));
+        }
+    } else if (kind == "hourglass") {
+        poly({{-0.52f, -0.66f}, {0.52f, -0.66f}, {0.06f, 0}, {-0.06f, 0}}, col);
+        poly({{-0.06f, 0}, {0.06f, 0}, {0.52f, 0.66f}, {-0.52f, 0.66f}}, col);
+        line({-0.68f, -0.74f}, {0.68f, -0.74f}, col, lw);
+        line({-0.68f, 0.74f}, {0.68f, 0.74f}, col, lw);
+        poly({{-0.26f, -0.36f}, {0.26f, -0.36f}, {0, -0.08f}}, dk);
+    } else if (kind == "moon") {
+        Vector2 mp[38];
+        int n = 0;
+        for (int i = 0; i < 21; i++) { float a = PI_F * (0.32f + 1.36f * (float)i / 20.0f); mp[n++] = P(std::cos(a) * 0.7f, std::sin(a) * 0.7f); }
+        for (int i = 0; i < 17; i++) { float a = PI_F * (1.52f - 1.04f * (float)i / 16.0f); mp[n++] = P(0.3f + std::cos(a) * 0.52f, -0.06f + std::sin(a) * 0.52f); }
+        fill_poly(mp, n, col);
+    } else if (kind == "coin") {
+        circle(0, 0, 0.7f, col);
+        arc(0, 0, 0.5f, 0, TAU, ui::darker(col, 0.45f), std::max(1.0f, s * 0.1f));
+        line({0, -0.32f}, {0, 0.32f}, ui::darker(col, 0.45f), lw);
+    } else if (kind == "diamond") {
+        poly({{0, -0.76f}, {0.56f, 0}, {0, 0.76f}, {-0.56f, 0}}, col);
+        line({-0.56f, 0}, {0.56f, 0}, dk, std::max(1.0f, s * 0.08f));
+    } else if (kind == "scroll") {
+        DrawRectangleRec({c.x - 0.52f * s, c.y - 0.66f * s, 1.04f * s, 1.32f * s}, col);
+        for (int i = 0; i < 3; i++) line({-0.32f, -0.32f + (float)i * 0.3f}, {0.32f, -0.32f + (float)i * 0.3f}, dk, std::max(1.0f, s * 0.1f));
+    } else if (kind == "target") {
+        arc(0, 0, 0.64f, 0, TAU, col, lw);
+        arc(0, 0, 0.30f, 0, TAU, col, lw);
+        for (Vector2 d : {Vector2{0, -1}, Vector2{0, 1}, Vector2{-1, 0}, Vector2{1, 0}})
+            line({d.x * 0.46f, d.y * 0.46f}, {d.x * 0.9f, d.y * 0.9f}, col, lw);
+    } else if (kind == "cross") {
+        DrawRectangleRec({c.x - 0.2f * s, c.y - 0.66f * s, 0.4f * s, 1.32f * s}, col);
+        DrawRectangleRec({c.x - 0.66f * s, c.y - 0.2f * s, 1.32f * s, 0.4f * s}, col);
     } else if (kind == "split") { // one body tearing into two
         circle(-0.34f, 0.1f, 0.4f, col);
         circle(0.34f, -0.1f, 0.4f, col);
@@ -256,15 +286,15 @@ void loot(const Pen& P, const Item& it, Vector2 c) {
     const float k = P.k;
     float bob = std::sin(P.time * 3.0f + it.x * 2.0f) * 2.0f;
     int ti = it.gear.tier;
-    Color col = rarity_color(ti);
-    if (ti >= 2) { // a beam of light shows rare loot from afar
-        float bh = 30.0f + (float)ti * 12.0f;
+    Color col = it.gift_pid > 0 ? gc(0.55f, 0.95f, 0.75f) : rarity_color(ti);
+    if (ti >= 2 || it.gift_pid > 0) { // a beam of light shows rare loot or player gifts from afar
+        float bh = 30.0f + (float)std::max(ti, 2) * 12.0f;
         P.rect({c.x - 2.5f * k, c.y - bh * k, 5 * k, bh * k}, ui::alpha(col, 0.20f + 0.05f * (float)ti));
         P.rect({c.x - 1.0f * k, c.y - bh * k, 2 * k, bh * k}, ui::alpha(ui::lighter(col, 0.4f), 0.45f));
     }
     P.glow(c, 16.0f + (float)ti * 2.0f, ui::alpha(col, 0.40f));
     icon(P, {c.x - 13 * k, c.y - (15 - bob) * k}, 26, it.gear.kind, ti);
-    if (hero_dist(P.w, it) < 4.5f) ui::t_ol({c.x - 90 * k, c.y - 22 * k}, it.gear.name, 14 * k, col, 2 * k, 180 * k, 1);
+    if (hero_dist(P.w, it, P.v.local_pid) < 4.5f) ui::t_ol({c.x - 90 * k, c.y - 22 * k}, it.gear.name, 14 * k, col, 2 * k, 180 * k, 1);
 }
 
 // port: _draw_market and _draw_market_scroll, a pedestal with the piece floating over it and its price
@@ -379,6 +409,11 @@ void draw_items(const Pen& P) {
     const float k = P.k, t = P.time;
     for (const Item& it : w.items) {
         if (!seen(w, it.x, it.y)) continue; // items show only in sight
+        if (it.owner_pid > 0 && it.owner_pid != P.v.local_pid) continue; // another hero's private drop
+        if (it.owner_pid == 0 && it.gift_pid == 0 &&
+            (it.k == '$' || it.k == '!' || it.k == 'C' || it.k == 'S' || it.k == 'G') &&
+            w.item_taken(it, P.v.local_pid))
+            continue; // already taken by this hero
         Vector2 c = P.at(it.x, it.y);
         switch (it.k) {
         case 'G': loot(P, it, c); break;
@@ -391,7 +426,9 @@ void draw_items(const Pen& P) {
             std::string tx = "GHOST MERCHANT";
             Color col = gc(0.7f, 0.95f, 1.0f);
             if (w.event.has_offer) {
-                if (w.event.offer_sold) tx = "Sold. Farewell...";
+                uint32_t bit = 1u << ((uint32_t)(std::max(1, P.v.local_pid) - 1) & 31u);
+                bool mine_sold = (w.event.offer_mask & bit) != 0 || (P.v.local_pid == 1 && w.event.offer_sold);
+                if (mine_sold) tx = "Sold. Farewell...";
                 else { tx = w.event.offer_gear.name + "  " + short_num(w.event.offer_price) + "G  [R]"; col = rarity_color(w.event.offer_gear.tier); }
             }
             ui::t_ol(add(c, -150 * k, -34 * k), tx, 15 * k, col, 2 * k, 300 * k, 1);
@@ -454,7 +491,7 @@ void draw_items(const Pen& P) {
             P.glow(add(c, 0, -4 * k), 20, ui::alpha(col, mine ? 0.25f : 0.55f));
             ui::box({c.x - 13 * k, c.y - (17 - bob) * k, 26 * k, 26 * k}, gc(0.93f, 0.85f, 0.62f, 0.9f), gc(0.45f, 0.3f, 0.12f), 3 * k, 2 * k);
             P.sprite(spell_icon_of(it.mk), add(c, 0, -(4 - bob) * k), 22, false, gc(1, 1, 1, mine ? 0.6f : 1.0f));
-            if (hero_dist(w, it) < 4.5f) {
+            if (hero_dist(w, it, P.v.local_pid) < 4.5f) {
                 int si = magic_find(it.mk);
                 std::string nm = std::string(si < 0 ? "Spell" : MAGIC_SPELLS[si].name) + (mine ? " (known)" : " Scroll");
                 ui::t_ol(add(c, -90 * k, -24 * k), nm, 14 * k, col, 2 * k, 180 * k, 1);
@@ -474,7 +511,8 @@ void draw_items(const Pen& P) {
             P.sprite("bless", add(c, 0, -4 * k), 34);
             break;
         }
-        default: // a potion or gold
+        default: // a potion or gold (player gold gifts glow softly in mint)
+            if (it.gift_pid > 0) P.glow(c, 16.0f, gc(0.55f, 0.95f, 0.75f, 0.45f));
             draw_icon(P.art, it.k == '!' ? 0 : 1, items::MISC_ROW, c, 28 * k, WHITE);
             break;
         }

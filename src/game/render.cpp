@@ -730,8 +730,8 @@ void draw_floor_banner(const World& w, int sw, int sh) {
         tcol = gcol(0.7f, 0.4f, 1.0f, a);
     }
     if (!w.mutator.empty() && !w.is_hell_end(fl) && !w.is_void_end(fl)) {
-        sub = w.mutator + ". " + w.mutator_text();
-        tcol = gcol(1.0f, 0.75f, 0.3f, a);
+        sub = w.mutator_desc();
+        tcol = is_deadly_mutator(w.mutator) ? gcol(1.0f, 0.35f, 0.25f, a) : gcol(1.0f, 0.75f, 0.3f, a);
     }
     if (w.mode == "TRIAL" && fl == 50 && w.goal_floor() > 50) {
         sub = "This is not the end. The gate of Hell opened below you";

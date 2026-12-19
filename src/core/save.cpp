@@ -178,6 +178,7 @@ void io_enemy(Io& io, Enemy& e) {
 void io_item(Io& io, Item& it) {
     io.f("k", it.k); io.f("x", it.x); io.f("y", it.y); io.f("v", it.v); io.f("sec", it.sec); io.f("mim", it.mim); io.f("mk", it.mk);
     int bm = (int)it.bought_mask; io.f("bm", bm); it.bought_mask = (uint32_t)bm;
+    io.f("op", it.owner_pid); io.f("gf", it.gift_pid); io.f("t0", it.drop_t);
     if (it.k == 'G' || it.k == 'M' || io.rd) if (Json* g = io.child("gear", Json::OBJ)) { Io sub{io.rd, g}; io_gear(sub, it.gear); }
 }
 
@@ -248,6 +249,7 @@ void io_world(Io& io, World& w) {
     io.f("ev_k", w.event.k); io.f("ev_t", w.event.t); io.f("ev_wave", w.event.wave);
     io.f("ev_next", w.event.next); io.f("ev_left", w.event.left); io.f("ev_done", w.event.done);
     io.f("ev_x", w.event.x); io.f("ev_y", w.event.y); io.f("ev_sold", w.event.offer_sold);
+    int evm = (int)w.event.offer_mask; io.f("ev_mask", evm); w.event.offer_mask = (uint32_t)evm;
     io.f("ev_price", w.event.offer_price); io.f("ev_has", w.event.has_offer);
     io.f("tr_on", w.trial.present); io.f("tr_x", w.trial.x); io.f("tr_y", w.trial.y);
     io.f("tr_chg", w.trial.chg); io.f("tr_w", w.trial.wave); io.f("tr_l", w.trial.left);

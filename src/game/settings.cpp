@@ -50,6 +50,10 @@ int pair_key(int k) {
 }
 } // namespace
 
+bool is_mouse_bind(int k) {
+    return k == BIND_MOUSE_RIGHT || k == BIND_MOUSE_MIDDLE || k == BIND_MOUSE_SIDE || k == BIND_MOUSE_EXTRA;
+}
+
 bool is_fixed_key(int k) { // port: controls.gd FIXED
     return k == KEY_ESCAPE || k == KEY_ENTER || k == KEY_KP_ENTER || k == KEY_NULL;
 }
@@ -58,6 +62,10 @@ bool is_fixed_key(int k) { // port: controls.gd FIXED
 std::string key_text(int k) {
     k = norm_key(k);
     switch (k) {
+        case BIND_MOUSE_RIGHT: return "RMB";
+        case BIND_MOUSE_MIDDLE: return "MMB";
+        case BIND_MOUSE_SIDE: return "MB4";
+        case BIND_MOUSE_EXTRA: return "MB5";
         case KEY_NULL: return "-";
         case KEY_SPACE: return "SPACE";
         case KEY_LEFT_SHIFT: return "SHIFT";
@@ -105,6 +113,7 @@ void Settings::reset_keys() {
 bool Settings::pressed(ActId a) const {
     int k = keys[a];
     if (k == KEY_NULL) return false;
+    if (is_mouse_bind(k)) return IsMouseButtonPressed(k - BIND_MOUSE_BASE);
     if (IsKeyPressed(k)) return true;
     int p = pair_key(k);
     return p != KEY_NULL && IsKeyPressed(p);
@@ -113,6 +122,7 @@ bool Settings::pressed(ActId a) const {
 bool Settings::down(ActId a) const {
     int k = keys[a];
     if (k == KEY_NULL) return false;
+    if (is_mouse_bind(k)) return IsMouseButtonDown(k - BIND_MOUSE_BASE);
     if (IsKeyDown(k)) return true;
     int p = pair_key(k);
     return p != KEY_NULL && IsKeyDown(p);
@@ -207,7 +217,7 @@ bool load_settings(const std::string& path, Settings& s) {
         for (int i = 0; i < ACT_N; i++) {
             if (const Json* kv = kj->get(ACTIONS[i].id); kv && kv->type == Json::NUM) {
                 int k = norm_key((int)kv->n);
-                if (k > 0 && !is_fixed_key(k)) s.keys[i] = k;
+                if (((k > 0 && k < BIND_MOUSE_BASE) || is_mouse_bind(k)) && !is_fixed_key(k)) s.keys[i] = k;
             }
         }
         // resolve duplicates from a hand-edited file, port: controls.gd load_from

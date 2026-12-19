@@ -81,84 +81,77 @@ void World::award_boss_relic() {
     }
 }
 
-// port: world.gd _award_enemy_kill (no gear drops, mutators, curses, pacts or ascension yet)
+// port: world.gd _award_enemy_kill — every drop (gold, gear, gems, relics, scrolls) is for every living hero
 void World::award_kill(const Enemy& e) {
     bool is_b = e.boss, is_el = e.elite, is_min = e.minion, is_gob = e.k == 'Q';
+    int killer_pid = active_pid;
     if (et.onkill > 0 && hero.alive) hero.hp = std::min(hero.max_hp, hero.hp + std::max(1, (int)(hero.max_hp * et.onkill / 100.0f))); // Bloodthirst
     hero.kills++;
-    if (is_b) {
-        hero.boss_kills++;
-        zones.clear();
-        if (e.boss_kind == ARCHDEMON) { stat_add("arch", 1); stat_add("arch_solo", 1); }
-        if (e.boss_kind >= FIRST_ELDER && e.boss_kind < VOID_WARDEN) stat_add("elder", 1);
-        if (e.boss_kind == VOID_LORD) { stat_add("unmaker", 1); stat_add("unmaker_solo", 1); }
-        if (!e.affix.empty() && !e.affix2.empty()) stat_add("boss2", 1);
-    } // port: no unfair hits after the fight
+    if (is_b) zones.clear(); // port: no unfair hits after the fight
     charge_ult(is_b ? 30 : is_min ? 2 : is_el ? 12 : 7);
     if (hero.cls == "Summoner") hero.mp = std::min(hero.max_mp, hero.mp + hero.max_mp * 0.06f); // Soul Eater
     int well = gpow("Staff");
     if (well > 0 && !uses_fury()) hero.mp = std::min(hero.max_mp, hero.mp + (float)well); // the Staff power
     hero.combo = std::min(5, hero.combo + 1);
     hero.combo_t = 5.5f;
-    float asc_mult = 1.0f + (float)hero.asc * 0.15f;
-    float combo_mult = (1.0f + (float)(hero.combo - 1) * 0.10f) * asc_mult * (is_min ? 0.3f : 1.0f);
-    float xp_gear = 1.0f + (gear_mod(M_XP) + std::min(100, gear_stat("xp"))) / 100.0f;
-    float gold_gear = 1.0f + (gear_mod(M_GOLD) + std::min(100, gear_stat("gold"))) / 100.0f;
-    int xp_gain = round_i((is_b ? 25.0 + floor_num * 6 : 6.0 + floor_num * 2.5) * (is_el ? 1.6 : 1.0) * (double)combo_mult * (double)xp_gear * (double)mut_xp_mult() * (double)curse_xp_mult() * (double)pact_xp_mult() * (double)biome_pay() * (1.0 + (double)et.xp / 100.0));
-    int g_gain = round_i((is_b ? 30.0 + floor_num * 7 : 3.0 + floor_num * 2) * (is_el ? 1.6 : 1.0) * (double)combo_mult * (double)gold_gear * (double)mut_gold_mult() * (double)curse_gold_mult() * (double)pylon_gold_mult() * (double)pact_gold_mult() * (double)biome_pay() * (1.0 + (double)et.gold / 100.0));
-    if (is_gob) g_gain *= 8;
-    if (floor_num < 20 && !is_b) { // packed first floors: each monster pays a bit less
-        xp_gain = std::max(1, round_i(xp_gain * (0.6f + 0.4f * early01(floor_num))));
-        g_gain = std::max(1, round_i(g_gain * early_loot(floor_num)));
-    }
-    grant_xp(xp_gain);
-    if (!party.empty()) {
-        // Share XP with all other alive party members (including the host when a guest scored the kill)
-        for (PartyHero& ph : party) {
-            if (ph.pid == active_pid) {
-                // ph.full currently holds the swapped-out host Hero
-                if (ph.full.alive) {
-                    std::swap(hero, ph.full);
-                    grant_xp(xp_gain);
-                    std::swap(hero, ph.full);
-                }
-            } else if (ph.alive) {
-                party_ensure_full(ph);
-                std::swap(hero, ph.full);
-                grant_xp(xp_gain);
-                std::swap(hero, ph.full);
-                party_pull_full(ph);
-            }
-        }
-    }
-    items.push_back({'$', e.x, e.y, g_gain});
+
     V2 at{e.x, e.y};
+    // Shared XP and per-hero instanced gold drops for every living hero in the party
+    for_each_hero_pid([&](int pid) {
+        if (!hero.alive) return;
+        float asc_mult = 1.0f + (float)hero.asc * 0.15f;
+        float combo_mult = (1.0f + (float)std::max(0, hero.combo - 1) * 0.10f) * asc_mult * (is_min ? 0.3f : 1.0f);
+        float xp_gear = 1.0f + (gear_mod(M_XP) + std::min(100, gear_stat("xp"))) / 100.0f;
+        float gold_gear = 1.0f + (gear_mod(M_GOLD) + std::min(100, gear_stat("gold"))) / 100.0f;
+        int xp_gain = round_i((is_b ? 25.0 + floor_num * 6 : 6.0 + floor_num * 2.5) * (is_el ? 1.6 : 1.0) * (double)combo_mult * (double)xp_gear * (double)mut_xp_mult() * (double)curse_xp_mult() * (double)pact_xp_mult() * (double)biome_pay() * (1.0 + (double)et.xp / 100.0));
+        int g_gain = round_i((is_b ? 30.0 + floor_num * 7 : 3.0 + floor_num * 2) * (is_el ? 1.6 : 1.0) * (double)combo_mult * (double)gold_gear * (double)mut_gold_mult() * (double)curse_gold_mult() * (double)pylon_gold_mult() * (double)pact_gold_mult() * (double)biome_pay() * (1.0 + (double)et.gold / 100.0));
+        if (is_gob) g_gain *= 8;
+        if (floor_num < 20 && !is_b) { // packed first floors: each monster pays a bit less
+            xp_gain = std::max(1, round_i(xp_gain * (0.6f + 0.4f * early01(floor_num))));
+            g_gain = std::max(1, round_i(g_gain * early_loot(floor_num)));
+        }
+        grant_xp(xp_gain);
+        drop_gold(at, g_gain, pid);
+    });
+
+    // Shared scroll on the floor (each hero who doesn't know it can learn it independently)
     if (!is_min) maybe_scroll(at, is_b ? 0.35f : is_el ? 0.04f : 0.004f); // port: 6.5.0 scrolls
-    if (is_b) { // port: boss loot, more from the lords and deep down, a Soul Ember from Nhal'Zeth and 1% on floors ending in 9
-        bool lord = e.boss_kind == ARCHDEMON, unmaker = e.boss_kind == VOID_LORD;
-        bool elder = e.boss_kind >= FIRST_ELDER && e.boss_kind < VOID_WARDEN;
-        int pieces = (unmaker ? 7 : lord ? 5 : biome_idx() == VOID_BIOME ? 3 : (elder || biome_idx() == HELL_BIOME) ? 2 : 1) + (int)et.bossdrop;
-        bool ancient = floor_num % 25 == 0 || lord || elder || cursed_stretch();
-        for (int n = 0; n < pieces; n++) roll_gear_drop(ancient ? Source::Ancient : Source::Boss, at);
-        try_gem_drop(floor_num % 25 == 0 || cursed_stretch() ? Source::Ancient : Source::Boss);
-        if (unmaker) {
-            ember_out.push_back({1, "Nhal'Zeth the Unmaker fell on floor " + std::to_string(floor_num), "boss"});
-            spawn_float(hero.x, hero.y - 1.6f, "SOUL EMBER!", 1);
+
+    // Per-hero gear, gems, and boss relics for every living hero in the party
+    for_each_hero_pid([&](int pid) {
+        if (!hero.alive) return;
+        if (is_b) { // port: boss loot, more from the lords and deep down, a Soul Ember from Nhal'Zeth and 1% on floors ending in 9
+            hero.boss_kills++;
+            if (e.boss_kind == ARCHDEMON) { stat_add("arch", 1); if (party.empty()) stat_add("arch_solo", 1); }
+            if (e.boss_kind >= FIRST_ELDER && e.boss_kind < VOID_WARDEN) stat_add("elder", 1);
+            if (e.boss_kind == VOID_LORD) { stat_add("unmaker", 1); if (party.empty()) stat_add("unmaker_solo", 1); }
+            if (!e.affix.empty() && !e.affix2.empty()) stat_add("boss2", 1);
+            bool lord = e.boss_kind == ARCHDEMON, unmaker = e.boss_kind == VOID_LORD;
+            bool elder = e.boss_kind >= FIRST_ELDER && e.boss_kind < VOID_WARDEN;
+            int pieces = (unmaker ? 7 : lord ? 5 : biome_idx() == VOID_BIOME ? 3 : (elder || biome_idx() == HELL_BIOME) ? 2 : 1) + (int)et.bossdrop;
+            bool ancient = floor_num % 25 == 0 || lord || elder || cursed_stretch();
+            for (int n = 0; n < pieces; n++) roll_gear_drop(ancient ? Source::Ancient : Source::Boss, at);
+            try_gem_drop(floor_num % 25 == 0 || cursed_stretch() ? Source::Ancient : Source::Boss);
+            if (unmaker) {
+                if (pid == 1) ember_out.push_back({1, "Nhal'Zeth the Unmaker fell on floor " + std::to_string(floor_num), "boss"});
+                spawn_float(hero.x, hero.y - 1.6f, "SOUL EMBER!", 1);
+            }
+            award_boss_relic();
+            if (pid == 1 && floor_num % 10 == 9 && rng.randf() < EMBER_CHANCE * (1.0f + et.ember / 100.0f)) {
+                ember_out.push_back({1, e.name + " dropped it on floor " + std::to_string(floor_num), "boss"});
+                spawn_float(hero.x, hero.y - 1.2f, "SOUL EMBER!", 1);
+                log_line = "You found a Soul Ember";
+            }
+        } else if (is_gob) {
+            roll_gear_drop(Source::Prize, at);
+            try_gem_drop(Source::Prize);
+        } else if (!is_min) {
+            try_gear_drop(is_el ? Source::Elite : Source::Enemy, at);
+            try_gem_drop(is_el ? Source::Elite : Source::Enemy);
         }
-        award_boss_relic();
-        if (floor_num % 10 == 9 && rng.randf() < EMBER_CHANCE * (1.0f + et.ember / 100.0f)) {
-            ember_out.push_back({1, e.name + " dropped it on floor " + std::to_string(floor_num), "boss"});
-            spawn_float(hero.x, hero.y - 1.2f, "SOUL EMBER!", 1);
-            log_line = "You found a Soul Ember";
-        }
-    } else if (is_gob) {
-        roll_gear_drop(Source::Prize, at);
-        try_gem_drop(Source::Prize);
-    } else if (!is_min) {
-        try_gear_drop(is_el ? Source::Elite : Source::Enemy, at);
-        try_gem_drop(is_el ? Source::Elite : Source::Enemy);
-    }
-    // Aspect on-kill effects
+    });
+
+    // Aspect on-kill effects (on the hero that landed the kill)
     if (int bb = asp("bloodbath"); bb > 0 && hero.alive)
         hero.hp = std::min(hero.max_hp, hero.hp + std::max(1, hero.max_hp * bb / 100));
     if (asp("momentum") > 0) { hero.mom_n = std::min(10, hero.mom_n + 1); hero.mom_t = 5.0f; }
@@ -168,7 +161,7 @@ void World::award_kill(const Enemy& e) {
     }
     if (int sw = asp("swift"); sw > 0 && rng.below(100) < sw) hero.dash_cd = 0;
     if (int mi = asp("midas"); mi > 0 && rng.below(100) < mi)
-        items.push_back({'$', e.x, e.y, std::max(5, 10 + floor_num * 3)});
+        drop_gold(at, std::max(5, 10 + floor_num * 3), killer_pid);
     if (int ch = asp("chain"); ch > 0 && !e.minion) {
         int burst = std::max(1, e.max_hp * ch / 100);
         for (Enemy& o : enemies)
@@ -551,17 +544,89 @@ void World::damage_hero(int raw, const std::string& src) {
     }
 }
 
+bool World::item_taken(const Item& it, int pid) const {
+    int p = pid > 0 ? pid : active_pid;
+    uint32_t bit = 1u << ((uint32_t)(std::max(1, p) - 1) & 31u);
+    return (it.bought_mask & bit) != 0;
+}
+
+void World::mark_item_taken(Item& it, int pid) {
+    int p = pid > 0 ? pid : active_pid;
+    uint32_t bit = 1u << ((uint32_t)(std::max(1, p) - 1) & 31u);
+    it.bought_mask |= bit;
+}
+
+bool World::all_party_took(const Item& it) const {
+    if (!item_taken(it, 1)) return false;
+    for (const PartyHero& ph : party)
+        if (!item_taken(it, ph.pid)) return false;
+    return true;
+}
+
+void World::drop_gold(V2 at, int amount, int pid) {
+    if (amount <= 0) return;
+    if (pid > 0) {
+        int tx = (int)std::floor(at.x), ty = (int)std::floor(at.y);
+        for (Item& it : items) {
+            if (it.k == '$' && it.owner_pid == pid && it.gift_pid == 0 &&
+                (int)std::floor(it.x) == tx && (int)std::floor(it.y) == ty) {
+                it.v += amount;
+                return;
+            }
+        }
+    }
+    Item g{};
+    g.k = '$'; g.x = at.x; g.y = at.y; g.v = amount; g.owner_pid = pid;
+    items.push_back(g);
+}
+
+void World::return_unclaimed_gifts() {
+    for (const Item& it : items) {
+        if (it.gift_pid <= 0) continue;
+        with_hero_pid(it.gift_pid, [&]() {
+            if (it.k == '$') hero.gold += it.v;
+            else if (it.k == 'G') give_gear(it.gear);
+        });
+    }
+}
+
 void World::pickup() {
     for (size_t i = 0; i < items.size();) {
         Item& it = items[i];
         if (it.k == 'J' || it.k == 'H' || it.k == 'K' || it.k == 'A' || it.k == 'M' || it.k == 'P' || it.k == 'T') { i++; continue; }
         if (V2{it.x - hero.x, it.y - hero.y}.len() > 0.6f) { i++; continue; }
-        if (it.k == 'B') { // Secret Vault Shrine: full heal, +1 potion, cleanses Doom
-            hero.hp = hero.max_hp;
-            hero.pot++;
-            hero.doom_t = 0.0f;
-            spawn_float(hero.x, hero.y - 0.6f, "BLESSED", 4);
+
+        // Private drop: belongs exclusively to owner_pid (cannot be stolen by allies)
+        if (it.owner_pid > 0 && it.owner_pid != active_pid) { i++; continue; }
+
+        // Gift dropped from a hero's bag: allies can take it right away; donor can reclaim after 3 s
+        if (it.gift_pid > 0) {
+            bool back = (it.gift_pid == active_pid);
+            if (back && time_s - it.drop_t < 3.0f && time_s >= it.drop_t) { i++; continue; }
+            if (it.k == 'G') {
+                if (!give_gear(it.gear)) { i++; continue; }
+            } else {
+                hero.gold += it.v;
+                spawn_float(hero.x, hero.y, "+" + std::to_string(it.v) + "G", 4);
+            }
+            if (!back) {
+                spawn_float(hero.x, hero.y - 0.9f, "GIFT", 2);
+                stat_add("gifts", 1);
+            }
             items.erase(items.begin() + (long)i);
+            continue;
+        }
+
+        // Party-wide blessings and pylons apply to every living hero at once
+        if (it.k == 'B') { // Secret Vault Shrine: full heal, +1 potion, cleanses Doom for whole party
+            items.erase(items.begin() + (long)i);
+            for_each_hero_pid([&](int) {
+                if (!hero.alive) return;
+                hero.hp = hero.max_hp;
+                hero.pot++;
+                hero.doom_t = 0.0f;
+                spawn_float(hero.x, hero.y - 0.6f, "BLESSED", 4);
+            });
             continue;
         }
         if (it.k == 'Y') {
@@ -570,9 +635,58 @@ void World::pickup() {
             activate_pylon(copy);
             continue;
         }
-        if (it.k == 'G') { // a full bag leaves the piece on the floor
+
+        // Private drop for this hero (owner_pid == active_pid)
+        if (it.owner_pid > 0) {
+            if (it.k == 'G') { // a full bag leaves the piece on the floor
+                if (!give_gear(it.gear)) { i++; continue; }
+            } else if (it.k == 'S') {
+                if (!learn_school_spell(it.mk)) {
+                    if (time_s - hero.scr_msg > 2.0f) {
+                        hero.scr_msg = time_s;
+                        spawn_float(hero.x, hero.y - 0.6f, "KNOWN", 2);
+                    }
+                    i++;
+                    continue;
+                }
+            } else if (it.k == '!') {
+                hero.pot++;
+                spawn_float(hero.x, hero.y, "+1 POT", 2);
+            } else if (it.k == 'C') {
+                if (it.mim) {
+                    Item copy = it;
+                    items.erase(items.begin() + (long)i);
+                    wake_mimic(copy);
+                    continue;
+                }
+                hero.gold += it.v;
+                spawn_float(hero.x, hero.y, "+" + std::to_string(it.v) + "G", 4);
+                Item chest = it;
+                items.erase(items.begin() + (long)i);
+                try_gear_drop(chest.sec ? Source::Vault : Source::Chest, {chest.x, chest.y});
+                maybe_scroll({chest.x, chest.y}, 0.12f);
+                bounty_on_chest(chest);
+                continue;
+            } else {
+                hero.gold += it.v;
+                spawn_float(hero.x, hero.y, "+" + std::to_string(it.v) + "G", 4);
+            }
+            items.erase(items.begin() + (long)i);
+            continue;
+        }
+
+        // Shared floor pickups (owner_pid == 0 && gift_pid == 0): instanced per hero so nobody steals!
+        if (it.k == 'C' && it.mim) {
+            Item copy = it;
+            items.erase(items.begin() + (long)i);
+            wake_mimic(copy);
+            continue;
+        }
+        if (item_taken(it, active_pid)) { i++; continue; }
+        if (it.k == 'G') {
             if (!give_gear(it.gear)) { i++; continue; }
-        } else if (it.k == 'S') { // school spell scroll (magic.gd)
+            mark_item_taken(it, active_pid);
+        } else if (it.k == 'S') {
             if (!learn_school_spell(it.mk)) {
                 if (time_s - hero.scr_msg > 2.0f) {
                     hero.scr_msg = time_s;
@@ -581,29 +695,32 @@ void World::pickup() {
                 i++;
                 continue;
             }
+            mark_item_taken(it, active_pid);
         } else if (it.k == '!') {
             hero.pot++;
             spawn_float(hero.x, hero.y, "+1 POT", 2);
-        } else if (it.k == 'C') { // port: a chest pays gold and may hold a piece (or wake a Mimic)
-            if (it.mim) {
-                Item copy = it;
-                items.erase(items.begin() + (long)i);
-                wake_mimic(copy);
-                continue;
-            }
+            mark_item_taken(it, active_pid);
+        } else if (it.k == 'C') { // port: a chest pays gold and may hold a piece for each hero
+            bool first_open = (it.bought_mask == 0);
             hero.gold += it.v;
             spawn_float(hero.x, hero.y, "+" + std::to_string(it.v) + "G", 4);
+            mark_item_taken(it, active_pid);
             Item chest = it;
-            items.erase(items.begin() + (long)i);
+            if (all_party_took(it)) items.erase(items.begin() + (long)i);
+            else i++;
             try_gear_drop(chest.sec ? Source::Vault : Source::Chest, {chest.x, chest.y});
-            maybe_scroll({chest.x, chest.y}, 0.12f);
-            bounty_on_chest(chest);
+            if (first_open) {
+                maybe_scroll({chest.x, chest.y}, 0.12f);
+                bounty_on_chest(chest);
+            }
             continue;
         } else {
             hero.gold += it.v;
             spawn_float(hero.x, hero.y, "+" + std::to_string(it.v) + "G", 4);
+            mark_item_taken(it, active_pid);
         }
-        items.erase(items.begin() + (long)i);
+        if (all_party_took(it)) items.erase(items.begin() + (long)i);
+        else i++;
     }
 }
 

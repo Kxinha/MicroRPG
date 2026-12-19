@@ -195,9 +195,12 @@ struct Item {
     int v = 0;
     bool sec = false;            // a hidden chest (vault odds)
     bool mim = false;            // a Mimic chest (floor 15+)
-    uint32_t bought_mask = 0;    // Market pedestal per-pid purchase bitmask (bit (pid-1)&31)
+    uint32_t bought_mask = 0;    // Per-pid claimed/bought bitmask (bit (pid-1)&31) for market & shared floor pickups
     std::string mk{};            // hiring post kind ("guard", "archer", "imp") when k == 'H'
     Gear gear{};                 // the piece, when k is 'G'
+    int owner_pid = 0;           // 0 = shared world pickup or gift, >0 = private drop owned only by that hero pid
+    int gift_pid = 0;            // 0 = not a gift, >0 = dropped from bag as a gift by that hero pid
+    float drop_t = 0.0f;         // time_s when dropped (gift donor can pick back up after 3 s)
 };
 
 struct Rune { float x = 0, y = 0; int st = 0; float chg = 0; }; // st: 0 unlit, 1 wardens awake, 2 lit
@@ -311,6 +314,7 @@ struct FloorEvent {
     float t = 0, acc = 0, next = 0, x = 0, y = 0;
     int wave = 0, left = 0, offer_price = 0;
     bool done = false, has_offer = false, offer_sold = false;
+    uint32_t offer_mask = 0;     // Per-pid purchase bitmask for Ghost Merchant
     Gear offer_gear{};
 };
 

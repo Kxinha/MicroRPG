@@ -120,6 +120,7 @@ bool World::use_gambler() {
         drop.x = ix;
         drop.y = iy + 1.0f;
         drop.gear = g;
+        drop.owner_pid = active_pid;
         items.push_back(drop);
     }
     std::string rn(RARITIES[r_idx]);

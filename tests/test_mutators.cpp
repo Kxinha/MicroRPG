@@ -156,3 +156,12 @@ TEST(sigil_of_the_horde_brings_ten_times_the_monsters) {
     CHECK(b.enemies.size() > a.enemies.size() * 5);
     CHECK(b.enemies.size() <= 900 + 40); // the cap, plus what comes after the rooms
 }
+
+TEST(every_mutator_has_tooltip_rule_text) {
+    const char* all[] = {
+        "Darkness", "Swarm", "Gold Rush", "Frenzy", "Cursed", "Brittle", "Ironhide",
+        "Bloodmoon", "Vengeful", "Splitter", "Thorns", "Silence", "Drought", "Bleeding", "Glass Cannon",
+        "Hunted", "Collapse", "Doom Clock", "Leech Floor", "Mirror", "No Retreat", "Elite Pack", "Pandemonium"
+    };
+    for (const char* m : all) CHECK(!mutator_rule_text(m).empty());
+}

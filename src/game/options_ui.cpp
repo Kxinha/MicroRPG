@@ -31,8 +31,17 @@ int draw_options(const Art& art, Settings& s, OptionsUI& oui, int sw, int sh, bo
 
 // port: controls.gd draw + key
 bool draw_controls(const Art& art, Settings& s, ControlsUI& cui, int sw, int sh, bool& changed, bool in_game) {
-    if (cui.waiting) { // the next key pressed takes the action
+    if (cui.waiting) { // the next key or mouse button pressed takes the action
         int k = GetKeyPressed();
+        if (k == KEY_NULL) {
+            static const int MODS[] = {KEY_LEFT_SHIFT, KEY_RIGHT_SHIFT, KEY_LEFT_CONTROL, KEY_RIGHT_CONTROL,
+                                       KEY_LEFT_ALT, KEY_RIGHT_ALT, KEY_TAB, KEY_CAPS_LOCK, KEY_SPACE};
+            for (int mk : MODS) if (IsKeyPressed(mk)) { k = mk; break; }
+        }
+        if (k == KEY_NULL) {
+            static const int MBTNS[] = {MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE, MOUSE_BUTTON_SIDE, MOUSE_BUTTON_EXTRA};
+            for (int mb : MBTNS) if (IsMouseButtonPressed(mb)) { k = BIND_MOUSE_BASE + mb; break; }
+        }
         if (k != KEY_NULL) {
             cui.waiting = false;
             if (k == KEY_ESCAPE) cui.note.clear();
@@ -59,18 +68,18 @@ bool draw_controls(const Art& art, Settings& s, ControlsUI& cui, int sw, int sh,
         btn(b, i == cui.sel, UI_GOLD);
         if (clicked(b)) { cui.sel = i; cui.waiting = true; cui.note.clear(); }
         t({b.x + 12, b.y + 20}, ACTIONS[i].label, 13, UI_TEXT);
-        std::string kt = on ? "press a key" : s.key_name((ActId)i);
+        std::string kt = on ? "press key/btn" : s.key_name((ActId)i);
         float kw = std::max(46.0f, 16.0f + tw(kt, 11));
         Rectangle kr{b.x + b.width - kw - 8, b.y + (b.height - 21) * 0.5f, kw, 21};
         box(kr, on ? Color{89, 56, 10, 255} : Color{18, 15, 18, 255}, on || i == cui.sel ? UI_GOLD : Color{128, 102, 56, 255}, 4);
         t({kr.x, kr.y + 15}, kt, 11, on ? WHITE : UI_GOLD, kw, 1);
     }
     float y = r.y + 48 + (float)half * step + 6;
-    t({r.x, y + 14}, cui.note.empty() ? "Left click attacks and right click casts the class skill too" : cui.note, 12, cui.note.empty() ? UI_DIM : UI_GREEN, r.width, 1);
+    t({r.x, y + 14}, cui.note.empty() ? "Left click attacks and right click casts the class skill (unless rebound)" : cui.note, 12, cui.note.empty() ? UI_DIM : UI_GREEN, r.width, 1);
     if (btn_text({r.x + 18, r.y + r.height - 60, 308, 36}, "BKSP", "Default keys", false, UI_GOLD)) {
         s.reset_keys(); changed = true; cui.waiting = false; cui.note = "Default keys back";
     }
     if (btn_text({r.x + 334, r.y + r.height - 60, 308, 36}, "ESC", "Back", false, UI_RED)) { cui.waiting = false; cui.note.clear(); return false; }
-    t({r.x, r.y + r.height - 10}, "Click a row or Enter, then press the new key. ESC cancels", 11, UI_DIM, r.width, 1);
+    t({r.x, r.y + r.height - 10}, "Click a row or Enter, then press a key or mouse button. ESC cancels", 11, UI_DIM, r.width, 1);
     return true;
 }

@@ -85,3 +85,108 @@ TEST(friends_stay_in_the_multiplayer_save) {
     back.party_leave(7, false);
     for (const PartyHero& a : back.party_away) CHECK(a.name != "Ally7");
 }
+
+TEST(party_drops_are_for_everyone_and_never_stolen) {
+    World w;
+    w.init_game(4409, "Warrior", 5);
+    w.enemies.clear();
+    w.items.clear();
+    w.map.reset(24, 14, tile::WALL);
+    for (int y = 1; y < 13; y++) for (int x = 1; x < 23; x++) w.map.set(x, y, tile::FLOOR);
+    w.hero.x = 5.5f; w.hero.y = 6.5f;
+    w.hero.gold = 0; w.hero.pot = 0; w.hero.inv.clear();
+    w.party_join(2, "Lyra", "Mage");
+    w.party[0].x = 12.5f; w.party[0].y = 6.5f;
+    w.party[0].gold = 0; w.party[0].pot = 0;
+    w.party_ensure_full(w.party[0]);
+    w.party[0].full.gold = 0; w.party[0].full.pot = 0; w.party[0].full.inv.clear();
+
+    // 1. Boss kill drops separate gold, gear, and boss relics for BOTH Host and Guest
+    Enemy boss{};
+    boss.id = 99; boss.k = 'B'; boss.name = "Test Boss"; boss.boss = true; boss.boss_kind = 0;
+    boss.x = 8.5f; boss.y = 6.5f; boss.hp = 1; boss.max_hp = 100;
+    w.enemies.push_back(boss);
+    w.hero.x = 7.8f; w.hero.y = 6.5f; w.hero.fx = 1.0f; w.hero.fy = 0.0f; w.hero.atk = 500;
+    Input atk{}; atk.attack = true;
+    w.tick(atk);
+    CHECK(w.enemies.empty());
+    CHECK(w.hero.relics == 1);
+    CHECK(w.party[0].full.relics == 1);
+    int host_g = 0, guest_g = 0, host_c = 0, guest_c = 0;
+    for (const Item& it : w.items) {
+        if (it.k == 'G' && it.owner_pid == 1) host_g++;
+        if (it.k == 'G' && it.owner_pid == 2) guest_g++;
+        if (it.k == '$' && it.owner_pid == 1) host_c++;
+        if (it.k == '$' && it.owner_pid == 2) guest_c++;
+    }
+    CHECK(host_g >= 1 && guest_g >= 1);
+    CHECK(host_c == 1 && guest_c == 1);
+
+    // Host walks directly over boss drop spot: picks up ONLY Host's drops, Guest's stay untouched!
+    Input idle{};
+    w.hero.x = 8.5f; w.hero.y = 6.5f;
+    w.tick(idle);
+    CHECK(w.hero.gold > 0);
+    int guest_left_g = 0, guest_left_c = 0;
+    for (const Item& it : w.items) {
+        if (it.k == 'G' && it.owner_pid == 2) guest_left_g++;
+        if (it.k == '$' && it.owner_pid == 2) guest_left_c++;
+    }
+    CHECK(guest_left_g == guest_g && guest_left_c == 1);
+
+    // Guest walks over the same spot: picks up Guest's own gold & gear!
+    w.party[0].x = 8.5f; w.party[0].y = 6.5f;
+    w.party_input(2, idle);
+    CHECK(w.party[0].gold > 0);
+    CHECK(w.items.empty());
+
+    // 2. Shared floor pickups (gold, potion, chest, scroll): Host taking them does NOT steal them from Guest!
+    w.hero.gold = 0; w.hero.pot = 0;
+    w.party[0].gold = 0; w.party[0].pot = 0; w.party_ensure_full(w.party[0]);
+    w.items.push_back(Item{'$', 10.5f, 6.5f, 50});
+    w.items.push_back(Item{'!', 10.5f, 6.5f, 8});
+    w.items.push_back(Item{'C', 10.5f, 6.5f, 75});
+    Item scr{}; scr.k = 'S'; scr.x = 10.5f; scr.y = 6.5f; scr.mk = MAGIC_SPELLS[0].id;
+    w.items.push_back(scr);
+
+    w.hero.x = 10.5f; w.hero.y = 6.5f;
+    w.tick(idle);
+    CHECK(w.hero.gold == 125);
+    CHECK(w.hero.pot == 1);
+    CHECK(w.knows_school_spell(MAGIC_SPELLS[0].id));
+    // All 4 shared items remain for Guest!
+    int still_for_guest = 0;
+    for (const Item& it : w.items)
+        if (it.owner_pid == 0 && !w.item_taken(it, 2)) still_for_guest++;
+    CHECK(still_for_guest >= 4);
+
+    // Guest walks over the same tile: gets gold, potion, chest gold, and learns the scroll!
+    w.party[0].x = 10.5f; w.party[0].y = 6.5f;
+    w.party_input(2, idle);
+    w.with_hero_pid(2, [&]() { CHECK(w.knows_school_spell(MAGIC_SPELLS[0].id)); });
+    CHECK(w.party[0].gold == 125);
+    CHECK(w.party[0].pot == 1);
+
+    // 3. Secret Vault Shrine ('B') & Pylon ('Y') buff BOTH Host and Guest immediately!
+    w.items.clear();
+    w.hero.hp = 1; w.hero.pot = 0;
+    w.party[0].hp = 1; w.party[0].pot = 0; w.party_ensure_full(w.party[0]);
+    Item sh{}; sh.k = 'B'; sh.x = 6.5f; sh.y = 6.5f;
+    Item py{}; py.k = 'Y'; py.x = 6.5f; py.y = 6.5f; py.mk = "power";
+    w.items.push_back(sh);
+    w.items.push_back(py);
+    w.hero.x = 6.5f; w.hero.y = 6.5f;
+    w.tick(idle);
+    CHECK(w.hero.hp == w.hero.max_hp && w.hero.pot == 1 && w.hero.pyl == "power");
+    CHECK(w.party[0].hp == w.party[0].max_hp && w.party[0].pot == 1 && w.party[0].full.pyl == "power");
+
+    // 4. Bat Familiar never steals Guest's private gold drop
+    w.items.clear();
+    w.hero.has_pet = true; w.hero.pet_x = 14.5f; w.hero.pet_y = 6.5f;
+    w.hero.x = 14.0f; w.hero.y = 6.5f;
+    w.drop_gold({14.5f, 6.5f}, 99, 2); // Guest's private gold
+    w.active_pid = 1;
+    for (int i = 0; i < 30; i++) w.tick_pet();
+    CHECK(!w.hero.pet_has_carry);
+    CHECK(w.items.size() == 1 && w.items[0].owner_pid == 2 && w.items[0].v == 99);
+}

@@ -101,7 +101,7 @@ struct GameAudio {
     void at(const std::string& name, float x, float y, float db = 0.0f, float pitch = 1.0f);
     void update(float dt, const World& w, bool playing, const UiAudioState& ui);
     void play_synth(const std::string& name, float db = 0.0f); // one of synth.cpp's sounds
-    // a curse sigil or a dark wish was just bound: a short scare (synth.cpp + a layer from the pack)
+    // a curse sigil or dark wish was just bound: layered real boss/monster spawn roars from the packs
     void curse_bound(const std::string& key, bool is_void, bool is_wish);
 
 private:
@@ -111,7 +111,7 @@ private:
     float music_gain() const;
     float sound_gain() const;
     SfxGroup* get_sfx(const std::string& name);
-    void play_raw(const std::string& name, float db, float pitch, float atten, float pan);
+    void play_raw(const std::string& name, float db, float pitch, float atten, float pan, bool force = false);
     void load_slot(MusicSlot& slot, const ZipPack& pack, const std::string& entry, bool loops);
     void unload_slot(MusicSlot& slot);
     void start_track(const std::string& track, bool again = false);

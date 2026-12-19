@@ -550,6 +550,8 @@ int World::drop_gift_gold(int amount) {
     g.k = '$';
     g.x = at.x; g.y = at.y;
     g.v = amount;
+    g.gift_pid = active_pid;
+    g.drop_t = time_s;
     items.push_back(g);
     spawn_float(hero.x, hero.y - 0.6f, "-" + std::to_string(amount) + "G", 4);
     return amount;
@@ -564,6 +566,8 @@ bool World::drop_gift_gear(int inv_idx) {
     if (!can_stand(at.x, at.y)) at = {hero.x, hero.y};
     Item it{};
     it.k = 'G'; it.x = at.x; it.y = at.y; it.gear = g;
+    it.gift_pid = active_pid;
+    it.drop_t = time_s;
     items.push_back(it);
     spawn_float(hero.x, hero.y - 0.6f, "DROPPED", 4);
     return true;

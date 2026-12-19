@@ -44,6 +44,8 @@ void draw_marks(const World& w, Vector2 o, Rectangle view, float s, float m, int
         marks.push_back({w.stairs.x + 0.5f, w.stairs.y + 0.5f, 2.2f, w.stairs_unlocked() ? gcol(0.95f, 0.8f, 0.25f) : gcol(0.6f, 0.6f, 0.65f)});
     for (const Item& it : w.items) {
         if (!explored(it.x, it.y)) continue;
+        if (it.owner_pid > 0 && it.owner_pid != local_pid) continue;
+        if (it.k == 'C' && (it.owner_pid == 0 && it.gift_pid == 0 && w.item_taken(it, local_pid))) continue;
         if (it.k == 'C') marks.push_back({it.x, it.y, 1.6f, gcol(1.0f, 0.85f, 0.2f)});
         if (it.k == 'Y') { // a pylon, in its own color
             Color pc = WHITE;
@@ -84,8 +86,12 @@ void draw_marks(const World& w, Vector2 o, Rectangle view, float s, float m, int
         if (e.hp <= 0 || !in_view(e.x, e.y) || w.hunter_hidden(e)) continue; // Hunted: seen only up close
         if (radar || w.is_visible((int)e.x, (int)e.y)) marks.push_back({e.x, e.y, 1.6f, gcol(0.95f, 0.25f, 0.3f)});
     }
-    for (const Item& it : w.items) // gear lying on the floor
-        if (it.k == 'G' && explored(it.x, it.y)) marks.push_back({it.x, it.y, 1.5f, gcol(0.8f, 0.55f, 1.0f)});
+    for (const Item& it : w.items) { // gear lying on the floor (only this hero's own drops or gifts)
+        if (it.k != 'G' || !explored(it.x, it.y)) continue;
+        if (it.owner_pid > 0 && it.owner_pid != local_pid) continue;
+        if (it.owner_pid == 0 && it.gift_pid == 0 && w.item_taken(it, local_pid)) continue;
+        marks.push_back({it.x, it.y, 1.5f, gcol(0.8f, 0.55f, 1.0f)});
+    }
     for (const Item& it : w.items) // the ghost merchant
         if (it.k == 'P' && explored(it.x, it.y)) marks.push_back({it.x, it.y, 2.4f, gcol(0.6f, 0.95f, 1.0f)});
     for (const Ping& g : w.pings) { // the party's marks pulse

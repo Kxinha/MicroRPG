@@ -52,7 +52,15 @@ struct Settings {
     void apply_video(bool is_shot) const;
 };
 
+// Virtual key codes for rebindable mouse buttons (outside Raylib keyboard key range 0..350)
+constexpr int BIND_MOUSE_BASE   = 1000;
+constexpr int BIND_MOUSE_RIGHT  = BIND_MOUSE_BASE + MOUSE_BUTTON_RIGHT;
+constexpr int BIND_MOUSE_MIDDLE = BIND_MOUSE_BASE + MOUSE_BUTTON_MIDDLE;
+constexpr int BIND_MOUSE_SIDE   = BIND_MOUSE_BASE + MOUSE_BUTTON_SIDE;
+constexpr int BIND_MOUSE_EXTRA  = BIND_MOUSE_BASE + MOUSE_BUTTON_EXTRA;
+
 std::string key_text(int k);
+bool is_mouse_bind(int k);
 bool is_fixed_key(int k);
 bool load_settings(const std::string& path, Settings& s);
 bool save_settings(const std::string& path, const Settings& s);

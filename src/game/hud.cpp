@@ -559,7 +559,7 @@ void party_cards(Ctx& x) {
     list.reserve(6);
     if (x.local_pid > 1) {
         const Hero& h = w.hero;
-        list.push_back({h.name, h.cls, h.lv, h.hp, std::max(1, h.max_hp), -1, h.alive, h.alive && h.doom_t > 0.0f, true});
+        list.push_back({h.name, h.cls, h.lv, h.hp, std::max(1, h.max_hp), 0, h.alive, h.alive && h.doom_t > 0.0f, true});
     }
     for (const PartyHero& ph : w.party) {
         if (ph.pid == x.local_pid) continue;
@@ -577,18 +577,18 @@ void party_cards(Ctx& x) {
         box(cr, rgba(0.04f, 0.05f, 0.08f, 0.80f), bcol, 4, e.doomed ? 2.0f : 1.0f);
         DrawRectangleRec({9.0f, y + 3.0f, 3.0f, ch - 6.0f}, class_color(e.cls));
 
-        // Top micro-row: name + level on left, ping (or HOST) on right
+        // Top micro-row: name + level on left, ping (with HOST tag and 0ms for host) on right
         std::string title = e.name.substr(0, 9) + " " + std::to_string(e.lv);
-        txt({16.0f, y + 10.0f}, title, 9, e.alive ? UI_TEXT : UI_DIM, 88.0f);
+        txt({16.0f, y + 10.0f}, title, 9, e.alive ? UI_TEXT : UI_DIM, e.is_host ? 78.0f : 88.0f);
+        std::string ps = e.ping >= 0 ? (std::to_string(e.ping) + "ms") : "--ms";
+        Color pc = e.ping < 0 ? UI_DIM : (e.ping <= 60 ? UI_GREEN : UI_RED);
+        float pw = ui::tw(ps, 9);
+        float right_x = 8.0f + cw - 5.0f;
+        DrawCircleV({right_x - pw - 5.5f, y + 7.0f}, 2.1f, pc);
+        txt({right_x - pw, y + 10.0f}, ps, 9, pc);
         if (e.is_host) {
-            txt({16.0f, y + 10.0f}, "HOST", 9, UI_GOLD, cw - 12.0f, 2);
-        } else {
-            std::string ps = e.ping >= 0 ? (std::to_string(e.ping) + "ms") : "--ms";
-            Color pc = e.ping < 0 ? UI_DIM : (e.ping <= 60 ? UI_GREEN : UI_RED);
-            float pw = ui::tw(ps, 9);
-            float right_x = 8.0f + cw - 5.0f;
-            DrawCircleV({right_x - pw - 5.5f, y + 7.0f}, 2.1f, pc);
-            txt({right_x - pw, y + 10.0f}, ps, 9, pc);
+            float hw = ui::tw("HOST", 9);
+            txt({right_x - pw - 10.5f - hw, y + 10.0f}, "HOST", 9, UI_GOLD);
         }
 
         // Bottom micro-row: slim red HP bar with numeric value
@@ -639,42 +639,9 @@ void objective(Ctx& x, int sw, bool in_menu) {
         obj += "   Exit " + (d.empty() ? std::string("here") : d);
     }
     txt({x0 + 8, 44}, obj, 12, col, wd - 16, 1);
-    float sub_y = 58;
-    if (!w.mutator.empty()) {
-        bool dead = is_deadly_mutator(w.mutator);
-        Color mc = dead ? UI_RED : UI_GOLD;
-        std::string mt = (dead ? "DEADLY: " : "TWIST: ") + w.mutator_desc();
-        box({x0, sub_y, wd, 22}, rgba(0.08f, 0.03f, 0.04f, 0.85f), mc, 6);
-        txt({x0 + 8, sub_y + 16}, mt, 11, mc, wd - 16, 1);
-        sub_y += 26;
-    }
-    if (w.reaper.active && (w.reaper.on || w.reaper.left <= 60.0f)) {
-        std::string rt = w.reaper.on ? "THE REAPER IS HERE! REACH THE STAIRS"
-                                     : "Reaper arrives in " + std::to_string((int)std::ceil(w.reaper.left)) + "s";
-        box({x0, sub_y, wd, 22}, rgba(0.16f, 0.02f, 0.04f, 0.9f), UI_RED, 6);
-        txt({x0 + 8, sub_y + 16}, rt, 11, UI_RED, wd - 16, 1);
-        sub_y += 26;
-    }
-    // Active curses & dark wishes as framed debuff-like squares with hover tooltips (port: hud_fx.gd)
-    float curse_h = draw_curse_icons(w, x.hud, x0, sub_y, wd, in_menu);
-    if (curse_h > 0.0f) sub_y += curse_h + 6.0f;
-    // Active floor rules badges (pact, rare event, bounty, nemesis, party)
-    std::vector<std::pair<std::string, Color>> tags;
-    if (!w.pact.empty()) tags.push_back({"PACT: " + w.pact, UI_GOLD});
-    if (!w.event.k.empty() && !w.event.done) tags.push_back({"EVENT: " + w.event.k, Color{255, 165, 70, 255}});
-    if (!w.bounty.k.empty() && !w.bounty.done && !w.bounty.fail) tags.push_back({"BOUNTY", UI_GOLD});
-    if (w.nemesis.active) tags.push_back({"NEMESIS", UI_RED});
-    if (!w.party.empty()) tags.push_back({"PARTY " + std::to_string(w.party.size() + 1) + "/6", UI_BLUE});
-    if (!tags.empty()) {
-        float tx = x0;
-        for (const auto& tg : tags) {
-            float tw = ui::tw(tg.first, 10) + 14;
-            if (tx + tw > x0 + wd) break;
-            box({tx, sub_y, tw, 18}, rgba(0.06f, 0.05f, 0.08f, 0.88f), tg.second, 4);
-            txt({tx + 7, sub_y + 13}, tg.first, 10, tg.second);
-            tx += tw + 5;
-        }
-    }
+    // All active floor rules (curses, dark wishes, floor mutator, pact, event, bounty, nemesis, reaper...)
+    // as framed debuff-like squares with hover tooltips (port: hud_fx.gd) — no wide text bars or PARTY badge.
+    draw_curse_icons(w, x.hud, x0, 58.0f, wd, in_menu);
 }
 
 // port: hud.gd _draw_tip, drawn last of all
@@ -781,8 +748,8 @@ void draw_hud(World& w, const Art& art, const Settings& cfg, Hud& hud, int sw, i
         bar_row(x, sw, sh);
         buffs(x, sw, sh);
         side(x, sw, sh);
-        draw_tip(hud, sw, sh);
     }
+    if (!in_menu) draw_tip(hud, sw, sh);
     if (swapped) std::swap(w.hero, swapped->full);
 }
 

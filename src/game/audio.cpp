@@ -206,12 +206,12 @@ SfxGroup* GameAudio::get_sfx(const std::string& name) {
     return g.vars.empty() ? nullptr : &g;
 }
 
-void GameAudio::play_raw(const std::string& name, float db, float pitch, float atten, float pan) {
+void GameAudio::play_raw(const std::string& name, float db, float pitch, float atten, float pan, bool force) {
     if (!ready || sound_vol <= 0) return;
     const MixEntry* m = find_mix(name);
     if (!m) return;
     auto git = gap_until.find(name);
-    if (git != gap_until.end() && now_s < git->second) return;
+    if (!force && git != gap_until.end() && now_s < git->second) return;
     SfxGroup* g = get_sfx(name);
     if (!g) return;
     gap_until[name] = now_s + (double)m->gap;
@@ -248,19 +248,27 @@ void GameAudio::play_synth(const std::string& name, float db) {
     PlaySound(it->second);
 }
 
-// port: game_audio.gd wish_scream, plus the made sounds of synth.cpp for every sigil
+// Real recorded boss/monster spawn roars from the audio packs (no synthesized code sounds, no music)
 void GameAudio::curse_bound(const std::string& key, bool is_void, bool is_wish) {
     if (is_wish) {
         bool abyss = key == "lifeless";
-        play_synth(abyss ? "wish_void" : "wish_hell", 1.0f);
-        play(abyss ? "shade" : "roar", 0.0f, abyss ? 0.6f : 0.72f);
-        play("gong", -4.0f, abyss ? 0.42f : 0.55f);
+        if (abyss) {
+            play_raw("x_dragon", 2.0f, 0.78f, 1.0f, 0.5f, true);
+            play_raw("x_ghost",  2.0f, 0.72f, 1.0f, 0.5f, true);
+            play_raw("shade",    4.0f, 0.68f, 1.0f, 0.5f, true);
+        } else {
+            play_raw("x_dragon", 2.0f, 1.00f, 1.0f, 0.5f, true);
+            play_raw("roar",     2.0f, 0.85f, 1.0f, 0.5f, true);
+            play_raw("boom",    -1.0f, 0.94f, 1.0f, 0.5f, true);
+        }
     } else if (is_void) {
-        play_synth("curse_void");
-        play("gong", -6.0f, 0.5f);
+        play_raw("x_ghost",  2.0f, 0.80f, 1.0f, 0.5f, true);
+        play_raw("roar",     1.0f, 0.82f, 1.0f, 0.5f, true);
+        play_raw("shade",    4.0f, 0.75f, 1.0f, 0.5f, true);
     } else {
-        play_synth("curse_red");
-        play("chain", -2.0f, 0.7f);
+        play_raw("x_dragon", 1.0f, 1.18f, 1.0f, 0.5f, true);
+        play_raw("roar",     2.0f, 1.00f, 1.0f, 0.5f, true);
+        play_raw("giant",    2.0f, 0.80f, 1.0f, 0.5f, true);
     }
 }
 

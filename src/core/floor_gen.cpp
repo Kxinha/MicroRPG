@@ -71,6 +71,7 @@ int World::mode_pay() const {
 
 void World::next_floor() {
     for_each_hero_pid([&](int) { pet_rescue_floor(); });
+    return_unclaimed_gifts();
     pact_on_stairs();
     bounty_on_stairs();
     bool was_hell = is_hell(floor_num);
