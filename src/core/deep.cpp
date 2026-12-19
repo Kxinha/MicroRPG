@@ -15,6 +15,8 @@ constexpr float VOID_CHANCE = 0.01f;
 constexpr float VOID_HP = 2.2f, VOID_ATK = 2.4f, VOID_PAY = 3.0f;
 constexpr float VOID_PULSE = 18.0f, VOID_PULSE_DMG = 0.12f;
 constexpr float ESS_DROP = 0.45f;
+constexpr float WISH_STEP = 0.10f, WISH_CAP = 0.95f; // port: curses.gd, each dark wish adds 10% (never past 95%)
+float wish_chance(float base, int wishes) { return wishes > 0 ? std::min(WISH_CAP, base + (float)wishes * WISH_STEP) : base; }
 constexpr int ZONES_MAX = 45;
 constexpr float TAU_F = 6.2831853f;
 
@@ -69,7 +71,7 @@ bool World::is_void(int fl) const {
     if (fl < VOID_FROM || is_safe_floor(fl) || mode == "TRIAL" || mode == "DAILY") return false;
     Rng lr;
     lr.seed(map_seed * 263ULL + (uint64_t)((fl - 1) / 10) * 104723ULL);
-    return lr.randf() < VOID_CHANCE;
+    return lr.randf() < wish_chance(VOID_CHANCE, void_wish); // port: Curses.void_chance
 }
 
 bool World::is_hell(int fl) const {
@@ -79,7 +81,7 @@ bool World::is_hell(int fl) const {
     Rng lr;
     lr.seed(map_seed * 131ULL + (uint64_t)((fl - 1) / 10) * 7919ULL);
     float ch = (mode == "HARD") ? HARD_HELL_CHANCE : HELL_CHANCE;
-    return lr.randf() < ch;
+    return lr.randf() < wish_chance(ch, hell_wish); // port: Curses.hell_chance
 }
 
 bool World::cursed_stretch() const { return biome_idx() >= HELL_BIOME; }

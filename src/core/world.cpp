@@ -455,21 +455,28 @@ bool World::eternal_save() {
 
 // port: world.gd _damage_player (dodge, armor, tank, Helm, Shield, Buckler, thorns, Phoenix;
 // no Robe mana shield, Eternal, aspects, attributes or damage types yet)
+// A Deathbound boss (pierce_next) skips armor, dodge, block, the tank's guard and every gear, attribute or
+// talent defense; spell buffs (Bone Shield, guard, holy circles, the Paladin's aura, Guardian Angel) still help.
 void World::damage_hero(int raw, const std::string& src) {
+    const bool pierce = pierce_next;
+    pierce_next = false;
     if (!hero.alive || hero.invuln > 0) return;
     raw = curse_blow(raw);
     float dodge_ch = ((float)gpow("Leather") + et.dodge + armor_weight_fx("dodge")) / 100.0f + attr_dodge(); // Deflection, Slippery, Ghost
-    if (dodge_ch > 0 && rng.randf() < std::min(0.65f, dodge_ch)) { hero.invuln = 0.2f; spawn_float(hero.x, hero.y, "DODGE", 2); return; }
-    int total_def = (int)std::lround((float)(hero.def + gear_stat("def") + hero.m_def - 1) * (hero.sun_t > 0.0f ? 0.5f : 1.0f)); // Sunder halves def
-    int dmg = std::max(1, std::max(raw - total_def, (int)std::ceil(raw * chip_damage())));
-    float wdr = armor_weight_fx("dr");
-    if (wdr > 0.0f) dmg = std::max(1, (int)std::lround((float)dmg * (1.0f - wdr / 100.0f)));
-    bool is_magic = (src == "Projectile" || src == "Ember Imp blast" || src == "Boss attack" || src == "LAVA" || src == "ACID" || src == "ICE");
-    dmg = foe_gear_cut(is_magic ? "fire" : "slash", dmg);
-    dmg = attr_taken(dmg, is_magic);
-    if (hero.cls == "Warrior" || hero.cls == "Paladin") dmg = std::max(1, (int)(dmg * 0.65f)); // tanks
-    if (hero.hp < hero.max_hp * 0.3f) dmg = std::max(1, dmg - dmg * gpow("Helm") / 100);
-    if (rng.below(100) < gpow("Shield")) { dmg = 1; spawn_float(hero.x, hero.y - 0.4f, "BLOCK", 2); }
+    if (!pierce && dodge_ch > 0 && rng.randf() < std::min(0.65f, dodge_ch)) { hero.invuln = 0.2f; spawn_float(hero.x, hero.y, "DODGE", 2); return; }
+    int dmg = std::max(1, raw);
+    if (!pierce) {
+        int total_def = (int)std::lround((float)(hero.def + gear_stat("def") + hero.m_def - 1) * (hero.sun_t > 0.0f ? 0.5f : 1.0f)); // Sunder halves def
+        dmg = std::max(1, std::max(raw - total_def, (int)std::ceil(raw * chip_damage())));
+        float wdr = armor_weight_fx("dr");
+        if (wdr > 0.0f) dmg = std::max(1, (int)std::lround((float)dmg * (1.0f - wdr / 100.0f)));
+        bool is_magic = (src == "Projectile" || src == "Ember Imp blast" || src == "Boss attack" || src == "LAVA" || src == "ACID" || src == "ICE");
+        dmg = foe_gear_cut(is_magic ? "fire" : "slash", dmg);
+        dmg = attr_taken(dmg, is_magic);
+        if (hero.cls == "Warrior" || hero.cls == "Paladin") dmg = std::max(1, (int)(dmg * 0.65f)); // tanks
+        if (hero.hp < hero.max_hp * 0.3f) dmg = std::max(1, dmg - dmg * gpow("Helm") / 100);
+        if (rng.below(100) < gpow("Shield")) { dmg = 1; spawn_float(hero.x, hero.y - 0.4f, "BLOCK", 2); }
+    }
     int rip = gpow("Buckler");
     if (rip > 0)
         for (Enemy& e : enemies)
@@ -484,22 +491,22 @@ void World::damage_hero(int raw, const std::string& src) {
     if (pact_hurt_mult() > 0.0f) dmg = std::max(1, (int)((float)dmg * (1.0f + pact_hurt_mult())));
     if (hero.ward_t > 0) dmg = std::max(1, (int)(dmg * 0.8f));    // holy circles, Aegis
     if (hero.prot_t > 0) dmg = std::max(1, (int)(dmg * 0.9f));    // Paladin's aura
-    int dr = std::min(70, gear_extra_mod("dr") + asp("stone") + (int)et.dr);
+    int dr = pierce ? 0 : std::min(70, gear_extra_mod("dr") + asp("stone") + (int)et.dr);
     if (dr > 0) dmg = std::max(1, dmg * (100 - dr) / 100);
     if (int gl = asp("glass"); gl > 0) dmg = std::max(1, dmg * (100 + gl / 3) / 100);
-    if (hero.bul_up) {
+    if (hero.bul_up && !pierce) {
         hero.bul_up = false;
         int soak = std::max(1, hero.max_hp * asp("bulwark") / 100);
         dmg = std::max(0, dmg - soak);
         if (dmg == 0) { hero.invuln = 0.2f; spawn_float(hero.x, hero.y, "BULWARK", 2); return; }
     }
-    int rsh = gpow("Robe");
+    int rsh = pierce ? 0 : gpow("Robe");
     if (rsh > 0 && hero.mp >= 1.0f && dmg > 1) {
         int soak = std::min((int)hero.mp, dmg * rsh / 100);
         if (soak > 0) { hero.mp -= (float)soak; dmg -= soak; }
     }
     hero.bul_t = 0.0f;
-    if (et.maxhit > 0) dmg = std::min(dmg, std::max(1, (int)(hero.max_hp * et.maxhit / 100.0f))); // Unbreakable
+    if (et.maxhit > 0 && !pierce) dmg = std::min(dmg, std::max(1, (int)(hero.max_hp * et.maxhit / 100.0f))); // Unbreakable
     hero.hp -= dmg;
     if (int fr = asp("frost"); fr > 0 && rng.below(100) < fr) {
         for (Enemy& e : enemies)

@@ -1,4 +1,5 @@
 #include "audio.h"
+#include "../core/synth.h"
 #include "../core/audio_pack.h"
 
 #include <algorithm>
@@ -165,6 +166,8 @@ void GameAudio::shutdown() {
         }
     }
     sfx.clear();
+    for (auto& kv : synth) UnloadSound(kv.second);
+    synth.clear();
     CloseAudioDevice();
     ready = false;
 }
@@ -228,6 +231,37 @@ void GameAudio::play_raw(const std::string& name, float db, float pitch, float a
     SetSoundPitch(s, pit);
     SetSoundPan(s, std::clamp(pan, 0.05f, 0.95f));
     PlaySound(s);
+}
+
+void GameAudio::play_synth(const std::string& name, float db) {
+    if (!ready || sound_vol <= 0 || !synth_known(name)) return;
+    auto it = synth.find(name);
+    if (it == synth.end()) {
+        std::vector<int16_t> pcm = synth_sfx(name);
+        if (pcm.empty()) return;
+        Wave wv{(unsigned int)pcm.size(), (unsigned int)SYNTH_RATE, 16, 1, pcm.data()};
+        it = synth.emplace(name, LoadSoundFromWave(wv)).first; // copies the samples
+    }
+    SetSoundVolume(it->second, std::clamp(db_to_linear(-4.0f + db) * sound_gain(), 0.0f, 1.0f));
+    SetSoundPitch(it->second, 1.0f);
+    SetSoundPan(it->second, 0.5f);
+    PlaySound(it->second);
+}
+
+// port: game_audio.gd wish_scream, plus the made sounds of synth.cpp for every sigil
+void GameAudio::curse_bound(const std::string& key, bool is_void, bool is_wish) {
+    if (is_wish) {
+        bool abyss = key == "lifeless";
+        play_synth(abyss ? "wish_void" : "wish_hell", 1.0f);
+        play(abyss ? "shade" : "roar", 0.0f, abyss ? 0.6f : 0.72f);
+        play("gong", -4.0f, abyss ? 0.42f : 0.55f);
+    } else if (is_void) {
+        play_synth("curse_void");
+        play("gong", -6.0f, 0.5f);
+    } else {
+        play_synth("curse_red");
+        play("chain", -2.0f, 0.7f);
+    }
 }
 
 void GameAudio::play(const std::string& name, float db, float pitch) {

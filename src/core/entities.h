@@ -167,6 +167,7 @@ struct Enemy {
     float mech_t = 6, cr_t = 0;  // deep boss mechanic timer, Crush wind up
     int mech_n = 0, cr_pid = 1;  // Crush target pid (1 = host, >=2 = guest)
     bool dw = false;             // Deathbound boss (Dark Wish: ignores armor/dodge/block)
+    char dwk = 0;                // which wish brought it: 'h' Death Wish (Hellbound), 'v' Lifeless Void (Voidbound)
     bool iron = false;           // Sigil of Iron: halves stun/slow
     bool pk_drop = false;        // Pact of the Swarm elite: drops gear on death
     int sg = 0;                  // Sigil of the Splitter generation (0..3)
@@ -184,6 +185,8 @@ struct Zone {
     float x = 0, y = 0, rad = 1, t = 1, max = 1;
     int dmg = 0;
     bool slow = false, soak = false;
+    bool dw = false;             // cast by a Deathbound boss: ignores armor, dodge and block (port: zone "dw")
+    char dwk = 0;                // only drawn: 'h' Hellbound fire, 'v' Voidbound violet
 };
 
 struct Item {
@@ -219,6 +222,7 @@ struct Shot {
     bool from_hero = false, crit = false;
     float fury = 0;              // a weapon shot: weapon cooldown, fills Fury when it lands (0 = none)
     bool pierce = false;         // goes through every enemy (hits each once)
+    bool dw = false;             // shot by a Deathbound boss: ignores armor, dodge and block (port: projectile "dw")
     float stun = 0;              // stuns what it hits
     float psn = 0;               // poisons what it hits (Fan of Knives), power
     float boom = 0; int boom_dmg = 0; // Explosive Arrow: blast radius and damage

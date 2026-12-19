@@ -532,9 +532,13 @@ static void draw_marks(const Pen& P) {
             continue;
         }
         Color zcol = z.slow ? gcol(0.4f, 0.8f, 1.0f) : gcol(1.0f, 0.25f, 0.15f);
+        if (z.dwk == 'h') zcol = gcol(1.0f, 0.5f + 0.15f * std::sin(t * 14 + z.x), 0.05f); // Hellbound: flickering fire
+        else if (z.dwk == 'v') zcol = gcol(0.66f, 0.24f, 1.0f);                           // Voidbound: violet
         P.circ(zc, zr, ui::alpha(zcol, 0.16f));
         P.circ(zc, zr * zf, ui::alpha(zcol, 0.32f));
         P.ring(zc, zr, ui::alpha(zcol, 0.95f), 2);
+        if (z.dwk == 'v') P.ring(zc, zr * (0.35f + 0.65f * (1.0f - zf)), gcol(0.1f, 0.0f, 0.2f, 0.8f), 2); // the dark closes in
+        else if (z.dwk == 'h') P.ring(zc, zr + 3 + std::sin(t * 18) * 1.5f, gcol(1.0f, 0.85f, 0.3f, 0.6f), 1.5f);
     }
     for (const Portal& po : w.portals) {
         if (!w.is_explored((int)po.x, (int)po.y)) continue;
@@ -677,7 +681,10 @@ void draw_boss_bar(const World& w, int sw, int) {
         float ratio = std::clamp((float)e.hp / std::max(1.0f, (float)e.max_hp), 0.0f, 1.0f);
         ui::dot(ui::DOT_SOLID, {pos.x - 2, pos.y - 2, bw + 4, 16}, gcol(0, 0, 0, 0.8f));
         ui::dot(ui::DOT_SOLID, {pos.x, pos.y, bw, 12}, gcol(0.25f, 0.05f, 0.08f));
-        ui::dot(ui::DOT_SOLID, {pos.x, pos.y, bw * ratio, 12}, e.enr ? gcol(1.0f, 0.2f, 0.2f) : gcol(0.8f, 0.2f, 0.55f));
+        Color fill = e.enr ? gcol(1.0f, 0.2f, 0.2f) : gcol(0.8f, 0.2f, 0.55f);
+        if (e.dwk == 'h') fill = e.enr ? gcol(1.0f, 0.62f, 0.1f) : gcol(1.0f, 0.38f, 0.06f); // Hellbound: fire
+        else if (e.dwk == 'v') fill = e.enr ? gcol(0.8f, 0.45f, 1.0f) : gcol(0.5f, 0.18f, 0.9f); // Voidbound: violet
+        ui::dot(ui::DOT_SOLID, {pos.x, pos.y, bw * ratio, 12}, fill);
         DrawLineEx({pos.x + bw * 0.5f, pos.y}, {pos.x + bw * 0.5f, pos.y + 12}, 1, gcol(1, 1, 1, 0.5f));
         std::string tag = enemy_affix_tag(e);
         for (char& ch : tag) ch = (char)std::toupper((unsigned char)ch);

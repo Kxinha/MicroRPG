@@ -1,7 +1,7 @@
 # MicroRPG 7.0, rules for any AI working here
 
 C++20 port of the Godot MicroRPG. Since 2026-12-19 this is THE game: it lives on `main` of GitHub and GitLab.
-The old Godot game is archived on the `godot` branch (local copy `~/Projects/micro-rpg`), never touch it.
+The old Godot game is gone from the forges (branch deleted 2026-12-19 by the user: "ja era, agora e C++ com Raylib"). Never bring it back; the old 6.x tags and releases stay untouched.
 `v7` is kept as a mirror of `main` only because copies up to 7.3.11 look for updates there (publish-update.sh pushes both).
 `update/audio-2.zip` and `update/ambience-2.zip` must stay on `main`: every 7.x copy downloads its music from there.
 Read `PROGRESS.md` first: what is done, what is TEMP, what comes next.
@@ -11,7 +11,7 @@ Read `PROGRESS.md` first: what is done, what is TEMP, what comes next.
 - `./run.sh test [name]`  tests only.
 - `./run.sh sim --seed 1337 --floor 1 --ticks 36000 --every 600 [--map] [--class Rogue]`  bot plays with no window, one text line per N ticks. `--map` also prints the map and every enemy at the end. Exit 2 = bot stuck.
 - `./run.sh shot --seed 1337 --floor 3 --auto --frames 300`  picture to `/tmp/mrpg7_shot.png` (`SHOT=path` to change). Runs in its own Xvfb with an empty environment: never opens a window on the desktop. Never run the game window any other way in tests.
-- Game flags: `--slot N` / `--load N` (saves in ~/.local/share/microrpg7). Screenshot flags: `--bag` (bag screen), `--talents` (Abilities tab), `--attrs` (Attributes tab), `--spellbook` (Spellbook tab), `--bigmap` (map), `--screen menu|slots|mode|class|multi|help|options|controls|eternal|achievements|catalog|ranking|pause|dead|victory`, `--lv N`, `--boss`, `--class X`.
+- Game flags: `--slot N` / `--load N` (saves in ~/.local/share/microrpg7). Screenshot flags: `--bag` (bag screen), `--talents` (Abilities tab), `--attrs` (Attributes tab), `--spellbook` (Spellbook tab), `--bigmap` (map), `--screen menu|slots|mode|class|multi|help|options|controls|eternal|achievements|catalog|ranking|pause|dead|victory`, `--lv N`, `--boss`, `--wish h|v|hv` (Hellbound / Voidbound bosses), `--bind KEY` (a sigil bound on frame 3, e.g. deathwish), `--class X`.
 - `./run.sh build [release]`  only build. Use this to compile: `play` and `release` OPEN THE GAME WINDOW on the user's desktop, only the user runs those.
 - `./run.sh` / `./run.sh play --seed 5`  play (debug build with sanitizers). `./run.sh release` optimized. Never run these from an AI session.
 

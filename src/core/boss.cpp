@@ -253,6 +253,7 @@ void World::tick_zones() {
         for_each_hero_pid([&](int) {
             if (!hero.alive || hero.invuln > 0) return;
             if (V2{hero.x - z.x, hero.y - z.y}.len() <= z.rad) {
+                pierce_next = z.dw;
                 damage_hero(z.dmg, "Boss attack");
                 if (z.slow) hero.slow_t = 2.0f;
             }

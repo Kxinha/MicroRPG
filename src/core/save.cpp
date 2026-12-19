@@ -170,7 +170,7 @@ void io_enemy(Io& io, Enemy& e) {
     io.f("asleep", e.asleep); io.f("nokb", e.nokb); io.f("boss_kind", e.boss_kind); io.f("rk", e.rk);
     io.f("psn_t", e.psn_t); io.f("psn_tick", e.psn_tick); io.f("psn_d", e.psn_d); io.f("dtn_t", e.dtn_t); io.f("tnt_t", e.tnt_t);
     io.f("enr", e.enr); io.f("sp_t", e.sp_t); io.f("zn_t", e.zn_t); io.f("mech_t", e.mech_t); io.f("cr_t", e.cr_t); io.f("mech_n", e.mech_n); io.f("cr_pid", e.cr_pid);
-    io.f("dw", e.dw); io.f("iron", e.iron); io.f("pk_drop", e.pk_drop); io.f("sg", e.sg); io.f("atk0", e.atk0); io.f("vg", e.vg);
+    io.f("dw", e.dw); io.f("dwk", e.dwk); io.f("iron", e.iron); io.f("pk_drop", e.pk_drop); io.f("sg", e.sg); io.f("atk0", e.atk0); io.f("vg", e.vg);
     io.f("wanted", e.wanted); io.f("nem", e.nem); io.f("gf", e.gf);
     io.f("bld_t", e.bld_t); io.f("bld_tick", e.bld_tick); io.f("bld_d", e.bld_d); io.f("hd", e.hd); io.f("trial_e", e.trial_e);
 }
