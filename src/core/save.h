@@ -11,10 +11,12 @@ struct SaveMeta {
     bool ok = false;
     int floor = 1, lv = 1, gold = 0, goal = 0;
     bool won = false;
+    bool alive = true;
     std::string cls, biome, mode = "ENDLESS";
     std::string day; // the UTC day of a Daily Challenge save
     std::string name; // the hero's name (the host of a multiplayer save)
     std::vector<std::string> friends; // multiplayer saves: "name class level" of every friend kept in it
+    bool resumable() const { return ok && !won && alive; }
 };
 
 std::string save_text(const World& w);

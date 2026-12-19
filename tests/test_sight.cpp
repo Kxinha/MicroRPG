@@ -78,3 +78,21 @@ TEST(the_sight_is_reused_while_the_hero_stays_on_its_tile) {
     w.hero.x = 6.1f; w.refresh_visibility();
     CHECK(w.vis_rev == rev + 1);
 }
+
+TEST(party_heroes_reveal_fog_of_war) {
+    World w = room(true);
+    // Far right end of the dark room is completely unseen by the host at x=5.5
+    CHECK(!w.is_visible(24, 5) && !w.is_explored(24, 5));
+    CHECK(w.party_join(2, "Kxinha", "Shaman") == 2);
+    w.party[0].x = 24.5f; w.party[0].y = 5.5f;
+    int rev0 = w.vis_rev;
+    w.refresh_visibility();
+    CHECK(w.vis_rev == rev0 + 1);
+    CHECK(w.is_visible(24, 5) && w.is_explored(24, 5));
+    CHECK(w.is_visible(26, 5) && w.is_explored(26, 5));
+    // Moving the guest to a new tile refreshes visibility and explores ahead
+    w.party[0].x = 26.5f;
+    w.refresh_visibility();
+    CHECK(w.vis_rev == rev0 + 2);
+    CHECK(w.is_visible(28, 5) && w.is_explored(28, 5));
+}

@@ -302,6 +302,7 @@ std::string save_text(const World& w) {
     meta.o["mode"] = Json::str(w.mode);
     meta.o["goal"] = Json::num(w.goal_floor());
     meta.o["won"] = Json::boolean(w.won);
+    meta.o["alive"] = Json::boolean(w.hero.alive);
     meta.o["day"] = Json::str(w.daily_day);
     meta.o["name"] = Json::str(w.hero.name);
     if (!w.party.empty() || !w.party_away.empty()) { // port: save_mgr.gd save_mp meta.friends, [name, class, level]
@@ -355,6 +356,10 @@ SaveMeta read_meta(const std::string& text) {
     if (auto p = mj->get("mode")) m.mode = p->s;
     if (auto p = mj->get("goal")) m.goal = (int)p->n;
     if (auto p = mj->get("won")) m.won = p->b;
+    if (auto p = mj->get("alive")) m.alive = p->b;
+    else if (auto wj = root.get("world"))
+        if (auto hj = wj->get("hero"))
+            if (auto ap = hj->get("alive")) m.alive = ap->b;
     if (auto p = mj->get("day")) m.day = p->s;
     if (auto p = mj->get("name")) m.name = p->s;
     if (auto p = mj->get("friends"); p && p->type == Json::ARR)

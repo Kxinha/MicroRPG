@@ -458,3 +458,68 @@ TEST(net_high_fps_guest_input_is_immediate_and_never_dropped) {
     // Movement over 50ms at 3.6 tiles/s should be ~0.18 tiles (NOT 50x faster from 3000 FPS!)
     CHECK(std::fabs(wh.party[0].x - start_x) < 1.0f);
 }
+
+TEST(net_guest_interpolates_smoothly_and_explores_map) {
+    World wh, wg;
+    wh.init_game(2028, "Mage", 1);
+    wh.enemies.clear();
+    wh.map.reset(30, 11, tile::WALL);
+    for (int y = 1; y < 10; y++) for (int x = 1; x < 29; x++) wh.map.set(x, y, tile::FLOOR);
+    wh.hero.x = 4.5f; wh.hero.y = 5.5f;
+    wh.dark = true;
+    wh.is_safe = false;
+    wh.explored.clear();
+    wh.vis_key.clear();
+    wh.refresh_visibility();
+
+    NetSession host, guest;
+    CHECK(host.host(0));
+    guest.local_name = "Kxinha"; guest.local_cls = "Shaman";
+    CHECK(guest.join("127.0.0.1", host.port));
+
+    Input idle{};
+    for (int i = 0; i < 60 && !(wh.party.size() == 1 && guest.snapshots_rx >= 1); i++) {
+        host.poll(0.05f, wh, idle);
+        guest.poll(0.05f, wg, idle);
+        usleep(1500);
+    }
+    CHECK(wh.party.size() == 1 && wg.party.size() == 1);
+
+    // Move host 2 tiles right in one SYNC, then pump guest at 1000 FPS without any new SYNC:
+    // guest must smoothly glide w.hero.x toward host position and advance time_s every frame!
+    float old_hx = wg.hero.x;
+    float old_t = wg.time_s;
+    wh.hero.x += 2.0f;
+    host.poll(NET_SYNC_INTERVAL + 0.001f, wh, idle);
+    usleep(3000);
+    guest.poll(0.001f, wg, idle); // receives SYNC, starts gliding smoothly instead of snapping 2 tiles
+    CHECK(wg.hero.x > old_hx && wg.hero.x < old_hx + 0.5f);
+    CHECK(wg.time_s > old_t);
+
+    float mid_hx = wg.hero.x;
+    for (int f = 0; f < 40; f++) guest.poll(0.001f, wg, idle); // 40ms of smooth render frames
+    CHECK(wg.hero.x > mid_hx + 0.5f && wg.hero.x <= wh.hero.x + 0.01f);
+
+    // Client-side prediction: pressing right moves the guest locally on the very next 4000 FPS frame
+    float gx0 = wg.party[0].x;
+    Input move_r{}; move_r.dx = 1.0f;
+    for (int f = 0; f < 40; f++) guest.poll(1.0f / 4000.0f, wg, move_r); // 10ms at 4000 FPS
+    CHECK(wg.party[0].x > gx0 + 0.01f);
+
+    // Guest placed in dark area far from host reveals fog of war & opens closed door
+    wh.map.set(22, 5, tile::DOOR);
+    wh.party[0].x = 21.5f; wh.party[0].y = 5.5f;
+    wh.refresh_visibility();
+    CHECK(wh.is_visible(21, 5) && wh.is_visible(22, 5) && !wh.is_visible(23, 5));
+    Input open_d{}; open_d.door = true;
+    guest.poll(0.016f, wg, open_d);
+    for (int i = 0; i < 40 && !(wh.map.at(22, 5) == tile::DOOR_OPEN && wg.map.at(22, 5) == tile::DOOR_OPEN); i++) {
+        host.poll(0.02f, wh, idle);
+        guest.poll(0.02f, wg, idle);
+        usleep(1500);
+    }
+    CHECK(wh.map.at(22, 5) == tile::DOOR_OPEN);
+    CHECK(wg.map.at(22, 5) == tile::DOOR_OPEN);
+    CHECK(wh.is_visible(23, 5) && wh.is_explored(23, 5));
+    CHECK(wg.is_visible(21, 5) && wg.is_visible(23, 5) && wg.is_explored(23, 5));
+}

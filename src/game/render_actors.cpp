@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <unordered_map>
 #include "actor_cells.h"
 #include "../core/arms.h"
 
@@ -684,10 +685,17 @@ static void draw_body(const Pen& P, const Body& b) {
 
 static void draw_heroes(const Pen& P) {
     const World& w = P.w;
+    struct PrevMove { float x = 0.0f, y = 0.0f; double moved_t = -1.0; bool set = false; };
+    static std::unordered_map<int, PrevMove> prev_party;
+    double now = GetTime();
     for (const PartyHero& ph : w.party) {
-        if (!seen(w, ph.x, ph.y)) continue;
+        if (!ph.alive && !seen(w, ph.x, ph.y)) continue;
+        PrevMove& pm = prev_party[ph.pid];
+        if (!pm.set) { pm = {ph.x, ph.y, -1.0, true}; }
+        else if (std::hypot(ph.x - pm.x, ph.y - pm.y) > 0.0002f) { pm.x = ph.x; pm.y = ph.y; pm.moved_t = now; }
+        bool moving = ph.alive && (now - pm.moved_t) < 0.09;
         const WeaponDef* wd = weapon_def(ph.gear[WEAPON].kind);
-        Body b{ph.cls, &ph.gear, ph.x, ph.y, ph.fx, ph.fy, ph.flash, ph.cd, wd ? wd->cd : 0.5f, ph.invuln, ph.hp, ph.max_hp, ph.alive, false, false};
+        Body b{ph.cls, &ph.gear, ph.x, ph.y, ph.fx, ph.fy, ph.flash, ph.cd, wd ? wd->cd : 0.5f, ph.invuln, ph.hp, ph.max_hp, ph.alive, moving, false};
         draw_body(P, b);
         // names stay hidden so they do not cover the fight: hover a hero to read it
         Vector2 c = P.at(ph.x, ph.y), m = GetMousePosition();

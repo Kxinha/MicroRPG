@@ -633,7 +633,9 @@ void objective(Ctx& x, int sw, bool in_menu) {
         if (w.runes_left() > 0) obj += "  |  " + std::to_string(w.runes_left()) + " rune" + (w.runes_left() == 1 ? "" : "s");
     }
     if (w.is_explored(w.stairs.x, w.stairs.y)) {
-        std::string d = compass((float)w.stairs.x + 0.5f - w.hero.x, (float)w.stairs.y + 0.5f - w.hero.y);
+        const PartyHero* me = local_party_hero(w, x.local_pid);
+        float px = me ? me->x : w.hero.x, py = me ? me->y : w.hero.y;
+        std::string d = compass((float)w.stairs.x + 0.5f - px, (float)w.stairs.y + 0.5f - py);
         obj += "   Exit " + (d.empty() ? std::string("here") : d);
     }
     txt({x0 + 8, 44}, obj, 12, col, wd - 16, 1);

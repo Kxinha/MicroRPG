@@ -53,12 +53,28 @@ void draw_icon(const Art& art, int col, int row, Vector2 c, float size, Color ti
     DrawTexturePro(art.icons, src, {c.x - size / 2, c.y - size / 2, size, size}, {0, 0}, 0, tint);
 }
 
-void View::follow(const World& w, int sw, int sh, int local_pid) {
-    float fx = w.hero.x, fy = w.hero.y;
-    if (local_pid > 1) {
-        for (const PartyHero& ph : w.party) if (ph.pid == local_pid) { fx = ph.x; fy = ph.y; break; }
+static Vector2 local_hero_pos(const World& w, int pid) {
+    if (pid > 1) {
+        for (const PartyHero& ph : w.party) if (ph.pid == pid) return {ph.x, ph.y};
     }
-    off = {sw * 0.5f - fx * tile(), sh * 0.5f - fy * tile()};
+    return {w.hero.x, w.hero.y};
+}
+
+static float min_hero_dist(const World& w, float x, float y) {
+    float best = 9999.0f;
+    if (w.hero.alive || w.party.empty()) best = std::hypot(x - w.hero.x, y - w.hero.y);
+    for (const PartyHero& ph : w.party) {
+        if (!ph.alive) continue;
+        float d = std::hypot(x - ph.x, y - ph.y);
+        if (d < best) best = d;
+    }
+    return best;
+}
+
+void View::follow(const World& w, int sw, int sh, int pid) {
+    local_pid = pid;
+    Vector2 p = local_hero_pos(w, pid);
+    off = {sw * 0.5f - p.x * tile(), sh * 0.5f - p.y * tile()};
 }
 
 // tiles.png: 34 px cells with a 1 px border, a row per biome (12 = sanctuary), row 13 the special tiles
@@ -145,7 +161,7 @@ float light_at(const World& w, float x, float y) {
     if (!w.dark) return vis ? 1.0f : 0.55f;
     if (!vis) return 0.07f;
     float r = (float)w.sight();
-    float d = std::sqrt((x - w.hero.x) * (x - w.hero.x) + (y - w.hero.y) * (y - w.hero.y));
+    float d = min_hero_dist(w, x, y);
     float near = std::pow(std::clamp(1.0f - d / (r + 0.6f), 0.0f, 1.0f), 1.3f);
     return std::min(1.0f, 0.07f + std::max(near, fire_at(w, x, y)) * 1.5f);
 }
@@ -219,7 +235,23 @@ static void draw_ground_tiles(const World& w, const Art& art, const View& v, int
     const int row = w.is_safe ? SANCTUARY_ROW : w.biome_idx();
     const bool dark = w.dark, hi = v.hi;
     const bool vd_stars = w.biome_idx() == VOID_BIOME && hi; // stardust only on the high graphics
-    const float px = std::floor(w.hero.x) + 0.5f, py = std::floor(w.hero.y) + 0.5f, rad = (float)w.sight(); // port: w_center
+    const float rad = (float)w.sight();
+    // Collect light centers for host + all alive party heroes so guests illuminate floors too
+    Vector2 lights[6];
+    int light_n = 0;
+    if (w.hero.alive || w.party.empty()) lights[light_n++] = {std::floor(w.hero.x) + 0.5f, std::floor(w.hero.y) + 0.5f};
+    for (const PartyHero& ph : w.party) {
+        if (ph.alive && light_n < 6) lights[light_n++] = {std::floor(ph.x) + 0.5f, std::floor(ph.y) + 0.5f};
+    }
+    auto nearest_light = [&](float ax, float ay) {
+        float best = 9999.0f;
+        for (int i = 0; i < light_n; i++) {
+            float dx = ax - lights[i].x, dy = ay - lights[i].y;
+            float d2 = dx * dx + dy * dy;
+            if (d2 < best) best = d2;
+        }
+        return std::sqrt(best);
+    };
     // every realm of 100 floors tints the stone its own way
     static const float REALM_TINT[5][3] = {{1, 1, 1}, {1.12f, 0.86f, 0.94f}, {0.84f, 1.1f, 0.92f}, {1.14f, 1.04f, 0.78f}, {0.86f, 0.94f, 1.2f}};
     const float* tint = REALM_TINT[((w.floor_num - 1) / 100) % 5];
@@ -249,16 +281,15 @@ static void draw_ground_tiles(const World& w, const Art& art, const View& v, int
             if (dark) {
                 light = 0.05f; // remembered but unseen: almost black
                 if (vis) { // port: _dark_near, the hero's torch and the lit braziers
-                    float dx = ax - px, dy = ay - py;
-                    float d = std::sqrt(dx * dx + dy * dy);
+                    float d = nearest_light(ax, ay);
                     fire = fire_at(w, ax, ay);
                     float near = std::max(std::pow(std::clamp(1.0f - d / (rad + 0.6f), 0.0f, 1.0f), 1.3f), fire);
                     light = 0.07f + near * 1.5f;
                     warm = near * 0.3f;
                 }
             } else if (vis) {
-                float dx = ax - px, dy = ay - py;
-                light = std::clamp(1.75f - std::sqrt(dx * dx + dy * dy) / (rad + 1.0f) * 0.5f, 1.2f, 1.7f);
+                float d = nearest_light(ax, ay);
+                light = std::clamp(1.75f - d / (rad + 1.0f) * 0.5f, 1.2f, 1.7f);
             }
             const float lr = light * (1.0f + warm * 0.5f) * tint[0], lg = light * tint[1], lb = light * (1.0f - warm) * tint[2];
             const Color lc = shader_on ? lc_col(lr, lg, lb, 1.0f) : shade(WHITE, std::min(light, 1.0f));
@@ -402,7 +433,8 @@ static void draw_ground_tiles(const World& w, const Art& art, const View& v, int
 
 static void draw_ground(const World& w, const Art& art, const View& v, int x0, int x1, int y0, int y1) {
     const float T = v.tile(), k = T / 36.0f;
-    const int hx = (int)std::floor(w.hero.x), hy = (int)std::floor(w.hero.y);
+    Vector2 lp = local_hero_pos(w, v.local_pid);
+    const int hx = (int)std::floor(lp.x), hy = (int)std::floor(lp.y);
     const bool open = w.stairs_unlocked();
     const int cell_px = std::max(8, (int)std::lround(T * ui::S));
     const int need_w = std::max(1, x1 - x0), need_h = std::max(1, y1 - y0);
@@ -709,20 +741,21 @@ void draw_floor_banner(const World& w, int sw, int sh) {
 }
 
 // port: main.gd _draw_enemy_radar, with a Seer's amulet arrows at the edge of the screen point at the last foes
-void draw_enemy_radar(const World& w, int sw, int sh) {
+void draw_enemy_radar(const World& w, int sw, int sh, int local_pid) {
     if (w.is_safe || w.enemies.empty()) return;
     int n = w.gpow("Amulet");
     int left = w.enemies_left();
     if (n <= 0 || !((int)w.enemies.size() <= n || (left > 0 && left <= n))) return;
+    Vector2 lp = local_hero_pos(w, local_pid);
     std::vector<const Enemy*> hidden;
     for (const Enemy& e : w.enemies) if (!w.is_visible((int)e.x, (int)e.y)) hidden.push_back(&e);
-    auto d2 = [&](const Enemy* e) { return (e->x - w.hero.x) * (e->x - w.hero.x) + (e->y - w.hero.y) * (e->y - w.hero.y); };
+    auto d2 = [&](const Enemy* e) { return (e->x - lp.x) * (e->x - lp.x) + (e->y - lp.y) * (e->y - lp.y); };
     std::sort(hidden.begin(), hidden.end(), [&](const Enemy* a, const Enemy* b) { return d2(a) < d2(b); });
     if ((int)hidden.size() > n) hidden.resize((size_t)n);
     Vector2 center{(float)sw * 0.5f, (float)sh * 0.5f};
     float pulse = 0.6f + std::sin(w.time_s * 5.0f) * 0.4f;
     for (const Enemy* e : hidden) {
-        Vector2 d{e->x - w.hero.x, e->y - w.hero.y};
+        Vector2 d{e->x - lp.x, e->y - lp.y};
         float len = std::max(0.001f, std::hypot(d.x, d.y));
         Vector2 dir{d.x / len, d.y / len};
         float r = std::min((float)sw * 0.5f - 30.0f, (float)sh * 0.5f - 60.0f);

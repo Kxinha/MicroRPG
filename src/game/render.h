@@ -18,6 +18,7 @@ struct View {
     float zoom = 0.7f; // port: main.gd TILE 36 times zoom (0.65 to 1.0), in canvas units
     float tile() const { return 36.0f * zoom; }
     Vector2 off{};     // screen position of world (0, 0)
+    int local_pid = 1; // 1 = host/solo, >= 2 = guest's party pid
     bool hi = true;    // high graphics: moving lights, floor decals, vignette
     void follow(const World& w, int sw, int sh, int local_pid = 1);
     Vector2 to_screen(float x, float y) const { return {off.x + x * tile(), off.y + y * tile()}; }
@@ -30,7 +31,7 @@ void draw_actor(const Art& art, const char* name, Vector2 c, float size, Color t
 void draw_world(const World& w, const Art& art, const View& v, int sw, int sh);
 void draw_boss_bar(const World& w, int sw, int sh);     // over the world, under the HUD (main.gd order)
 void draw_floor_banner(const World& w, int sw, int sh);
-void draw_enemy_radar(const World& w, int sw, int sh);
+void draw_enemy_radar(const World& w, int sw, int sh, int local_pid = 1);
 Color ping_color(const std::string& k); // port: main.gd PING_COL
 std::vector<std::string> doll_layers(const std::string& cls, const std::array<Gear, SLOT_N>& gear);
 void draw_doll_gear(const Art& art, const std::string& cls, const std::array<Gear, SLOT_N>& gear, Vector2 c, float size, bool flip, Color tint);

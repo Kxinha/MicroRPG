@@ -3,6 +3,7 @@
 #pragma once
 #include <cstdint>
 #include <string>
+#include <unordered_map>
 #include <vector>
 #include "entities.h"
 
@@ -11,11 +12,13 @@ struct World;
 #if defined(MRPG_TEST_VERSION) // tests/update_e2e.sh builds a fake newer game
 constexpr const char* MRPG_VERSION = MRPG_TEST_VERSION;
 #else
-constexpr const char* MRPG_VERSION = "7.3.7";
+constexpr const char* MRPG_VERSION = "7.3.8";
 #endif
 constexpr uint16_t NET_DEFAULT_PORT = 7777;
-constexpr float NET_SYNC_INTERVAL = 0.05f; // 20 Hz
-constexpr float NET_RTT_INTERVAL = 1.0f;   // 1 Hz latency probe
+constexpr float NET_SYNC_INTERVAL = 1.0f / 30.0f; // 30 Hz (every 2 simulation ticks)
+constexpr float NET_RTT_INTERVAL = 1.0f;          // 1 Hz latency probe
+
+struct SmoothPos { float x = 0.0f, y = 0.0f; bool set = false; };
 
 struct NetPeer {
     int fd = -1;
@@ -62,10 +65,20 @@ struct NetSession {
     float rtt_acc = 0.0f;
     float party_acc = 0.0f;     // host: fixed 60 Hz accumulator for party_input (FPS-independent)
     bool pending_pot = false;   // guest: latches 1-frame potion press until sent
+    bool pending_door = false;  // guest: latches 1-frame door/interact press until sent
     float sent_dx = 0.0f, sent_dy = 0.0f;
+    float sent_ax = 0.0f, sent_ay = 0.0f;
     bool sent_atk = false;
     int snapshots_rx = 0;
     size_t last_sync_bytes = 0; // size of the most recent SYNC/SNAP packet sent or received
+
+    // Guest framerate-independent interpolation + local movement prediction (smooth at 60–4000+ FPS)
+    bool smooth_on = false;
+    double sm_time_s = 0.0;
+    float sm_server_time_s = 0.0f;
+    SmoothPos sm_hero{};
+    std::unordered_map<int, SmoothPos> sm_party;
+    std::unordered_map<int, SmoothPos> sm_enemies;
 
     // Host delta-tracking state so 20 Hz updates send compact binary deltas instead of 70k-tile JSON
     int last_sync_floor = -1;

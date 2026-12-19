@@ -186,9 +186,12 @@ void draw_info_card(const World& w, int sw, int sh) {
 }
 
 // port: world.gd door_near and main.gd _draw_hud: "R  Open door" over the hero
-void draw_door_prompt(const World& w, int sw, int sh) {
-    const Hero& h = w.hero;
-    int tx = (int)std::floor(h.x), ty = (int)std::floor(h.y);
+void draw_door_prompt(const World& w, int sw, int sh, int local_pid) {
+    float hx = w.hero.x, hy = w.hero.y, hfx = w.hero.fx, hfy = w.hero.fy;
+    if (local_pid > 1) {
+        for (const PartyHero& ph : w.party) if (ph.pid == local_pid) { hx = ph.x; hy = ph.y; hfx = ph.fx; hfy = ph.fy; break; }
+    }
+    int tx = (int)std::floor(hx), ty = (int)std::floor(hy);
     float bd = 99.0f;
     char best = 0;
     for (int dy = -1; dy <= 1; dy++)
@@ -196,10 +199,10 @@ void draw_door_prompt(const World& w, int sw, int sh) {
             char ch = w.map.at(tx + dx, ty + dy);
             if (ch != tile::DOOR && ch != tile::DOOR_OPEN) continue;
             if (ch == tile::DOOR_OPEN && dx == 0 && dy == 0) continue; // an open door someone stands in cannot close
-            float vx = (float)(tx + dx) + 0.5f - h.x, vy = (float)(ty + dy) + 0.5f - h.y;
+            float vx = (float)(tx + dx) + 0.5f - hx, vy = (float)(ty + dy) + 0.5f - hy;
             float d = std::hypot(vx, vy);
             if (ch == tile::DOOR) d -= 0.3f; // a closed door is what the hero most likely wants
-            if (d > 0.001f) d -= 0.4f * (vx * h.fx + vy * h.fy) / std::hypot(vx, vy); // the door it faces
+            if (d > 0.001f) d -= 0.4f * (vx * hfx + vy * hfy) / std::hypot(vx, vy); // the door it faces
             if (d < bd) { bd = d; best = ch; }
         }
     if (!best) return;
