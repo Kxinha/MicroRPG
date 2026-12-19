@@ -16,7 +16,8 @@ const ActionDef ACTIONS[ACT_N] = {
     {"right", "Move right", KEY_D},
     {"attack", "Attack", KEY_SPACE},
     {"skill", "Class skill", KEY_E},
-    {"dash", "Dash / Run", KEY_LEFT_SHIFT},
+    {"dash", "Dash (2x move + key)", KEY_NULL},
+    {"run", "Run (hold)", KEY_LEFT_SHIFT},
     {"potion", "Potion", KEY_Q},
     {"ult", "Ultimate", KEY_F},
     {"spell1", "Spell 1", KEY_ONE},
@@ -128,7 +129,10 @@ bool Settings::down(ActId a) const {
     return p != KEY_NULL && IsKeyDown(p);
 }
 
-std::string Settings::key_name(ActId a) const { return key_text(keys[a]); }
+std::string Settings::key_name(ActId a) const {
+    if (a == ACT_DASH && keys[a] == KEY_NULL) return "2x";
+    return key_text(keys[a]);
+}
 
 int Settings::action_of(int k) const {
     k = norm_key(k);
@@ -140,6 +144,10 @@ int Settings::action_of(int k) const {
 
 // port: controls.gd bind (swaps when another action already uses k)
 std::string Settings::bind(ActId a, int raw) {
+    if (a == ACT_DASH && raw == KEY_NULL) {
+        keys[a] = KEY_NULL;
+        return "Dash uses double-tap move (2x) only";
+    }
     int k = norm_key(raw);
     if (is_fixed_key(k)) return key_text(k) + " is kept for menus";
     int other = action_of(k);
@@ -147,7 +155,7 @@ std::string Settings::bind(ActId a, int raw) {
     if (other >= 0 && other != (int)a) {
         keys[other] = keys[a];
         note = std::string(ACTIONS[a].label) + " took " + key_text(k) + ", " +
-               ACTIONS[other].label + " now uses " + key_text(keys[other]);
+               ACTIONS[other].label + " now uses " + key_name((ActId)other);
     } else {
         note = std::string(ACTIONS[a].label) + " uses " + key_text(k);
     }
@@ -214,9 +222,17 @@ bool load_settings(const std::string& path, Settings& s) {
     if (const Json* v = root.get("player_id"); v && v->type == Json::STR) s.player_id = v->s.substr(0, 32);
     s.reset_keys();
     if (const Json* kj = root.get("keys"); kj && kj->type == Json::OBJ) {
+        bool has_run = kj->get("run") != nullptr;
         for (int i = 0; i < ACT_N; i++) {
             if (const Json* kv = kj->get(ACTIONS[i].id); kv && kv->type == Json::NUM) {
                 int k = norm_key((int)kv->n);
+                if (i == ACT_DASH && !has_run) {
+                    // Migrate pre-7.4.2 settings: old combined "dash" key becomes Run, Dash defaults to 2x move
+                    if (((k > 0 && k < BIND_MOUSE_BASE) || is_mouse_bind(k)) && !is_fixed_key(k)) s.keys[ACT_RUN] = k;
+                    s.keys[ACT_DASH] = KEY_NULL;
+                    continue;
+                }
+                if (i == ACT_DASH && k == KEY_NULL) { s.keys[i] = KEY_NULL; continue; }
                 if (((k > 0 && k < BIND_MOUSE_BASE) || is_mouse_bind(k)) && !is_fixed_key(k)) s.keys[i] = k;
             }
         }

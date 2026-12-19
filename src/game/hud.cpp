@@ -397,10 +397,13 @@ void bar_row(Ctx& x, int sw, int sh) {
     float dx = bx + STEP * 7 + 12;
     bool can_dash = h.sta >= DASH_COST;
     Color dcol = rgba(0.5f, 0.85f, 1), scol = rgba(0.55f, 0.95f, 0.4f);
-    std::string dk = x.cfg.key_name(ACT_DASH), pk = x.cfg.key_name(ACT_POTION);
+    std::string dk = x.cfg.key_name(ACT_DASH), rk = x.cfg.key_name(ACT_RUN), pk = x.cfg.key_name(ACT_POTION);
     if (slot(x, {dx, by + 8, 42, 42}, "sp_dash", dk, h.dash_cd, w.dash_cd_full(), can_dash, HUD_DASH, dcol)) {
-        char b[96];
-        std::snprintf(b, sizeof b, "Costs %d stamina. Hold %s to run.", (int)DASH_COST, dk.c_str());
+        char b[160];
+        if (x.cfg.key_of(ACT_DASH) == KEY_NULL)
+            std::snprintf(b, sizeof b, "Double-tap move (WW/AA/SS/DD). Costs %d stamina. Hold %s to run.", (int)DASH_COST, rk.c_str());
+        else
+            std::snprintf(b, sizeof b, "Double-tap move or press %s. Costs %d stamina. Hold %s to run.", dk.c_str(), (int)DASH_COST, rk.c_str());
         tip(x.hud, {dx + 21, by}, "Dash", {{"A quick step that nothing can hurt. It also crosses lava.", UI_TEXT}, {b, scol}}, dcol);
     }
     // the stamina bar over dash and potion
@@ -413,7 +416,7 @@ void bar_row(Ctx& x, int sw, int sh) {
     if (hovered({sr.x, sr.y - 4, sr.width, sr.height + 8})) {
         char t[48], b[128];
         std::snprintf(t, sizeof t, "Stamina %d / %d", (int)h.sta, (int)STA_MAX);
-        std::snprintf(b, sizeof b, "The dash costs %d. Holding %s runs 30%% faster and drains it.", (int)DASH_COST, dk.c_str());
+        std::snprintf(b, sizeof b, "Dash (2x move) costs %d. Holding %s runs 30%% faster and drains it.", (int)DASH_COST, rk.c_str());
         tip(x.hud, {dx + 44, by - 4}, t, {{b, UI_TEXT}, {"Attacks never use it. It refills a moment after you stop.", UI_DIM}}, scol);
     }
     int pot_n = me ? me->pot : h.pot;

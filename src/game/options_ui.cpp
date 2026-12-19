@@ -45,6 +45,7 @@ bool draw_controls(const Art& art, Settings& s, ControlsUI& cui, int sw, int sh,
         if (k != KEY_NULL) {
             cui.waiting = false;
             if (k == KEY_ESCAPE) cui.note.clear();
+            else if (cui.sel == ACT_DASH && k == KEY_BACKSPACE) { cui.note = s.bind(ACT_DASH, KEY_NULL); changed = true; }
             else { cui.note = s.bind((ActId)cui.sel, k); changed = true; }
         }
     } else {
@@ -75,7 +76,7 @@ bool draw_controls(const Art& art, Settings& s, ControlsUI& cui, int sw, int sh,
         t({kr.x, kr.y + 15}, kt, 11, on ? WHITE : UI_GOLD, kw, 1);
     }
     float y = r.y + 48 + (float)half * step + 6;
-    t({r.x, y + 14}, cui.note.empty() ? "Left click attacks and right click casts the class skill (unless rebound)" : cui.note, 12, cui.note.empty() ? UI_DIM : UI_GREEN, r.width, 1);
+    t({r.x, y + 14}, cui.note.empty() ? "Double-tap move (WW/AA/SS/DD) always dashes. Run is its own key" : cui.note, 12, cui.note.empty() ? UI_DIM : UI_GREEN, r.width, 1);
     if (btn_text({r.x + 18, r.y + r.height - 60, 308, 36}, "BKSP", "Default keys", false, UI_GOLD)) {
         s.reset_keys(); changed = true; cui.waiting = false; cui.note = "Default keys back";
     }

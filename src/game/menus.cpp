@@ -414,15 +414,16 @@ void draw_help(const Art& art, const Settings& s, bool in_game, int sw, int sh) 
     std::string mv = s.key_name(ACT_UP) + s.key_name(ACT_LEFT) + s.key_name(ACT_DOWN) + s.key_name(ACT_RIGHT);
     if (mv.size() != 4) mv = "MOVE";
     std::string sp = (s.key_name(ACT_SP1) == "1" && s.key_name(ACT_SP5) == "5") ? "1 to 5" : "SPELLS";
+    std::string dk = s.key_of(ACT_DASH) == KEY_NULL ? "2x MOVE" : ("2x / " + s.key_name(ACT_DASH));
     const std::pair<std::string, std::string> keys[16] = {
         {mv, "Move"}, {"CLICK", "Attack where the mouse points"},
         {s.key_name(ACT_SKILL), s.action_of(BIND_MOUSE_RIGHT) < 0 ? "Class skill (or right click)" : "Class skill"}, {sp, "Spells. A staff adds 6, 7, 8"},
         {s.key_name(ACT_ULT), "Ultimate, when full"}, {s.key_name(ACT_DOOR), "Open or close a door"},
-        {s.key_name(ACT_DASH), "Tap to dash (crosses lava), hold to run"}, {"WHEEL", "Zoom in or out"},
+        {dk, "Double-tap to dash (crosses lava)"}, {s.key_name(ACT_RUN), "Hold to run (uses stamina)"},
         {s.key_name(ACT_POTION), "Drink potion"}, {s.key_name(ACT_SKILLS), "Abilities and attributes"},
         {s.key_name(ACT_INV), "Inventory and forge"}, {s.key_name(ACT_MAP), "Map"},
         {"C", "Item catalog"}, {s.key_name(ACT_PING), s.action_of(BIND_MOUSE_MIDDLE) < 0 ? "Ping the map (or middle mouse)" : "Ping the map"},
-        {"OPTIONS", "Change every key in Options, Controls"}, {"CTRL+KEY", "Raise that ability a rank"}};
+        {"WHEEL", "Zoom in or out"}, {"CTRL+KEY", "Raise that ability a rank"}};
     for (int i = 0; i < 16; i++) {
         Vector2 p = at(r, 28 + (float)(i % 2) * 310, 58 + (float)(i / 2) * 25);
         key(p, keys[i].first, 56);

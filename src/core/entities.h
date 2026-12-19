@@ -277,7 +277,7 @@ struct Input {
     int buy = 0;                 // sanctuary shop slot 1 to 6, 0 = nothing
     bool sell_junk = false;
     bool dash = false;           // pressed this tick
-    bool run = false;            // dash key held: run while stamina lasts
+    bool run = false;            // run key held: run while stamina lasts
     bool skill = false;          // class skill (E)
     int spell = 0;               // spell key 1 to 5, 0 = none
     bool ult = false;            // ultimate (F)
@@ -286,6 +286,25 @@ struct Input {
     int attr_up = 0;             // raise attribute sub-skill 1..ATTR_SUB_N, 0 = none
     int staff_spell = 0;         // staff extra spell key 6/7/8 -> 1..3, 0 = none
     int slot_code = -1;          // spellbook slot assignment: key * 64 + what (-1 = none)
+};
+
+// Double-tap movement detector for Dash (WW, AA, SS, DD), Terraria-style.
+struct DoubleTapDash {
+    static constexpr double WINDOW = 0.25; // max seconds between two taps in the same direction
+    int last_dir = -1;                     // 0=up, 1=down, 2=left, 3=right
+    double last_t = -10.0;
+    void reset() { last_dir = -1; last_t = -10.0; }
+    bool press(int dir, double now) {
+        if (dir < 0 || dir > 3) return false;
+        if (last_dir == dir && now >= last_t && (now - last_t) <= WINDOW) {
+            last_dir = -1;
+            last_t = -10.0;
+            return true;
+        }
+        last_dir = dir;
+        last_t = now;
+        return false;
+    }
 };
 
 struct Reaper {

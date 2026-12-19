@@ -427,7 +427,8 @@ int main(int argc, char** argv) {
     Hud hud;
     CurseFx curse_fx; // the CURSE BOUND / DARK WISH moment
     int shop_click = 0; // sanctuary shop slot clicked on the strip, bought on the next tick
-    float dash_hold = 0; // seconds Shift is held: past 0.22 s the hero runs
+    DoubleTapDash dash_tap; // double-tap movement (WW/AA/SS/DD) triggers Dash
+    float pending_dash_dx = 0.0f, pending_dash_dy = 0.0f;
 
     auto mp_path = [&](int s) { return sdir + "/save_mp_" + std::to_string(s) + ".json"; }; // port: SaveMgr.mp_path
     auto read_mp_metas = [&]() {
@@ -1074,11 +1075,30 @@ int main(int argc, char** argv) {
                     if (ctrl) { // port: Ctrl + an ability key raises its rank
                         for (int k = 0; k < AB_N; k++) if (cfg.pressed(BAR_ACTS[k])) pending_in.rank_up = k + 1;
                     }
-                    bool dash_down = cfg.down(ACT_DASH);
-                    dash_hold = dash_down ? dash_hold + GetFrameTime() : 0.0f;
                     if (!auto_play) {
-                        if (cfg.pressed(ACT_DASH)) pending_in.dash = true;
-                        in.run = dash_hold >= 0.22f; // stamina.gd RUN_HOLD
+                        // Double-tap movement (WW/AA/SS/DD or unbound arrow keys) triggers Dash
+                        bool up_p    = cfg.pressed(ACT_UP)    || (cfg.action_of(KEY_UP) < 0    && IsKeyPressed(KEY_UP));
+                        bool down_p  = cfg.pressed(ACT_DOWN)  || (cfg.action_of(KEY_DOWN) < 0  && IsKeyPressed(KEY_DOWN));
+                        bool left_p  = cfg.pressed(ACT_LEFT)  || (cfg.action_of(KEY_LEFT) < 0  && IsKeyPressed(KEY_LEFT));
+                        bool right_p = cfg.pressed(ACT_RIGHT) || (cfg.action_of(KEY_RIGHT) < 0 && IsKeyPressed(KEY_RIGHT));
+                        double now_tap = GetTime();
+                        float tap_dx = 0.0f, tap_dy = 0.0f;
+                        bool dbl_dash = false;
+                        if (up_p    && dash_tap.press(0, now_tap)) { dbl_dash = true; tap_dy -= 1.0f; }
+                        if (down_p  && dash_tap.press(1, now_tap)) { dbl_dash = true; tap_dy += 1.0f; }
+                        if (left_p  && dash_tap.press(2, now_tap)) { dbl_dash = true; tap_dx -= 1.0f; }
+                        if (right_p && dash_tap.press(3, now_tap)) { dbl_dash = true; tap_dx += 1.0f; }
+                        if (dbl_dash) {
+                            pending_in.dash = true;
+                            pending_dash_dx = (tap_dx != 0.0f) ? tap_dx : in.dx;
+                            pending_dash_dy = (tap_dy != 0.0f) ? tap_dy : in.dy;
+                        }
+                        if (cfg.pressed(ACT_DASH)) {
+                            pending_in.dash = true;
+                            pending_dash_dx = in.dx;
+                            pending_dash_dy = in.dy;
+                        }
+                        in.run = cfg.down(ACT_RUN); // separate configurable Run key (immediate, no hold delay)
                         if ((cfg.pressed(ACT_SKILL) && !ctrl) || (cfg.action_of(BIND_MOUSE_RIGHT) < 0 && IsMouseButtonPressed(MOUSE_BUTTON_RIGHT)) || hc == HUD_CAST)
                             pending_in.skill = true;
                         if ((cfg.pressed(ACT_ULT) && !ctrl) || hc == HUD_CAST + 6)
@@ -1123,7 +1143,8 @@ int main(int argc, char** argv) {
             // fixed 60 Hz logic, whatever the frame rate (one step per frame while taking a shot)
             // In multiplayer, never freeze the host simulation while any ally is still alive!
             bool frozen = (!net.running && (bag_open || tal_open || pause_open)) || dead_screen || win_up;
-            if (frozen || downed_wait) pending_in = Input{};
+            if (menu_up || bag_open || tal_open || downed_wait) dash_tap.reset();
+            if (frozen || downed_wait) { pending_in = Input{}; pending_dash_dx = pending_dash_dy = 0.0f; }
             acc += frozen ? 0.0f : (shot.empty() ? GetFrameTime() : TICK_DT);
             if (acc > 0.25f) acc = 0.25f;
             bool first = true;
@@ -1133,6 +1154,10 @@ int main(int argc, char** argv) {
                 net_in.door = net_in.door || pending_in.door;
                 net_in.potion = net_in.potion || pending_in.potion;
                 net_in.dash = net_in.dash || pending_in.dash;
+                if (pending_in.dash && (pending_dash_dx != 0.0f || pending_dash_dy != 0.0f)) {
+                    net_in.dx = pending_dash_dx;
+                    net_in.dy = pending_dash_dy;
+                }
                 net_in.skill = net_in.skill || pending_in.skill;
                 net_in.ult = net_in.ult || pending_in.ult;
                 net_in.sell_junk = net_in.sell_junk || pending_in.sell_junk;
@@ -1148,6 +1173,7 @@ int main(int argc, char** argv) {
                     net_in.aim_y = pending_in.aim_y;
                 }
                 pending_in = Input{};
+                pending_dash_dx = pending_dash_dy = 0.0f;
             }
             while (acc >= TICK_DT) {
                 Input step = in;
@@ -1161,6 +1187,10 @@ int main(int argc, char** argv) {
                     step.door = pending_in.door;
                     step.potion = pending_in.potion;
                     step.dash = pending_in.dash;
+                    if (pending_in.dash && (pending_dash_dx != 0.0f || pending_dash_dy != 0.0f)) {
+                        step.dx = pending_dash_dx;
+                        step.dy = pending_dash_dy;
+                    }
                     step.skill = pending_in.skill;
                     step.ult = pending_in.ult;
                     step.sell_junk = pending_in.sell_junk;
@@ -1173,6 +1203,7 @@ int main(int argc, char** argv) {
                         step.aim_y = pending_in.aim_y;
                     }
                     pending_in = Input{};
+                    pending_dash_dx = pending_dash_dy = 0.0f;
                 }
                 if (god_mode) {
                     w.hero.alive = true; w.hero.hp = w.hero.max_hp;

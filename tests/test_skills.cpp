@@ -178,3 +178,31 @@ TEST(level_up_refills_mana) {
     CHECK(w.hero.max_mp == 34);
     CHECK(w.hero.mp == 34);
 }
+
+TEST(double_tap_movement_triggers_dash_once_and_ignores_zigzags) {
+    DoubleTapDash tap;
+    // Double-tap D (3) within 0.25s triggers dash once; triple-tap does not double-trigger
+    CHECK(!tap.press(3, 1.00));
+    CHECK(tap.press(3, 1.15));
+    CHECK(!tap.press(3, 1.25));
+    // All four directions work (W=0, S=1, A=2, D=3)
+    for (int d = 0; d < 4; d++) {
+        tap.reset();
+        CHECK(!tap.press(d, 2.00));
+        CHECK(tap.press(d, 2.20));
+    }
+    // Slow taps (> 0.25s apart) do not dash
+    tap.reset();
+    CHECK(!tap.press(2, 5.00));
+    CHECK(!tap.press(2, 5.30));
+    // Zig-zag (A -> D -> A) never dashes
+    tap.reset();
+    CHECK(!tap.press(2, 6.00));
+    CHECK(!tap.press(3, 6.08));
+    CHECK(!tap.press(2, 6.16));
+    // Reset clears pending tap (e.g. menu opened)
+    tap.reset();
+    CHECK(!tap.press(0, 7.00));
+    tap.reset();
+    CHECK(!tap.press(0, 7.05));
+}
