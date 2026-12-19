@@ -139,6 +139,8 @@ struct World {
 
     // --- rules (world.cpp) ---
     void tick(const Input& in);
+    void tick_hero_step(const Input& in);
+    int active_pid = 1; // 1 = host in this->hero, >=2 = guest pid swapped into this->hero
     bool stairs_unlocked() const;
     int enemies_left() const;
     bool boss_alive() const;
@@ -327,6 +329,9 @@ struct World {
     void party_to_away();
     void party_leave(int pid, bool keep = true); // keep: the hero waits in `party_away` (and in the save) for its player
     void party_input(int pid, const Input& in);
+    bool party_bag_act(int pid, const std::string& cmd, int a1 = 0, int a2 = 0, const std::string& s = "");
+    void party_ensure_full(PartyHero& ph);
+    void party_pull_full(PartyHero& ph);
     void party_sync_floor();
     bool party_tank_intercept() const;
     int drop_gift_gold(int amount);

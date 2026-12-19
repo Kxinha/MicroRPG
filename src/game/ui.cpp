@@ -315,19 +315,24 @@ bool load(const std::string& dir) {
         if (!FileExists(font_path[i].c_str())) return false;
     }
     // the soft shapes texture, made like main.gd _gfx_setup
+    // Every cell keeps a transparent/clamped border so bilinear filtering never bleeds into a neighbor
+    // (previously DOT_FADE_DOWN at x=192 bled a yellow/orange vertical line into DOT_GLOW's right edge).
     Image img = GenImageColor(320, 64, Color{255, 255, 255, 0});
     for (int y = 0; y < 64; y++) {
-        for (int x = 0; x < 128; x++) {
-            bool inside = x < 62 || std::hypot(x - 95.5f, y - 31.5f) <= 31.5f;
-            if (inside && x != 62 && x != 63) ImageDrawPixel(&img, x, y, WHITE);
-        }
+        for (int x = 0; x < 62; x++) ImageDrawPixel(&img, x, y, WHITE);
         for (int x = 0; x < 64; x++) {
-            float g = std::clamp(1.0f - std::hypot(x - 31.5f, y - 31.5f) / 31.0f, 0.0f, 1.0f);
-            ImageDrawPixel(&img, 128 + x, y, Color{255, 255, 255, (unsigned char)std::lround(255 * g * g * (3 - 2 * g))});
-            float f = 1.0f - (float)y / 63.0f;
-            ImageDrawPixel(&img, 192 + x, y, Color{255, 255, 255, (unsigned char)std::lround(255 * f * f)});
-            float h = 1.0f - (float)x / 63.0f; // the same fade turned on its side (Godot draws it transposed)
-            ImageDrawPixel(&img, 256 + x, y, Color{255, 255, 255, (unsigned char)std::lround(255 * h * h)});
+            // DOT_CIRCLE (64..127): radius 29 leaves a 2 px transparent margin all around
+            if (std::hypot((float)x - 31.5f, (float)y - 31.5f) <= 29.0f)
+                ImageDrawPixel(&img, 64 + x, y, WHITE);
+            // DOT_GLOW (128..191): radius 29 leaves a 2 px transparent margin all around
+            float g = std::clamp(1.0f - std::hypot((float)x - 31.5f, (float)y - 31.5f) / 29.0f, 0.0f, 1.0f);
+            ImageDrawPixel(&img, 128 + x, y, Color{255, 255, 255, (unsigned char)std::lround(255.0f * g * g * (3.0f - 2.0f * g))});
+            // DOT_FADE_DOWN (192..255): sampled with 2 px horizontal inset & 1 px vertical inset
+            float f = std::clamp(1.0f - (float)(y - 1) / 61.0f, 0.0f, 1.0f);
+            ImageDrawPixel(&img, 192 + x, y, Color{255, 255, 255, (unsigned char)std::lround(255.0f * f * f)});
+            // DOT_FADE_RIGHT (256..319): sampled with 1 px horizontal inset & 2 px vertical inset
+            float h = std::clamp(1.0f - (float)(x - 1) / 61.0f, 0.0f, 1.0f);
+            ImageDrawPixel(&img, 256 + x, y, Color{255, 255, 255, (unsigned char)std::lround(255.0f * h * h)});
         }
     }
     dot_tex = LoadTextureFromImage(img);
@@ -491,11 +496,11 @@ void bar(Rectangle r, float ratio, Color col, const std::string& label) {
     if (!label.empty()) to({r.x, r.y + r.height * 0.5f + 4}, label, 11, UI_TEXT, r.width, 1);
 }
 
-void glow(Vector2 c, float rad, Color col) { dot_region({128, 0, 64, 64}, {c.x - rad, c.y - rad, rad * 2, rad * 2}, col); }
-void circ(Vector2 c, float rad, Color col) { dot_region({64, 0, 64, 64}, {c.x - rad, c.y - rad, rad * 2, rad * 2}, col); }
-void shadow(Vector2 c, float w) { dot_region({64, 0, 64, 64}, {c.x - w, c.y - w * 0.32f, w * 2, w * 0.64f}, fcol(0, 0, 0, 0.38f)); }
+void glow(Vector2 c, float rad, Color col) { dot_region({129, 1, 62, 62}, {c.x - rad, c.y - rad, rad * 2, rad * 2}, col); }
+void circ(Vector2 c, float rad, Color col) { dot_region({65, 1, 62, 62}, {c.x - rad, c.y - rad, rad * 2, rad * 2}, col); }
+void shadow(Vector2 c, float w) { dot_region({65, 1, 62, 62}, {c.x - w, c.y - w * 0.32f, w * 2, w * 0.64f}, fcol(0, 0, 0, 0.38f)); }
 void dot(DotPart part, Rectangle dst, Color col, bool flip_x) {
-    const Rectangle src[5] = {{8, 8, 40, 40}, {64, 0, 64, 64}, {128, 0, 64, 64}, {192, 0, 64, 64}, {256, 0, 64, 64}};
+    const Rectangle src[5] = {{8, 8, 40, 40}, {65, 1, 62, 62}, {129, 1, 62, 62}, {194, 1, 60, 62}, {257, 2, 62, 60}};
     Rectangle sr = src[part];
     if (flip_x) sr.width = -sr.width;
     dot_region(sr, dst, col);

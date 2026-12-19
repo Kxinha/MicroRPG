@@ -112,6 +112,25 @@ void World::award_kill(const Enemy& e) {
         g_gain = std::max(1, round_i(g_gain * early_loot(floor_num)));
     }
     grant_xp(xp_gain);
+    if (!party.empty()) {
+        // Share XP with all other alive party members (including the host when a guest scored the kill)
+        for (PartyHero& ph : party) {
+            if (ph.pid == active_pid) {
+                // ph.full currently holds the swapped-out host Hero
+                if (ph.full.alive) {
+                    std::swap(hero, ph.full);
+                    grant_xp(xp_gain);
+                    std::swap(hero, ph.full);
+                }
+            } else if (ph.alive) {
+                party_ensure_full(ph);
+                std::swap(hero, ph.full);
+                grant_xp(xp_gain);
+                std::swap(hero, ph.full);
+                party_pull_full(ph);
+            }
+        }
+    }
     items.push_back({'$', e.x, e.y, g_gain});
     V2 at{e.x, e.y};
     if (!is_min) maybe_scroll(at, is_b ? 0.35f : is_el ? 0.04f : 0.004f); // port: 6.5.0 scrolls
@@ -618,19 +637,8 @@ void World::use_door() {
 
 // ---------- the tick ----------
 
-void World::tick(const Input& in) {
-    tick_n++;
-    time_s += TICK_DT;
-    for (Slash& sl : slashes) sl.t -= TICK_DT;
-    std::erase_if(slashes, [](const Slash& s) { return s.t <= 0; });
-    for (Float& f : floats) { f.t -= TICK_DT; f.y -= 0.6f * TICK_DT; }
-    std::erase_if(floats, [](const Float& f) { return f.t <= 0; });
-    for (Ping& g : pings) g.t -= TICK_DT; // port: _tick, the marks fade after 6 s
-    std::erase_if(pings, [](const Ping& g) { return g.t <= 0; });
+void World::tick_hero_step(const Input& in) {
     if (!hero.alive) return;
-    tick_zones();
-    if (!hero.alive) return;
-
     hero.cd = std::max(0.0f, hero.cd - TICK_DT);
     hero.flash = std::max(0.0f, hero.flash - TICK_DT);
     hero.invuln = std::max(0.0f, hero.invuln - TICK_DT);
@@ -711,41 +719,66 @@ void World::tick(const Input& in) {
         if (curse_no_potions() || pact_no_potions()) {
             spawn_float(hero.x, hero.y - 0.6f, "NO POTIONS!", 3);
         } else {
-        if (is_hell(floor_num)) hell_pot = true;
-        bounty_on_potion();
-        hero.poison_t = 0; hero.slow_t = 0; hero.psn_d = 1; // a potion cures
-        foe_cure_hero();
-        hero.pot--;
-        int heal = potion_heal();
-        hero.hp = std::min(hero.max_hp, hero.hp + heal);
-        if (asp("elixir") > 0) hero.elix_t = 8.0f;
-        soothe(heal);
-        spawn_float(hero.x, hero.y, "+" + std::to_string(heal) + " HP", 2);
+            if (is_hell(floor_num)) hell_pot = true;
+            bounty_on_potion();
+            hero.poison_t = 0; hero.slow_t = 0; hero.psn_d = 1; // a potion cures
+            foe_cure_hero();
+            hero.pot--;
+            int heal = potion_heal();
+            hero.hp = std::min(hero.max_hp, hero.hp + heal);
+            if (asp("elixir") > 0) hero.elix_t = 8.0f;
+            soothe(heal);
+            spawn_float(hero.x, hero.y, "+" + std::to_string(heal) + " HP", 2);
         }
     }
     if (in.attack && hero.cd <= 0) hero_attack();
     pickup();
     tile_effects();
-    tick_runes();
     tick_portals();
-    if (!hero.alive) return;
-    mut_tick(mv.len() > 0.05f);
-    curse_tick();
-    tick_pylons();
-    bounty_tick();
-    tick_floor_event();
-    tick_trial();
-    tick_pet();
     foe_tick_hero();
-    tick_void_pulse();
-    if (!hero.alive) return;
+}
+
+void World::tick(const Input& in) {
+    tick_n++;
+    time_s += TICK_DT;
+    for (Slash& sl : slashes) sl.t -= TICK_DT;
+    std::erase_if(slashes, [](const Slash& s) { return s.t <= 0; });
+    for (Float& f : floats) { f.t -= TICK_DT; f.y -= 0.6f * TICK_DT; }
+    std::erase_if(floats, [](const Float& f) { return f.t <= 0; });
+    for (Ping& g : pings) g.t -= TICK_DT; // port: _tick, the marks fade after 6 s
+    std::erase_if(pings, [](const Ping& g) { return g.t <= 0; });
+    bool any_alive = hero.alive;
+    for (const PartyHero& ph : party) if (ph.alive) { any_alive = true; break; }
+    if (!any_alive) return;
+    if (hero.alive) {
+        tick_zones();
+        if (!hero.alive && party.empty()) return;
+    }
+    V2 mv{in.dx, in.dy};
+    if (hero.alive) {
+        active_pid = 1;
+        tick_hero_step(in);
+        if (!hero.alive && party.empty()) return;
+    }
+    tick_runes();
+    if (hero.alive) {
+        mut_tick(mv.len() > 0.05f);
+        curse_tick();
+        tick_pylons();
+        bounty_tick();
+        tick_floor_event();
+        tick_trial();
+        tick_pet();
+        tick_void_pulse();
+        if (!hero.alive && party.empty()) return;
+    }
     tick_shots();
     tick_grounds();
     tick_minions();
     refresh_visibility();
     tick_enemies();
 
-    if ((int)hero.x == stairs.x && (int)hero.y == stairs.y && stairs_unlocked()) next_floor();
+    if (hero.alive && (int)hero.x == stairs.x && (int)hero.y == stairs.y && stairs_unlocked()) next_floor();
     tag_fx();
 }
 

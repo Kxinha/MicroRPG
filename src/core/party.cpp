@@ -93,6 +93,8 @@ int World::party_join(int pid, const std::string& name, const std::string& cls) 
     V2i spot = free_party_spot(*this, {(int)hero.x, (int)hero.y});
     ph.x = spot.x + 0.5f;
     ph.y = spot.y + 0.5f;
+    party_ensure_full(ph);
+    party_pull_full(ph);
     party.push_back(ph);
     if (1 + (int)party.size() >= 6) stat_max("party6", 1);
     log_line = ph.name + " (" + ph.cls + ") joined the party";
@@ -176,6 +178,8 @@ int World::party_join_new(int pid, const std::string& owner, const std::string& 
     V2i spot = free_party_spot(*this, {(int)hero.x, (int)hero.y});
     ph.x = spot.x + 0.5f;
     ph.y = spot.y + 0.5f;
+    party_ensure_full(ph);
+    party_pull_full(ph);
     party.push_back(ph);
     if (1 + (int)party.size() >= 6) stat_max("party6", 1);
     log_line = ph.name + " (" + ph.cls + ") joined the party";
@@ -267,92 +271,132 @@ void World::shout(int pid, const std::string& msg) {
     spawn_float(x, y - 0.5f, msg, 4);
 }
 
+void World::party_ensure_full(PartyHero& ph) {
+    if (!ph.full_init) {
+        const ClassDef* c = class_def(ph.cls);
+        if (!c) c = class_def("Warrior");
+        Hero& f = ph.full;
+        f = Hero{};
+        f.name = ph.name;
+        f.cls = std::string(c->name);
+        f.lv = std::max(1, ph.lv);
+        f.hp = ph.hp > 0 ? ph.hp : (c->hp + (f.lv - 1) * 4);
+        f.max_hp = std::max(f.hp, ph.max_hp > 0 ? ph.max_hp : (c->hp + (f.lv - 1) * 4));
+        f.atk = ph.atk > 0 ? ph.atk : (c->atk + (f.lv - 1));
+        f.def = ph.def;
+        f.spd = ph.spd > 0.1f ? ph.spd : c->spd;
+        f.crit = c->crit + et.crit / 100.0f;
+        f.ls = c->ls + et.ls / 100.0f;
+        f.vis = c->vis + (int)et.vis;
+        bool fury = (f.cls == "Warrior" || f.cls == "Rogue" || f.cls == "Ranger");
+        f.max_mp = fury ? 100.0f : (float)c->mp + (float)std::max(0, f.lv - 1) * 2.0f;
+        f.mp = fury ? 0.0f : f.max_mp;
+        f.pot = ph.pot;
+        f.gold = ph.gold;
+        f.best_fl = std::max(1, ph.best_fl);
+        for (int sl = 0; sl < SLOT_N; sl++) {
+            if (!ph.gear[(size_t)sl].kind.empty()) f.gear[(size_t)sl] = ph.gear[(size_t)sl];
+            else {
+                f.gear[(size_t)sl] = default_gear(sl);
+                if (sl == WEAPON) f.gear[(size_t)sl].kind = std::string(items::class_weapons(f.cls)[0]);
+            }
+        }
+        ph.gear = f.gear;
+        ph.full_init = true;
+    }
+    Hero& f = ph.full;
+    f.name = ph.name;
+    f.x = ph.x; f.y = ph.y; f.fx = ph.fx; f.fy = ph.fy;
+    f.hp = ph.hp; f.max_hp = ph.max_hp; f.atk = ph.atk; f.def = ph.def;
+    f.lv = ph.lv; f.pot = ph.pot; f.gold = ph.gold; f.best_fl = ph.best_fl;
+    f.spd = ph.spd; f.alive = ph.alive;
+    f.gear = ph.gear;
+}
+
+void World::party_pull_full(PartyHero& ph) {
+    if (!ph.full_init) return;
+    const Hero& f = ph.full;
+    ph.name = f.name;
+    ph.cls = f.cls;
+    ph.x = f.x; ph.y = f.y; ph.fx = f.fx; ph.fy = f.fy;
+    ph.hp = f.hp; ph.max_hp = f.max_hp; ph.atk = f.atk; ph.def = f.def;
+    ph.lv = f.lv; ph.pot = f.pot; ph.gold = f.gold;
+    ph.best_fl = std::max(ph.best_fl, std::max(f.best_fl, std::max(1, floor_num)));
+    ph.spd = f.spd; ph.cd = f.cd; ph.invuln = f.invuln; ph.flash = f.flash;
+    ph.alive = f.alive;
+    ph.gear = f.gear;
+}
+
 void World::party_input(int pid, const Input& in) {
+    bool want_next_floor = false;
     for (PartyHero& ph : party) {
         if (ph.pid != pid) continue;
-        ph.cd = std::max(0.0f, ph.cd - TICK_DT);
-        ph.invuln = std::max(0.0f, ph.invuln - TICK_DT);
-        ph.flash = std::max(0.0f, ph.flash - TICK_DT);
-        if (!ph.alive) return;
-
-        V2 mv{in.dx, in.dy};
-        if (mv.len() > 1.0f) mv = mv.norm();
-        if (mv.len() > 0.01f) {
-            move_body(ph.x, ph.y, mv.x * ph.spd * TICK_DT, mv.y * ph.spd * TICK_DT);
-            if (in.aim_x == 0 && in.aim_y == 0) { ph.fx = mv.x; ph.fy = mv.y; }
+        party_ensure_full(ph);
+        if (!ph.alive) {
+            ph.cd = std::max(0.0f, ph.cd - TICK_DT);
+            ph.invuln = std::max(0.0f, ph.invuln - TICK_DT);
+            ph.flash = std::max(0.0f, ph.flash - TICK_DT);
+            ph.full.cd = ph.cd; ph.full.invuln = ph.invuln; ph.full.flash = ph.flash;
+            return;
         }
-        // Light an unlit brazier when a party hero steps on it
-        int tx = (int)ph.x, ty = (int)ph.y;
-        if (map.at(tx, ty) == tile::BRAZIER) {
-            map.set(tx, ty, tile::BRAZIER_LIT);
-            spawn_float((float)tx + 0.5f, (float)ty + 0.5f, "LIT!", 4);
-        }
-        if (in.aim_x != 0 || in.aim_y != 0) {
-            V2 f = V2{in.aim_x, in.aim_y}.norm();
-            ph.fx = f.x; ph.fy = f.y;
-        }
-        if (in.door) {
-            int best_x = -1, best_y = -1;
-            float best = 1.6f;
-            int cx = (int)ph.x, cy = (int)ph.y;
-            for (int y = cy - 2; y <= cy + 2; y++)
-                for (int x = cx - 2; x <= cx + 2; x++) {
-                    char c = map.at(x, y);
-                    if (c != tile::DOOR && c != tile::DOOR_OPEN && c != tile::SECRET) continue;
-                    float d = V2{(float)x + 0.5f - ph.x, (float)y + 0.5f - ph.y}.len();
-                    if (d < best) { best = d; best_x = x; best_y = y; }
-                }
-            if (best_x >= 0) {
-                char c = map.at(best_x, best_y);
-                if (c == tile::SECRET) {
-                    map.set(best_x, best_y, tile::FLOOR);
-                    flow.clear();
-                    spawn_float((float)best_x + 0.5f, (float)best_y + 0.5f, "SECRET!", 4);
-                    log_line = "Found a secret vault";
-                } else if (c == tile::DOOR) {
-                    map.set(best_x, best_y, tile::DOOR_OPEN);
-                    flow.clear();
-                } else {
-                    auto on = [&](float ox, float oy) { return (int)std::floor(ox) == best_x && (int)std::floor(oy) == best_y; };
-                    bool blocked = on(hero.x, hero.y);
-                    for (const PartyHero& o : party) if (on(o.x, o.y)) blocked = true;
-                    for (const Enemy& e : enemies) if (on(e.x, e.y)) blocked = true;
-                    if (!blocked) { map.set(best_x, best_y, tile::DOOR); flow.clear(); }
-                }
-            }
-        }
-        if (in.potion && ph.pot > 0 && ph.hp < ph.max_hp) {
-            ph.pot--;
-            ph.hp = std::min(ph.max_hp, ph.hp + potion_heal());
-            spawn_float(ph.x, ph.y - 0.5f, "+HP", 2);
-        }
-        if (in.attack && ph.cd <= 0.0f) {
-            const WeaponDef* wd = weapon_def(ph.gear[WEAPON].kind);
-            if (!wd) wd = weapon_def("Sword");
-            ph.cd = wd->cd;
-            int dmg = std::max(1, (int)std::lround((float)ph.atk * wd->mult));
-            V2 f = V2{ph.fx, ph.fy}.norm();
-            if (f.len() < 0.1f) f = {1.0f, 0.0f};
-            if (wd->ranged) {
-                shots.push_back({ph.x + f.x * 0.4f, ph.y + f.y * 0.4f, f.x * wd->pspd, f.y * wd->pspd, wd->life, dmg, true, false, 0.0f});
-                shots.back().look = shot_look(ph.gear[WEAPON].kind, ph.cls);
-            } else {
-                Slash blade{ph.x + f.x * wd->reach, ph.y + f.y * wd->reach, wd->rad, 0.15f, false};
-                blade.ox = ph.x; blade.oy = ph.y; blade.swing = ph.gear[WEAPON].kind == "Spear" ? 's' : 'w';
-                slashes.push_back(blade);
-                for (Enemy& e : enemies) {
-                    if (e.hp <= 0) continue;
-                    if (std::hypot(e.x - ph.x, e.y - ph.y) <= wd->reach + wd->rad && has_los(ph.x, ph.y, e.x, e.y)) {
-                        e.hp -= dmg;
-                        e.flash = 0.14f;
-                        spawn_float(e.x, e.y - 0.3f, std::to_string(dmg), 0);
-                    }
-                }
-                sweep_dead();
-            }
-        }
-        return;
+        int prev_active = active_pid;
+        active_pid = pid;
+        std::swap(hero, ph.full);
+        tick_hero_step(in);
+        tag_fx();
+        std::swap(hero, ph.full);
+        active_pid = prev_active;
+        party_pull_full(ph);
+        if (ph.alive && (int)ph.x == stairs.x && (int)ph.y == stairs.y && stairs_unlocked())
+            want_next_floor = true;
+        break;
     }
+    if (want_next_floor) next_floor();
+}
+
+bool World::party_bag_act(int pid, const std::string& cmd, int a1, int a2, const std::string& s) {
+    for (PartyHero& ph : party) {
+        if (ph.pid != pid) continue;
+        party_ensure_full(ph);
+        int prev_active = active_pid;
+        active_pid = pid;
+        std::swap(hero, ph.full);
+        bool ok = true;
+        if (cmd == "eq") equip_inv_item(a1);
+        else if (cmd == "uneq") unequip_item(a1);
+        else if (cmd == "sell") sell_inv_item(a1);
+        else if (cmd == "lock") lock_item(a1);
+        else if (cmd == "sort") sort_inv();
+        else if (cmd == "junk") sell_junk();
+        else if (cmd == "all") sell_all_inv();
+        else if (cmd == "aeq") toggle_auto_equip();
+        else if (cmd == "sfl") toggle_bag_rule(true);
+        else if (cmd == "swp") toggle_bag_rule(false);
+        else if (cmd == "upg") upgrade_item(a1);
+        else if (cmd == "ref") reforge_item(a1);
+        else if (cmd == "drill") drill_socket(a1);
+        else if (cmd == "unsock") unsocket_gem(a1, a2);
+        else if (cmd == "sock") socket_gem(a1, s);
+        else if (cmd == "fuse") fuse_gems(s);
+        else if (cmd == "ext") extract_aspect(a1);
+        else if (cmd == "imp") imprint_aspect(a1, s);
+        else if (cmd == "att") attune_set(a1, s);
+        else if (cmd == "void") infuse_void(a1, a2);
+        else if (cmd == "off") equip_offhand(a1);
+        else if (cmd == "drop") drop_gift_gear(a1);
+        else if (cmd == "gold") drop_gift_gold(a1);
+        else if (cmd == "ab") upgrade_ability(a1);
+        else if (cmd == "aug") pick_aug(a1);
+        else if (cmd == "attr") spend_attr(a1);
+        else if (cmd == "slot") set_spell_slot(a1);
+        else ok = false;
+        tag_fx();
+        std::swap(hero, ph.full);
+        active_pid = prev_active;
+        party_pull_full(ph);
+        return ok;
+    }
+    return false;
 }
 
 void World::party_sync_floor() {
@@ -363,6 +407,14 @@ void World::party_sync_floor() {
         party[i].best_fl = std::max(party[i].best_fl, std::max(1, floor_num));
         if (is_safe) { party[i].alive = true; party[i].hp = party[i].max_hp; }
         else if (!party[i].alive) { party[i].alive = true; party[i].hp = std::max(1, party[i].max_hp / 2); }
+        party_ensure_full(party[i]);
+        if (is_safe) {
+            party[i].full.poison_t = 0; party[i].full.slow_t = 0; party[i].full.doom_t = 0;
+            party[i].full.sta = STA_MAX;
+            if (party[i].cls != "Warrior" && party[i].cls != "Rogue" && party[i].cls != "Ranger")
+                party[i].full.mp = party[i].full.max_mp;
+        }
+        party_pull_full(party[i]);
     }
 }
 
