@@ -1,31 +1,29 @@
 {
-  "version": "7.3.6",
-  "date": "2026-12-18",
+  "version": "7.3.7",
+  "date": "2026-12-19",
   "notes": [
-    "Fix dropped/delayed key presses and HUD clicks when running above 60 FPS (144/240/3000 FPS)",
-    "Multiplayer: immediate guest input delivery (no 50 ms wait) and FPS-independent 60 Hz guest movement on host",
-    "Smooth key repeat when holding arrows/W/S in menus"
+    "Curse HUD: show each active curse as a debuff square with hover description and rewards"
   ],
   "files": {
     "windows": {
-      "file": "MicroRPG-7.3.6-windows-x86_64.zip",
-      "sha256": "611110955857673e74b42a5ddefe34a5231a76286549c8e4b75cd21b0be9fd92",
-      "size": 8047679
+      "file": "MicroRPG-7.3.7-windows-x86_64.zip",
+      "sha256": "29714b6830d4c480c5b4d5eb0eddf80e2b98423a5d8a2b4a975fd2607fef322b",
+      "size": 8071628
     },
     "windows32": {
-      "file": "MicroRPG-7.3.6-windows-x86_32.zip",
-      "sha256": "5c4718db955590a67e927e07f8a4b3613a72ed962b9b4739f3dfedb079473861",
-      "size": 8108498
+      "file": "MicroRPG-7.3.7-windows-x86_32.zip",
+      "sha256": "182ca940767602e1b6d8960956eaf29c05339d1a21e9d3d74a9ff9963ef24d04",
+      "size": 8130209
     },
     "linux": {
-      "file": "MicroRPG-7.3.6-linux-x86_64.zip",
-      "sha256": "a6ab7b4efaf799bfaa46727797d832866030359e44852014c24b139cc80fc921",
-      "size": 5267147
+      "file": "MicroRPG-7.3.7-linux-x86_64.zip",
+      "sha256": "3cae9f1d66bda93365ac2e805aa4fced1150c8c01f1cf496b57503560f5aa26f",
+      "size": 5275860
     },
     "linux32": {
-      "file": "MicroRPG-7.3.6-linux-x86_32.zip",
-      "sha256": "701a028dff093d91c6483480bd6ff6e1473bef9a3b42b7f61241b086a88695a0",
-      "size": 5354241
+      "file": "MicroRPG-7.3.7-linux-x86_32.zip",
+      "sha256": "7a5c1b1030dd5945a817506600337305c713a07c243fe6b91c908138e1af7608",
+      "size": 5365631
     }
   }
 }
