@@ -1,4 +1,7 @@
 #include "ui.h"
+#include <cstring>
+#include <unordered_map>
+#include "rlgl.h"
 
 #include <algorithm>
 #include <array>
@@ -48,7 +51,7 @@ Font* font_at(int face, int px) {
     if (font_data[face].empty()) return nullptr;
     Font f = LoadFontFromMemory(".ttf", font_data[face].data(), (int)font_data[face].size(), px, const_cast<int*>(FONT_CPS), FONT_CP_N);
     if (f.texture.id == 0) return nullptr;
-    SetTextureFilter(f.texture, TEXTURE_FILTER_BILINEAR);
+    SetTextureFilter(f.texture, TEXTURE_FILTER_POINT);
     cache.push_back({face, px, f, frame_no, {}});
     return &cache.back().font;
 }
@@ -95,31 +98,6 @@ template <class Fn> long walk(int face, const std::string& s, Fn fn) {
     return pen;
 }
 int raster_px(int face, float em) { return std::max(4, (int)std::lround(em * span(face) * S)); }
-
-struct Placed { Font* f; float size; Vector2 at; float unit; }; // unit: logical px per font unit
-// where a text of em size goes: baseline p, aligned inside w
-Placed place(int face, float em, Vector2 p, const std::string& s, float w, int al) {
-    const FontFace& F = FONT_FACES[face];
-    int px = raster_px(face, em);
-    Font* f = font_at(face, px);
-    if (!f) return {nullptr, 0, {}, 0};
-    float size = (float)px / S;
-    float unit = size / (float)(F.asc + F.desc); // raylib sizes the atlas so ascent + descent = px
-    float x = p.x;
-    if (w > 0 && al != 0) {
-        float m = (float)walk(face, s, [](int, long) {}) * unit;
-        x += al == 1 ? (w - m) * 0.5f : w - m;
-    }
-    float base = std::floor(asc_frac(face) * (float)px) / S; // raylib truncates the ascent of each glyph
-    return {f, size, {x, snap(p.y - base)}, unit};
-}
-// every letter on a whole pixel of the window (sharp), the line keeps its exact length
-void draw_letters(int face, const Placed& pl, const std::string& s, Vector2 off, Color col) {
-    walk(face, s, [&](int cp, long pen) {
-        if (cp == ' ' || cp == 0xA0) return;
-        DrawTextCodepoint(*pl.f, cp, {snap(pl.at.x + (float)pen * pl.unit) + off.x, pl.at.y + off.y}, pl.size, col);
-    });
-}
 
 // port: Godot draw_string with a width keeps the words that fit (TextLine overrun trim, no ellipsis drawn).
 // A text a hair too wide (other font metrics) keeps all its words.
@@ -200,40 +178,131 @@ Texture2D ring_atlas(Font* f, float rpx, float ink) {
     }
     Image img{out.data(), W, H, 1, PIXELFORMAT_UNCOMPRESSED_GRAY_ALPHA};
     Texture2D t = LoadTextureFromImage(img);
-    SetTextureFilter(t, TEXTURE_FILTER_BILINEAR);
+    SetTextureFilter(t, TEXTURE_FILTER_POINT);
     c->rings.push_back({key, t});
     return t;
 }
 
+// ---- text layouts, kept between frames ----
+// A text is laid out once (words that fit, kerning, every letter's quad in the atlas) and reused while it
+// keeps being drawn: a frame of the Help screen used to walk each of its ~1400 letters three times
+// (fit, align, draw) and draw them one DrawTextCodepoint at a time (a glyph search and a batch check each).
+// Now a text is one rlBegin with all its quads. Layouts not drawn for a few seconds are dropped.
+// pen: canvas units from the text start (snapped at draw); then the quad with the atlas padding (the outline
+// ring spreads into it) and the same quad cut to 1 texel around the letter (the fill: far fewer pixels to
+// paint, which is what a PC without a video card pays for)
+struct Quad { float ox, oy, w, h, u0, v0, u1, v1; };
+struct GlyphQuad { float pen; Quad pad, tight; };
+struct Layout { std::string s; int face = 0, px = 0; float em = 0, wbox = 0, scale = 0, m = 0; std::vector<GlyphQuad> q; long used = 0; };
+std::unordered_map<uint64_t, Layout> layouts;
+std::unordered_map<uint64_t, std::pair<std::string, float>> widths; // width_face, same keys without the box
+long layouts_swept = 0;
+
+uint64_t text_key(int face, float em, float w, const std::string& s) {
+    uint64_t h = 1469598103934665603ull;
+    auto mix = [&](uint64_t v) { h ^= v; h *= 1099511628211ull; };
+    uint32_t b[3];
+    std::memcpy(&b[0], &em, 4); std::memcpy(&b[1], &w, 4); std::memcpy(&b[2], &S, 4);
+    mix((uint64_t)face); mix(b[0]); mix(b[1]); mix(b[2]);
+    for (unsigned char c : s) mix(c);
+    return h;
+}
+
+void sweep_layouts() { // every ~5 s, drop what was not drawn in the last ~5 s (and everything if far too many)
+    if (frame_no - layouts_swept < 300 && layouts.size() < 20000) return;
+    layouts_swept = frame_no;
+    for (auto it = layouts.begin(); it != layouts.end();) it = (frame_no - it->second.used > 300) ? layouts.erase(it) : std::next(it);
+    if (layouts.size() >= 20000) layouts.clear();
+    if (widths.size() > 20000) widths.clear();
+}
+
+const Layout* layout_of(int face, float em, const std::string& s0, float w) {
+    const uint64_t key = text_key(face, em, w, s0);
+    auto it = layouts.find(key);
+    if (it != layouts.end() && it->second.s == s0 && it->second.em == em && it->second.wbox == w && it->second.scale == S) {
+        it->second.used = frame_no;
+        return &it->second;
+    }
+    Layout L;
+    L.s = s0; L.face = face; L.em = em; L.wbox = w; L.scale = S; L.used = frame_no;
+    const std::string s = fit_words(face, em, s0, w);
+    const FontFace& F = FONT_FACES[face];
+    L.px = raster_px(face, em);
+    Font* f = font_at(face, L.px);
+    if (!f || f->texture.width <= 0) return nullptr;
+    const float size = (float)L.px / S, unit = size / (float)(F.asc + F.desc), sc = size / (float)f->baseSize;
+    const float tw = (float)f->texture.width, th = (float)f->texture.height, pad = (float)f->glyphPadding;
+    long end = walk(face, s, [&](int cp, long pen) {
+        if (cp == ' ' || cp == 0xA0) return;
+        int g = cp_slot(cp); // the atlas holds FONT_CPS in order: glyph index = slot
+        if (g < 0 || g >= f->glyphCount) return;
+        const Rectangle& rc = f->recs[g];
+        const GlyphInfo& gi = f->glyphs[g];
+        auto quad = [&](float p) {
+            return Quad{((float)gi.offsetX - p) * sc, ((float)gi.offsetY - p) * sc, (rc.width + 2 * p) * sc, (rc.height + 2 * p) * sc,
+                        (rc.x - p) / tw, (rc.y - p) / th, (rc.x + rc.width + p) / tw, (rc.y + rc.height + p) / th};
+        };
+        L.q.push_back({(float)pen * unit, quad(pad), quad(std::min(pad, 1.0f))});
+    });
+    L.m = (float)end * unit;
+    sweep_layouts();
+    return &(layouts[key] = std::move(L));
+}
+
+// one batch of quads for the whole text (port of DrawTextCodepoint's math, letters on whole window pixels)
+void emit(const Layout& L, unsigned int tex, float x, float y, Vector2 off, Color col, bool tight) {
+    if (L.q.empty() || tex == 0) return;
+    rlCheckRenderBatchLimit(4 * (int)L.q.size());
+    rlSetTexture(tex);
+    rlBegin(RL_QUADS);
+    rlColor4ub(col.r, col.g, col.b, col.a);
+    rlNormal3f(0.0f, 0.0f, 1.0f);
+    for (const GlyphQuad& g : L.q) {
+        const Quad& q = tight ? g.tight : g.pad;
+        float x0 = snap(x + g.pen) + off.x + q.ox, y0 = y + off.y + q.oy, x1 = x0 + q.w, y1 = y0 + q.h;
+        rlTexCoord2f(q.u0, q.v0); rlVertex2f(x0, y0);
+        rlTexCoord2f(q.u0, q.v1); rlVertex2f(x0, y1);
+        rlTexCoord2f(q.u1, q.v1); rlVertex2f(x1, y1);
+        rlTexCoord2f(q.u1, q.v0); rlVertex2f(x1, y0);
+    }
+    rlEnd();
+    rlSetTexture(0);
+}
+
 void draw_face(int face, float em, Vector2 p, const std::string& s0, Color col, float w, int al, float outline, bool fill = true) {
     if (s0.empty() || col.a == 0) return;
-    const std::string s = fit_words(face, em, s0, w);
-    if (s.empty()) return;
-    Placed pl = place(face, em, p, s, w, al);
-    if (!pl.f) return;
+    const Layout* L = layout_of(face, em, s0, w);
+    if (!L || L->q.empty()) return;
+    Font* f = font_at(face, L->px);
+    if (!f) return;
+    float x = p.x;
+    if (w > 0 && al != 0) x += al == 1 ? (w - L->m) * 0.5f : w - L->m;
+    const float y = snap(p.y - std::floor(asc_frac(face) * (float)L->px) / S); // raylib truncates the ascent of each glyph
     if (outline > 0) { // port: draw_string_outline, a dark ring under the letters
         const float ink = face == TITLE ? 0.8f : 0.85f;
-        Texture2D rt = ring_atlas(pl.f, outline * S, ink);
-        if (rt.id != 0) { // one draw per letter, alpha scaled directly without rebaking per opacity step
-            Font rf = *pl.f;
-            rf.texture = rt;
-            Placed rp = pl;
-            rp.f = &rf;
-            draw_letters(face, rp, s, {0, 0}, Color{0, 0, 0, col.a});
+        Texture2D rt = ring_atlas(f, outline * S, ink);
+        if (rt.id != 0) { // the ring atlas has the same layout as the letters: one pass, alpha from the text
+            emit(*L, rt.id, x, y, {0, 0}, Color{0, 0, 0, col.a}, false);
         } else {
             Color o{0, 0, 0, (unsigned char)(col.a * ink)};
             const float d = outline, e = outline * 0.7f;
             const Vector2 ring[8] = {{d, 0}, {-d, 0}, {0, d}, {0, -d}, {e, e}, {-e, e}, {e, -e}, {-e, -e}};
-            for (Vector2 r : ring) draw_letters(face, pl, s, r, o);
+            for (Vector2 r : ring) emit(*L, f->texture.id, x, y, r, o, true);
         }
     }
-    if (fill) draw_letters(face, pl, s, {0, 0}, col);
+    if (fill) emit(*L, f->texture.id, x, y, {0, 0}, col, true);
 }
 
 float width_face(int face, float em, const std::string& s) {
     if (s.empty()) return 0;
+    const uint64_t key = text_key(face, em, -7.0f, s); // -7: never a real box width, so no clash with layouts
+    auto it = widths.find(key);
+    if (it != widths.end() && it->second.first == s) return it->second.second;
     const FontFace& F = FONT_FACES[face];
-    return (float)walk(face, s, [](int, long) {}) * (float)raster_px(face, em) / S / (float)(F.asc + F.desc);
+    float v = (float)walk(face, s, [](int, long) {}) * (float)raster_px(face, em) / S / (float)(F.asc + F.desc);
+    if (widths.size() > 20000) widths.clear();
+    widths[key] = {s, v};
+    return v;
 }
 
 Color fcol(float r, float g, float b, float a = 1) {
@@ -545,7 +614,20 @@ float line_h(int font_size) {
 }
 
 // the lines of a text wrapped at width w ('\n' starts a new line)
-static std::vector<std::string> wrap_lines(const std::string& s, int font_size, float w) {
+static std::vector<std::string> wrap_lines_raw(const std::string& s, int font_size, float w);
+// the same text wrapped at the same width every frame: kept (cleared with the layouts when it grows)
+static const std::vector<std::string>& wrap_lines(const std::string& s, int font_size, float w) {
+    static std::unordered_map<uint64_t, std::pair<std::string, std::vector<std::string>>> wraps;
+    const uint64_t key = text_key(SANS, (float)font_size, w + 0.5f, s);
+    auto it = wraps.find(key);
+    if (it != wraps.end() && it->second.first == s) return it->second.second;
+    if (wraps.size() > 4000) wraps.clear();
+    auto& e = wraps[key];
+    e = {s, wrap_lines_raw(s, font_size, w)};
+    return e.second;
+}
+
+static std::vector<std::string> wrap_lines_raw(const std::string& s, int font_size, float w) {
     std::vector<std::string> lines;
     std::string line, word;
     auto push_word = [&]() {
@@ -566,7 +648,7 @@ static std::vector<std::string> wrap_lines(const std::string& s, int font_size, 
 }
 
 int multiline(Vector2 p, const std::string& s, int font_size, float w, int max_lines, Color col, int al) {
-    std::vector<std::string> lines = wrap_lines(s, font_size, w);
+    const std::vector<std::string>& lines = wrap_lines(s, font_size, w);
     int n = std::min((int)lines.size(), max_lines > 0 ? max_lines : 99);
     for (int i = 0; i < n; i++) draw_face(SANS, (float)font_size, {p.x, p.y + (float)i * line_h(font_size)}, lines[(size_t)i], col, w, al, 0);
     return n;
