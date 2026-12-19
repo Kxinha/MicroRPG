@@ -1,31 +1,30 @@
 {
-  "version": "7.3.10",
+  "version": "7.3.11",
   "date": "2026-12-19",
   "notes": [
-    "Multiplayer: guests can now activate runes, enter stairs immediately, revive fallen allies (2.5s), and keep playing if the host goes down",
-    "Multiplayer: co-op heals/auras/revive ultimates, own minions/projectiles/ground zones, boss zones, Void pulse, per-hero Sanctuary Market, and live curse/pact sync",
-    "Fixed: guest weapon swing visuals, minimap floor reset, guest audio/effects, and clean disconnect handling"
+    "Fixed Host Address text occasionally turning invisible when typing (fonts now stay in memory), added Numpad support & box clipping",
+    "Protected active update folder from cleanup when another instance checks version"
   ],
   "files": {
     "windows": {
-      "file": "MicroRPG-7.3.10-windows-x86_64.zip",
-      "sha256": "b14dc4eb8b9e7416da8b0f0b671a1c3a4e0ec8280686abacbbc4b6c73e15a71b",
-      "size": 8218004
+      "file": "MicroRPG-7.3.11-windows-x86_64.zip",
+      "sha256": "82e4fe0a2fe34ae803853493d109edb497825c474d58658e5ca831ede7e5e6ca",
+      "size": 8219504
     },
     "windows32": {
-      "file": "MicroRPG-7.3.10-windows-x86_32.zip",
-      "sha256": "4f2d0eccc13120525fef46376c2e98c79c335c3778ffc7c32b4788346ddf695f",
-      "size": 8277244
+      "file": "MicroRPG-7.3.11-windows-x86_32.zip",
+      "sha256": "272fa0cdd1bacdf9fe96d1c4a949810583dbad16ab93dd07aabaf3aad0253965",
+      "size": 8278373
     },
     "linux": {
-      "file": "MicroRPG-7.3.10-linux-x86_64.zip",
-      "sha256": "d455bf5cd877fbf3cc345d9c431df2e0f8e85144fa0ebabecff59a0821fe170d",
-      "size": 5321184
+      "file": "MicroRPG-7.3.11-linux-x86_64.zip",
+      "sha256": "bd52f7c475620934cf099c24ada4bbc38b5489a4442158fa917ed38f6c3497ca",
+      "size": 5322081
     },
     "linux32": {
-      "file": "MicroRPG-7.3.10-linux-x86_32.zip",
-      "sha256": "e3b17f1d5e688137075ac433c50ac0ad9f3e3fd2ac0a81960377e872ecc413ac",
-      "size": 5420689
+      "file": "MicroRPG-7.3.11-linux-x86_32.zip",
+      "sha256": "948be9ccfc5704fc242dcf4abc56e4f84092f12ce4db9946a05572f935b4355f",
+      "size": 5421923
     }
   }
 }
