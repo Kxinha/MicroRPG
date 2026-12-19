@@ -1,29 +1,30 @@
 {
-  "version": "7.3.7",
+  "version": "7.3.8",
   "date": "2026-12-19",
   "notes": [
-    "Curse HUD: show each active curse as a debuff square with hover description and rewards"
+    "Multiplayer: smooth guest movement & interpolation at high FPS (30 Hz sync + local prediction), shared fog-of-war/minimap/lighting/aiming/doors for guests",
+    "Fix Return button letting you reload a floor after dying"
   ],
   "files": {
     "windows": {
-      "file": "MicroRPG-7.3.7-windows-x86_64.zip",
-      "sha256": "29714b6830d4c480c5b4d5eb0eddf80e2b98423a5d8a2b4a975fd2607fef322b",
-      "size": 8071628
+      "file": "MicroRPG-7.3.8-windows-x86_64.zip",
+      "sha256": "d7b1b6a73956e3009a9ac7485343d237bdb4ca67268b9eddaceb532a7ae13ec8",
+      "size": 8083659
     },
     "windows32": {
-      "file": "MicroRPG-7.3.7-windows-x86_32.zip",
-      "sha256": "182ca940767602e1b6d8960956eaf29c05339d1a21e9d3d74a9ff9963ef24d04",
-      "size": 8130209
+      "file": "MicroRPG-7.3.8-windows-x86_32.zip",
+      "sha256": "de46bd24bf1a98b810e8e1a100c2e2205f8e4f58481aa7d83cc028752b8257b9",
+      "size": 8137607
     },
     "linux": {
-      "file": "MicroRPG-7.3.7-linux-x86_64.zip",
-      "sha256": "3cae9f1d66bda93365ac2e805aa4fced1150c8c01f1cf496b57503560f5aa26f",
-      "size": 5275860
+      "file": "MicroRPG-7.3.8-linux-x86_64.zip",
+      "sha256": "c336ed76124e2c478511bf171404e5aec9946d1094dec866e02540f17ea9ce73",
+      "size": 5279426
     },
     "linux32": {
-      "file": "MicroRPG-7.3.7-linux-x86_32.zip",
-      "sha256": "7a5c1b1030dd5945a817506600337305c713a07c243fe6b91c908138e1af7608",
-      "size": 5365631
+      "file": "MicroRPG-7.3.8-linux-x86_32.zip",
+      "sha256": "3c89fa9b9d33b8356792cd34ac973506776d6629c6b5ffef8ac17c68347dca00",
+      "size": 5369363
     }
   }
 }
