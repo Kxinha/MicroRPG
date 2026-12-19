@@ -1,31 +1,31 @@
 {
-  "version": "7.3.9",
+  "version": "7.3.10",
   "date": "2026-12-19",
   "notes": [
-    "Multiplayer: full guest controls (dash, skills, spells, ultimate, pickups, coins, bag I, talents T, own HUD, shared XP)",
-    "Multiplayer: 60 Hz direct sync (no interpolation lag) with 9x smaller delta packets for 6-player games",
-    "Fix yellow vertical seam artifact on torch and fire glows"
+    "Multiplayer: guests can now activate runes, enter stairs immediately, revive fallen allies (2.5s), and keep playing if the host goes down",
+    "Multiplayer: co-op heals/auras/revive ultimates, own minions/projectiles/ground zones, boss zones, Void pulse, per-hero Sanctuary Market, and live curse/pact sync",
+    "Fixed: guest weapon swing visuals, minimap floor reset, guest audio/effects, and clean disconnect handling"
   ],
   "files": {
     "windows": {
-      "file": "MicroRPG-7.3.9-windows-x86_64.zip",
-      "sha256": "15cfd366614a965f1a148df820478e911d3958f81969fa0267e8a91d7c7e6804",
-      "size": 8137171
+      "file": "MicroRPG-7.3.10-windows-x86_64.zip",
+      "sha256": "b14dc4eb8b9e7416da8b0f0b671a1c3a4e0ec8280686abacbbc4b6c73e15a71b",
+      "size": 8218004
     },
     "windows32": {
-      "file": "MicroRPG-7.3.9-windows-x86_32.zip",
-      "sha256": "3b9b7953c26fc5c5db115428e30a9ba6cb1787bb2e1e59e65e7b54e5b68e47a8",
-      "size": 8190119
+      "file": "MicroRPG-7.3.10-windows-x86_32.zip",
+      "sha256": "4f2d0eccc13120525fef46376c2e98c79c335c3778ffc7c32b4788346ddf695f",
+      "size": 8277244
     },
     "linux": {
-      "file": "MicroRPG-7.3.9-linux-x86_64.zip",
-      "sha256": "ee652b512349c5c288ad8c6b7ad69c5d60c6134d89d8e3f3c8b2d852bc338f18",
-      "size": 5302801
+      "file": "MicroRPG-7.3.10-linux-x86_64.zip",
+      "sha256": "d455bf5cd877fbf3cc345d9c431df2e0f8e85144fa0ebabecff59a0821fe170d",
+      "size": 5321184
     },
     "linux32": {
-      "file": "MicroRPG-7.3.9-linux-x86_32.zip",
-      "sha256": "627f3a77bd4d182e3d22f3703b24f017eeb84fdd2eb2c5a3576f00b5128bb67b",
-      "size": 5394520
+      "file": "MicroRPG-7.3.10-linux-x86_32.zip",
+      "sha256": "e3b17f1d5e688137075ac433c50ac0ad9f3e3fd2ac0a81960377e872ecc413ac",
+      "size": 5420689
     }
   }
 }
