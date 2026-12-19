@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(MicroRPG7 VERSION 7.3.6 LANGUAGES C CXX)
+project(MicroRPG7 VERSION 7.3.7 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -102,7 +102,7 @@ if(MRPG_GAME)
     ${MRPG_RAYLIB_PATCH})
   FetchContent_MakeAvailable(raylib)
 
-  add_executable(microrpg src/game/main.cpp src/game/ui.cpp src/game/render.cpp src/game/render_actors.cpp src/game/render_items.cpp src/game/sanctuary_ui.cpp src/game/menus.cpp src/game/bag_ui.cpp src/game/minimap.cpp src/game/hud.cpp src/game/settings.cpp src/game/options_ui.cpp src/game/skills_ui.cpp src/game/eternal_ui.cpp src/game/ach_ui.cpp src/game/catalog_ui.cpp src/game/ranking_ui.cpp src/game/multi_ui.cpp src/game/zip_pack.cpp src/game/audio.cpp src/game/pack_fetch.cpp src/game/online_net.cpp src/game/soft_twin.cpp src/game/update_net.cpp src/game/update_boot.cpp src/game/update_ui.cpp src/game/mesa_win.cpp)
+  add_executable(microrpg src/game/main.cpp src/game/ui.cpp src/game/render.cpp src/game/render_actors.cpp src/game/render_items.cpp src/game/sanctuary_ui.cpp src/game/menus.cpp src/game/bag_ui.cpp src/game/minimap.cpp src/game/hud.cpp src/game/hud_fx.cpp src/game/settings.cpp src/game/options_ui.cpp src/game/skills_ui.cpp src/game/eternal_ui.cpp src/game/ach_ui.cpp src/game/catalog_ui.cpp src/game/ranking_ui.cpp src/game/multi_ui.cpp src/game/zip_pack.cpp src/game/audio.cpp src/game/pack_fetch.cpp src/game/online_net.cpp src/game/soft_twin.cpp src/game/update_net.cpp src/game/update_boot.cpp src/game/update_ui.cpp src/game/mesa_win.cpp)
   find_package(Threads REQUIRED)
   target_link_libraries(microrpg PRIVATE mrpg_core raylib Threads::Threads)
   target_compile_options(microrpg PRIVATE ${MRPG_WARN})

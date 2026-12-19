@@ -48,6 +48,8 @@ inline void polyline(const Vector2* p, int n, Color col, float width) {
 }
 void fill_poly(const Vector2* p, int n, Color col); // port: draw_colored_polygon, concave shapes too
 void glyph(const std::string& kind, Vector2 c, float s, Color col); // port: hud_fx.gd glyph, s in canvas units
+const char* curse_glyph(const std::string& k); // port: curses.gd LIST glyph
+Color curse_col(const std::string& k, bool is_void); // port: curses.gd col
 
 void draw_bodies(const Pen& p);      // render_actors.cpp: monsters, minions, totems and ground spells, heroes
 void draw_blows(const Pen& p);       // shots and slashes
