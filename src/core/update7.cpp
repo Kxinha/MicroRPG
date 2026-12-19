@@ -94,8 +94,8 @@ std::vector<UpdateMirror> update_mirrors() {
         return {{"test server", u, u}};
     }
     return {
-        {"GitHub", "https://raw.githubusercontent.com/Kxinha/MicroRPG/v7/", ""},
-        {"GitLab", "https://gitlab.com/kxinha/MicroRPG/-/raw/v7/", ""},
+        {"GitHub", "https://raw.githubusercontent.com/Kxinha/MicroRPG/main/", ""},
+        {"GitLab", "https://gitlab.com/kxinha/MicroRPG/-/raw/main/", ""},
     };
 }
 

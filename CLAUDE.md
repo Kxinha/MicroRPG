@@ -1,6 +1,9 @@
 # MicroRPG 7.0, rules for any AI working here
 
-C++20 port of the Godot MicroRPG (`~/Projects/micro-rpg`, still the official game until this one catches up).
+C++20 port of the Godot MicroRPG. Since 2026-12-19 this is THE game: it lives on `main` of GitHub and GitLab.
+The old Godot game is archived on the `godot` branch (local copy `~/Projects/micro-rpg`), never touch it.
+`v7` is kept as a mirror of `main` only because copies up to 7.3.11 look for updates there (publish-update.sh pushes both).
+`update/audio-2.zip` and `update/ambience-2.zip` must stay on `main`: every 7.x copy downloads its music from there.
 Read `PROGRESS.md` first: what is done, what is TEMP, what comes next.
 
 ## Commands (always through run.sh)
@@ -16,7 +19,7 @@ Builds live in `/mnt/Samsung980Pro/ArchLinux/DESENVOLVIMENTO/microrpg7` (debug, 
 
 ## Publishing (user policy, 2026-12-18)
 - Players get new versions INSIDE the game: `tools/publish-update.sh VERSION "notes"` puts the zips and
-  `update/manifest.json` on the v7 branch of both forges. NO release for routine work ("não gosto de ficar
+  `update/manifest.json` on `main` (and the `v7` mirror) of both forges. NO release for routine work ("não gosto de ficar
   lançando release à toa"); a release only for a new install base. The game refuses to start a run while an
   update is pending (update screen: Update / Quit). Never delete releases or files on the forges.
 - `tests/update_e2e.sh` before publishing anything that touches the updater.
