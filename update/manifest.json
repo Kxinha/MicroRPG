@@ -1,30 +1,32 @@
 {
-  "version": "7.4.2",
+  "version": "7.4.3",
   "date": "2026-12-19",
   "notes": [
-    "Dash is now triggered by double-tapping movement keys (WW, AA, SS, DD) in any direction, with an optional extra key in Controls",
-    "Run is now its own separate configurable key in Options > Controls (default Shift) with immediate response"
+    "Boss overhaul (floors xx5 & xx9): much larger open boss arenas packed with guards & honor adds, plus multi-pattern specials, AoE barrages, fissures, waves and reinforcements",
+    "Inventory key now opens AND closes the bag (configurable in Controls), and holding TAB shows full floor, hero and party stats (with live 0ms host ping)",
+    "Sanctuary companions (mercenaries) are now solo-only, far tankier with regen & heals, and much stronger in combat (real taunt + guard aura, piercing double-arrows, igniting fireballs)",
+    "Inventory button renamed to Auto Equip; fixed Swap the worst, Sell when full, and Auto Equip to properly compare upgrades while protecting locked items, socketed gems and active set bonuses"
   ],
   "files": {
     "windows": {
-      "file": "MicroRPG-7.4.2-windows-x86_64.zip",
-      "sha256": "ddc9f5bf726fb4244e9d405a04874ce55257e88d49f877a011be7a7f63675549",
-      "size": 8354500
+      "file": "MicroRPG-7.4.3-windows-x86_64.zip",
+      "sha256": "496ae76583c94b715940e5c71bfacc7da9bd9508aebf9e3a123c94baa6c25a21",
+      "size": 8459979
     },
     "windows32": {
-      "file": "MicroRPG-7.4.2-windows-x86_32.zip",
-      "sha256": "b2421c2754b6630b4f8643dbbb56626757cc5cdaf21e9c2c55ef6f6ec59c6276",
-      "size": 8415672
+      "file": "MicroRPG-7.4.3-windows-x86_32.zip",
+      "sha256": "ac7558c262c8f69cc66c5fac77782909dfe7d0598b9c702e8a2f20e22e3de2ed",
+      "size": 8521398
     },
     "linux": {
-      "file": "MicroRPG-7.4.2-linux-x86_64.zip",
-      "sha256": "183de36751224bd262a08e897ea34f8160dd038bd54ec6f5a544135c6098aa66",
-      "size": 5388220
+      "file": "MicroRPG-7.4.3-linux-x86_64.zip",
+      "sha256": "15fa74e2346c86b2a37bf9ca7ee402935d1ac621667fac306111d9deed5b170b",
+      "size": 5441025
     },
     "linux32": {
-      "file": "MicroRPG-7.4.2-linux-x86_32.zip",
-      "sha256": "c8394f7f95bcb21a167cc69149fd4d3e0a782b7e6c76ad33e01539a84cbff015",
-      "size": 5490170
+      "file": "MicroRPG-7.4.3-linux-x86_32.zip",
+      "sha256": "a753284008f291b654bf4ba29d2777a6d3877277c5efadfcd28bb04bbfd35b0d",
+      "size": 5544723
     }
   }
 }
