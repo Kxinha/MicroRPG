@@ -39,7 +39,7 @@ const MinionDef& def_of(const std::string& mk) {
 } // namespace
 
 // port: Spells._minion + minion_body. Over the limit the oldest of the same kind goes.
-void World::raise_minion(const std::string& mk, V2 at, float life, int dmg, int most, float m) {
+void World::raise_minion(const std::string& mk, V2 at, float life, int dmg, int most, float m, float area, float dur) {
     int my_opid = active_pid;
     int mine = 0;
     for (const Minion& t : minions) mine += (t.mk == mk && !t.army && t.owner_pid == my_opid);
@@ -51,9 +51,12 @@ void World::raise_minion(const std::string& mk, V2 at, float life, int dmg, int 
     if (!can_stand(at.x, at.y)) at = {hero.x, hero.y};
     Minion t;
     t.mk = mk; t.x = at.x; t.y = at.y; t.t = t.life = life; t.cd = 0.4f; t.dmg = dmg; t.m = m;
+    t.area = std::clamp(area, 0.5f, 3.0f);
+    t.dur = std::clamp(dur, 0.5f, 3.0f);
     t.owner_pid = my_opid;
     if (hero.cls == "Summoner") { // they only have life, time never runs out
-        t.hp = t.mhp = std::max(5, (int)(hero.max_hp * def_of(mk).hp * m * (1.0f + gpow("Phylactery") / 100.0f)));
+        float dur_hp = 1.0f + std::max(0.0f, t.dur - 1.0f) * 0.625f;
+        t.hp = t.mhp = std::max(5, (int)(hero.max_hp * def_of(mk).hp * m * (1.0f + gpow("Phylactery") / 100.0f) * dur_hp));
         t.t = t.life = 99;
     }
     minions.push_back(t);
@@ -154,9 +157,11 @@ void World::tick_minions() {
                 if (!best) return;
                 t.cd = 0.7f;
                 V2 dir = V2{best->x - t.x, best->y - t.y}.norm();
-                shots.push_back({t.x, t.y, dir.x * 6.0f, dir.y * 6.0f, 1.3f, t.dmg, true, false});
+                int tdmg = std::max(1, (int)std::lround((float)t.dmg * (1.0f + (float)asp("warlord") / 100.0f)));
+                shots.push_back({t.x, t.y, dir.x * 6.0f, dir.y * 6.0f, 1.3f, tdmg, true, false});
                 shots.back().look = 's'; // a spirit flies from the totem
                 shots.back().owner_pid = opid;
+                shots.back().from_minion = true;
                 for_each_ally_near(pos, t.r, true, true, [&](int) {
                     hero.spirit_t = std::max(hero.spirit_t, 1.5f);
                     int mend = std::max(1, (int)(hero.max_hp * 0.015f * t.m));
@@ -169,6 +174,10 @@ void World::tick_minions() {
             const bool merc_guard  = t.merc && t.mn == "guard";
             const bool merc_archer = t.merc && t.mn == "archer";
             const bool merc_imp    = t.merc && t.mn == "imp";
+            const float area_m = (!t.merc && t.area > 0.1f) ? t.area : 1.0f;
+            const float dur_m = (!t.merc && t.dur > 0.1f) ? t.dur : 1.0f;
+            const float wmult = t.merc ? 1.0f : (1.0f + (float)asp("warlord") / 100.0f);
+            const int mdmg = std::max(1, (int)std::lround((float)t.dmg * wmult));
 
             // Solo Sellsword Guard shields the hero nearby (-10% damage taken)
             if (merc_guard && V2{hero.x - t.x, hero.y - t.y}.len() <= 5.0f) {
@@ -185,16 +194,18 @@ void World::tick_minions() {
             if (t.mk == "demon" || merc_guard) { // taunts nearby monsters onto the demon or Sellsword Guard
                 t.roar -= TICK_DT;
                 if (t.roar <= 0) {
+                    float roar_r = DEMON_ROAR_R * area_m;
+                    float roar_t = DEMON_ROAR_T * dur_m;
                     int n = 0;
                     for (Enemy& e : enemies) {
-                        if (e.hp <= 0 || e.ai == Ai::Flee || V2{e.x - t.x, e.y - t.y}.len() > DEMON_ROAR_R || !has_los(t.x, t.y, e.x, e.y)) continue;
-                        e.dtn_t = DEMON_ROAR_T * (e.boss ? 0.6f : 1.0f);
+                        if (e.hp <= 0 || e.ai == Ai::Flee || V2{e.x - t.x, e.y - t.y}.len() > roar_r || !has_los(t.x, t.y, e.x, e.y)) continue;
+                        e.dtn_t = roar_t * (e.boss ? 0.6f : 1.0f);
                         e.chase = true; e.asleep = false;
                         n++;
                     }
                     t.roar = n > 0 ? (merc_guard ? 4.5f : DEMON_ROAR_EVERY) : 1.0f;
                     if (n > 0) {
-                        slashes.push_back({.x = t.x, .y = t.y, .rad = DEMON_ROAR_R, .t = 0.5f, .crit = false, .fx = merc_guard ? (char)0 : 'f'});
+                        slashes.push_back({.x = t.x, .y = t.y, .rad = roar_r, .t = 0.5f, .crit = false, .fx = merc_guard ? (char)0 : 'f'});
                         spawn_float(t.x, t.y - 0.9f, (merc_guard ? "TAUNT! x" : "ROAR! x") + std::to_string(n), 1);
                     }
                 }
@@ -227,45 +238,48 @@ void World::tick_minions() {
                         V2 dir = to_e.norm();
                         if (t.mk == "archer" || t.mk == "sprite" || t.mk == "imp" || t.mk == "seraph") {
                             float pspd = merc_archer ? 10.5f : 9.0f;
-                            Shot sh(t.x, t.y, dir.x * pspd, dir.y * pspd, 1.0f, t.dmg, true, false);
+                            Shot sh(t.x, t.y, dir.x * pspd, dir.y * pspd, 1.0f, mdmg, true, false);
                             sh.el = summon_school(t.mk);
                             if (t.mk == "archer") sh.look = 'a';
                             if (merc_archer) sh.pierce = true;
                             sh.owner_pid = opid;
+                            sh.from_minion = true;
                             shots.push_back(sh);
                             if (merc_archer && second) { // Hired Archer fires a second arrow at another foe in sight
                                 V2 d2 = V2{second->x - t.x, second->y - t.y}.norm();
-                                Shot sh2(t.x, t.y, d2.x * pspd, d2.y * pspd, 1.0f, std::max(1, (int)std::lround((float)t.dmg * 0.85f)), true, false);
+                                Shot sh2(t.x, t.y, d2.x * pspd, d2.y * pspd, 1.0f, std::max(1, (int)std::lround((float)mdmg * 0.85f)), true, false);
                                 sh2.look = 'a';
                                 sh2.pierce = true;
                                 sh2.owner_pid = opid;
+                                sh2.from_minion = true;
                                 shots.push_back(sh2);
                             }
                         } else if (t.mk == "golem") { // crushes all around and stuns
-                            float slam_r = merc_guard ? 1.85f : 1.6f;
-                            float stun_t = merc_guard ? 0.85f : 0.6f;
+                            float slam_r = (merc_guard ? 1.85f : 1.6f) * area_m;
+                            float stun_t = (merc_guard ? 0.85f : 0.6f) * dur_m;
                             V2 c = pos + dir * 0.6f;
                             slashes.push_back({c.x, c.y, slam_r, 0.3f, true});
                             for (Enemy& o : enemies)
                                 if (o.hp > 0 && V2{o.x - c.x, o.y - c.y}.len() <= slam_r && has_los(c.x, c.y, o.x, o.y)) {
                                     stun_enemy(o, stun_t);
-                                    { minion_src = true; hit_enemy(o, std::max(1, t.dmg), true, V2{o.x - pos.x, o.y - pos.y}.norm()); minion_src = false; } // port: _minion_src
+                                    { minion_src = true; hit_enemy(o, mdmg, true, V2{o.x - pos.x, o.y - pos.y}.norm()); minion_src = false; } // port: _minion_src
                                 }
                         } else if (t.mk == "demon") {
                             if (bd > 1.3f) {
                                 float fspd = merc_imp ? 8.5f : 7.5f;
-                                Shot fb(t.x, t.y, dir.x * fspd, dir.y * fspd, 1.0f, t.dmg, true, true);
-                                if (merc_imp) fb.el = 0; // Bound Imp fireballs ignite on hit
+                                Shot fb(t.x, t.y, dir.x * fspd, dir.y * fspd, 1.0f, mdmg, true, true);
+                                fb.el = 0; // Fire demon & Bound Imp fireballs ignite on hit
                                 fb.owner_pid = opid;
+                                fb.from_minion = true;
                                 shots.push_back(fb);
                             } else {
-                                float cleave_r = merc_imp ? 2.0f : 1.8f;
+                                float cleave_r = (merc_imp ? 2.0f : 1.8f) * area_m;
                                 V2 c{e.x, e.y};
                                 slashes.push_back({.x = c.x, .y = c.y, .rad = cleave_r, .t = 0.3f, .crit = true, .fx = 'f'});
                                 for (Enemy& o : enemies)
                                     if (o.hp > 0 && V2{o.x - c.x, o.y - c.y}.len() <= cleave_r && has_los(c.x, c.y, o.x, o.y)) {
-                                        ignite(o, merc_imp ? 3.5f : 3.0f, merc_imp ? 0.75f : 0.5f);
-                                        { minion_src = true; hit_enemy(o, std::max(1, t.dmg), true, dir); minion_src = false; } // port: _minion_src
+                                        ignite(o, (merc_imp ? 3.5f : 3.0f) * dur_m, merc_imp ? 0.75f : 0.5f);
+                                        { minion_src = true; hit_enemy(o, mdmg, true, dir); minion_src = false; } // port: _minion_src
                                     }
                             }
                         } else { // skeleton, wolf, and melee school summons
@@ -273,8 +287,8 @@ void World::tick_minions() {
                             if (!e.boss && !e.nokb) e.cd = std::max(e.cd, 0.45f);
                             if (t.mk == "wolf") e.slow_t = std::max(e.slow_t, 1.2f);
                             int sc = summon_school(t.mk);
-                            if (sc >= 0) magic_touch(e, sc, std::max(1, t.dmg));
-                            { minion_src = true; hit_enemy(e, std::max(1, t.dmg), false, dir); minion_src = false; } // port: _minion_src
+                            if (sc >= 0) magic_touch(e, sc, mdmg);
+                            { minion_src = true; hit_enemy(e, mdmg, false, dir); minion_src = false; } // port: _minion_src
                         }
                     }
                     if (t.mk != "demon" || bd < 1.5f) return;

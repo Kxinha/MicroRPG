@@ -234,7 +234,9 @@ bool World::cast_school_spell(const std::string& id, bool staff) {
         spawn_float(hero.x, hero.y - 0.6f, uses_fury() ? "NO FURY" : "NO MANA", 3);
         return false;
     }
-    hero.mp -= mp;
+    bool echo = mp > 0.0f && asp("echo") > 0 && rng.below(100) < asp("echo");
+    if (!echo) hero.mp -= mp;
+    else spawn_float(hero.x, hero.y - 0.9f, "ECHO!", 4);
     hero.mcd[id] = school_spell_wait(id);
     const SchoolSpellDef& d = MAGIC_SPELLS[idx];
     std::string up = d.name;
@@ -253,11 +255,19 @@ bool World::cast_school_spell(const std::string& id, bool staff) {
     switch (d.kind) {
     case MagicKind::Bolt: {
         float spd = (sch == 2 ? 13.0f : 9.5f) * attr_mult(AT_PSPD);
-        Shot s(at.x, at.y, face.x * spd, face.y * spd, 1.3f, dmg, true, false);
-        s.pierce = (id == "bone_spear") || (attr_rank(AT_MPIERCE) > 0 && rng.randf() < attr_val(AT_MPIERCE) / 100.0f);
-        s.el = sch;
-        s.owner_pid = active_pid;
-        shots.push_back(s);
+        auto fire_bolt = [&](V2 dvec) {
+            Shot s(at.x, at.y, dvec.x * spd, dvec.y * spd, 1.3f, dmg, true, false);
+            s.pierce = (id == "bone_spear") || (attr_rank(AT_MPIERCE) > 0 && rng.randf() < attr_val(AT_MPIERCE) / 100.0f);
+            s.el = sch;
+            s.owner_pid = active_pid;
+            shots.push_back(s);
+        };
+        fire_bolt(face);
+        if (attr_rank(AT_COUNT) > 0 && rng.randf() * 100.0f < attr_val(AT_COUNT)) {
+            float ang = std::atan2(face.y, face.x) + 0.10f;
+            fire_bolt({std::cos(ang), std::sin(ang)});
+            spawn_float(hero.x, hero.y - 1.1f, "MULTICAST!", 4);
+        }
         break;
     }
     case MagicKind::Nova: {

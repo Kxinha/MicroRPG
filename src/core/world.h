@@ -498,7 +498,7 @@ struct World {
     void tile_effects();
 
     // --- minions of the hero (minions.cpp) ---
-    void raise_minion(const std::string& mk, V2 at, float life, int dmg, int most, float m = 1);
+    void raise_minion(const std::string& mk, V2 at, float life, int dmg, int most, float m = 1, float area = 1.0f, float dur = 1.0f);
     void plant_totem(float m = 1, float lng = 1, int more = 0, float ha = 1, float hm = 1);
     void tick_minions();
     bool minion_blocks(Enemy& e, float hd); // a hurtable minion in reach takes the blow

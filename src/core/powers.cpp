@@ -17,6 +17,7 @@ void World::ignite(Enemy& e, float secs, float mult) {
     int d = std::max(1, (int)(dot_power() * mult * attr_mult(AT_ELEMX)));
     if (e.burn_t <= 0 || d > e.burn_d) e.burn_d = d;
     e.burn_t = std::max(e.burn_t, secs);
+    e.last_pid = active_pid;
 }
 
 // Enemies that the Flail's Judgment hurts more: undead and demons (and every boss)
@@ -83,7 +84,8 @@ int World::weapon_power(Enemy& e, const std::string& kind, int v, int dmg, bool 
     }
     else if (kind == "Scythe") {
         int skels = 0;
-        for (const Minion& m : minions) if (m.hp > 0 && m.mn == "skel") skels++;
+        for (const Minion& m : minions)
+            if (m.hp > 0 && !m.merc && m.owner_pid == active_pid && (m.mk == "skel" || m.mk == "archer")) skels++;
         if (skels > 0) return dmg + dmg * (v * skels) / 100;
     }
     return dmg;

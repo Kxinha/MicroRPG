@@ -133,6 +133,7 @@ void World::arms_bleed(Enemy& e, float secs, float mult) {
     int dd = std::max(1, (int)((float)dot_power() * mult));
     if (e.bld_t <= 0.0f || dd > e.bld_d) e.bld_d = dd;
     e.bld_t = std::max(e.bld_t, secs);
+    e.last_pid = active_pid;
 }
 
 int World::arms_on_hit(Enemy& e, const std::string& wt, int dmg, bool crit) {

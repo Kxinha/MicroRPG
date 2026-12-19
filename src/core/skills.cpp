@@ -85,6 +85,7 @@ void World::envenom(Enemy& e, float secs, float mult) {
     int d = std::max(1, (int)(dot_power() * mult * attr_mult(AT_ELEMX)));
     if (e.psn_t <= 0 || d > e.psn_d) e.psn_d = d;
     e.psn_t = std::max(e.psn_t, secs);
+    e.last_pid = active_pid;
 }
 
 // port: _cast_class_skill + _class_skill
@@ -95,7 +96,9 @@ void World::cast_class_skill() {
         if (uses_fury()) { spawn_float(hero.x, hero.y - 0.6f, "NO FURY", 3); hero.skill_cd = 0.3f; }
         return;
     }
-    hero.mp -= cost;
+    bool echo = cost > 0.0f && asp("echo") > 0 && rng.below(100) < asp("echo");
+    if (!echo) hero.mp -= cost;
+    else spawn_float(hero.x, hero.y - 0.9f, "ECHO!", 4);
     hero.skill_cd = skill_wait();
     const std::string& c = hero.cls;
     int up = ab_up(0);
@@ -169,7 +172,7 @@ void World::cast_class_skill() {
         plant_totem(m, lng, more, heal_area(up) * hwide, heal_pow(up) * hfierce);
     } else { // Summoner: Raise Skeleton, six at most
         V2 at{hero.x + hero.fx * 0.6f, hero.y + hero.fy * 0.6f};
-        raise_minion("skel", at, 30.0f * lng, std::max(2, (int)(hero.atk * 0.7f * m * (1.0f + gpow("Phylactery") / 100.0f))), 6 + more, m);
+        raise_minion("skel", at, 30.0f * lng, std::max(2, (int)(hero.atk * 0.7f * m * (1.0f + gpow("Phylactery") / 100.0f))), 6 + more, m, area, lng);
         spawn_float(at.x, at.y, "RISE!", 2);
     }
 }

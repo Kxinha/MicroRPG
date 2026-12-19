@@ -178,13 +178,17 @@ bool World::cast_ult() {
         int my_opid = active_pid;
         std::erase_if(minions, [&](const Minion& t) { return t.army && t.owner_pid == my_opid; }); // only the last army goes
         int army = ARMY_MAX + more * 2;
+        float phyl = 1.0f + gpow("Phylactery") / 100.0f;
+        float dur_hp = 1.0f + std::max(0.0f, lng - 1.0f) * 0.625f;
         for (int k = 0; k < army; k++) {
             V2 sp = at + V2{std::cos(k * TAU / army), std::sin(k * TAU / army)} * 1.0f;
             if (!can_stand(sp.x, sp.y)) sp = at;
             Minion t;
             t.mk = "skel"; t.x = sp.x; t.y = sp.y; t.t = t.life = 99; t.cd = k * 0.1f; t.army = true;
-            t.dmg = std::max(3, (int)(hero.atk * 1.1f * m));
-            t.hp = t.mhp = std::max(5, (int)(hero.max_hp * 0.35f * m * (1.0f + gpow("Phylactery") / 100.0f)));
+            t.dmg = std::max(3, (int)(hero.atk * 1.1f * m * phyl));
+            t.hp = t.mhp = std::max(5, (int)(hero.max_hp * 0.35f * m * phyl * dur_hp));
+            t.area = std::clamp(area, 0.5f, 3.0f);
+            t.dur = std::clamp(lng, 0.5f, 3.0f);
             t.owner_pid = active_pid;
             minions.push_back(t);
         }

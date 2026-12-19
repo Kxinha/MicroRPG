@@ -490,7 +490,9 @@ void World::tick_shots() {
                 }
                 if (s.fury > 0) blow_wt = weapon_type(); // port: a weapon shot is a basic attack
                 if (s.el >= 0 && s.el < SCHOOL_N) hit_el = MAGIC_SCHOOLS[s.el].key; // a school bolt
+                if (s.from_minion) minion_src = true;
                 hit_enemy(e, s.dmg, s.crit, V2{s.vx, s.vy}.norm());
+                minion_src = false;
                 blow_wt.clear();
                 hit_el.clear();
                 if (s.fury > 0) gain_fury(s.fury, 1, s.crit);

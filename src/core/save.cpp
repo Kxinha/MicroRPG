@@ -225,6 +225,7 @@ void io_ground(Io& io, Ground& g) {
 void io_minion(Io& io, Minion& t) {
     io.f("mk", t.mk); io.f("x", t.x); io.f("y", t.y); io.f("t", t.t); io.f("life", t.life); io.f("cd", t.cd);
     io.f("hit_t", t.hit_t); io.f("dmg", t.dmg); io.f("hp", t.hp); io.f("mhp", t.mhp); io.f("m", t.m); io.f("r", t.r);
+    io.f("area", t.area); io.f("dur", t.dur);
     io.f("roar", t.roar); io.f("army", t.army); io.f("merc", t.merc); io.f("mn", t.mn); io.f("until", t.until); io.f("fade", t.fade); io.f("opid", t.owner_pid);
 }
 

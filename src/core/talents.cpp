@@ -18,7 +18,7 @@ constexpr float TAUNT_R = 5.0f, TAUNT_R_RANK = 0.6f, TAUNT_R_SHIELD = 0.5f;
 const AugDef AUGS[AUG_N] = {
     {"Fierce", "+30% damage and healing, minions hit harder and live longer"},
     {"Wide", "+30% area"},
-    {"Lasting", "+40% time: fire, clouds, rains, buffs and timed summons last longer"},
+    {"Lasting", "+40% time: fire, clouds, rains, buffs, stuns and timed summons; +25% life on permanent minions"},
     {"Quick", "25% less wait. On the ultimate: it charges 30% faster"},
     {"Thrifty", "35% less mana or fury"},
 };

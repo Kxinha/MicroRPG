@@ -12,7 +12,7 @@ struct World;
 #if defined(MRPG_TEST_VERSION) // tests/update_e2e.sh builds a fake newer game
 constexpr const char* MRPG_VERSION = MRPG_TEST_VERSION;
 #else
-constexpr const char* MRPG_VERSION = "7.4.3";
+constexpr const char* MRPG_VERSION = "7.4.4";
 #endif
 constexpr uint16_t NET_DEFAULT_PORT = 7777;
 constexpr float NET_SYNC_INTERVAL = TICK_DT; // 60 Hz (1:1 with the 60 Hz simulation)

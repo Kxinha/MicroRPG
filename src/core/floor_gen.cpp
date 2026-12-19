@@ -494,6 +494,9 @@ void World::gen_floor() {
         place_curses();
         place_pet_perch();
         refresh_mercs(true);
+        for (Minion& t : minions) {
+            if (t.mhp > 0 && !t.merc && !t.fade) t.hp = t.mhp; // Sanctuary restores Summoner minions too
+        }
         log_line = "Sanctuary. Life and mana restored";
     } else {
         int max_rooms = room_count(floor_num);

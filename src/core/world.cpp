@@ -349,6 +349,7 @@ void World::hit_enemy(Enemy& e, int dmg, bool crit, V2 kb) {
     if (has_mut("Glass Cannon")) dmg *= 2; // port: Muts.dmg_mult, every hit of the hero
     int real_dmg = dmg;
     e.hp -= real_dmg;
+    e.last_pid = active_pid;
     // Culling Edge: execute non-bosses below threshold
     if (int cu = asp("cull"); cu > 0 && !minion_src && !e.boss && e.hp > 0 && e.hp * 100 < e.max_hp * cu) {
         e.hp = 0;
@@ -364,7 +365,7 @@ void World::hit_enemy(Enemy& e, int dmg, bool crit, V2 kb) {
                 if (o.hp > 0 && std::hypot(o.x - e.x, o.y - e.y) <= 2.8f) o.hp -= sd;
         }
     }
-    mut_on_player_hit(real_dmg);
+    if (!minion_src) mut_on_player_hit(real_dmg);
     if (ground_src == 0) charge_ult(1);
     else if (ground_src == 1) { // burning ground and clouds tick fast: a fifth of a point
         hero.ult_g += 0.2f;
@@ -418,7 +419,14 @@ void World::sweep_dead() {
         if (deep_cheats_death(enemies[i])) continue;
         enemies[i].paid = true;
         Enemy dead = enemies[i];
-        kill_enemy(dead);
+        int kp = dead.last_pid > 0 ? dead.last_pid : active_pid;
+        if (kp > 1) {
+            bool found = false;
+            for (const PartyHero& ph : party)
+                if (ph.pid == kp) { found = true; break; }
+            if (!found) kp = 1;
+        }
+        with_hero_pid(kp, [&]() { kill_enemy(dead); });
     }
     std::erase_if(enemies, [](const Enemy& e) { return e.hp <= 0; });
 }

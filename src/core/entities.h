@@ -181,6 +181,7 @@ struct Enemy {
     float bld_t = 0, bld_tick = 0; int bld_d = 0; // arms.gd enemy bleeding
     bool hd = false;             // The Horde event wave monster
     bool trial_e = false;        // Trial Altar wave monster
+    int last_pid = 0;            // runtime: hero pid that last hit/afflicted this enemy (credits kills & Soul Eater)
 };
 
 // port: zones, a telegraphed boss attack that hits whoever is still inside when t ends
@@ -236,6 +237,7 @@ struct Shot {
     std::vector<int> hit_ids;    // pierce: who was already hit
     int el = -1;                 // school index 0..6 for school bolts (-1 = none)
     int owner_pid = 1;           // hero pid that fired this shot (1 = host, >=2 = guest)
+    bool from_minion = false;    // fired by a minion/totem (uses minion_src = true on hit)
     uint32_t seq = 0;
     char look = 0;               // only drawn: 'a' arrow, 'b' bolt, 's' spirit, 'r' arc, 'i' ice, 0 flame
 };
@@ -247,6 +249,7 @@ struct Minion {
     float x = 0, y = 0, t = 30, life = 30, cd = 0.4f, hit_t = 0;
     int dmg = 1, hp = 0, mhp = 0;
     float m = 1, r = 3.5f;       // power, totem reach
+    float area = 1.0f, dur = 1.0f; // AoE radius mult (golem slam, demon roar/cleave) & effect duration mult
     float roar = 1;              // demon roar timer
     bool army = false;           // raised by the ultimate: counts apart
     bool merc = false;           // hired mercenary (mercs.gd)

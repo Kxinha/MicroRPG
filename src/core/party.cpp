@@ -221,6 +221,8 @@ void World::party_leave(int pid, bool keep) {
             }
             party.erase(party.begin() + (ptrdiff_t)i);
             std::erase_if(pings, [&](const Ping& g) { return g.pid == pid; });
+            std::erase_if(minions, [&](const Minion& t) { return t.owner_pid == pid; });
+            std::erase_if(grounds, [&](const Ground& g) { return g.owner_pid == pid; });
             return;
         }
     }

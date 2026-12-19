@@ -189,15 +189,21 @@ TEST(robe_scythe_quiver_throwing_powers) {
 
     World ws = arena();
     ws.hero.cls = "Summoner";
+    ws.hero.max_hp = ws.hero.hp = 100;
     wear(ws, WEAPON, "Scythe", 6); // +25% per skeleton
     Enemy e{}; e.id = 1; e.k = 'S'; e.x = ws.hero.x + 1; e.y = ws.hero.y; e.hp = 100; e.max_hp = 100;
     int d0 = ws.weapon_power(e, "Scythe", 25, 100, false);
-    Minion m{}; m.mn = "skel"; m.hp = 20;
-    ws.minions.push_back(m);
-    ws.minions.push_back(m);
+    // Raise real skeletons (mk == "skel" and mk == "archer"), NOT fake merc mn!
+    ws.raise_minion("skel", {ws.hero.x + 0.5f, ws.hero.y}, 30, 5, 6);
+    ws.raise_minion("archer", {ws.hero.x - 0.5f, ws.hero.y}, 30, 5, 3);
     int d2 = ws.weapon_power(e, "Scythe", 25, 100, false);
-    CHECK(d2 == 150);
     CHECK(d0 == 100);
+    CHECK(d2 == 150);
+    // Another player's skeleton in multiplayer must NOT count for this hero's Scythe
+    Minion ally_skel = ws.minions[0];
+    ally_skel.owner_pid = 2;
+    ws.minions.push_back(ally_skel);
+    CHECK(ws.weapon_power(e, "Scythe", 25, 100, false) == 150);
 
     World wr = arena();
     wr.hero.cls = "Ranger";

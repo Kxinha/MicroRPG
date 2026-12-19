@@ -120,7 +120,9 @@ bool World::cast_spell(int i) {
     const SpellDef& sp = spell_of(hero.cls, i);
     float mp = spell_cost(i);
     if (hero.mp < mp) { spawn_float(hero.x, hero.y - 0.6f, uses_fury() ? "NO FURY" : "NO MANA", 3); return false; }
-    hero.mp -= mp;
+    bool echo = mp > 0.0f && asp("echo") > 0 && rng.below(100) < asp("echo");
+    if (!echo) hero.mp -= mp;
+    else spawn_float(hero.x, hero.y - 0.9f, "ECHO!", 4);
     hero.sp_cd[(size_t)i] = spell_wait(i);
     if (sp.cast > 0) { // the strong ones channel first
         hero.chan_t = hero.chan_max = sp.cast * attr_cut(AT_CAST);
@@ -417,12 +419,13 @@ void World::spell_effect(int i) {
         }
         spawn_float(hero.x, hero.y - 0.6f, "PACK CALL", 2);
     } else if (n == "Raise Archer") {
-        raise_minion("archer", reach(at, face, 0.8f), 30.0f * lng, std::max(2, (int)(atk * 0.8f)), 3 + more, m);
+        raise_minion("archer", reach(at, face, 0.8f), 30.0f * lng,
+                     std::max(2, (int)(atk * 0.8f * (1.0f + gpow("Phylactery") / 100.0f))), 3 + more, m, area, lng);
     } else if (n == "Bone Golem") {
-        raise_minion("golem", reach(at, face, 1.0f), 30.0f * lng, std::max(4, (int)(atk * 1.8f)), 1 + (more > 1), m);
+        raise_minion("golem", reach(at, face, 1.0f), 30.0f * lng, std::max(4, (int)(atk * 1.8f)), 1 + more, m, area, lng);
         spawn_float(hero.x, hero.y - 0.6f, "BONE GOLEM", 2);
     } else if (n == "Summon Demon") {
-        raise_minion("demon", reach(at, face, 1.0f), 20.0f * lng, std::max(12, (int)(atk * 5.2f)), 1 + (more > 1), m);
+        raise_minion("demon", reach(at, face, 1.0f), 20.0f * lng, std::max(12, (int)(atk * 5.2f)), 1 + more, m, area, lng);
         slashes.push_back({.x = at.x + face.x, .y = at.y + face.y, .rad = 1.8f, .t = 0.5f, .crit = true, .fx = 'f'});
         spawn_float(hero.x, hero.y - 0.6f, "DEMON SUMMONED", 1);
     } else if (n == "Holy Nova") {
@@ -542,11 +545,12 @@ void World::tick_grounds() {
                 std::vector<std::pair<float, Enemy*>> near;
                 each(6.0f, [&](Enemy& e) { near.push_back({V2{e.x - c.x, e.y - c.y}.len(), &e}); });
                 std::sort(near.begin(), near.end(), [](auto& a, auto& b) { return a.first < b.first; });
+                int tdmg = std::max(1, (int)std::lround((float)g.dmg * (1.0f + (float)asp("warlord") / 100.0f)));
                 for (size_t k = 0; k < std::min<size_t>(2, near.size()); k++) {
                     Enemy& e = *near[k].second;
                     slashes.push_back({e.x, e.y, 0.6f, 0.22f, true});
                     stun_enemy(e, 0.3f);
-                    hit(e, g.dmg, {0, 0});
+                    hit(e, tdmg, {0, 0});
                 }
                 break;
             }
