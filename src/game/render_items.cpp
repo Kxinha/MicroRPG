@@ -52,7 +52,15 @@ void icon(const Pen& P, Vector2 top_left, float px, const std::string& kind, int
     float s = px * P.k;
     draw_icon(P.art, std::clamp(tier, 0, RARITY_N - 1), items::icon_row(kind), {top_left.x + s * 0.5f, top_left.y + s * 0.5f}, s, tint);
 }
-float hero_dist(const World& w, const Item& it) { return std::hypot(it.x - w.hero.x, it.y - w.hero.y); }
+float hero_dist(const World& w, const Item& it) {
+    float best = std::hypot(it.x - w.hero.x, it.y - w.hero.y);
+    for (const PartyHero& ph : w.party) {
+        if (!ph.alive) continue;
+        float d = std::hypot(it.x - ph.x, it.y - ph.y);
+        if (d < best) best = d;
+    }
+    return best;
+}
 } // namespace
 
 // port: curses.gd LIST glyph and col, the mark of each sigil

@@ -281,9 +281,45 @@ void World::party_input(int pid, const Input& in) {
             move_body(ph.x, ph.y, mv.x * ph.spd * TICK_DT, mv.y * ph.spd * TICK_DT);
             if (in.aim_x == 0 && in.aim_y == 0) { ph.fx = mv.x; ph.fy = mv.y; }
         }
+        // Light an unlit brazier when a party hero steps on it
+        int tx = (int)ph.x, ty = (int)ph.y;
+        if (map.at(tx, ty) == tile::BRAZIER) {
+            map.set(tx, ty, tile::BRAZIER_LIT);
+            spawn_float((float)tx + 0.5f, (float)ty + 0.5f, "LIT!", 4);
+        }
         if (in.aim_x != 0 || in.aim_y != 0) {
             V2 f = V2{in.aim_x, in.aim_y}.norm();
             ph.fx = f.x; ph.fy = f.y;
+        }
+        if (in.door) {
+            int best_x = -1, best_y = -1;
+            float best = 1.6f;
+            int cx = (int)ph.x, cy = (int)ph.y;
+            for (int y = cy - 2; y <= cy + 2; y++)
+                for (int x = cx - 2; x <= cx + 2; x++) {
+                    char c = map.at(x, y);
+                    if (c != tile::DOOR && c != tile::DOOR_OPEN && c != tile::SECRET) continue;
+                    float d = V2{(float)x + 0.5f - ph.x, (float)y + 0.5f - ph.y}.len();
+                    if (d < best) { best = d; best_x = x; best_y = y; }
+                }
+            if (best_x >= 0) {
+                char c = map.at(best_x, best_y);
+                if (c == tile::SECRET) {
+                    map.set(best_x, best_y, tile::FLOOR);
+                    flow.clear();
+                    spawn_float((float)best_x + 0.5f, (float)best_y + 0.5f, "SECRET!", 4);
+                    log_line = "Found a secret vault";
+                } else if (c == tile::DOOR) {
+                    map.set(best_x, best_y, tile::DOOR_OPEN);
+                    flow.clear();
+                } else {
+                    auto on = [&](float ox, float oy) { return (int)std::floor(ox) == best_x && (int)std::floor(oy) == best_y; };
+                    bool blocked = on(hero.x, hero.y);
+                    for (const PartyHero& o : party) if (on(o.x, o.y)) blocked = true;
+                    for (const Enemy& e : enemies) if (on(e.x, e.y)) blocked = true;
+                    if (!blocked) { map.set(best_x, best_y, tile::DOOR); flow.clear(); }
+                }
+            }
         }
         if (in.potion && ph.pot > 0 && ph.hp < ph.max_hp) {
             ph.pot--;

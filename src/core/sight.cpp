@@ -27,9 +27,17 @@ void World::find_lit() {
     lit_rev = map.rev;
 }
 
-// port: recomputes only when the hero enters another tile, its sight changed or a tile changed
+// port: recomputes only when the hero or any party hero enters another tile, sight changed or a tile changed
 void World::refresh_visibility() {
-    VisKey key{map.w, map.h, map.rev, (int)hero.x, (int)hero.y, sight(), hero.alive};
+    uint64_t phash = 14695981039346656037ull ^ (uint64_t)party.size();
+    auto mix = [&](uint64_t v) { phash ^= v; phash *= 1099511628211ull; };
+    for (const PartyHero& ph : party) {
+        mix((uint64_t)ph.pid);
+        mix((uint64_t)(int)ph.x);
+        mix((uint64_t)(int)ph.y);
+        mix((uint64_t)(ph.alive ? 1 : 0));
+    }
+    VisKey key{map.w, map.h, map.rev, (int)hero.x, (int)hero.y, sight(), hero.alive, phash};
     if (key == vis_key) return;
     vis_key = key;
     update_visibility();
@@ -55,10 +63,24 @@ void World::update_visibility() {
         vis_cells.clear();
     }
     if (lit_rev != map.rev) find_lit();
+    int srad = sight();
     int hx = (int)hero.x, hy = (int)hero.y;
-    if (hero.alive) see_from(hx, hy, sight());
-    for (V2i q : lit) // only the braziers near the hero, like Godot (30 x 24 tiles around)
-        if (std::abs(q.x - hx) < 30 && std::abs(q.y - hy) < 24) see_from(q.x, q.y, BRAZIER_RAD);
+    if (hero.alive) see_from(hx, hy, srad);
+    for (const PartyHero& ph : party) {
+        if (ph.alive) see_from((int)ph.x, (int)ph.y, srad);
+    }
+    for (V2i q : lit) { // braziers near the host or any alive party hero (30 x 24 tiles around)
+        bool near = (hero.alive && std::abs(q.x - hx) < 30 && std::abs(q.y - hy) < 24);
+        if (!near) {
+            for (const PartyHero& ph : party) {
+                if (ph.alive && std::abs(q.x - (int)ph.x) < 30 && std::abs(q.y - (int)ph.y) < 24) {
+                    near = true;
+                    break;
+                }
+            }
+        }
+        if (near) see_from(q.x, q.y, BRAZIER_RAD);
+    }
 }
 
 // port: _see_from, marks what one eye sees as visible and explored

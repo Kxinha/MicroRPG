@@ -117,3 +117,19 @@ TEST(daily_run_saves_its_day_and_ranked_flag) {
     std::remove(slot_path(dir, 1).c_str());
     rmdir(dir);
 }
+
+TEST(dead_or_won_save_is_not_resumable) {
+    World w;
+    w.init_game(11, "Warrior", 5);
+    SaveMeta alive_m = read_meta(save_text(w));
+    CHECK(alive_m.ok && alive_m.alive && !alive_m.won && alive_m.resumable());
+
+    w.hero.alive = false;
+    SaveMeta dead_m = read_meta(save_text(w));
+    CHECK(dead_m.ok && !dead_m.alive && !dead_m.resumable());
+
+    w.hero.alive = true;
+    w.won = true;
+    SaveMeta won_m = read_meta(save_text(w));
+    CHECK(won_m.ok && won_m.won && !won_m.resumable());
+}

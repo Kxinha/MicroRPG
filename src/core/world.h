@@ -143,6 +143,7 @@ struct World {
     int enemies_left() const;
     bool boss_alive() const;
     bool can_stand(float x, float y) const;
+    void move_body(float& x, float& y, float dx, float dy);
     bool has_los(float ax, float ay, float bx, float by) const;
     int sight() const;
     std::string status_line() const; // one line of text that tells everything important
@@ -399,6 +400,7 @@ struct World {
     struct VisKey {
         int w = -1, h = -1, rev = -1, hx = -999, hy = -999, s = -1;
         bool alive = false;
+        uint64_t party_hash = 0;
         void clear() { w = -1; }
         bool operator==(const VisKey&) const = default;
     };
@@ -584,7 +586,6 @@ private:
     int force_elite = 0;         // Elite Pack: elites this room still owes
 
     // world.cpp
-    void move_body(float& x, float& y, float dx, float dy);
     void hero_attack();
     int melee_blow(const std::string& wt, const WeaponDef& wd, float dmg, bool crit, int n);
     void award_kill(const Enemy& e);

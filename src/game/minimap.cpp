@@ -34,7 +34,7 @@ Color map_px(const World& w, int x, int y, Color liquid) {
 
 struct Mark { float x, y, size; Color c; };
 // port: _draw_map_marks
-void draw_marks(const World& w, Vector2 o, Rectangle view, float s, float m) {
+void draw_marks(const World& w, Vector2 o, Rectangle view, float s, float m, int local_pid) {
     std::vector<Mark> marks;
     auto in_view = [&](float x, float y) {
         return x >= view.x && y >= view.y && x < view.x + view.width && y < view.y + view.height;
@@ -83,8 +83,17 @@ void draw_marks(const World& w, Vector2 o, Rectangle view, float s, float m) {
         marks.push_back({g.x, g.y, pulse + 1.0f, BLACK});
         marks.push_back({g.x, g.y, pulse, ping_color(g.k)});
     }
-    for (const PartyHero& ph : w.party) marks.push_back({ph.x, ph.y, 2.2f, ph.alive ? gcol(0.35f, 1.0f, 0.55f) : gcol(0.6f, 0.6f, 0.6f)});
-    marks.push_back({w.hero.x, w.hero.y, 2.2f, gcol(0.3f, 0.75f, 1.0f)});
+    for (const PartyHero& ph : w.party) {
+        if (ph.pid == local_pid) continue;
+        marks.push_back({ph.x, ph.y, 2.2f, ph.alive ? gcol(0.35f, 1.0f, 0.55f) : gcol(0.6f, 0.6f, 0.6f)});
+    }
+    if (local_pid > 1) {
+        marks.push_back({w.hero.x, w.hero.y, 2.2f, w.hero.alive ? gcol(0.35f, 1.0f, 0.55f) : gcol(0.6f, 0.6f, 0.6f)});
+        for (const PartyHero& ph : w.party)
+            if (ph.pid == local_pid) { marks.push_back({ph.x, ph.y, 2.4f, gcol(0.3f, 0.75f, 1.0f)}); break; }
+    } else {
+        marks.push_back({w.hero.x, w.hero.y, 2.2f, gcol(0.3f, 0.75f, 1.0f)});
+    }
     for (const Mark& k : marks) {
         if (k.x < view.x || k.y < view.y || k.x >= view.x + view.width || k.y >= view.y + view.height) continue;
         float cx = o.x + (k.x - view.x) * s, cy = o.y + (k.y - view.y) * s, hs = k.size * m;
@@ -104,6 +113,7 @@ void MiniMap::update(const World& wd) {
         SetTextureFilter(tex, TEXTURE_FILTER_POINT);
         vis_rev = map_rev = -1;
         last_hx = last_hy = -999;
+        last_party.clear();
         full = true;
     }
     if (wd.vis_rev == vis_rev && wd.map.rev == map_rev) return;
@@ -117,45 +127,64 @@ void MiniMap::update(const World& wd) {
             for (int x = 0; x < w; x++) px[y * w + x] = map_px(wd, x, y, liquid);
         UpdateTexture(tex, img.data);
     } else {
-        // Only repaint & upload the dirty box covering the old and new sight regions (+ nearby lit braziers).
+        // Repaint & upload dirty boxes around the host and every party hero (old & new positions).
         int r = std::max(wd.sight() + 6, 36);
-        int x0 = std::clamp(std::min(hx, last_hx) - r, 0, w - 1);
-        int y0 = std::clamp(std::min(hy, last_hy) - r, 0, h - 1);
-        int x1 = std::clamp(std::max(hx, last_hx) + r, 0, w - 1);
-        int y1 = std::clamp(std::max(hy, last_hy) + r, 0, h - 1);
-        int rw = x1 - x0 + 1, rh = y1 - y0 + 1;
-        sub.resize((size_t)(rw * rh));
-        for (int y = y0; y <= y1; y++) {
-            for (int x = x0; x <= x1; x++) {
-                Color c = map_px(wd, x, y, liquid);
-                px[y * w + x] = c;
-                sub[(size_t)((y - y0) * rw + (x - x0))] = c;
+        auto repaint_box = [&](int x0, int y0, int x1, int y1) {
+            x0 = std::clamp(x0, 0, w - 1); y0 = std::clamp(y0, 0, h - 1);
+            x1 = std::clamp(x1, 0, w - 1); y1 = std::clamp(y1, 0, h - 1);
+            int rw = x1 - x0 + 1, rh = y1 - y0 + 1;
+            sub.resize((size_t)(rw * rh));
+            for (int y = y0; y <= y1; y++) {
+                for (int x = x0; x <= x1; x++) {
+                    Color c = map_px(wd, x, y, liquid);
+                    px[y * w + x] = c;
+                    sub[(size_t)((y - y0) * rw + (x - x0))] = c;
+                }
             }
+            UpdateTextureRec(tex, {(float)x0, (float)y0, (float)rw, (float)rh}, sub.data());
+        };
+        repaint_box(std::min(hx, last_hx) - r, std::min(hy, last_hy) - r,
+                    std::max(hx, last_hx) + r, std::max(hy, last_hy) + r);
+        for (size_t i = 0; i < wd.party.size(); i++) {
+            int px0 = (int)wd.party[i].x, py0 = (int)wd.party[i].y;
+            int ox = i < last_party.size() ? last_party[i].x : px0;
+            int oy = i < last_party.size() ? last_party[i].y : py0;
+            repaint_box(std::min(px0, ox) - r, std::min(py0, oy) - r,
+                        std::max(px0, ox) + r, std::max(py0, oy) + r);
         }
-        UpdateTextureRec(tex, {(float)x0, (float)y0, (float)rw, (float)rh}, sub.data());
+        for (size_t i = wd.party.size(); i < last_party.size(); i++) {
+            repaint_box(last_party[i].x - r, last_party[i].y - r, last_party[i].x + r, last_party[i].y + r);
+        }
     }
     last_hx = hx; last_hy = hy;
+    last_party.resize(wd.party.size());
+    for (size_t i = 0; i < wd.party.size(); i++) last_party[i] = {(int)wd.party[i].x, (int)wd.party[i].y};
 }
 
 void MiniMap::unload() {
     if (tex.id) UnloadTexture(tex);
     if (img.data) UnloadImage(img);
     tex = {}; img = {};
+    last_party.clear();
 }
 
-// port: _draw_minimap, 60 x 42 tiles around the hero, 3 px a tile
-void draw_minimap(const World& w, MiniMap& m, int sw, int) {
+// port: _draw_minimap, 60 x 42 tiles around the local hero, 3 px a tile
+void draw_minimap(const World& w, MiniMap& m, int sw, int, int local_pid) {
     m.update(w);
     if (m.tex.id == 0) return;
+    float cx = w.hero.x, cy = w.hero.y;
+    if (local_pid > 1) {
+        for (const PartyHero& ph : w.party) if (ph.pid == local_pid) { cx = ph.x; cy = ph.y; break; }
+    }
     float s = 3;
     Rectangle view{0, 0, (float)std::min(w.map.w, 60), (float)std::min(w.map.h, 42)};
-    view.x = std::clamp(std::floor(w.hero.x - view.width / 2), 0.0f, (float)w.map.w - view.width);
-    view.y = std::clamp(std::floor(w.hero.y - view.height / 2), 0.0f, (float)w.map.h - view.height);
+    view.x = std::clamp(std::floor(cx - view.width / 2), 0.0f, (float)w.map.w - view.width);
+    view.y = std::clamp(std::floor(cy - view.height / 2), 0.0f, (float)w.map.h - view.height);
     Vector2 sz{view.width * s, view.height * s};
     Vector2 o{sw - sz.x - 12, 12};
     DrawRectangleV({o.x - 4, o.y - 4}, {sz.x + 8, sz.y + 8}, Color{8, 10, 18, 217});
     DrawTexturePro(m.tex, view, {o.x, o.y, sz.x, sz.y}, {0, 0}, 0, WHITE);
-    draw_marks(w, o, view, s, 1.0f);
+    draw_marks(w, o, view, s, 1.0f, local_pid);
 }
 
 // port: _big_map_rect, where the big map lies on the canvas
@@ -166,7 +195,7 @@ Rectangle big_map_rect(const World& w, int sw, int sh) {
 }
 
 // port: _draw_big_map (M)
-void draw_big_map(const World& w, MiniMap& m, const std::string& map_key, const std::string& ping_key, int sw, int sh) {
+void draw_big_map(const World& w, MiniMap& m, const std::string& map_key, const std::string& ping_key, int sw, int sh, int local_pid) {
     m.update(w);
     if (m.tex.id == 0) return;
     Rectangle b = big_map_rect(w, sw, sh);
@@ -175,5 +204,5 @@ void draw_big_map(const World& w, MiniMap& m, const std::string& map_key, const 
     DrawRectangleLinesEx({ox - 12, oy - 30, mw + 24, mh + 44}, 2, gcol(0.3f, 0.45f, 0.65f));
     ui::t({ox, oy - 10}, "FLOOR " + std::to_string(w.floor_num) + "  |  " + map_key + " to close  |  " + ping_key + " or middle mouse to ping", 16, gcol(0.4f, 0.82f, 1.0f));
     DrawTexturePro(m.tex, {0, 0, (float)w.map.w, (float)w.map.h}, {ox, oy, mw, mh}, {0, 0}, 0, WHITE);
-    draw_marks(w, {ox, oy}, {0, 0, (float)w.map.w, (float)w.map.h}, scale, std::clamp(scale * 0.35f, 1.0f, 2.2f));
+    draw_marks(w, {ox, oy}, {0, 0, (float)w.map.w, (float)w.map.h}, scale, std::clamp(scale * 0.35f, 1.0f, 2.2f), local_pid);
 }

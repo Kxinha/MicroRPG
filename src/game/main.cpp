@@ -381,7 +381,7 @@ int main(int argc, char** argv) {
     auto last_slot = [&]() {
         int s = 0;
         if (std::ifstream f(last_file); f) f >> s;
-        return s >= 1 && s <= MAX_SLOTS && metas[s - 1].ok ? s : 0;
+        return s >= 1 && s <= MAX_SLOTS && metas[s - 1].resumable() ? s : 0;
     };
 
     World w;
@@ -406,6 +406,7 @@ int main(int argc, char** argv) {
     ControlsUI ctl_ui;
     std::string status;
     int last_floor = 1;
+    bool death_handled = false;
     float acc = 0;
     Input pending_in{}; // latches 1-frame key/HUD presses across high-FPS (>60 FPS) render frames until the next 60 Hz tick
     int frame = 0;
@@ -432,6 +433,7 @@ int main(int argc, char** argv) {
     };
     auto save_now = [&]() {
         if (!can_save || (net.running && !net.is_host)) return false; // a guest holds the host's world: never on its slots
+        if (!w.hero.alive && !net.running) return false; // never save a dead solo run
         bool ok = save_file(w, spath);
         status = !ok ? "Save failed" : w.mode == "DAILY" ? std::string("Saved the Daily Challenge") : "Saved to slot " + std::to_string(slot);
         return ok;
@@ -439,7 +441,7 @@ int main(int argc, char** argv) {
     auto enter_play = [&]() {
         screen = Screen::Play; pause_open = false; bag_open = false; tal_open = false; victory_hidden = false; acc = 0;
         pending_in = Input{};
-        last_floor = w.floor_num; status.clear();
+        last_floor = w.floor_num; death_handled = false; status.clear();
         bot = Bot{};
     };
     auto new_run = [&](const std::string& c) { // port: start_solo, a fresh seed every run
@@ -453,6 +455,9 @@ int main(int argc, char** argv) {
             w.daily_day = today;
             spath = daily_save_path(sdir);
             if (can_save) w.daily_ranked = daily.begin(daily_path, today, c);
+        } else if (!net.running && can_save) {
+            std::ofstream f(last_file);
+            f << slot;
         }
         save_now(); // the slot is taken at once, so Return finds it
         enter_play();
@@ -528,7 +533,7 @@ int main(int argc, char** argv) {
         mp_slot = s;
         multi_ui.error.clear();
         const SaveMeta& m = mp_metas[s - 1];
-        if (!m.ok || m.won) { mp_kind = "HOST"; mode_sel = 0; screen = Screen::Mode; return; }
+        if (!m.resumable()) { mp_kind = "HOST"; mode_sel = 0; screen = Screen::Mode; return; }
         if (!net.host(NET_DEFAULT_PORT)) {
             multi_ui.error = "Could not open TCP port " + std::to_string(NET_DEFAULT_PORT) + ". Another game may be hosting on this PC already.";
             return;
@@ -726,10 +731,10 @@ int main(int argc, char** argv) {
             view.hi = cfg.gfx_high();
             draw_world(w, art, view, cw, ch);
             if (view.hi) ui::vignette();
-            if (!w.curse_no_map()) draw_minimap(w, minimap, cw, ch);
+            if (!w.curse_no_map()) draw_minimap(w, minimap, cw, ch, my_pid);
             draw_boss_bar(w, cw, ch);
             draw_floor_banner(w, cw, ch);
-            draw_enemy_radar(w, cw, ch);
+            draw_enemy_radar(w, cw, ch, my_pid);
             draw_hud(w, art, cfg, hud, cw, ch, auto_play, true, my_pid);
         };
 
@@ -814,13 +819,13 @@ int main(int argc, char** argv) {
             if (pick == 4 && daily_open) { // port: _pick_daily, today's unfinished Daily goes on where it stopped
                 std::string dtext;
                 SaveMeta dm = can_save && read_file(daily_save_path(sdir), dtext) ? read_meta(dtext) : SaveMeta{};
-                if (!(dm.ok && dm.day == today && !dm.won && load_path_now(daily_save_path(sdir)))) {
+                if (!(dm.resumable() && dm.day == today && load_path_now(daily_save_path(sdir)))) {
                     pending_mode = "DAILY";
                     screen = Screen::Class;
                 }
             } else if (pick >= 1 && pick <= MAX_SLOTS) {
                 use_slot(pick);
-                if (!metas[pick - 1].ok || metas[pick - 1].won || !load_slot_now(pick)) { mode_sel = 0; screen = Screen::Mode; }
+                if (!metas[pick - 1].resumable() || !load_slot_now(pick)) { mode_sel = 0; screen = Screen::Mode; }
             }
         } else if (screen == Screen::Mode) {
             click = draw_mode_select(art, mode_sel, cw, ch);
@@ -962,6 +967,10 @@ int main(int argc, char** argv) {
             else if (pick >= 1 && pick <= MAX_SLOTS) pick_mp_slot(pick);
         } else { // Play
             view.follow(w, cw, ch, my_pid);
+            float my_x = w.hero.x, my_y = w.hero.y;
+            if (my_pid > 1) {
+                for (const PartyHero& ph : w.party) if (ph.pid == my_pid) { my_x = ph.x; my_y = ph.y; break; }
+            }
             Input in;
             bool esc_used = false; // the Esc that opened the pause does not close it in the same frame
             bool tal_now = false;
@@ -979,8 +988,8 @@ int main(int argc, char** argv) {
                     in.attack = (IsMouseButtonDown(MOUSE_BUTTON_LEFT) && !hud.over) || cfg.down(ACT_ATTACK); // a HUD button is not an attack
                     if (IsMouseButtonDown(MOUSE_BUTTON_LEFT) && !hud.over) {
                         Vector2 m = view.to_world(GetMousePosition());
-                        in.aim_x = m.x - w.hero.x;
-                        in.aim_y = m.y - w.hero.y;
+                        in.aim_x = m.x - my_x;
+                        in.aim_y = m.y - my_y;
                     }
                 }
                 // the HUD click of the last frame (hud.gd _btns): same as its key
@@ -1044,15 +1053,15 @@ int main(int argc, char** argv) {
                             if (cfg.pressed((ActId)(ACT_SP1 + k)) && !ctrl) {
                                 pending_in.spell = k + 1; // aimed spells land on the cursor
                                 Vector2 m = view.to_world(GetMousePosition());
-                                pending_in.aim_x = m.x - w.hero.x;
-                                pending_in.aim_y = m.y - w.hero.y;
+                                pending_in.aim_x = m.x - my_x;
+                                pending_in.aim_y = m.y - my_y;
                             }
                         for (int k = 0; k < 3; k++)
                             if (IsKeyPressed(KEY_SIX + k)) {
                                 pending_in.staff_spell = k + 1;
                                 Vector2 m = view.to_world(GetMousePosition());
-                                pending_in.aim_x = m.x - w.hero.x;
-                                pending_in.aim_y = m.y - w.hero.y;
+                                pending_in.aim_x = m.x - my_x;
+                                pending_in.aim_y = m.y - my_y;
                             }
                     }
                 }
@@ -1080,6 +1089,7 @@ int main(int argc, char** argv) {
             double pt0 = prof_on ? GetTime() : 0.0;
             Input net_in = in;
             if (pending_in.potion) net_in.potion = true;
+            if (pending_in.door) net_in.door = true;
             while (acc >= TICK_DT) {
                 Input step = in;
                 if (auto_play) {
@@ -1120,7 +1130,7 @@ int main(int argc, char** argv) {
             if (prof_on) t_tick += GetTime() - pt0;
             if (net.running) {
                 net.poll(std::min(GetFrameTime(), 0.1f), w, net_in);
-                if (!net.is_host) pending_in.potion = false;
+                if (!net.is_host) { pending_in.potion = false; pending_in.door = false; }
             }
             if (!w.ember_out.empty()) { // port: net embers_won, each with its reason for the history
                 for (const EmberGain& g : w.ember_out) eternal.add(g.n, g.why, g.kind);
@@ -1162,6 +1172,24 @@ int main(int argc, char** argv) {
                 save_now();
                 mp_autosave = 0;
             }
+            // Permadeath: wipe the run's save as soon as the solo hero dies (or the whole hosted party wipes),
+            // so Return and the slot screen cannot reload a lost floor.
+            {
+                bool wiped = !w.hero.alive;
+                if (wiped && net.running) {
+                    for (const PartyHero& ph : w.party) if (ph.alive) { wiped = false; break; }
+                }
+                if (wiped && !death_handled && (!net.running || net.is_host)) {
+                    death_handled = true;
+                    if (can_save) {
+                        ranking.submit(Ranking::entry_for(w));
+                        std::remove(spath.c_str());
+                        if (!net.running && spath == slot_path(sdir, slot)) std::remove(last_file.c_str());
+                        read_metas();
+                        if (net.running) read_mp_metas();
+                    }
+                }
+            }
             if (net.running && net.is_host && !frozen && (mp_autosave += fdt) >= 120.0f) { mp_autosave = 0; save_now(); } // port: AUTOSAVE_S
             if (!shot.empty() && open_bag_at_start && frame + 1 >= frames) { // --page N (1 to 4): the weapon picked, lower box Forge, Gems, Aspects, Sets
                 bag_open = true;
@@ -1185,12 +1213,12 @@ int main(int argc, char** argv) {
             if (view.hi) ui::vignette(); // port: _draw, the dark edges come before the minimap and the HUD
             double pm0 = prof_on ? GetTime() : 0.0;
             if (prof_on) t_world += pm0 - pw0;
-            if (!w.curse_no_map()) draw_minimap(w, minimap, cw, ch); // port: _draw, Gloom takes the map (the sanctuary shows it too)
+            if (!w.curse_no_map()) draw_minimap(w, minimap, cw, ch, my_pid); // port: _draw, Gloom takes the map (the sanctuary shows it too)
             double ph0 = prof_on ? GetTime() : 0.0;
             if (prof_on) t_map += ph0 - pm0;
             draw_boss_bar(w, cw, ch); // port: _draw, boss bar, floor banner and radar come between the map and the HUD
             draw_floor_banner(w, cw, ch);
-            draw_enemy_radar(w, cw, ch);
+            draw_enemy_radar(w, cw, ch, my_pid);
             draw_hud(w, art, cfg, hud, cw, ch, auto_play, bag_open || tal_open || pause_open || map_open, my_pid);
             if (prof_on) t_hud += GetTime() - ph0;
             if (!(bag_open || tal_open || pause_open || map_open) && w.hero.alive) { // port: _draw_hud, shop strip, stand card, door prompt
@@ -1198,11 +1226,11 @@ int main(int argc, char** argv) {
                 if (int sc = draw_shop(w, cw, ch, over_shop)) shop_click = sc;
                 if (over_shop) hud.over = true; // a click on the shop is not an attack
                 draw_info_card(w, cw, ch);
-                draw_door_prompt(w, cw, ch);
+                draw_door_prompt(w, cw, ch, my_pid);
             }
             // the big screens cover the HUD in the Godot order: skills, the big map, the bag
             if (tal_open) tal_open = draw_skills_screen(w, art, cfg, skills_ui, cw, ch, tal_now);
-            if (map_open && !bag_open && !tal_open && !w.curse_no_map()) draw_big_map(w, minimap, cfg.key_name(ACT_MAP), cfg.key_name(ACT_PING), cw, ch);
+            if (map_open && !bag_open && !tal_open && !w.curse_no_map()) draw_big_map(w, minimap, cfg.key_name(ACT_MAP), cfg.key_name(ACT_PING), cw, ch, my_pid);
             if (bag_open) draw_bag_screen(w, art, bag, cw, ch);
             if (w.is_safe && !w.won && !bag_open && !tal_open && !map_open) draw_goals_box(goals, w, cw); // port: main.gd, read in every sanctuary
             draw_catalog_card(catalog, art, cw, ch);

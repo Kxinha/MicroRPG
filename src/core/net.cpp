@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <tuple>
@@ -611,9 +612,18 @@ void NetSession::close() {
     rtt_acc = 0.0f;
     party_acc = 0.0f;
     pending_pot = false;
+    pending_door = false;
     sent_dx = 0.0f;
     sent_dy = 0.0f;
+    sent_ax = 0.0f;
+    sent_ay = 0.0f;
     sent_atk = false;
+    smooth_on = false;
+    sm_time_s = 0.0;
+    sm_server_time_s = 0.0f;
+    sm_hero = SmoothPos{};
+    sm_party.clear();
+    sm_enemies.clear();
     last_sync_bytes = 0;
     last_sync_floor = -1;
     last_sync_seed = 0;
@@ -775,7 +785,10 @@ void NetSession::poll(float dt, World& w, const Input& local_in) {
         }
         sync_acc += dt;
         bool send_snap = (sync_acc >= NET_SYNC_INTERVAL);
-        if (send_snap) sync_acc = 0.0f;
+        if (send_snap) {
+            sync_acc -= NET_SYNC_INTERVAL;
+            if (sync_acc > NET_SYNC_INTERVAL) sync_acc = 0.0f;
+        }
         rtt_acc += dt;
         bool send_rtt = (rtt_acc >= NET_RTT_INTERVAL);
         if (send_rtt) rtt_acc = 0.0f;
@@ -904,8 +917,11 @@ void NetSession::poll(float dt, World& w, const Input& local_in) {
                     if (p.joined && Json::parse(msg.substr(3), j) && j.type == Json::OBJ) {
                         if (auto* v = j.get("dx")) p.last_in.dx = (float)v->n;
                         if (auto* v = j.get("dy")) p.last_in.dy = (float)v->n;
+                        if (auto* v = j.get("ax")) p.last_in.aim_x = (float)v->n;
+                        if (auto* v = j.get("ay")) p.last_in.aim_y = (float)v->n;
                         if (auto* v = j.get("atk")) p.last_in.attack = v->b;
                         if (auto* v = j.get("pot")) p.last_in.potion = p.last_in.potion || v->b;
+                        if (auto* v = j.get("door")) p.last_in.door = p.last_in.door || v->b;
                     }
                 }
             }
@@ -916,15 +932,19 @@ void NetSession::poll(float dt, World& w, const Input& local_in) {
         }
         // Step guest heroes at fixed 60 Hz (TICK_DT) regardless of host render FPS (e.g. 3000 FPS vs 30 FPS)
         party_acc += std::min(dt, 0.25f);
+        bool stepped_party = false;
         while (party_acc >= TICK_DT) {
             for (NetPeer& p : peers) {
                 if (p.greeted && p.joined) {
                     w.party_input(p.pid, p.last_in);
                     p.last_in.potion = false;
+                    p.last_in.door = false;
+                    stepped_party = true;
                 }
             }
             party_acc -= TICK_DT;
         }
+        if (stepped_party) w.refresh_visibility();
         std::string full_payload;
         std::string delta_payload;
         if (send_snap && guest_count() > 0) {
@@ -1039,11 +1059,65 @@ void NetSession::poll(float dt, World& w, const Input& local_in) {
                     w = std::move(fresh);
                     last_sync_bytes = msg.size();
                     snapshots_rx++;
+                    sm_time_s = (double)w.time_s;
+                    sm_server_time_s = w.time_s;
+                    sm_hero = {w.hero.x, w.hero.y, true};
+                    sm_party.clear();
+                    for (const PartyHero& ph : w.party) sm_party[ph.pid] = {ph.x, ph.y, true};
+                    sm_enemies.clear();
+                    for (const Enemy& e : w.enemies) sm_enemies[e.id] = {e.x, e.y, true};
+                    smooth_on = true;
+                    w.refresh_visibility();
                 }
             } else if (msg.rfind("SYNC ", 0) == 0) {
+                float vis_hx = w.hero.x, vis_hy = w.hero.y;
+                std::unordered_map<int, V2> vis_party;
+                std::unordered_map<int, V2> vis_enemies;
+                if (smooth_on) {
+                    vis_party.reserve(w.party.size() * 2 + 4);
+                    for (const PartyHero& ph : w.party) vis_party[ph.pid] = {ph.x, ph.y};
+                    vis_enemies.reserve(w.enemies.size() * 2 + 16);
+                    for (const Enemy& e : w.enemies) vis_enemies[e.id] = {e.x, e.y};
+                }
                 if (apply_sync_delta(w, msg.data() + 5, msg.size() - 5)) {
                     last_sync_bytes = msg.size();
                     snapshots_rx++;
+                    sm_server_time_s = w.time_s;
+                    if (!smooth_on || std::fabs((double)w.time_s - sm_time_s) > 0.75) sm_time_s = (double)w.time_s;
+                    else w.time_s = (float)sm_time_s;
+
+                    sm_hero = {w.hero.x, w.hero.y, true};
+                    if (smooth_on && std::hypot(w.hero.x - vis_hx, w.hero.y - vis_hy) < 3.5f) {
+                        w.hero.x = vis_hx; w.hero.y = vis_hy;
+                    }
+                    for (PartyHero& ph : w.party) {
+                        sm_party[ph.pid] = {ph.x, ph.y, true};
+                        if (smooth_on) {
+                            auto it = vis_party.find(ph.pid);
+                            if (it != vis_party.end() && std::hypot(ph.x - it->second.x, ph.y - it->second.y) < 3.5f) {
+                                ph.x = it->second.x; ph.y = it->second.y;
+                            }
+                        }
+                    }
+                    for (Enemy& e : w.enemies) {
+                        sm_enemies[e.id] = {e.x, e.y, true};
+                        if (smooth_on) {
+                            auto it = vis_enemies.find(e.id);
+                            if (it != vis_enemies.end() && std::hypot(e.x - it->second.x, e.y - it->second.y) < 3.5f) {
+                                e.x = it->second.x; e.y = it->second.y;
+                            }
+                        }
+                    }
+                    if (sm_enemies.size() > w.enemies.size() * 2 + 64) {
+                        std::unordered_map<int, SmoothPos> pruned;
+                        pruned.reserve(w.enemies.size() * 2 + 16);
+                        for (const Enemy& e : w.enemies) {
+                            auto it = sm_enemies.find(e.id);
+                            if (it != sm_enemies.end()) pruned[e.id] = it->second;
+                        }
+                        sm_enemies = std::move(pruned);
+                    }
+                    smooth_on = true;
                 }
             }
         }
@@ -1061,24 +1135,112 @@ void NetSession::poll(float dt, World& w, const Input& local_in) {
             }
             if (picked) {
                 if (local_in.potion) pending_pot = true;
+                if (local_in.door) pending_door = true;
+                float ax = local_in.aim_x, ay = local_in.aim_y;
+                float alen = std::hypot(ax, ay);
+                if (alen > 0.01f) { ax /= alen; ay /= alen; }
+                else { ax = 0.0f; ay = 0.0f; }
+                bool aim_changed = local_in.attack && (std::fabs(ax - sent_ax) > 0.08f || std::fabs(ay - sent_ay) > 0.08f);
                 bool changed = (std::fabs(local_in.dx - sent_dx) > 0.01f) ||
                                (std::fabs(local_in.dy - sent_dy) > 0.01f) ||
                                (local_in.attack != sent_atk) ||
-                               pending_pot;
+                               aim_changed || pending_pot || pending_door;
                 sync_acc += dt;
                 if (changed || sync_acc >= NET_SYNC_INTERVAL) {
                     sync_acc = 0.0f;
                     sent_dx = local_in.dx;
                     sent_dy = local_in.dy;
+                    sent_ax = ax;
+                    sent_ay = ay;
                     sent_atk = local_in.attack;
                     Json j = Json::object();
                     j.o["dx"] = Json::num(local_in.dx);
                     j.o["dy"] = Json::num(local_in.dy);
+                    if (ax != 0.0f || ay != 0.0f) {
+                        j.o["ax"] = Json::num(ax);
+                        j.o["ay"] = Json::num(ay);
+                    }
                     j.o["atk"] = Json::boolean(local_in.attack);
                     j.o["pot"] = Json::boolean(pending_pot);
+                    if (pending_door) j.o["door"] = Json::boolean(true);
                     pending_pot = false;
+                    pending_door = false;
                     queue_msg(server, "IN " + j.dump());
                     flush_tx(server);
+                }
+
+                // Framerate-independent guest interpolation & client-side movement prediction (smooth at 60–4000+ FPS)
+                if (smooth_on && dt > 0.0f) {
+                    float sdt = std::clamp(dt, 0.0f, 0.05f);
+                    sm_time_s += (double)sdt;
+                    double t_err = (double)sm_server_time_s - sm_time_s;
+                    if (std::fabs(t_err) > 0.75) sm_time_s = (double)sm_server_time_s;
+                    else sm_time_s += t_err * (1.0 - std::exp(-6.0 * (double)sdt));
+                    w.time_s = (float)sm_time_s;
+
+                    float k_rem = 1.0f - std::exp(-24.0f * sdt);
+                    if (sm_hero.set) {
+                        if (std::hypot(sm_hero.x - w.hero.x, sm_hero.y - w.hero.y) > 3.5f) {
+                            w.hero.x = sm_hero.x; w.hero.y = sm_hero.y;
+                        } else {
+                            w.hero.x += (sm_hero.x - w.hero.x) * k_rem;
+                            w.hero.y += (sm_hero.y - w.hero.y) * k_rem;
+                        }
+                    }
+                    for (Enemy& e : w.enemies) {
+                        auto it = sm_enemies.find(e.id);
+                        if (it == sm_enemies.end() || !it->second.set) continue;
+                        if (std::hypot(it->second.x - e.x, it->second.y - e.y) > 3.5f) {
+                            e.x = it->second.x; e.y = it->second.y;
+                        } else {
+                            e.x += (it->second.x - e.x) * k_rem;
+                            e.y += (it->second.y - e.y) * k_rem;
+                        }
+                    }
+                    for (PartyHero& ph : w.party) {
+                        auto it = sm_party.find(ph.pid);
+                        if (ph.pid == local_pid && ph.alive) {
+                            V2 mv{local_in.dx, local_in.dy};
+                            bool moving = mv.len() > 0.01f;
+                            if (mv.len() > 1.0f) mv = mv.norm();
+                            if (moving) {
+                                w.move_body(ph.x, ph.y, mv.x * ph.spd * sdt, mv.y * ph.spd * sdt);
+                                if (ax == 0.0f && ay == 0.0f) { ph.fx = mv.x; ph.fy = mv.y; }
+                            }
+                            if (ax != 0.0f || ay != 0.0f) { ph.fx = ax; ph.fy = ay; }
+                            if (it != sm_party.end() && it->second.set) {
+                                float tx = it->second.x, ty = it->second.y;
+                                if (moving) {
+                                    float lead = std::clamp((server.rtt_ms > 0 ? (float)server.rtt_ms * 0.0005f : 0.02f) + NET_SYNC_INTERVAL * 0.5f, 0.0f, 0.12f);
+                                    w.move_body(tx, ty, mv.x * ph.spd * lead, mv.y * ph.spd * lead);
+                                }
+                                float err = std::hypot(tx - ph.x, ty - ph.y);
+                                if (err > 2.5f) {
+                                    ph.x = it->second.x; ph.y = it->second.y;
+                                } else {
+                                    float k_self = 1.0f - std::exp(-(moving ? 8.0f : 22.0f) * sdt);
+                                    float nx = ph.x + (tx - ph.x) * k_self;
+                                    float ny = ph.y + (ty - ph.y) * k_self;
+                                    if (w.can_stand(nx, ny)) { ph.x = nx; ph.y = ny; }
+                                    else if (err > 0.4f) { ph.x = it->second.x; ph.y = it->second.y; }
+                                }
+                            }
+                        } else if (it != sm_party.end() && it->second.set) {
+                            if (std::hypot(it->second.x - ph.x, it->second.y - ph.y) > 3.5f) {
+                                ph.x = it->second.x; ph.y = it->second.y;
+                            } else {
+                                ph.x += (it->second.x - ph.x) * k_rem;
+                                ph.y += (it->second.y - ph.y) * k_rem;
+                            }
+                        }
+                    }
+                    for (Shot& s : w.shots) {
+                        float nx = s.x + s.vx * sdt, ny = s.y + s.vy * sdt;
+                        if (!w.map.solid((int)nx, (int)ny)) { s.x = nx; s.y = ny; }
+                    }
+                    for (Slash& sl : w.slashes) sl.t = std::max(0.0f, sl.t - sdt);
+                    for (Ping& g : w.pings) g.t = std::max(0.0f, g.t - sdt);
+                    w.refresh_visibility();
                 }
             }
         }
