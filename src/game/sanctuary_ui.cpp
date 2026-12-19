@@ -73,13 +73,16 @@ bool card_for(const World& w, Card& c, int local_pid) {
              {"Known sets may return on Epic or better", UI_TEXT}, {"Every wager here costs more than the last", UI_DIM}}, "Wager"};
         (void)it;
     }
-    if (const Item* it = nearest(w, 'H', 1.4f)) { // a mercenary post
+    if (w.is_solo()) if (const Item* it = nearest(w, 'H', 1.4f)) { // a mercenary post (solo only)
         found = true;
         const char* nm = it->mk == "archer" ? "Hired Archer" : it->mk == "imp" ? "Bound Imp" : "Sellsword Guard";
-        const char* what = it->mk == "archer" ? "Ranged damage from a safe distance" : it->mk == "imp" ? "Fire damage, up close and at range"
-                                                                                       : "Tank. Draws the attacks of nearby monsters";
+        const char* what = it->mk == "archer" ? "Ranged DPS. Rapid piercing arrows from a safe distance"
+                         : it->mk == "imp"    ? "Fire bruiser. Roars to peel foes & ignites in AoE"
+                                              : "Tank. Taunts enemies, stuns in AoE & shields you (-10% dmg)";
+        auto [mhp, mdmg] = w.merc_stats_for(it->mk);
         c = {upper(nm), gcol(1.0f, 0.85f, 0.55f), {money(w.merc_cost()), {what, UI_TEXT},
-             {"Fights at your side until floor " + std::to_string(World::merc_until(w.floor_num)), UI_GREEN}}, "Hire"};
+             {"HP " + short_num(mhp) + "   ·   ATK " + short_num(mdmg) + "   ·   Regens out of combat & heals on potions", UI_BLUE},
+             {"Solo companion until floor " + std::to_string(World::merc_until(w.floor_num)), UI_GREEN}}, "Hire"};
         for (const Minion& m : w.minions) if (m.merc) { c.lines.push_back({"Your current mercenary leaves", UI_DIM}); break; }
     }
     if (nearest(w, 'T', 1.4f)) { // the perch of the Bat Familiar

@@ -855,6 +855,13 @@ void World::tick_hero_step(const Input& in) {
             if (asp("elixir") > 0) hero.elix_t = 8.0f;
             soothe(heal);
             spawn_float(hero.x, hero.y, "+" + std::to_string(heal) + " HP", 2);
+            for (Minion& t : minions) {
+                if (t.merc && t.owner_pid == active_pid && t.hp > 0 && t.hp < t.mhp) {
+                    int mheal = std::max(1, (int)std::lround((float)t.mhp * 0.35f));
+                    t.hp = std::min(t.mhp, t.hp + mheal);
+                    spawn_float(t.x, t.y - 0.5f, "+" + std::to_string(mheal) + " HP", 2);
+                }
+            }
         }
     }
     if (in.attack && hero.cd <= 0) hero_attack();

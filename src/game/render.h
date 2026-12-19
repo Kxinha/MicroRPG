@@ -20,6 +20,7 @@ struct View {
     Vector2 off{};     // screen position of world (0, 0)
     int local_pid = 1; // 1 = host/solo, >= 2 = guest's party pid
     bool hi = true;    // high graphics: moving lights, floor decals, vignette
+    bool show_names = false; // true while ACT_INFO (TAB) is held: show hero name+level tags
     void follow(const World& w, int sw, int sh, int local_pid = 1);
     Vector2 to_screen(float x, float y) const { return {off.x + x * tile(), off.y + y * tile()}; }
     Vector2 to_world(Vector2 s) const { return {(s.x - off.x) / tile(), (s.y - off.y) / tile()}; }

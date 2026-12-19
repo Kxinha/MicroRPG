@@ -53,7 +53,10 @@ bool draw_controls(const Art& art, Settings& s, ControlsUI& cui, int sw, int sh,
         if (IsKeyPressed(KEY_ESCAPE)) { cui.note.clear(); return false; }
         if (IsKeyPressed(KEY_UP)) cui.sel = (cui.sel - 1 + ACT_N) % ACT_N;
         if (IsKeyPressed(KEY_DOWN)) cui.sel = (cui.sel + 1) % ACT_N;
-        if (IsKeyPressed(KEY_LEFT) || IsKeyPressed(KEY_RIGHT)) cui.sel = (cui.sel + half) % ACT_N;
+        if (IsKeyPressed(KEY_LEFT) || IsKeyPressed(KEY_RIGHT)) {
+            int col = cui.sel / half, row = cui.sel % half;
+            cui.sel = std::min(ACT_N - 1, (1 - col) * half + row);
+        }
         if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER)) { cui.waiting = true; cui.note.clear(); }
         if (IsKeyPressed(KEY_BACKSPACE)) { s.reset_keys(); changed = true; cui.note = "Default keys back"; }
     }

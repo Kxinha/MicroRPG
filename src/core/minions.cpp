@@ -78,9 +78,17 @@ void World::plant_totem(float m, float lng, int more, float ha, float hm) {
     spawn_float(hero.x, hero.y, "TOTEM!", 2);
 }
 
-// port: monsters hit the Summoner's minions that stand next to them
+// port: monsters hit the Summoner's minions (and solo mercenaries, who scale with armor/DR)
 void World::hurt_minion(Minion& t, int raw) {
     int d = std::max(1, (int)(raw * 0.8f));
+    if (t.merc) {
+        float mult = (t.mn == "guard") ? 0.35f : (t.mn == "imp" ? 0.45f : 0.55f);
+        int arm = (t.mn == "guard") ? (hero.def + gear_stat("def") + hero.m_def - 1) : ((hero.def + gear_stat("def")) / 2);
+        int reduced = std::max((int)std::ceil((float)raw * 0.25f), raw - arm);
+        d = std::max(1, (int)std::lround((float)reduced * mult));
+        float cap_frac = (t.mn == "guard") ? 0.18f : (t.mn == "imp" ? 0.24f : 0.28f);
+        if (t.mhp > 0) d = std::min(d, std::max(1, (int)std::lround((float)t.mhp * cap_frac)));
+    }
     t.hp -= d;
     t.hit_t = 0.2f;
     spawn_float(t.x, t.y - 0.3f, "-" + std::to_string(d), 3);
@@ -101,13 +109,18 @@ bool World::minion_blocks(Enemy& e, float hd) {
     return true;
 }
 
-// port: a monster the demon roared at walks to it and claws it. True = it spent its turn on the demon
+// port: a monster the demon or Sellsword Guard taunted walks to it and claws it. True = it spent its turn on it
 bool World::chase_demon(Enemy& e) {
     e.dtn_t -= TICK_DT;
     Minion* dm = nullptr;
-    for (Minion& t : minions)
-        if (t.mk == "demon" && t.hp > 0) { dm = &t; break; }
-    if (!dm || e.tnt_t > 0) { e.dtn_t = 0; return false; } // a taunt beats the roar
+    float bd = 11.0f;
+    for (Minion& t : minions) {
+        if ((t.mk == "demon" || (t.merc && t.mn == "guard")) && t.hp > 0) {
+            float d = V2{t.x - e.x, t.y - e.y}.len();
+            if (d < bd) { bd = d; dm = &t; }
+        }
+    }
+    if (!dm || e.tnt_t > 0) { e.dtn_t = 0; return false; } // a hero taunt beats the roar
     V2 to{dm->x - e.x, dm->y - e.y};
     float d = to.len();
     if (d > 11.0f) { e.dtn_t = 0; return false; }
@@ -153,7 +166,23 @@ void World::tick_minions() {
             }
             t.hit_t = std::max(0.0f, t.hit_t - TICK_DT);
             const MinionDef& md = def_of(t.mk);
-            if (t.mk == "demon") { // it roars, and the monsters around go for it
+            const bool merc_guard  = t.merc && t.mn == "guard";
+            const bool merc_archer = t.merc && t.mn == "archer";
+            const bool merc_imp    = t.merc && t.mn == "imp";
+
+            // Solo Sellsword Guard shields the hero nearby (-10% damage taken)
+            if (merc_guard && V2{hero.x - t.x, hero.y - t.y}.len() <= 5.0f) {
+                hero.prot_t = std::max(hero.prot_t, 0.5f);
+            }
+            // Solo mercenaries regenerate 4% max HP/sec out of combat so they stay useful across floors
+            if (t.merc && t.hp > 0 && t.hp < t.mhp && (tick_n % 30 == 0)) {
+                bool near_foe = false;
+                for (const Enemy& e : enemies)
+                    if (e.hp > 0 && V2{e.x - t.x, e.y - t.y}.len() <= 4.5f) { near_foe = true; break; }
+                if (!near_foe) t.hp = std::min(t.mhp, t.hp + std::max(1, t.mhp / 50));
+            }
+
+            if (t.mk == "demon" || merc_guard) { // taunts nearby monsters onto the demon or Sellsword Guard
                 t.roar -= TICK_DT;
                 if (t.roar <= 0) {
                     int n = 0;
@@ -163,17 +192,24 @@ void World::tick_minions() {
                         e.chase = true; e.asleep = false;
                         n++;
                     }
-                    t.roar = n > 0 ? DEMON_ROAR_EVERY : 1.0f;
+                    t.roar = n > 0 ? (merc_guard ? 4.5f : DEMON_ROAR_EVERY) : 1.0f;
                     if (n > 0) {
-                        slashes.push_back({.x = t.x, .y = t.y, .rad = DEMON_ROAR_R, .t = 0.5f, .crit = false, .fx = 'f'});
-                        spawn_float(t.x, t.y - 0.9f, "ROAR! x" + std::to_string(n), 1);
+                        slashes.push_back({.x = t.x, .y = t.y, .rad = DEMON_ROAR_R, .t = 0.5f, .crit = false, .fx = merc_guard ? (char)0 : 'f'});
+                        spawn_float(t.x, t.y - 0.9f, (merc_guard ? "TAUNT! x" : "ROAR! x") + std::to_string(n), 1);
                     }
                 }
             }
-            Enemy* best = nullptr; float bd = md.see;
+            float see_r = merc_archer ? 7.5f : md.see;
+            float reach_r = merc_archer ? 6.8f : md.reach;
+            float atk_cd = merc_guard ? 1.1f : merc_archer ? 0.68f : merc_imp ? 0.72f : md.cd;
+            Enemy* best = nullptr; float bd = see_r;
+            Enemy* second = nullptr; float bd2 = see_r;
             for (Enemy& e : enemies) {
                 float d = V2{e.x - t.x, e.y - t.y}.len();
-                if (e.hp > 0 && d < bd && has_los(t.x, t.y, e.x, e.y)) { bd = d; best = &e; }
+                if (e.hp > 0 && d < see_r && has_los(t.x, t.y, e.x, e.y)) {
+                    if (d < bd) { second = best; bd2 = bd; best = &e; bd = d; }
+                    else if (d < bd2) { second = &e; bd2 = d; }
+                }
             }
             V2 hp{hero.x, hero.y};
             float dist = V2{hp.x - pos.x, hp.y - pos.y}.len();
@@ -185,33 +221,50 @@ void World::tick_minions() {
             if (best) {
                 Enemy& e = *best;
                 V2 to_e{e.x - t.x, e.y - t.y};
-                if (bd < md.reach || (t.mk == "demon" && bd < 5.0f && t.cd <= 0)) {
+                if (bd < reach_r || (t.mk == "demon" && bd < 5.5f && t.cd <= 0)) {
                     if (t.cd <= 0) {
-                        t.cd = md.cd; t.hit_t = 0.2f;
+                        t.cd = atk_cd; t.hit_t = 0.2f;
                         V2 dir = to_e.norm();
                         if (t.mk == "archer" || t.mk == "sprite" || t.mk == "imp" || t.mk == "seraph") {
-                            Shot sh(t.x, t.y, dir.x * 9.0f, dir.y * 9.0f, 1.0f, t.dmg, true, false);
+                            float pspd = merc_archer ? 10.5f : 9.0f;
+                            Shot sh(t.x, t.y, dir.x * pspd, dir.y * pspd, 1.0f, t.dmg, true, false);
                             sh.el = summon_school(t.mk);
+                            if (t.mk == "archer") sh.look = 'a';
+                            if (merc_archer) sh.pierce = true;
                             sh.owner_pid = opid;
                             shots.push_back(sh);
+                            if (merc_archer && second) { // Hired Archer fires a second arrow at another foe in sight
+                                V2 d2 = V2{second->x - t.x, second->y - t.y}.norm();
+                                Shot sh2(t.x, t.y, d2.x * pspd, d2.y * pspd, 1.0f, std::max(1, (int)std::lround((float)t.dmg * 0.85f)), true, false);
+                                sh2.look = 'a';
+                                sh2.pierce = true;
+                                sh2.owner_pid = opid;
+                                shots.push_back(sh2);
+                            }
                         } else if (t.mk == "golem") { // crushes all around and stuns
+                            float slam_r = merc_guard ? 1.85f : 1.6f;
+                            float stun_t = merc_guard ? 0.85f : 0.6f;
                             V2 c = pos + dir * 0.6f;
-                            slashes.push_back({c.x, c.y, 1.6f, 0.3f, true});
+                            slashes.push_back({c.x, c.y, slam_r, 0.3f, true});
                             for (Enemy& o : enemies)
-                                if (o.hp > 0 && V2{o.x - c.x, o.y - c.y}.len() <= 1.6f && has_los(c.x, c.y, o.x, o.y)) {
-                                    stun_enemy(o, 0.6f);
+                                if (o.hp > 0 && V2{o.x - c.x, o.y - c.y}.len() <= slam_r && has_los(c.x, c.y, o.x, o.y)) {
+                                    stun_enemy(o, stun_t);
                                     { minion_src = true; hit_enemy(o, std::max(1, t.dmg), true, V2{o.x - pos.x, o.y - pos.y}.norm()); minion_src = false; } // port: _minion_src
                                 }
                         } else if (t.mk == "demon") {
                             if (bd > 1.3f) {
-                                shots.push_back({t.x, t.y, dir.x * 7.5f, dir.y * 7.5f, 1.0f, t.dmg, true, true}); // a fireball
-                                shots.back().owner_pid = opid;
+                                float fspd = merc_imp ? 8.5f : 7.5f;
+                                Shot fb(t.x, t.y, dir.x * fspd, dir.y * fspd, 1.0f, t.dmg, true, true);
+                                if (merc_imp) fb.el = 0; // Bound Imp fireballs ignite on hit
+                                fb.owner_pid = opid;
+                                shots.push_back(fb);
                             } else {
+                                float cleave_r = merc_imp ? 2.0f : 1.8f;
                                 V2 c{e.x, e.y};
-                                slashes.push_back({.x = c.x, .y = c.y, .rad = 1.8f, .t = 0.3f, .crit = true, .fx = 'f'});
+                                slashes.push_back({.x = c.x, .y = c.y, .rad = cleave_r, .t = 0.3f, .crit = true, .fx = 'f'});
                                 for (Enemy& o : enemies)
-                                    if (o.hp > 0 && V2{o.x - c.x, o.y - c.y}.len() <= 1.8f && has_los(c.x, c.y, o.x, o.y)) {
-                                        ignite(o, 3.0f, 0.5f);
+                                    if (o.hp > 0 && V2{o.x - c.x, o.y - c.y}.len() <= cleave_r && has_los(c.x, c.y, o.x, o.y)) {
+                                        ignite(o, merc_imp ? 3.5f : 3.0f, merc_imp ? 0.75f : 0.5f);
                                         { minion_src = true; hit_enemy(o, std::max(1, t.dmg), true, dir); minion_src = false; } // port: _minion_src
                                     }
                             }
@@ -227,14 +280,15 @@ void World::tick_minions() {
                     if (t.mk != "demon" || bd < 1.5f) return;
                 }
                 goal = {e.x, e.y};
-                if (t.mk == "archer" && bd < 3.0f) goal = pos - to_e; // keeps its distance
+                if (t.mk == "archer" && bd < (merc_archer ? 3.5f : 3.0f)) goal = pos - to_e; // keeps its distance
             } else {
                 float a = (float)i * 2.1f + 0.6f;
                 goal = hp + V2{std::cos(a), std::sin(a)} * 1.2f;
                 if (!can_stand(goal.x, goal.y)) goal = hp;
                 if (V2{goal.x - pos.x, goal.y - pos.y}.len() < 0.25f) return;
             }
-            V2 mv = V2{goal.x - pos.x, goal.y - pos.y}.norm() * (md.spd * TICK_DT);
+            float mspd = merc_guard ? 3.2f : merc_archer ? 4.0f : merc_imp ? 4.1f : md.spd;
+            V2 mv = V2{goal.x - pos.x, goal.y - pos.y}.norm() * (mspd * TICK_DT);
             if (can_stand(pos.x + mv.x, pos.y)) t.x = pos.x + mv.x;
             if (can_stand(t.x, pos.y + mv.y)) t.y = pos.y + mv.y;
         });

@@ -34,6 +34,7 @@
 #include "multi_ui.h"
 #include "hud.h"
 #include "curse_fx.h"
+#include "tab_ui.h"
 #include "options_ui.h"
 #include "online_net.h"
 #include "pack_fetch.h"
@@ -180,6 +181,7 @@ int main(int argc, char** argv) {
     bool open_attr_at_start = false;// --attrs: attributes tab of T
     bool open_sb_at_start = false;  // --spellbook: spellbook tab of T
     bool open_map_at_start = false; // --bigmap: same for the big map (M)
+    bool open_tab_at_start = false; // --tab: screenshots show the TAB stats & party panel
     int start_lv = 1;               // --lv: debug, the hero starts at this level (spell screenshots)
     int shot_page = 0;              // --page: the page of a screen in a picture (catalog, multi)
     bool near_boss = false;         // --boss: debug, a sturdy hero starts next to the boss (boss screenshots)
@@ -211,6 +213,7 @@ int main(int argc, char** argv) {
         else if (a == "--attrs") open_attr_at_start = true;
         else if (a == "--spellbook") open_sb_at_start = true;
         else if (a == "--bigmap") open_map_at_start = true;
+        else if (a == "--tab") open_tab_at_start = true;
         else if (a == "--pings") { shot_pings = true; direct = true; }
         else if (a == "--low") shot_low = true;
         else if (a == "--fps") shot_fps = true;
@@ -458,6 +461,7 @@ int main(int argc, char** argv) {
     };
     auto new_run = [&](const std::string& c) { // port: start_solo, a fresh seed every run
         w = World{};
+        w.is_multiplayer = net.running;
         w.set_eternal(eternal.bonuses());
         uint64_t rseed = (pending_mode == "DAILY") ? daily_seed(today)
                        : ((uint64_t)std::time(nullptr) ^ ((uint64_t)GetRandomValue(0, 1 << 30) << 20));
@@ -551,7 +555,9 @@ int main(int argc, char** argv) {
             return;
         }
         if (!load_path_now(mp_path(s))) { net.close(); multi_ui.error = "That save could not be read."; screen = Screen::MpSlots; return; }
+        w.is_multiplayer = true;
         w.party_to_away();
+        w.dismiss_mercs_for_party();
         net.local_name = w.hero.name; net.local_cls = w.hero.cls;
         mp_autosave = 0;
         w.log_line = "Host :" + std::to_string(NET_DEFAULT_PORT) + " | Slot " + std::to_string(s);
@@ -603,8 +609,12 @@ int main(int argc, char** argv) {
             if (load_slot) std::fprintf(stderr, "slot %d: no save in %s\n", load_slot, spath.c_str());
             enter_play();
             if (cli_host_port > 0) {
+                w.is_multiplayer = true;
+                w.dismiss_mercs_for_party();
                 net.host((uint16_t)cli_host_port);
             } else if (!cli_join.empty()) {
+                w.is_multiplayer = true;
+                w.dismiss_mercs_for_party();
                 std::string ip; uint16_t port = NET_DEFAULT_PORT;
                 net_split_addr(cli_join, ip, port);
                 net.auto_join = true;
@@ -889,7 +899,8 @@ int main(int argc, char** argv) {
             }
         } else if (screen == Screen::Help) {
             draw_help(art, cfg, help_back == Screen::Play, cw, ch);
-            if (key_any({KEY_ESCAPE, KEY_H, KEY_ENTER})) screen = help_back;
+            if (key_any({KEY_ESCAPE, KEY_ENTER, KEY_KP_ENTER}) || cfg.pressed(ACT_HELP) ||
+                (help_back != Screen::Play && IsKeyPressed(KEY_H))) screen = help_back;
         } else if (screen == Screen::Options) {
             bool in_game_opt = (opt_back == Screen::Play);
             if (in_game_opt) draw_paused_bg();
@@ -1040,8 +1051,8 @@ int main(int argc, char** argv) {
                 tal_now = (cfg.pressed(ACT_SKILLS) || hc == HUD_TALENTS) && !bag_open && !tal_open;
                 if (!bag_open && !tal_open && cfg.action_of(KEY_C) < 0 && IsKeyPressed(KEY_C)) { cat_back = Screen::Play; cat_ui.fl = w.floor_num; screen = Screen::Catalog; }
                 if (hc == HUD_MAP) map_open = !map_open;
-                if (bag_now) { bag_open = true; bag = BagUI{}; }
-                if (tal_now) { tal_open = true; with_local_hero([&]() { skills_ui.open(w); }); }
+                if (bag_now) { bag_open = true; map_open = false; bag = BagUI{}; }
+                if (tal_now) { tal_open = true; map_open = false; with_local_hero([&]() { skills_ui.open(w); }); }
                 if (cfg.pressed(ACT_MAP) && !bag_open && !tal_open) map_open = !map_open;
                 if (cfg.pressed(ACT_HELP) && !bag_open && !tal_open) { help_back = Screen::Play; screen = Screen::Help; }
                 if (tal_open) {
@@ -1049,7 +1060,7 @@ int main(int argc, char** argv) {
                 } else if (bag_open) {
                     // the bag pauses the game; the clicks of the last frame and the keys go to World calls
                     in = Input{};
-                    if (!bag_now) with_local_hero([&]() { bag_open = bag_keys(w, bag, &net); });
+                    if (!bag_now) with_local_hero([&]() { bag_open = bag_keys(w, bag, cfg, &net); });
                     if (bag.want_catalog) { // port: bag.gd act "catalog", the catalog opens at the piece and goes back to the bag
                         bag.want_catalog = false;
                         cat_ui.page = 0;
@@ -1059,7 +1070,12 @@ int main(int argc, char** argv) {
                         cat_back = Screen::Play; cat_ui.fl = w.floor_num; screen = Screen::Catalog;
                     }
                 } else {
-                    if (IsKeyPressed(KEY_ESCAPE) || hc == HUD_PAUSE) { pause_open = true; pause_sel = -1; status.clear(); esc_used = true; }
+                    if (IsKeyPressed(KEY_ESCAPE)) {
+                        if (map_open) map_open = false;
+                        else { pause_open = true; pause_sel = -1; status.clear(); esc_used = true; }
+                    } else if (hc == HUD_PAUSE) {
+                        pause_open = true; pause_sel = -1; status.clear(); esc_used = true;
+                    }
                     // port: main.gd _ping_here and the call1..3 shouts (G or middle mouse, F5 F6 F7)
                     if (cfg.pressed(ACT_PING) || (cfg.action_of(BIND_MOUSE_MIDDLE) < 0 && IsMouseButtonPressed(MOUSE_BUTTON_MIDDLE))) ping_here("");
                     if (cfg.pressed(ACT_CALL1)) net.send_shout(w, "Follow me");
@@ -1303,8 +1319,11 @@ int main(int argc, char** argv) {
             if (!shot.empty() && open_sb_at_start && frame + 1 >= frames) { tal_open = true; skills_ui.tab = 2; }
             if (!shot.empty() && open_map_at_start && frame + 1 >= frames) map_open = true;
 
+            bool tab_open = (cfg.down(ACT_INFO) || (!shot.empty() && open_tab_at_start && frame + 1 >= frames)) &&
+                            !bag_open && !tal_open && !pause_open && !dead_screen && !win_up;
             view.follow(w, cw, ch, my_pid);
             view.hi = cfg.gfx_high(); // port: gfx_high
+            view.show_names = tab_open;
             if (!bind_key.empty() && frame == 3 && !w.curse_has(bind_key)) {
                 w.curses.push_back(bind_key);
                 if (bind_key == "deathwish") w.hell_wish++;
@@ -1345,10 +1364,11 @@ int main(int argc, char** argv) {
                 ui::box(br, Color{24, 10, 14, 230}, my_rev_t > 0.0f ? ui::UI_GREEN : ui::UI_RED, 6, 2);
                 ui::to({br.x, br.y + 19.0f}, dmsg, 12, my_rev_t > 0.0f ? ui::UI_GREEN : ui::UI_GOLD, bw, 1);
             }
-            // the big screens cover the HUD in the Godot order: skills, the big map, the bag
+            // the big screens cover the HUD in the Godot order: skills, the big map, the bag, TAB stats panel
             if (tal_open) with_local_hero([&]() { tal_open = draw_skills_screen(w, art, cfg, skills_ui, cw, ch, tal_now, &net); });
             if (map_open && !bag_open && !tal_open && !w.curse_no_map()) draw_big_map(w, minimap, cfg.key_name(ACT_MAP), cfg.key_name(ACT_PING), cw, ch, my_pid);
-            if (bag_open) with_local_hero([&]() { draw_bag_screen(w, art, bag, cw, ch); });
+            if (bag_open) with_local_hero([&]() { draw_bag_screen(w, art, cfg, bag, cw, ch); });
+            if (tab_open) draw_tab_panel(w, art, cfg, cw, ch, GetFPS(), net.running, net.ping_ms(), my_pid);
             if (w.is_safe && !w.won && !bag_open && !tal_open && !map_open) draw_goals_box(goals, w, cw); // port: main.gd, read in every sanctuary
             draw_catalog_card(catalog, art, cw, ch);
 

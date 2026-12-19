@@ -29,6 +29,7 @@ const ActionDef ACTIONS[ACT_N] = {
     {"inventory", "Inventory", KEY_I},
     {"skills", "Abilities", KEY_T},
     {"map", "Map", KEY_M},
+    {"info", "Stats & party (hold)", KEY_TAB},
     {"help", "Help", KEY_H},
     {"call1", "Shout Follow me", KEY_F5},
     {"call2", "Shout Need Heal", KEY_F6},

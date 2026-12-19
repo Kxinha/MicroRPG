@@ -126,19 +126,22 @@ void World::move_enemy(Enemy& e, V2 dir, float dt) {
 }
 
 // port: _nearest_visible_player for one hero. Tanks are seen from farther (threat 0.6).
+// Bosses spot heroes across their larger fighting arena.
 bool World::sees_hero(const Enemy& e) const {
     if (!hero.alive || hero.hide_t > 0) return false; // Smoke Bomb hides
+    float max_s = e.boss ? 13.5f : SIGHT;
     float real = V2{hero.x - e.x, hero.y - e.y}.len();
-    if (real >= SIGHT) return false;
+    if (real >= max_s) return false;
     bool tank = hero.cls == "Warrior" || hero.cls == "Paladin";
-    return real * (tank ? 0.6f : 1.0f) < SIGHT && has_los(e.x, e.y, hero.x, hero.y);
+    return real * (tank ? 0.6f : 1.0f) < max_s && has_los(e.x, e.y, hero.x, hero.y);
 }
 
-// The first one to see the hero warns the others close by
+// The first one to see the hero warns the others close by (boss wakes its arena court)
 void World::alert_pack(const Enemy& e) {
+    float r = e.boss ? 10.0f : 6.0f;
     for (Enemy& o : enemies) {
         if (&o == &e || o.asleep || o.ai == Ai::Flee) continue;
-        if (std::fabs(o.x - e.x) < 6.0f && std::fabs(o.y - e.y) < 6.0f && o.hunt_t <= 0) o.hunt_t = HUNT_T * 0.7f;
+        if (std::fabs(o.x - e.x) < r && std::fabs(o.y - e.y) < r && o.hunt_t <= 0) o.hunt_t = HUNT_T * 0.7f;
     }
 }
 
@@ -274,84 +277,87 @@ void World::enemy_act(size_t i) {
     const bool dw = enemies[i].dw;
     const char dwk = enemies[i].dwk;
     const size_t s0 = shots.size(), z0 = zones.size();
-    enemy_ai(enemies[i]);
+    enemy_ai(i);
     if (!dw) return;
     for (size_t k = s0; k < shots.size(); k++) if (!shots[k].from_hero) shots[k].dw = true;
     for (size_t k = z0; k < zones.size(); k++) { zones[k].dw = true; zones[k].dwk = dwk; }
 }
 
-void World::enemy_ai(Enemy& e) {
+void World::enemy_ai(size_t idx) {
+    Enemy& e0 = enemies[idx];
     const float dt = TICK_DT;
-    if ((tick_n + e.id) % 12 == 0) e.asleep = std::fabs(hero.x - e.x) >= WAKE_DIST || std::fabs(hero.y - e.y) >= WAKE_DIST;
-    if (e.asleep || e.hp <= 0) return;
+    if ((tick_n + e0.id) % 12 == 0) e0.asleep = std::fabs(hero.x - e0.x) >= WAKE_DIST || std::fabs(hero.y - e0.y) >= WAKE_DIST;
+    if (e0.asleep || e0.hp <= 0) return;
     // failsafe: a body pushed into a wall goes back to the nearest floor
-    if (e.ai != Ai::Phase && !can_stand(e.x, e.y)) {
-        V2i fp = find_free_near({(int)e.x, (int)e.y}, 0);
-        e.x = fp.x + 0.5f;
-        e.y = fp.y + 0.5f;
+    if (e0.ai != Ai::Phase && !can_stand(e0.x, e0.y)) {
+        V2i fp = find_free_near({(int)e0.x, (int)e0.y}, 0);
+        e0.x = fp.x + 0.5f;
+        e0.y = fp.y + 0.5f;
     }
-    e.cd = std::max(0.0f, e.cd - dt);
-    e.flash = std::max(0.0f, e.flash - dt);
-    deep_pull(e);
-    if (e.fuse > 0) { // Ember Imp blast
-        e.fuse -= dt;
-        if (e.fuse <= 0) {
-            if (V2{hero.x - e.x, hero.y - e.y}.len() < 1.8f) damage_hero(e.atk * 2, "Ember Imp blast");
-            slashes.push_back({e.x, e.y, 3.2f, 0.3f, true});
-            spawn_float(e.x, e.y, "BOOM!", 3);
-            e.boom = true;
-            e.hp = 0;
+    e0.cd = std::max(0.0f, e0.cd - dt);
+    e0.flash = std::max(0.0f, e0.flash - dt);
+    deep_pull(e0);
+    if (e0.fuse > 0) { // Ember Imp blast
+        e0.fuse -= dt;
+        if (e0.fuse <= 0) {
+            if (V2{hero.x - e0.x, hero.y - e0.y}.len() < 1.8f) damage_hero(e0.atk * 2, "Ember Imp blast");
+            slashes.push_back({e0.x, e0.y, 3.2f, 0.3f, true});
+            spawn_float(e0.x, e0.y, "BOOM!", 3);
+            e0.boom = true;
+            e0.hp = 0;
         }
         return;
     }
-    e.mem_t = std::max(0.0f, e.mem_t - dt);
-    if (e.slow_t > 0) e.slow_t = std::max(0.0f, e.slow_t - dt);
-    if (e.stun_t > 0) { e.stun_t = std::max(0.0f, e.stun_t - dt); e.tele_t = 0; e.chg_t = 0; return; }
-    if (e.tele_t > 0) { // telegraph, then charge
-        e.tele_t -= dt;
-        if (e.tele_t <= 0) e.chg_t = 0.38f;
+    e0.mem_t = std::max(0.0f, e0.mem_t - dt);
+    if (e0.slow_t > 0) e0.slow_t = std::max(0.0f, e0.slow_t - dt);
+    if (e0.stun_t > 0) { e0.stun_t = std::max(0.0f, e0.stun_t - dt); e0.tele_t = 0; e0.chg_t = 0; return; }
+    if (e0.tele_t > 0) { // telegraph, then charge
+        e0.tele_t -= dt;
+        if (e0.tele_t <= 0) e0.chg_t = 0.38f;
         return;
     }
-    if (e.chg_t > 0) {
-        e.chg_t -= dt;
-        float nx = e.x + e.chg_dx * e.spd * 3.1f * dt, ny = e.y + e.chg_dy * e.spd * 3.1f * dt;
-        if (can_stand(nx, e.y)) e.x = nx;
-        if (can_stand(e.x, ny)) e.y = ny;
-        if (hero.alive && V2{hero.x - e.x, hero.y - e.y}.len() < 0.75f) {
-            pierce_next = e.dw;
-            damage_hero(e.atk + 1, e.name + " Charge");
-            e.chg_t = 0;
+    if (e0.chg_t > 0) {
+        e0.chg_t -= dt;
+        float nx = e0.x + e0.chg_dx * e0.spd * 3.1f * dt, ny = e0.y + e0.chg_dy * e0.spd * 3.1f * dt;
+        if (can_stand(nx, e0.y)) e0.x = nx;
+        if (can_stand(e0.x, ny)) e0.y = ny;
+        if (hero.alive && V2{hero.x - e0.x, hero.y - e0.y}.len() < 0.75f) {
+            pierce_next = e0.dw;
+            damage_hero(e0.atk + 1, e0.name + " Charge");
+            e0.chg_t = 0;
         }
         return;
     }
 
-    if (e.dtn_t > 0 && chase_demon(e)) return; // the Summoner's demon roared at it
-    bool sees = sees_hero(e);
-    if (e.tnt_t > 0) { // port: taunted, only the tank matters (seen from 12 tiles)
-        e.tnt_t -= dt;
+    if (e0.dtn_t > 0 && chase_demon(e0)) return; // the Summoner's demon roared at it
+    bool sees = sees_hero(e0);
+    if (e0.tnt_t > 0) { // port: taunted, only the tank matters (seen from 12 tiles)
+        e0.tnt_t -= dt;
         if (hero.alive && hero.hide_t <= 0) {
-            e.hunt_t = std::max(e.hunt_t, 1.0f);
-            sees = V2{hero.x - e.x, hero.y - e.y}.len() < 12.0f && has_los(e.x, e.y, hero.x, hero.y);
-        } else e.tnt_t = 0;
+            e0.hunt_t = std::max(e0.hunt_t, 1.0f);
+            sees = V2{hero.x - e0.x, hero.y - e0.y}.len() < 12.0f && has_los(e0.x, e0.y, hero.x, hero.y);
+        } else e0.tnt_t = 0;
     }
-    if (!minions.empty() && e.cd <= 0 && e.tnt_t <= 0) { // a minion in the way takes the blow
+    if (!minions.empty() && e0.cd <= 0 && e0.tnt_t <= 0) { // a minion in the way takes the blow
         float hd = 0.8f;
-        if (sees) hd = std::min(hd, V2{hero.x - e.x, hero.y - e.y}.len());
-        if (minion_blocks(e, hd)) return;
+        if (sees) hd = std::min(hd, V2{hero.x - e0.x, hero.y - e0.y}.len());
+        if (minion_blocks(e0, hd)) return;
     }
     if (sees) {
-        if (!e.chase && e.hunt_t <= 0) alert_pack(e);
-        e.chase = true;
-        e.mem_x = hero.x; e.mem_y = hero.y; e.mem_t = 4.5f;
-        e.hunt_t = HUNT_T;
-        V2 diff{hero.x - e.x, hero.y - e.y};
+        if (!e0.chase && e0.hunt_t <= 0) alert_pack(e0);
+        e0.chase = true;
+        e0.mem_x = hero.x; e0.mem_y = hero.y; e0.mem_t = 4.5f;
+        e0.hunt_t = HUNT_T;
+        V2 diff{hero.x - e0.x, hero.y - e0.y};
         float dist = diff.len();
         V2 dir = diff * (1.0f / std::max(0.01f, dist));
-        V2 walk = walk_dir(e, dir);
-        if (e.k == 'N') { e.face_x = dir.x; e.face_y = dir.y; }
-        Ai ai = e.ai;
-        if (ai == Ai::Flee) { move_enemy(e, dir * -1.0f, dt); return; }
-        if (ai == Ai::Boss && e.boss && e.boss_kind >= 0) boss_phase(e, dir);
+        V2 walk = walk_dir(e0, dir);
+        if (e0.k == 'N') { e0.face_x = dir.x; e0.face_y = dir.y; }
+        Ai ai = e0.ai;
+        if (ai == Ai::Flee) { move_enemy(e0, dir * -1.0f, dt); return; }
+        // boss_phase may spawn minions and reallocate `enemies`, so re-index cleanly afterward!
+        if (ai == Ai::Boss && e0.boss && e0.boss_kind >= 0) boss_phase(idx, dir);
+        Enemy& e = enemies[idx];
         elites_tick(e, dir, dist);
         deep_act(e, dir, dist);
         if (dist < 0.8f && e.cd <= 0) {
@@ -401,27 +407,27 @@ void World::enemy_ai(Enemy& e) {
         } else {
             move_enemy(e, walk, dt);
         }
-    } else if (e.hunt_t > 0 && hero.alive) {
+    } else if (e0.hunt_t > 0 && hero.alive) {
         // it saw the hero before: it follows the real way, around walls and through corridors
-        e.chase = true;
-        e.hunt_t -= dt;
-        V2 hd = path_dir(e);
-        if (hd.x == 0 && hd.y == 0) hd = V2{hero.x - e.x, hero.y - e.y}.norm();
-        move_enemy(e, hd, dt);
-    } else if (e.mem_t > 0) {
-        V2 md{e.mem_x - e.x, e.mem_y - e.y};
-        if (md.len() > 0.4f) move_enemy(e, md.norm(), dt);
-        else { e.mem_t = 0; e.chase = false; }
+        e0.chase = true;
+        e0.hunt_t -= dt;
+        V2 hd = path_dir(e0);
+        if (hd.x == 0 && hd.y == 0) hd = V2{hero.x - e0.x, hero.y - e0.y}.norm();
+        move_enemy(e0, hd, dt);
+    } else if (e0.mem_t > 0) {
+        V2 md{e0.mem_x - e0.x, e0.mem_y - e0.y};
+        if (md.len() > 0.4f) move_enemy(e0, md.norm(), dt);
+        else { e0.mem_t = 0; e0.chase = false; }
     } else {
-        e.chase = false;
-        e.pat_t -= dt;
-        if (e.pat_t <= 0) {
-            e.pat_t = 1.2f + rng.randf() * 1.3f;
+        e0.chase = false;
+        e0.pat_t -= dt;
+        if (e0.pat_t <= 0) {
+            e0.pat_t = 1.2f + rng.randf() * 1.3f;
             float ang = rng.randf() * TAU_F;
-            e.pat_dx = std::cos(ang);
-            e.pat_dy = std::sin(ang);
+            e0.pat_dx = std::cos(ang);
+            e0.pat_dy = std::sin(ang);
         }
-        move_enemy(e, V2{e.pat_dx, e.pat_dy} * 0.45f, dt);
+        move_enemy(e0, V2{e0.pat_dx, e0.pat_dy} * 0.45f, dt);
     }
 }
 

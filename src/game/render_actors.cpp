@@ -760,10 +760,12 @@ static void draw_heroes(const Pen& P) {
         Body b{ph.cls, &ph.gear, ph.x, ph.y, ph.fx, ph.fy, ph.flash, ph.cd, wd ? wd->cd : 0.5f, ph.invuln, ph.rev_t,
                ph.hp, ph.max_hp, ph.alive, moving, false, fx_h};
         draw_body(P, b);
-        // names stay hidden so they do not cover the fight: hover a hero to read it
+        // names stay hidden so they do not cover the fight: hover a hero, or hold TAB (info), to read it
         Vector2 c = P.at(ph.x, ph.y);
-        if (ph.pid != P.v.local_pid && std::hypot(m.x - c.x, m.y - c.y) < 30 * P.k)
-            P.words(add(c, -90 * P.k, -38 * P.k), ph.name + "  " + std::to_string(ph.lv), 16, ui::lighter(gc(0.55f, 0.8f, 1.0f), 0.25f), 180, 1);
+        if (P.v.show_names || (ph.pid != P.v.local_pid && std::hypot(m.x - c.x, m.y - c.y) < 30 * P.k)) {
+            Color nc = (ph.pid == P.v.local_pid) ? ui::UI_GOLD : ui::lighter(gc(0.55f, 0.8f, 1.0f), 0.25f);
+            P.words(add(c, -90 * P.k, -38 * P.k), ph.name + "  " + std::to_string(ph.lv), 16, nc, 180, 1);
+        }
     }
     const Hero& h = w.hero;
     static float last_x = -1, last_y = -1, moved_at = -10;
@@ -772,10 +774,10 @@ static void draw_heroes(const Pen& P) {
     Body b{h.cls, &h.gear, h.x, h.y, h.fx, h.fy, h.flash, h.cd, wd ? wd->cd : 0.5f, h.invuln, h.rev_t,
            h.hp, h.max_hp, h.alive, w.time_s - moved_at < 0.12f, true, &h};
     draw_body(P, b);
-    if (P.v.local_pid > 1) {
-        Vector2 hc = P.at(h.x, h.y);
-        if (std::hypot(m.x - hc.x, m.y - hc.y) < 30 * P.k)
-            P.words(add(hc, -90 * P.k, -38 * P.k), h.name + "  " + std::to_string(h.lv), 16, ui::UI_GOLD, 180, 1);
+    Vector2 hc = P.at(h.x, h.y);
+    if (P.v.show_names || (P.v.local_pid > 1 && std::hypot(m.x - hc.x, m.y - hc.y) < 30 * P.k)) {
+        float cy_off = -38.0f - (w.et.crown > 0 ? 12.0f : 0.0f);
+        P.words(add(hc, -90 * P.k, cy_off * P.k), h.name + "  " + std::to_string(h.lv), 16, ui::UI_GOLD, 180, 1);
     }
 }
 

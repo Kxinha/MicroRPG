@@ -45,74 +45,169 @@ void World::soothe(int amount) {
     }
 }
 
-// port
-void World::boss_phase(Enemy& e, V2 dir) {
-    const BossDef& kind = boss_def(std::clamp(e.boss_kind, 0, BOSS_KINDS_N - 1));
-    if (!e.enr && e.hp <= e.max_hp / 2) {
-        e.enr = true;
-        e.spd *= 1.3f;
-        e.atk = round_i(e.atk * 1.2f);
-        e.sp_t = 0.5f;
-        log_line = e.name + " is enraged";
-        spawn_float(e.x, e.y - 0.6f, "ENRAGED!", 3);
-        for (int m = 0; m < 2; m++) spawn_minion(kind.minion, e.x, e.y);
+// port: multi-pattern boss overhaul — rotating 3-move specials, 4-pattern AoEs, summons & arena control
+// Takes index `idx` into `enemies` because summoning minions pushes to `enemies` (can reallocate).
+void World::boss_phase(size_t idx, V2 dir) {
+    auto self = [&]() -> Enemy& { return enemies[idx]; };
+    const BossDef& kind = boss_def(std::clamp(self().boss_kind, 0, BOSS_KINDS_N - 1));
+    if (!self().enr && self().hp <= self().max_hp / 2) {
+        self().enr = true;
+        self().spd *= 1.3f;
+        self().atk = round_i(self().atk * 1.2f);
+        self().sp_t = 0.5f;
+        log_line = self().name + " is enraged";
+        float ex = self().x, ey = self().y;
+        spawn_float(ex, ey - 0.6f, "ENRAGED!", 3);
+        for (int m = 0; m < 2; m++) spawn_minion(kind.minion, ex, ey);
     }
-    boss_mech(e);
-    e.zn_t -= TICK_DT;
-    if (e.zn_t <= 0) {
-        e.zn_t = e.enr ? 3.4f : 4.6f;
-        boss_zones(e, kind.zone, dir);
+    boss_mech(self());
+    self().zn_t -= TICK_DT;
+    if (self().zn_t <= 0) {
+        self().zn_t = self().enr ? 3.1f : 4.4f;
+        int zpat = self().zn_n++ % 4;
+        if (zpat == 0) boss_zones(self(), kind.zone, dir);
+        else if (zpat == 1) boss_zones(self(), "barrage", dir);
+        else if (zpat == 2) boss_zones(self(), (self().zn_n % 8 < 4) ? "fissure" : "cross", dir);
+        else boss_zones(self(), "wave", dir);
     }
-    e.sp_t -= TICK_DT;
-    if (e.sp_t > 0) return;
-    e.sp_t = e.enr ? 3.2f : 5.0f;
-    int dmg = e.atk;
+    self().sp_t -= TICK_DT;
+    if (self().sp_t > 0) return;
+    self().sp_t = self().enr ? 3.2f : 5.0f;
+    const bool enr = self().enr;
+    const int dmg = self().atk;
+    const int bkind = self().boss_kind;
+    const int min_cap = (enr ? 8 : 6) + (int)party.size() * 2;
     auto minion_n = [&]() { int n = 0; for (const Enemy& o : enemies) n += o.minion && o.hp > 0; return n; };
-    if (e.boss_kind >= VOID_WARDEN) { // the lords of the Void keep calling their servants
+    auto summon_adds = [&](int want, const char* tag) {
+        int cur = minion_n();
+        int spawned = 0;
+        float sx = self().x, sy = self().y;
+        for (int m = 0; m < want && cur + spawned < min_cap; m++) {
+            spawn_minion(kind.minion, sx, sy);
+            spawned++;
+        }
+        if (spawned > 0) {
+            slashes.push_back({.x = sx, .y = sy, .rad = 2.0f, .t = 0.35f, .crit = false, .fx = 'f'});
+            if (tag && tag[0]) spawn_float(sx, sy - 0.7f, tag, 3);
+        }
+        return spawned;
+    };
+    if (bkind >= VOID_WARDEN) { // the lords of the Void keep calling their servants
         int mine = 0;
         for (const Enemy& o : enemies) mine += o.minion && o.hp > 0 && o.k == kind.minion;
+        float sx = self().x, sy = self().y;
         if (mine < 6)
-            for (int m = 0; m < (e.enr ? 2 : 1); m++) spawn_minion(kind.minion, e.x, e.y);
+            for (int m = 0; m < (enr ? 2 : 1); m++) spawn_minion(kind.minion, sx, sy);
     }
     auto ring = [&](int n, float base, float sp, float life, int d) {
+        float sx = self().x, sy = self().y;
         for (int k = 0; k < n; k++) {
-            V2 v = from_angle(base + k * TAU / n) * sp;
-            shots.push_back({e.x, e.y, v.x, v.y, life, d, false, false});
+            V2 v = from_angle(base + (float)k * TAU / (float)n) * sp;
+            shots.push_back({sx, sy, v.x, v.y, life, d, false, false});
         }
     };
-    if (kind.special == "summon") {
-        if (minion_n() < 4) spawn_minion(kind.minion, e.x, e.y);
-    } else if (kind.special == "charge") {
-        e.tele_t = 0.4f; e.chg_dx = dir.x; e.chg_dy = dir.y;
-    } else if (kind.special == "nova") {
-        ring(12, 0, 4.0f, 2.0f, dmg);
-    } else if (kind.special == "shock") {
-        ring(16, 0, 3.2f, 1.4f, dmg + 1);
-    } else if (kind.special == "spiral") {
-        ring(8, time_s * 1.7f, 4.6f, 2.0f, dmg);
-    } else if (kind.special == "inferno") { // a double spiral of fire and its knights
-        float base = time_s * 2.1f;
-        for (int k = 0; k < 14; k++) {
-            V2 v = from_angle(base + k * TAU / 14) * (k % 2 == 0 ? 4.2f : 3.0f);
-            shots.push_back({e.x, e.y, v.x, v.y, 2.4f, dmg, false, false});
+    auto aimed_fan = [&](int n, float spread, float sp, float life, int d) {
+        float sx = self().x, sy = self().y;
+        float a0 = std::atan2(dir.y, dir.x);
+        for (int k = 0; k < n; k++) {
+            float off = n > 1 ? (-spread * 0.5f + spread * (float)k / (float)(n - 1)) : 0.0f;
+            V2 v = from_angle(a0 + off) * sp;
+            shots.push_back({sx, sy, v.x, v.y, life, d, false, false});
         }
-        if (minion_n() < 3) spawn_minion(kind.minion, e.x, e.y);
-    } else if (kind.special == "blink") {
-        float ang = rng.randf() * TAU;
-        float bx = hero.x + std::cos(ang) * 2.5f, by = hero.y + std::sin(ang) * 2.5f;
-        if (can_stand(bx, by)) {
-            e.x = bx; e.y = by;
-            spawn_float(bx, by, "BLINK", 3);
+    };
+
+    int move = self().sp_n++ % 3;
+    if (move == 0) {
+        // Move 0: Signature primary special (matches each boss identity & preserves test invariants)
+        if (kind.special == "summon") {
+            summon_adds(enr ? 3 : 2, "SUMMON!");
+            aimed_fan(enr ? 5 : 3, 0.75f, 4.6f, 1.8f, dmg);
+        } else if (kind.special == "charge") {
+            self().tele_t = 0.4f; self().chg_dx = dir.x; self().chg_dy = dir.y;
+        } else if (kind.special == "nova") {
+            ring(12, 0, 4.0f, 2.0f, dmg);
+        } else if (kind.special == "shock") {
+            ring(16, 0, 3.2f, 1.4f, dmg + 1);
+        } else if (kind.special == "spiral") {
+            ring(8, time_s * 1.7f, 4.6f, 2.0f, dmg);
+        } else if (kind.special == "inferno") { // a double spiral of fire and its knights
+            float base = time_s * 2.1f;
+            float sx = self().x, sy = self().y;
+            for (int k = 0; k < 14; k++) {
+                V2 v = from_angle(base + (float)k * TAU / 14.0f) * (k % 2 == 0 ? 4.2f : 3.0f);
+                shots.push_back({sx, sy, v.x, v.y, 2.4f, dmg, false, false});
+            }
+            summon_adds(enr ? 2 : 1, "");
+        } else if (kind.special == "blink") {
+            float ang = rng.randf() * TAU;
+            float bx = hero.x + std::cos(ang) * 2.5f, by = hero.y + std::sin(ang) * 2.5f;
+            if (can_stand(bx, by)) {
+                self().x = bx; self().y = by;
+                spawn_float(bx, by, "BLINK", 3);
+            }
+            float sx = self().x, sy = self().y;
+            float a0 = std::atan2(hero.y - sy, hero.x - sx);
+            for (float s2 : {-0.3f, 0.0f, 0.3f}) {
+                V2 v = from_angle(a0 + s2) * 5.0f;
+                shots.push_back({sx, sy, v.x, v.y, 1.6f, dmg, false, false});
+            }
+        } else if (kind.special == "coils" || kind.special == "gaze" || kind.special == "storm" || kind.special == "gravity") {
+            elder_boss_special(self(), std::string(kind.special), dir);
+        } else {
+            void_boss_special(self(), std::string(kind.special), dir);
         }
-        float a0 = std::atan2(hero.y - e.y, hero.x - e.x);
-        for (float s2 : {-0.3f, 0.0f, 0.3f}) {
-            V2 v = from_angle(a0 + s2) * 5.0f;
-            shots.push_back({e.x, e.y, v.x, v.y, 1.6f, dmg, false, false});
+    } else if (move == 1) {
+        // Move 1: Heavy signature combo / AoE barrage tailored to boss archetype
+        if (kind.special == "summon") {
+            spawn_float(self().x, self().y - 0.7f, "DARK VOLLEY!", 3);
+            aimed_fan(enr ? 7 : 5, 1.1f, 4.8f, 1.9f, dmg);
+            boss_zones(self(), "barrage", dir);
+        } else if (kind.special == "charge") {
+            spawn_float(self().x, self().y - 0.7f, "WARCRY!", 3);
+            ring(enr ? 12 : 8, time_s, 4.2f, 1.7f, dmg);
+            boss_zones(self(), "slam", dir);
+            summon_adds(2, "");
+        } else if (kind.special == "nova") {
+            spawn_float(self().x, self().y - 0.7f, "BLIZZARD!", 3);
+            ring(enr ? 14 : 10, time_s * 1.5f, 4.4f, 2.0f, dmg);
+            boss_zones(self(), "ring", dir);
+        } else if (kind.special == "shock") {
+            spawn_float(self().x, self().y - 0.7f, "SHATTER!", 3);
+            boss_zones(self(), "fissure", dir);
+            summon_adds(enr ? 2 : 1, "");
+        } else if (kind.special == "spiral" || kind.special == "inferno") {
+            spawn_float(self().x, self().y - 0.7f, kind.special == "inferno" ? "HELLFIRE!" : "ARCANE STORM!", 3);
+            aimed_fan(enr ? 7 : 5, 1.0f, 5.2f, 2.0f, dmg);
+            boss_zones(self(), "cross", dir);
+        } else if (kind.special == "blink") {
+            V2 old_p{self().x, self().y};
+            float ang = rng.randf() * TAU;
+            float bx = hero.x + std::cos(ang) * 2.4f, by = hero.y + std::sin(ang) * 2.4f;
+            if (can_stand(bx, by)) { self().x = bx; self().y = by; }
+            float sx = self().x, sy = self().y;
+            spawn_float(sx, sy - 0.7f, "AMBUSH!", 3);
+            int zdmg = round_i((float)dmg * 1.25f) + 1;
+            add_zone(old_p, 1.5f, 1.0f, zdmg);
+            add_zone({sx, sy}, 1.5f, 1.05f, zdmg);
+            ring(enr ? 10 : 6, time_s, 4.8f, 1.6f, dmg);
+            summon_adds(2, "");
+        } else if (kind.special == "coils" || kind.special == "gaze" || kind.special == "storm" || kind.special == "gravity") {
+            spawn_float(self().x, self().y - 0.7f, "CATACLYSM!", 3);
+            ring(12, time_s * 2.0f, 4.5f, 2.1f, dmg);
+            boss_zones(self(), "fissure", dir);
+            summon_adds(2, "");
+        } else {
+            spawn_float(self().x, self().y - 0.7f, "VOID RUPTURE!", 3);
+            ring(14, time_s * 1.8f, 4.4f, 2.1f, dmg);
+            boss_zones(self(), "wave", dir);
+            summon_adds(2, "");
         }
-    } else if (kind.special == "coils" || kind.special == "gaze" || kind.special == "storm" || kind.special == "gravity") {
-        elder_boss_special(e, std::string(kind.special), dir);
     } else {
-        void_boss_special(e, std::string(kind.special), dir);
+        // Move 2: Reinforcements + Arena Control (every boss rallies adds and pressures the whole arena)
+        int called = summon_adds(enr ? 3 : 2, "REINFORCEMENTS!");
+        if (called == 0) spawn_float(self().x, self().y - 0.7f, "ONSLAUGHT!", 3);
+        aimed_fan(enr ? 7 : 5, 1.05f, 4.8f, 1.9f, dmg);
+        boss_zones(self(), enr ? "wave" : "barrage", dir);
     }
 }
 
@@ -202,33 +297,60 @@ void World::boss_zones(Enemy& e, std::string_view style, V2 dir) {
     float warn = e.enr ? 0.9f : 1.1f;
     int dmg = round_i(e.atk * 1.3f) + 1;
     V2 c{e.x, e.y};
+    auto put = [&](V2 pos, float rad, float t, int d, bool slow = false) {
+        if (zones.size() < 48) add_zone(pos, rad, t, d, slow);
+    };
     if (style == "slam") { // huge hit around the boss
-        add_zone(c, 2.5f, warn, dmg);
+        put(c, 2.5f, warn, dmg);
     } else if (style == "line") { // cracks run from the boss toward the hero
-        for (int k = 0; k < 5; k++) add_zone(c + dir * (1.2f + k * 1.3f), 0.8f, warn * 0.7f + k * 0.14f, dmg);
+        for (int k = 0; k < 5; k++) put(c + dir * (1.2f + (float)k * 1.3f), 0.8f, warn * 0.7f + (float)k * 0.14f, dmg);
+    } else if (style == "fissure") { // three diverging shockwave lines across the arena
+        float a0 = std::atan2(dir.y, dir.x);
+        for (float off : {-0.45f, 0.0f, 0.45f}) {
+            V2 d2 = from_angle(a0 + off);
+            for (int k = 0; k < 4; k++)
+                put(c + d2 * (1.3f + (float)k * 1.35f), 0.8f, warn * 0.75f + (float)k * 0.14f, dmg);
+        }
     } else if (style == "ring") { // frozen ring: safe close to the boss or far away
-        for (int k = 0; k < 10; k++) add_zone(c + from_angle(k * TAU / 10) * 2.8f, 0.85f, warn, dmg, true);
-    } else if (style == "wave") { // port: Deep.wave, rings that open one after the other: run through the gap behind each
+        for (int k = 0; k < 10; k++) put(c + from_angle((float)k * TAU / 10.0f) * 2.8f, 0.85f, warn, dmg, true);
+    } else if (style == "wave") { // rings that open one after the other: dash through the gap behind each
         for (int r = 0; r < 3; r++) {
             int n = 6 + r * 4;
             for (int k = 0; k < n; k++)
-                deep_zone(c + from_angle((float)k * TAU / (float)n + (float)r * 0.3f) * (1.4f + (float)r * 1.5f), 0.6f, warn + (float)r * 0.45f, (float)dmg);
+                deep_zone(c + from_angle((float)k * TAU / (float)n + (float)r * 0.3f) * (1.4f + (float)r * 1.5f), 0.65f, warn + (float)r * 0.42f, (float)dmg);
         }
-    } else if (style == "cross") { // a cross through the boss, the diagonals are safe
+    } else if (style == "cross") { // a wide cross through the boss, the diagonals are safe
         float tilt = rng.randf() < 0.5f ? 0.0f : PI * 0.25f;
         for (int k = 0; k < 4; k++)
-            for (int step = 0; step < 3; step++)
-                add_zone(c + from_angle(tilt + k * PI * 0.5f) * (1.0f + step * 1.4f), 0.75f, warn + step * 0.12f, dmg);
+            for (int step = 0; step < 4; step++)
+                put(c + from_angle(tilt + (float)k * PI * 0.5f) * (1.1f + (float)step * 1.4f), 0.8f, warn + (float)step * 0.12f, dmg);
+    } else if (style == "barrage") { // targets every living hero in the arena plus flanking blasts
+        int targeted = 0;
+        for_each_hero_pid([&](int) {
+            if (!hero.alive || targeted >= 4) return;
+            if (V2{hero.x - c.x, hero.y - c.y}.len() > 14.0f) return;
+            put({hero.x, hero.y}, 1.15f, warn, dmg);
+            targeted++;
+        });
+        if (hero.alive) {
+            V2 hp{hero.x, hero.y};
+            int extra = e.enr ? 4 : 2;
+            for (int k = 0; k < extra; k++) {
+                float a = rng.randf() * TAU;
+                float r = 1.6f + rng.randf() * 1.8f;
+                put(hp + from_angle(a) * r, 0.95f, warn + 0.15f + rng.randf() * 0.45f, dmg);
+            }
+        }
     } else { // "rain" / "meteor": a circle over the hero plus some around
         if (!hero.alive) return;
         V2 hp{hero.x, hero.y};
-        add_zone(hp, 1.2f, warn, dmg);
+        put(hp, 1.2f, warn, dmg);
         int extra = style == "meteor" ? 4 : 2;
         for (int k = 0; k < extra; k++) {
             float a = rng.randf() * TAU;
             float r = 1.6f + rng.randf() * 1.6f; // randf_range(1.6, 3.2)
             float w = warn + rng.randf() * 0.5f;
-            add_zone(hp + from_angle(a) * r, 0.9f, w, dmg);
+            put(hp + from_angle(a) * r, 0.9f, w, dmg);
         }
     }
 }

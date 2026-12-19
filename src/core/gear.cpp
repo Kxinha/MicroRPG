@@ -124,19 +124,42 @@ void World::roll_gear_drop(Source src, V2 at) {
     items.push_back(it);
 }
 
+bool World::gear_has_gems(const Gear& g) {
+    for (const std::string& s : g.so)
+        if (!s.empty()) return true;
+    return false;
+}
+
+float World::keep_score(const Gear& g) const {
+    return items::can_use(g.kind, hero.cls) ? items::score(g) : -1.0f;
+}
+
+// Weakest unlocked, ungemmed piece in the bag (-1 if every piece is protected or bag is empty)
+int World::worst_bag_idx() const {
+    int wi = -1;
+    float lo = 1e30f;
+    for (size_t i = 0; i < hero.inv.size(); i++) {
+        const Gear& q = hero.inv[i];
+        if (q.lk || gear_has_gems(q)) continue;
+        float k = keep_score(q);
+        if (k < lo) { lo = k; wi = (int)i; }
+    }
+    return wi;
+}
+
+bool World::beats_worst(const Gear& g) const {
+    if (!items::can_use(g.kind, hero.cls)) return false;
+    if (hero.inv.empty()) return true;
+    int wi = worst_bag_idx();
+    return wi >= 0 && keep_score(g) > keep_score(hero.inv[(size_t)wi]);
+}
+
 // port: where a piece fits ("bag", "swap", "sell", or "" when it does not)
 std::string World::bag_room(const Gear& g, bool taken_off) const {
     if ((int)hero.inv.size() < std::clamp(hero.bag, BAG_START, BAG_MAX)) return "bag";
     if (hero.swap_worst) {
-        int wi = -1;
-        float lo = 1e30f;
-        for (size_t i = 0; i < hero.inv.size(); i++) {
-            if (hero.inv[i].lk) continue; // a locked piece is never sold
-            float k = items::can_use(hero.inv[i].kind, hero.cls) ? items::score(hero.inv[i]) : -1.0f;
-            if (k < lo) { lo = k; wi = (int)i; }
-        }
-        float mine = items::can_use(g.kind, hero.cls) ? items::score(g) : -1.0f;
-        if (wi >= 0 && mine > lo) return "swap";
+        int wi = worst_bag_idx();
+        if (wi >= 0 && keep_score(g) > keep_score(hero.inv[(size_t)wi])) return "swap";
         if (taken_off) return "sell";
     }
     if (hero.sell_full) return "sell";
@@ -150,7 +173,9 @@ void World::gear_plan(const Gear& g, bool& equip, std::string& room) const {
     bool same_type = g.slot != WEAPON || g.kind == weapon_type() ||
                      (cur.v == 0 && std::find(mine_w.begin(), mine_w.end(), g.kind) != mine_w.end());
     bool mine = items::can_use(g.kind, hero.cls);
-    equip = hero.auto_equip && mine && same_type && !cur.lk && items::score(g) > items::score(cur);
+    bool keeps_set = cur.set_k.empty() || g.set_k == cur.set_k || set_worn(cur.set_k) < 2;
+    equip = hero.auto_equip && mine && same_type && keeps_set && !cur.lk && !gear_has_gems(cur) &&
+            items::score(g) > items::score(cur);
     room = equip ? (worth_keeping(cur) ? bag_room(cur, true) : "bag") : bag_room(g, false);
 }
 
@@ -162,16 +187,19 @@ bool World::gear_fits(const Gear& g) const {
 }
 
 bool World::give_gear(const Gear& g) {
-    learn_set(g);
     Gear& cur = hero.gear[(size_t)g.slot];
     bool equip;
     std::string room;
     gear_plan(g, equip, room);
     if (room.empty()) {
-        spawn_float(hero.x, hero.y - 0.6f, "BAG FULL", 3);
-        log_line = "The bag is full";
+        if (time_s - hero.bag_full_t >= 1.5f || time_s < hero.bag_full_t) {
+            hero.bag_full_t = time_s;
+            spawn_float(hero.x, hero.y - 0.6f, "BAG FULL", 3);
+            log_line = "Bag full — enable Sell when full or Swap the worst in Inventory";
+        }
         return false;
     }
+    learn_set(g);
     stat_max("best_r", g.tier);
     Gear stow = g;
     if (equip) {
@@ -185,16 +213,20 @@ bool World::give_gear(const Gear& g) {
         hero.inv.push_back(stow);
         spawn_float(hero.x, hero.y - 0.5f, stow.name, 2);
     } else if (room == "swap") {
-        size_t wi = 0;
-        float lo = 1e30f;
-        for (size_t i = 0; i < hero.inv.size(); i++) {
-            float k = items::can_use(hero.inv[i].kind, hero.cls) ? items::score(hero.inv[i]) : -1.0f;
-            if (k < lo) { lo = k; wi = i; }
+        int wi = worst_bag_idx();
+        if (wi >= 0 && (size_t)wi < hero.inv.size()) {
+            Gear old = hero.inv[(size_t)wi];
+            int gold = items::sell_value(old);
+            hero.gold += gold;
+            hero.inv[(size_t)wi] = stow;
+            spawn_float(hero.x, hero.y - 0.5f, stow.name, 2);
+            spawn_float(hero.x, hero.y - 1.0f, "SWAP +" + std::to_string(gold) + "G", 4);
+            log_line = "Swapped " + old.name + " (+" + std::to_string(gold) + "G) for " + stow.name;
+        } else {
+            int gold = items::sell_value(stow);
+            hero.gold += gold;
+            spawn_float(hero.x, hero.y - 0.5f, "BAG FULL +" + std::to_string(gold) + "G", 4);
         }
-        int gold = items::sell_value(hero.inv[wi]);
-        hero.gold += gold;
-        hero.inv[wi] = stow;
-        spawn_float(hero.x, hero.y - 1.0f, "SWAP +" + std::to_string(gold) + "G", 4);
     } else {
         int gold = items::sell_value(stow);
         hero.gold += gold;

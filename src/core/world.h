@@ -71,6 +71,7 @@ struct World {
     TrialAltar trial{};           // Trial Altar (world.gd)
     std::vector<PartyHero> party; // LAN co-op guest heroes (up to 5 guests + 1 host = 6)
     std::vector<PartyHero> party_away; // port: net.gd roster, friends' heroes kept in a multiplayer save while they are not playing
+    bool is_multiplayer = false;  // runtime flag: true whenever hosting/joining LAN co-op (mercenaries are solo-only)
     CurseVote curse_vote{};       // multiplayer curse sigil vote
     EternalBonuses et{};          // permanent Eternal Talents bonuses of this PC
     int floor_num = 1;
@@ -525,6 +526,10 @@ struct World {
     void gear_plan(const Gear& g, bool& equip, std::string& room) const;
     bool gear_fits(const Gear& g) const;  // give_gear would take it
     std::string bag_room(const Gear& g, bool taken_off) const;
+    static bool gear_has_gems(const Gear& g);
+    float keep_score(const Gear& g) const; // -1 for unusable gear, else items::score(g)
+    int worst_bag_idx() const;             // weakest unlocked, ungemmed bag piece (-1 if none)
+    bool beats_worst(const Gear& g) const; // true if usable and beats weakest bag piece (or bag empty)
     bool item_taken(const Item& it, int pid = 0) const;
     void mark_item_taken(Item& it, int pid = 0);
     bool all_party_took(const Item& it) const;
@@ -613,13 +618,16 @@ struct World {
     const Item* gambler_near() const;
     int gambler_cost() const;
     bool use_gambler();
+    bool is_solo() const;                 // true only in singleplayer (no multiplayer session or party roster)
+    void dismiss_mercs_for_party();       // removes solo-only mercenary posts and active mercenaries in multiplayer
+    std::pair<int, int> merc_stats_for(const std::string& key) const; // {max_hp, dmg} preview/actual
     void place_mercs();
     const Item* merc_near() const;
     int merc_cost() const;
     static int merc_until(int fl);
     bool use_merc();
     void expire_mercs();
-    void refresh_mercs();
+    void refresh_mercs(bool full_heal = true);
 
     // --- sanctuary shop and the bag (shop.cpp) ---
     float spd_cap() const;
@@ -671,14 +679,14 @@ private:
     void award_boss_relic();
     void tick_enemies();
     void tick_shots();
-    void enemy_ai(Enemy& e);
+    void enemy_ai(size_t idx);
     void enemy_act(size_t i);   // enemy_ai + the Deathbound mark on what it shot or cast
     void move_enemy(Enemy& e, V2 dir, float dt);
     V2 path_dir(const Enemy& e);
     V2 walk_dir(Enemy& e, V2 dir);
     bool sees_hero(const Enemy& e) const;
     void alert_pack(const Enemy& e);
-    void boss_phase(Enemy& e, V2 dir);
+    void boss_phase(size_t idx, V2 dir);
     void boss_mech(Enemy& e);
     void boss_zones(Enemy& e, std::string_view style, V2 dir);
     void tick_crush(Enemy& e);

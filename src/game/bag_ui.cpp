@@ -196,7 +196,7 @@ void cell(const World& w, const Art& art, BagUI& st, Rectangle b, int i, const G
         st.sel = i; st.last_sel = twice ? -1 : i; st.last_click = now;
         if (twice) st.act = B_EQUIP;
     }
-    if (hov && IsMouseButtonPressed(MOUSE_BUTTON_RIGHT)) { st.sel = i; st.act = B_EQUIP; } // port: right_click wears it
+    if (st.rmb_equip && hov && IsMouseButtonPressed(MOUSE_BUTTON_RIGHT)) { st.sel = i; st.act = B_EQUIP; } // port: right_click wears it
     if (!has) return;
     if (it->up > 0) to({b.x, b.y + b.height - 5}, "+" + std::to_string(it->up), 12, UI_GOLD, b.width - 5, 2);
     if (it->lk) { // port: _padlock
@@ -279,22 +279,33 @@ void grid(const World& w, const Art& art, BagUI& st, Rectangle r) {
         }
     }
     struct Bt { const char* label; int act; float wd; };
-    const Bt bt[4] = {{"Sort", B_SORT, 58}, {"Junk", B_JUNK, 58}, {"Sell all", B_ALL, 70}, {h.auto_equip ? "Auto" : "Manual", B_AEQ, 76}};
+    const Bt bt[4] = {{"Sort", B_SORT, 48}, {"Junk", B_JUNK, 48}, {"Sell all", B_ALL, 60}, {"Auto Equip", B_AEQ, 106}};
+    const char* aeq_hint = "AUTO EQUIP (Q)\n\nOn: better drops for your class are equipped automatically (never replaces locked, gemmed, or active set pieces).\n\nOff: all drops go to your bag instead.";
     float bx = 7;
     for (int i = 0; i < 4; i++) {
-        bool on = i == 3 && h.auto_equip;
+        bool is_aeq = (i == 3);
+        bool on = is_aeq && h.auto_equip;
         Rectangle br{r.x + bx, r.y + 236, bt[i].wd, 26};
-        btn(br, on, i == 2 ? UI_RED : on ? UI_GREEN : UI_GOLD);
-        t({br.x, br.y + 18}, bt[i].label, 14, UI_TEXT, br.width, 1);
+        if (btn(br, on, i == 2 ? UI_RED : on ? UI_GREEN : UI_GOLD) && is_aeq) st.hint = aeq_hint;
+        if (is_aeq) {
+            Rectangle ck{br.x + 8, br.y + 6.5f, 13, 13};
+            box(ck, on ? UI_GREEN : Color{0, 0, 0, 153}, on ? UI_GREEN : UI_DIM, 3, 1);
+            if (on) {
+                DrawLineEx({ck.x + 3, ck.y + 7}, {ck.x + 5.5f, ck.y + 10}, 2.2f, gcol(0.02f, 0.1f, 0.03f));
+                DrawLineEx({ck.x + 5.5f, ck.y + 10}, {ck.x + 10.5f, ck.y + 3}, 2.2f, gcol(0.02f, 0.1f, 0.03f));
+            }
+            t({br.x + 25, br.y + 18}, bt[i].label, 13, on ? UI_TEXT : UI_DIM, br.width - 28, 1);
+        } else {
+            t({br.x, br.y + 18}, bt[i].label, 13, UI_TEXT, br.width, 1);
+        }
         if (clicked(br)) st.act = bt[i].act;
         bx += bt[i].wd + 3;
     }
     // What a full bag does with new loot. Both off: it stays on the floor, nothing is sold by surprise
     const char* sw_name[2] = {"Sell when full", "Swap the worst"};
     const char* sw_hint[2] = {
-        "SELL WHEN FULL\n\nOn: with the bag full, a new piece is sold for gold at once.\n\nOff: it stays on the floor and BAG FULL shows, nothing is sold by surprise.",
-        "SWAP THE WORST\n\nOn: with the bag full, a piece that beats the weakest piece of the bag takes its place and the weakest is sold.\n\nWith Auto a better "
-        "piece is worn at once.\n\nLocked pieces and pieces with gems are never sold.\n\nA green arrow over loot under the mouse shows a piece that beats your weakest."};
+        "SELL WHEN FULL\n\nOn: with the bag full, new loot that does not fit (or loses to your bag when Swap the worst is also on) is sold automatically for gold.\n\nOff: it stays on the floor and BAG FULL shows.",
+        "SWAP THE WORST\n\nOn: with the bag full, if a piece on the floor beats the weakest piece in your bag, it sells the weakest piece and takes its place.\n\nWith Auto Equip, a better upgrade is equipped at once.\n\nLocked pieces and pieces with gems are never sold.\n\nA green arrow over floor loot shows a piece that beats your weakest."};
     bool sw_on[2] = {h.sell_full, h.swap_worst};
     for (int i = 0; i < 2; i++) {
         Rectangle br{r.x + 7 + (float)i * 137.0f, r.y + 264, 134, 25};
@@ -526,9 +537,7 @@ void detail(const World& w, const Art& art, BagUI& st, Rectangle r) {
         return;
     }
     if (!it || !real(*it)) {
-        multiline({x, r.y + 90}, "Click a piece to see it.\n\nDouble click or right click wears it.\n\nAuto (Q) wears better drops at once, Manual keeps every drop in the bag. "
-                                 "Locked pieces (L) are never replaced.\n\nA full bag leaves loot on the floor, unless Sell when full or Swap the worst is on.\n\n"
-                                 "Gear is rare. Bosses always drop some.",
+        multiline({x, r.y + 90}, "Click a piece to see it.\n\nDouble click or right click wears it.\n\nAuto Equip (Q) equips better drops at once. Locked pieces (L), gemmed pieces, and active sets are protected.\n\nWith a full bag, Swap the worst replaces your weakest bag piece with a better drop, and Sell when full sells leftover drops for gold.\n\nGear is rare. Bosses always drop some.",
                   15, wd, -1, UI_DIM, 1);
         return;
     }
@@ -747,15 +756,17 @@ std::string power_line(const Gear& g) {
 }
 
 // port: draw
-void draw_bag_screen(const World& w, const Art& art, BagUI& st, int sw, int sh) {
+void draw_bag_screen(const World& w, const Art& art, const Settings& cfg, BagUI& st, int sw, int sh) {
     Rectangle r{(sw - W) / 2, (sh - H) / 2, W, H};
     if (st.sel < 100) {
         st.sel = std::clamp(st.sel, 0, slots_of(w) - 1);
         st.page = st.sel / PAGE;
     }
     st.page = std::clamp(st.page, 0, pages_of(w) - 1);
+    st.rmb_equip = cfg.key_of(ACT_INV) != BIND_MOUSE_RIGHT;
     st.hint.clear();
     panel(r, "INVENTORY", UI_GOLD, 0.55f);
+    t({r.x + 178, r.y + 30}, cfg.key_name(ACT_INV) + " or ESC closes", 11, UI_DIM);
     draw_actor(art, "sp_i_gold", {r.x + r.width - 118, r.y + 26}, 26, WHITE);
     title({r.x, r.y + 33}, short_num(w.hero.gold), 18, UI_GOLD, W - 24, 2);
     if (btn_text({r.x + r.width - 282, r.y + 13, 118, 24}, "N", "Drop gold", st.gold_open, UI_GOLD)) st.act = B_GOLD;
@@ -775,7 +786,7 @@ void draw_bag_screen(const World& w, const Art& art, BagUI& st, int sw, int sh) 
 }
 
 // port: bag.gd key and act
-bool bag_keys(World& w, BagUI& st, NetSession* net) {
+bool bag_keys(World& w, BagUI& st, const Settings& cfg, NetSession* net) {
     bool is_guest = net && net->running && !net->is_host;
     auto send = [&](const std::string& cmd, int a1 = 0, int a2 = 0, const std::string& s = "") {
         net->send_bag_act(w, cmd, a1, a2, s);
@@ -784,14 +795,21 @@ bool bag_keys(World& w, BagUI& st, NetSession* net) {
     int act = st.act;
     st.act = B_NONE;
     if (st.gold_open) { // port: _gold_key
+        bool typed = false;
         for (int k = 0; k <= 9; k++)
-            if ((IsKeyPressed(KEY_ZERO + k) || IsKeyPressed(KEY_KP_0 + k)) && st.gold_amt.size() < 9)
+            if ((IsKeyPressed(KEY_ZERO + k) || IsKeyPressed(KEY_KP_0 + k)) && st.gold_amt.size() < 9) {
                 st.gold_amt = std::to_string(std::atoi((st.gold_amt + std::to_string(k)).c_str()));
-        if ((IsKeyPressed(KEY_BACKSPACE) || IsKeyPressedRepeat(KEY_BACKSPACE)) && !st.gold_amt.empty()) st.gold_amt.pop_back();
+                typed = true;
+            }
+        if ((IsKeyPressed(KEY_BACKSPACE) || IsKeyPressedRepeat(KEY_BACKSPACE)) && !st.gold_amt.empty()) {
+            st.gold_amt.pop_back();
+            typed = true;
+        }
         if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER)) act = B_GOLD_GO;
-        if (IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_N)) act = B_GOLD;
+        else if (IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_N)) act = B_GOLD;
+        else if (!typed && cfg.pressed(ACT_INV)) { st.gold_open = false; st.gold_amt.clear(); return false; }
     } else {
-        if (IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_I)) return false;
+        if (IsKeyPressed(KEY_ESCAPE) || cfg.pressed(ACT_INV)) return false;
         // port: _move, arrows walk the grid and step over to the worn pieces at the left edge
         int dx = (IsKeyPressed(KEY_RIGHT) || IsKeyPressed(KEY_D)) - (IsKeyPressed(KEY_LEFT) || IsKeyPressed(KEY_A));
         int dy = (IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_S)) - (IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_W));

@@ -24,9 +24,9 @@ struct MercDef {
 };
 
 const MercDef MERC_DEFS[3] = {
-    {"guard",  "Sellsword Guard", "golem",  1.6f, 0.60f, "Tank. Draws the attacks of nearby monsters"},
-    {"archer", "Hired Archer",    "archer", 0.7f, 0.85f, "Ranged damage from a safe distance"},
-    {"imp",    "Bound Imp",       "demon",  1.0f, 1.00f, "Fire damage, up close and at range"},
+    {"guard",  "Sellsword Guard", "golem",  4.5f, 0.75f, "Tank. Taunts enemies, stuns in AoE & shields you (-10% dmg)"},
+    {"archer", "Hired Archer",    "archer", 2.4f, 1.15f, "Ranged DPS. Rapid piercing arrows from a safe distance"},
+    {"imp",    "Bound Imp",       "demon",  3.2f, 1.25f, "Fire bruiser. Roars to peel foes & burns up close or at range"},
 };
 
 const MercDef* merc_def_of(const std::string& k) {
@@ -131,10 +131,30 @@ bool World::use_gambler() {
     return true;
 }
 
-// ---------- Mercenaries (mercs.gd) ----------
+// ---------- Mercenaries (mercs.gd — solo only) ----------
+
+bool World::is_solo() const {
+    return !is_multiplayer && party.empty() && party_away.empty();
+}
+
+void World::dismiss_mercs_for_party() {
+    std::erase_if(items, [](const Item& it) { return it.k == 'H'; });
+    size_t before = minions.size();
+    std::erase_if(minions, [](const Minion& t) { return t.merc; });
+    if (minions.size() != before) log_line = "Mercenaries leave now that allies have joined";
+}
+
+std::pair<int, int> World::merc_stats_for(const std::string& key) const {
+    const MercDef* d = merc_def_of(key);
+    if (!d) d = &MERC_DEFS[0];
+    int eff_atk = std::max(hero.atk, hero.atk + gear_stat("atk") + hero.m_atk - 1);
+    int mhp = std::max(40, (int)std::lround((float)hero.max_hp * d->hp_mult));
+    int dmg = std::max(4, (int)std::lround((float)eff_atk * d->atk_mult));
+    return {mhp, dmg};
+}
 
 void World::place_mercs() {
-    if (!is_safe || floor_num < MERC_FROM) return;
+    if (!is_safe || floor_num < MERC_FROM || !is_solo()) return;
     int cx = sanct_cx();
     int y = map.h - 4;
     for (int i = 0; i < 3; i++) {
@@ -158,6 +178,7 @@ void World::place_mercs() {
 }
 
 const Item* World::merc_near() const {
+    if (!is_solo()) return nullptr;
     for (const Item& it : items) {
         if (it.k == 'H' && std::hypot(it.x - hero.x, it.y - hero.y) < MERC_REACH) return &it;
     }
@@ -173,6 +194,7 @@ int World::merc_until(int fl) {
 }
 
 bool World::use_merc() {
+    if (!is_solo()) return false;
     const Item* post = merc_near();
     if (!post) return false;
     const MercDef* d = merc_def_of(post->mk);
@@ -187,8 +209,7 @@ bool World::use_merc() {
     hero.gold -= c;
     int my_opid = active_pid;
     std::erase_if(minions, [&](const Minion& t) { return t.merc && t.owner_pid == my_opid; });
-    int mhp = std::max(10, (int)((float)hero.max_hp * d->hp_mult));
-    int dmg = std::max(2, (int)((float)hero.atk * d->atk_mult));
+    auto [mhp, dmg] = merc_stats_for(d->key);
     Minion m{};
     m.mk = d->mk;
     m.merc = true;
@@ -197,6 +218,7 @@ bool World::use_merc() {
     m.y = py - 1.0f;
     m.t = m.life = 99.0f;
     m.cd = 0.3f;
+    m.roar = 0.5f;
     m.dmg = dmg;
     m.hp = m.mhp = mhp;
     m.until = merc_until(floor_num);
@@ -209,19 +231,20 @@ bool World::use_merc() {
 
 void World::expire_mercs() {
     std::erase_if(minions, [&](const Minion& t) {
-        return t.merc && floor_num > t.until;
+        return t.merc && (!is_solo() || floor_num > t.until);
     });
 }
 
-void World::refresh_mercs() {
+void World::refresh_mercs(bool full_heal) {
     for (Minion& t : minions) {
         if (!t.merc) continue;
         const MercDef* d = merc_def_of(t.mn);
         if (!d) continue;
         with_hero_pid(t.owner_pid, [&]() {
-            int mhp = std::max(10, (int)((float)hero.max_hp * d->hp_mult));
-            int dmg = std::max(2, (int)((float)hero.atk * d->atk_mult));
-            t.mhp = t.hp = mhp;
+            auto [mhp, dmg] = merc_stats_for(d->key);
+            float frac = t.mhp > 0 ? std::clamp((float)t.hp / (float)t.mhp, 0.0f, 1.0f) : 1.0f;
+            t.mhp = mhp;
+            t.hp = full_heal ? mhp : std::clamp((int)std::lround((float)mhp * std::min(1.0f, frac + 0.40f)), 1, mhp);
             t.dmg = dmg;
         });
     }
@@ -340,7 +363,7 @@ bool World::use_market() {
     }
     bool eq = false; std::string room;
     gear_plan(best->gear, eq, room);
-    if (room.empty() || room == "sell") {
+    if (room.empty() || (!eq && room == "sell")) {
         spawn_float(hero.x, hero.y - 0.6f, "BAG FULL", 3);
         log_line = "Your bag is full";
         return true;

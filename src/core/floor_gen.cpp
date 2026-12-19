@@ -278,12 +278,17 @@ void World::carve_layout() {
 void World::place_braziers() {
     if (!dark) return;
     Rng lr(map_seed * 53 + (uint64_t)floor_num * 49979687);
+    bool boss_fl = is_boss_floor(floor_num) && !is_safe;
     for (size_t i = 1; i < rooms.size(); i++) {
-        if (lr.randf() < 0.3f) continue;
-        for (int t = 0; t < 8; t++) {
-            int qx = lr.range(rooms[i].x, rooms[i].ex() - 1);
-            int qy = lr.range(rooms[i].y, rooms[i].ey() - 1);
-            if (map.at(qx, qy) == '.' && V2i{qx, qy} != rooms[i].center()) { map.set(qx, qy, tile::BRAZIER); break; }
+        bool arena = boss_fl && i + 1 == rooms.size();
+        if (!arena && lr.randf() < 0.3f) continue;
+        int want = arena ? 3 : 1;
+        for (int b = 0; b < want; b++) {
+            for (int t = 0; t < 10; t++) {
+                int qx = lr.range(rooms[i].x, rooms[i].ex() - 1);
+                int qy = lr.range(rooms[i].y, rooms[i].ey() - 1);
+                if (map.at(qx, qy) == '.' && V2i{qx, qy} != rooms[i].center()) { map.set(qx, qy, tile::BRAZIER); break; }
+            }
         }
     }
 }
@@ -454,6 +459,7 @@ void World::gen_floor() {
     portals.clear();
     std::erase_if(minions, [](const Minion& t) { return t.mk == "totem"; }); // what walks with the hero comes along
     expire_mercs();
+    if (!is_safe) refresh_mercs(false);
     for (Minion& t : minions) { t.x = -99; t.y = -99; } // and appears next to the hero
     gambles = 0;
     std::erase_if(grounds, [](const Ground& g) { return g.kind != GroundKind::Holy && g.kind != GroundKind::Storm; });
@@ -487,7 +493,7 @@ void World::gen_floor() {
         place_mercs();
         place_curses();
         place_pet_perch();
-        refresh_mercs();
+        refresh_mercs(true);
         log_line = "Sanctuary. Life and mana restored";
     } else {
         int max_rooms = room_count(floor_num);
@@ -524,8 +530,37 @@ void World::gen_floor() {
             rooms.erase(rooms.begin() + (long)far);
             rooms.push_back(fr);
         }
-        if (lord_floor && rooms.size() > 1) { // boss arena: the last room grows into a bigger hall
-            Rect big = rooms.back().grow(2).intersection({1, 1, w - 2, h - 2});
+        if (lord_floor && rooms.size() > 1) { // boss arena: carve a grand open fighting hall
+            int want_w = std::min(w - 4, std::clamp(14 + floor_num / 10, 14, 24));
+            int want_h = std::min(h - 4, std::clamp(10 + floor_num / 12, 10, 18));
+            Rect cur = rooms.back();
+            int aw = std::max(cur.w, want_w);
+            int ah = std::max(cur.h, want_h);
+            V2i bc = cur.center();
+            int bx = std::clamp(bc.x - aw / 2, 1, std::max(1, w - aw - 1));
+            int by = std::clamp(bc.y - ah / 2, 1, std::max(1, h - ah - 1));
+            Rect big{bx, by, std::min(aw, w - 2), std::min(ah, h - 2)};
+            // Keep the hero's starting room separate so players enter the boss arena deliberately
+            Rect keep_out = rooms[0].grow(1);
+            if (big.intersects(keep_out)) {
+                if (bc.x >= rooms[0].center().x) {
+                    int cut = keep_out.ex();
+                    if (big.ex() - cut >= cur.w) { big.w = big.ex() - cut; big.x = cut; }
+                } else {
+                    int cut = keep_out.x;
+                    if (cut - big.x >= cur.w) { big.w = cut - big.x; }
+                }
+            }
+            if (big.intersects(keep_out)) {
+                if (bc.y >= rooms[0].center().y) {
+                    int cut = keep_out.ey();
+                    if (big.ey() - cut >= cur.h) { big.h = big.ey() - cut; big.y = cut; }
+                } else {
+                    int cut = keep_out.y;
+                    if (cut - big.y >= cur.h) { big.h = cut - big.y; }
+                }
+            }
+            if (big.intersects(keep_out)) big = cur.grow(2).intersection({1, 1, w - 2, h - 2});
             carve_room(big);
             rooms.back() = big;
         }
@@ -545,8 +580,12 @@ void World::gen_floor() {
         if (layout.empty()) place_doors();
         else carve_layout();
 
-        // Room shapes: pillars and pools (never on room centers, never blocking)
+        // Room shapes: pillars and pools (never on room centers, never blocking, never inside the boss arena)
         bool pools = !biome_def(biome_idx()).liquid.empty();
+        Rect boss_arena = (lord_floor && rooms.size() > 1) ? rooms.back() : Rect{};
+        auto in_boss_arena = [&](int x, int y) {
+            return boss_arena.w > 0 && x >= boss_arena.x && x < boss_arena.ex() && y >= boss_arena.y && y < boss_arena.ey();
+        };
         for (size_t i = 1; i < rooms.size(); i++) {
             const Rect& r = rooms[i];
             V2i c = r.center();
@@ -554,14 +593,14 @@ void World::gen_floor() {
             if (layout.empty() && roll_s < 0.25f && r.w >= 5 && r.h >= 5 && !(lord_floor && i == rooms.size() - 1)) {
                 for (int py = r.y + 1; py < r.ey() - 1; py += 2)
                     for (int px = r.x + 1; px < r.ex() - 1; px += 2)
-                        if (V2i{px, py}.dist(c) >= 1.5f && map.at(px, py) == '.') map.set(px, py, tile::WALL);
-            } else if (pools && roll_s < 0.6f && r.w >= 4 && r.h >= 4) {
+                        if (V2i{px, py}.dist(c) >= 1.5f && !in_boss_arena(px, py) && map.at(px, py) == '.') map.set(px, py, tile::WALL);
+            } else if (pools && roll_s < 0.6f && r.w >= 4 && r.h >= 4 && !(lord_floor && i == rooms.size() - 1)) {
                 int lx = rng.range(r.x, r.ex() - 3);
                 int ly = rng.range(r.y, r.ey() - 2);
                 for (int oy = 0; oy < 2; oy++)
                     for (int ox = 0; ox < 3; ox++) {
                         V2i q{lx + ox, ly + oy};
-                        if (q.dist(c) >= 1.5f && map.at(q.x, q.y) == '.') map.set(q.x, q.y, tile::POOL);
+                        if (q.dist(c) >= 1.5f && !in_boss_arena(q.x, q.y) && map.at(q.x, q.y) == '.') map.set(q.x, q.y, tile::POOL);
                     }
             }
         }
@@ -588,10 +627,22 @@ void World::gen_floor() {
             int lords = (lord_floor && last) ? (vd ? (int)void_lords.size() : std::min(3, 1 + floor_num / 100)) : 0;
             if (!vd && last) lords = std::max(lords, curse_bosses()); // the Tyrant: three bosses on every floor
             if (vd && lords > 0) count += 10 + 3 * (1 + (int)party.size()) + r.area() / 25; // the arena is full of servants
+            else if (lord_floor && last && lords > 0) count += 3 + std::min(7, floor_num / 10) + (int)party.size() * 2; // packed boss court
             force_elite = has_mut("Elite Pack") ? ELITE_PACK : 0;
+            size_t before_e = enemies.size();
             for (int c = 0; c < std::max(count, lords); c++) {
-                V2i ep = rand_floor_in(r);
+                V2i ep = (c == 0 && lords > 0) ? st : rand_floor_in(r);
                 if (ep != st || c < lords) spawn_enemy(ep, c < lords);
+            }
+            if (!vd && lord_floor && last && lords > 0) {
+                // Spawn 2 themed honor guards matching the boss's own kind around the arena
+                int bk = -1;
+                for (size_t ei = before_e; ei < enemies.size(); ei++)
+                    if (enemies[ei].boss && enemies[ei].boss_kind >= 0) { bk = enemies[ei].boss_kind; break; }
+                if (bk >= 0) {
+                    char guard_k = boss_def(bk).minion;
+                    for (int g = 0; g < 2; g++) spawn_enemy(rand_floor_in(r), false, guard_k);
+                }
             }
             if (vd && lords > 0) {
                 for (int l : void_lords) // each lord brings two of its own servants

@@ -281,7 +281,20 @@ void glyph(const std::string& kind, Vector2 c, float s, Color col) {
 // ---------- the stands of the sanctuary and the loot ----------
 
 namespace {
-// port: _draw_loot, gear on the floor: a beam of light for rare loot, its name when the hero is close
+// port: _draw_loot, gear on the floor: a beam of light for rare loot, its name when close, and a green
+// arrow when hovered (or nearby with a full bag) if the piece beats the weakest unprotected piece in the bag
+bool hero_beats_worst(const Hero& h, const Gear& g) {
+    if (!items::can_use(g.kind, h.cls)) return false;
+    if (h.inv.empty()) return true;
+    float lo = 1e30f;
+    bool found = false;
+    for (const Gear& q : h.inv) {
+        if (q.lk || World::gear_has_gems(q)) continue;
+        float sc = items::can_use(q.kind, h.cls) ? items::score(q) : -1.0f;
+        if (sc < lo) { lo = sc; found = true; }
+    }
+    return found && items::score(g) > lo;
+}
 void loot(const Pen& P, const Item& it, Vector2 c) {
     const float k = P.k;
     float bob = std::sin(P.time * 3.0f + it.x * 2.0f) * 2.0f;
@@ -294,7 +307,15 @@ void loot(const Pen& P, const Item& it, Vector2 c) {
     }
     P.glow(c, 16.0f + (float)ti * 2.0f, ui::alpha(col, 0.40f));
     icon(P, {c.x - 13 * k, c.y - (15 - bob) * k}, 26, it.gear.kind, ti);
-    if (hero_dist(P.w, it, P.v.local_pid) < 4.5f) ui::t_ol({c.x - 90 * k, c.y - 22 * k}, it.gear.name, 14 * k, col, 2 * k, 180 * k, 1);
+    const Hero* lh = local_hero_of(P.w, P.v.local_pid);
+    Vector2 mp = GetMousePosition();
+    bool hov = std::hypot(mp.x - c.x, mp.y - c.y) < 26.0f * k;
+    bool close = hero_dist(P.w, it, P.v.local_pid) < 4.5f;
+    if ((hov || (close && (int)lh->inv.size() >= lh->bag)) && hero_beats_worst(*lh, it.gear)) {
+        float ax = c.x + 12.0f * k, ay = c.y - (14.0f - bob) * k;
+        tri({ax, ay - 6.0f * k}, {ax - 5.0f * k, ay + 3.0f * k}, {ax + 5.0f * k, ay + 3.0f * k}, ui::UI_GREEN);
+    }
+    if (close || hov) ui::t_ol({c.x - 90 * k, c.y - 22 * k}, it.gear.name, 14 * k, col, 2 * k, 180 * k, 1);
 }
 
 // port: _draw_market and _draw_market_scroll, a pedestal with the piece floating over it and its price

@@ -71,6 +71,7 @@ int World::party_join(int pid, const std::string& name, const std::string& cls) 
         party_ensure_full(ph);
         party_pull_full(ph);
         party.push_back(ph);
+        dismiss_mercs_for_party();
         if (1 + (int)party.size() >= 6) stat_max("party6", 1);
         log_line = ph.name + " (" + ph.cls + ") is back in the party";
         return pid;
@@ -98,6 +99,7 @@ int World::party_join(int pid, const std::string& name, const std::string& cls) 
     party_ensure_full(ph);
     party_pull_full(ph);
     party.push_back(ph);
+    dismiss_mercs_for_party();
     if (1 + (int)party.size() >= 6) stat_max("party6", 1);
     log_line = ph.name + " (" + ph.cls + ") joined the party";
     return pid;
@@ -146,6 +148,7 @@ int World::party_join_saved(int pid, const std::string& hid, const std::string& 
         party_ensure_full(ph);
         party_pull_full(ph);
         party.push_back(ph);
+        dismiss_mercs_for_party();
         if (1 + (int)party.size() >= 6) stat_max("party6", 1);
         log_line = ph.name + " (" + ph.cls + ") is back in the party";
         return pid;
@@ -185,6 +188,7 @@ int World::party_join_new(int pid, const std::string& owner, const std::string& 
     party_ensure_full(ph);
     party_pull_full(ph);
     party.push_back(ph);
+    dismiss_mercs_for_party();
     if (1 + (int)party.size() >= 6) stat_max("party6", 1);
     log_line = ph.name + " (" + ph.cls + ") joined the party";
     return pid;
@@ -330,6 +334,19 @@ void World::party_pull_full(PartyHero& ph) {
     ph.spd = f.spd; ph.cd = f.cd; ph.invuln = f.invuln; ph.flash = f.flash;
     ph.alive = f.alive; ph.rev_t = f.rev_t;
     ph.gear = f.gear;
+    std::string wt = f.gear[WEAPON].kind.empty() ? std::string(items::class_weapons(f.cls)[0]) : f.gear[WEAPON].kind;
+    const WeaponDef* wd = weapon_def(wt);
+    int ga = 0, gd = 0;
+    for (int s = 0; s < SLOT_N; s++) {
+        const Gear& g = f.gear[(size_t)s];
+        if (g.empty()) continue;
+        if (s == WEAPON || items::stat_of(g.kind) == "atk") ga += g.v;
+        if (items::stat_of(g.kind) == "def") gd += g.v;
+    }
+    float gm = curse_gear_mult();
+    ph.disp_atk = std::max(1, (int)std::lround((float)f.atk * (wd ? wd->mult : 1.0f) +
+                                               (float)std::lround((float)ga * gm) + (float)(f.m_atk - 1)));
+    ph.disp_def = f.def + (int)std::lround((float)gd * gm) + f.m_def - 1;
 }
 
 void World::party_input(int pid, const Input& in) {

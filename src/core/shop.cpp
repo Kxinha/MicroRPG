@@ -89,12 +89,13 @@ int World::sell_inv_item(int idx) {
     return g;
 }
 
-// Sells every bag piece below Legendary that is not better than what is worn in its slot
+// Sells every unlocked, ungemmed bag piece below Legendary that is unusable or not better than worn
 int World::sell_junk() {
     int total = 0;
     for (int i = (int)hero.inv.size() - 1; i >= 0; i--) {
         const Gear& it = hero.inv[(size_t)i];
-        if (!it.lk && items::score(it) <= items::score(hero.gear[(size_t)it.slot]) && it.tier < 4) {
+        bool junk = !items::can_use(it.kind, hero.cls) || items::score(it) <= items::score(hero.gear[(size_t)it.slot]);
+        if (!it.lk && !gear_has_gems(it) && junk && it.tier < 4) {
             total += items::sell_value(it);
             hero.inv.erase(hero.inv.begin() + i);
         }
@@ -122,11 +123,11 @@ void World::sort_inv() {
     std::stable_sort(hero.inv.begin(), hero.inv.end(), [](const Gear& a, const Gear& b) { return items::score(a) > items::score(b); });
 }
 
-// port: sell_all_inv, every piece of the bag but the locked ones
+// port: sell_all_inv, every piece of the bag except locked or gemmed pieces
 int World::sell_all_inv() {
     int total = 0;
-    for (const Gear& it : hero.inv) if (!it.lk) total += items::sell_value(it);
-    std::erase_if(hero.inv, [](const Gear& it) { return !it.lk; });
+    for (const Gear& it : hero.inv) if (!it.lk && !gear_has_gems(it)) total += items::sell_value(it);
+    std::erase_if(hero.inv, [](const Gear& it) { return !it.lk && !gear_has_gems(it); });
     hero.gold += total;
     if (total > 0) {
         spawn_float(hero.x, hero.y, "+" + std::to_string(total) + "G", 4);
@@ -158,7 +159,7 @@ bool World::lock_item(int idx) {
 // port: toggle_auto_equip, toggle_bag_rule
 void World::toggle_auto_equip() {
     hero.auto_equip = !hero.auto_equip;
-    log_line = std::string("Auto equip ") + (hero.auto_equip ? "on" : "off");
+    log_line = std::string("Auto Equip ") + (hero.auto_equip ? "on" : "off");
 }
 void World::toggle_bag_rule(bool sell) {
     bool& v = sell ? hero.sell_full : hero.swap_worst;

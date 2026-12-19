@@ -422,8 +422,8 @@ void draw_help(const Art& art, const Settings& s, bool in_game, int sw, int sh) 
         {dk, "Double-tap to dash (crosses lava)"}, {s.key_name(ACT_RUN), "Hold to run (uses stamina)"},
         {s.key_name(ACT_POTION), "Drink potion"}, {s.key_name(ACT_SKILLS), "Abilities and attributes"},
         {s.key_name(ACT_INV), "Inventory and forge"}, {s.key_name(ACT_MAP), "Map"},
-        {"C", "Item catalog"}, {s.key_name(ACT_PING), s.action_of(BIND_MOUSE_MIDDLE) < 0 ? "Ping the map (or middle mouse)" : "Ping the map"},
-        {"WHEEL", "Zoom in or out"}, {"CTRL+KEY", "Raise that ability a rank"}};
+        {s.key_name(ACT_INFO), "Stats and party (hold)"}, {"C", "Item catalog"},
+        {s.key_name(ACT_PING), s.action_of(BIND_MOUSE_MIDDLE) < 0 ? "Ping the map (or middle mouse)" : "Ping the map"}, {"WHEEL", "Zoom  |  CTRL+KEY: rank up"}};
     for (int i = 0; i < 16; i++) {
         Vector2 p = at(r, 28 + (float)(i % 2) * 310, 58 + (float)(i / 2) * 25);
         key(p, keys[i].first, 56);
@@ -445,7 +445,7 @@ void draw_help(const Art& art, const Settings& s, bool in_game, int sw, int sh) 
         {"Games save on every new floor. Fonts Source Sans 3 and Cinzel (OFL)", UI_DIM}};
     float y = r.y + 270;
     for (const auto& l : lines) { t({r.x + 28, y}, l.first, 13, l.second); y += 21; }
-    t({r.x, r.y + r.height - 16}, "ESC, H or Enter to go back", 12, UI_DIM, 660, 1);
+    t({r.x, r.y + r.height - 16}, "ESC, " + s.key_name(ACT_HELP) + " or Enter to go back", 12, UI_DIM, 660, 1);
 }
 
 // pause overlay: compact list, all video/audio/key settings live in Options

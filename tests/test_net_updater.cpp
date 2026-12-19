@@ -833,3 +833,44 @@ TEST(net_coop_revive_host_down_spells_minions_boss_void) {
     for (int i = 0; i < 5; i++) wh.tick(idle);
     CHECK(wh.party[0].hp == vhp1); // Sheltered guest took 0 Void pulse damage!
 }
+
+TEST(net_tab_stats_sync_for_host_and_guest) {
+    World wh, wg;
+    wh.init_game(2042, "Paladin", 12);
+    wh.hero.m_atk = 5;
+    wh.hero.m_def = 4;
+    Gear wpn = wh.make_item(WEAPON, 3, "Sword");
+    wpn.v = 20;
+    wh.hero.gear[WEAPON] = wpn;
+
+    NetSession host, guest;
+    CHECK(host.host(0));
+    guest.local_name = "Mira";
+    guest.local_cls = "Rogue";
+    CHECK(guest.join("127.0.0.1", host.port));
+
+    Input idle{};
+    auto pump = [&](int n) {
+        for (int i = 0; i < n; i++) { host.poll(0.05f, wh, idle); guest.poll(0.05f, wg, idle); usleep(2000); }
+    };
+    for (int i = 0; i < 60 && (wh.party.empty() || wg.party.empty() || !wg.party[0].full_init); i++) pump(1);
+    CHECK(wh.party.size() == 1 && wg.party.size() == 1);
+
+    // Give guest trophies, extra crit/ls, and weapon gear on host; verify guest receives them via MY & SYNC
+    wh.party_ensure_full(wh.party[0]);
+    wh.party[0].full.crit = 0.28f;
+    wh.party[0].full.ls = 0.06f;
+    wh.party[0].full.ms = {50, 100};
+    Gear gwpn = wh.make_item(WEAPON, 3, "Dagger");
+    gwpn.v = 15;
+    wh.party[0].full.gear[WEAPON] = gwpn;
+    wh.party_pull_full(wh.party[0]);
+
+    for (int i = 0; i < 40 && wg.party[0].full.ms.size() != 2; i++) pump(1);
+    CHECK(wg.party[0].full.ms.size() == 2);
+    CHECK(wg.party[0].full.crit > 0.25f);
+    CHECK(wg.party[0].full.ls > 0.05f);
+    CHECK(wg.hero.disp_atk >= wh.hero.atk + 20);
+    CHECK(wg.party[0].disp_atk > wh.party[0].atk);
+    CHECK(host.ping_ms() == 0);
+}

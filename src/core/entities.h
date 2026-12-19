@@ -43,6 +43,7 @@ struct Hero {
     float fx = 1, fy = 0;        // facing
     int hp = 1, max_hp = 1;
     int atk = 1, def = 0;
+    int disp_atk = 0, disp_def = 0; // runtime effective ATK/DEF synced to guests for TAB party table
     // port: masteries (world.gd m_atk, m_def): every level past 1 is +1 damage on each blow / +1 defense.
     // A level of attack takes m_atk x 15 blows landed, a level of defense m_def x 12 blows taken
     int m_atk = 1, m_def = 1, m_atk_xp = 0, m_def_xp = 0;
@@ -103,6 +104,7 @@ struct Hero {
     std::array<std::string, 5> sl{};  // custom spell key 1..5 slots ("" class, "-" empty, else spell id)
     std::map<std::string, float> mcd; // school spell cooldowns by id
     float scr_msg = -9.0f;            // scroll "already known" float throttle
+    float bag_full_t = -9.0f;         // "BAG FULL" float throttle (1.5 s)
     std::string pyl{};                // active pylon kind (pylons.gd)
     float pyl_t = 0, zap_t = 0;       // pylon timer, Conduit zap timer
     float bld_t = 0, bld_d = 0, bld_acc = 0; // Fury curse bleed DoT
@@ -164,6 +166,7 @@ struct Enemy {
     float tnt_t = 0;             // taunted by the hero: sees it from 12 tiles and ignores minions
     bool enr = false;            // boss enraged (below half life)
     float sp_t = 0, zn_t = 2.5f; // boss special and ground zone timers
+    int sp_n = 0, zn_n = 0;      // boss special / AoE pattern rotation counters
     float mech_t = 6, cr_t = 0;  // deep boss mechanic timer, Crush wind up
     int mech_n = 0, cr_pid = 1;  // Crush target pid (1 = host, >=2 = guest)
     bool dw = false;             // Deathbound boss (Dark Wish: ignores armor/dodge/block)
@@ -356,6 +359,7 @@ struct PartyHero {
     bool alive = true;
     float rev_t = 0;  // co-op revive progress while downed (0..2.5 s)
     int ping_ms = -1; // runtime LAN ping in ms (not persisted)
+    int disp_atk = 0, disp_def = 0; // runtime effective ATK/DEF synced for TAB party table
     std::array<Gear, SLOT_N> gear{};
     Hero full{};          // authoritative full Hero state for co-op guests (abilities, spells, bag, attrs, buffs)
     bool full_init = false;

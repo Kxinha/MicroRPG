@@ -180,3 +180,133 @@ TEST(drop_rates_near_godot) {
     float rate = (float)n / (float)tries;
     CHECK_MSG(rate > 0.020f && rate < 0.030f, "rate %.4f", (double)rate);
 }
+
+TEST(swap_worst_replaces_weakest_unlocked_and_protects_locked_and_gemmed) {
+    World w = arena("Warrior", 10);
+    w.hero.auto_equip = false;
+    w.hero.swap_worst = true;
+    w.hero.sell_full = false;
+    w.hero.inv.clear();
+
+    auto make_ring = [&](int v, int tier, bool lk = false, const char* gem = "") {
+        Gear g{};
+        g.slot = RING; g.kind = "ring"; g.tier = tier; g.v = v; g.lk = lk;
+        g.name = "Ring" + std::to_string(v);
+        if (gem[0]) g.so = {gem};
+        return g;
+    };
+    // Fill bag (10/10): slot 0 locked (score 1), slot 1 gemmed (score 2), slot 2 weakest unprotected (score 3), slots 3..9 strong (score 20)
+    w.hero.inv.push_back(make_ring(1, 0, true));
+    w.hero.inv.push_back(make_ring(2, 0, false, "0_1"));
+    w.hero.inv.push_back(make_ring(3, 0));
+    for (int i = 3; i < 10; i++) w.hero.inv.push_back(make_ring(20, 3));
+
+    CHECK(w.worst_bag_idx() == 2);
+    CHECK(w.beats_worst(make_ring(10, 2)));
+    CHECK(!w.beats_worst(make_ring(2, 0)));
+
+    // Better floor item swaps slot 2, sells old slot 2 for gold, and NEVER touches locked slot 0 or gemmed slot 1!
+    Item drop{}; drop.k = 'G'; drop.x = w.hero.x; drop.y = w.hero.y; drop.gear = make_ring(10, 2);
+    int expected_gold = items::sell_value(w.hero.inv[2]);
+    int g0 = w.hero.gold;
+    w.items.push_back(drop);
+    w.tick(Input{});
+    CHECK(w.items.empty());
+    CHECK(w.hero.gold == g0 + expected_gold);
+    CHECK(w.hero.inv[0].v == 1 && w.hero.inv[0].lk);
+    CHECK(w.hero.inv[1].v == 2 && World::gear_has_gems(w.hero.inv[1]));
+    CHECK(w.hero.inv[2].v == 10);
+
+    // Worse floor item stays on floor when only Swap the worst is ON (Sell when full is OFF)
+    Item junk{}; junk.k = 'G'; junk.x = w.hero.x; junk.y = w.hero.y; junk.gear = make_ring(5, 0);
+    w.items.push_back(junk);
+    w.tick(Input{});
+    CHECK(w.items.size() == 1);
+
+    // Enabling Sell when full sells that worse floor item automatically for gold
+    w.hero.sell_full = true;
+    int g1 = w.hero.gold;
+    int junk_val = items::sell_value(junk.gear);
+    w.tick(Input{});
+    CHECK(w.items.empty());
+    CHECK(w.hero.gold == g1 + junk_val);
+
+    // With BOTH Swap the worst AND Sell when full ON, a better drop still SWAPS (never sold!)
+    Item great{}; great.k = 'G'; great.x = w.hero.x; great.y = w.hero.y; great.gear = make_ring(50, 4);
+    int g2 = w.hero.gold;
+    int slot2_val = items::sell_value(w.hero.inv[2]);
+    w.items.push_back(great);
+    w.tick(Input{});
+    CHECK(w.items.empty());
+    CHECK(w.hero.inv[2].v == 50);
+    CHECK(w.hero.gold == g2 + slot2_val);
+}
+
+TEST(auto_equip_respects_locks_gems_sets_and_full_bag_rules) {
+    World w = arena("Warrior", 10);
+    w.hero.auto_equip = true;
+    auto mk = [&](int slot, const char* kind, int v, int tier) {
+        Gear g{}; g.slot = slot; g.kind = kind; g.v = v; g.tier = tier;
+        g.name = std::string(kind) + std::to_string(v);
+        return g;
+    };
+
+    // 1. Auto Equip OFF keeps better drop in bag
+    w.hero.gear[WEAPON] = mk(WEAPON, "Sword", 5, 1);
+    w.hero.auto_equip = false;
+    CHECK(w.give_gear(mk(WEAPON, "Sword", 15, 3)));
+    CHECK(w.hero.gear[WEAPON].v == 5 && w.hero.inv.size() == 1 && w.hero.inv[0].v == 15);
+    w.hero.inv.clear();
+    w.hero.auto_equip = true;
+
+    // 2. Worn piece with socketed gem is NEVER auto-replaced
+    w.hero.gear[ARMOR] = mk(ARMOR, "armor", 6, 1);
+    w.hero.gear[ARMOR].so = {"1_2"};
+    CHECK(w.give_gear(mk(ARMOR, "armor", 25, 4)));
+    CHECK(w.hero.gear[ARMOR].v == 6 && w.hero.inv.size() == 1 && w.hero.inv[0].v == 25);
+    w.hero.inv.clear();
+
+    // 3. Worn piece part of an active 2-piece set is NEVER auto-replaced by non-set gear
+    w.hero.gear[ARMOR] = mk(ARMOR, "armor", 6, 2); w.hero.gear[ARMOR].set_k = "king";
+    w.hero.gear[HEAD]  = mk(HEAD,  "Helm",  4, 2); w.hero.gear[HEAD].set_k  = "king";
+    CHECK(w.give_gear(mk(ARMOR, "armor", 30, 4)));
+    CHECK(w.hero.gear[ARMOR].v == 6 && w.hero.inv.size() == 1 && w.hero.inv[0].v == 30);
+    w.hero.inv.clear();
+
+    // 4. Full bag + Auto Equip + Swap the worst: equips better Sword and replaces weaker bag piece with old Sword
+    w.hero.gear[WEAPON] = mk(WEAPON, "Sword", 12, 2);
+    w.hero.swap_worst = true;
+    w.hero.sell_full = false;
+    w.hero.inv.push_back(mk(RING, "ring", 2, 0)); // weakest in bag (score 2)
+    for (int i = 1; i < 10; i++) w.hero.inv.push_back(mk(RING, "ring", 20, 3));
+    CHECK(w.give_gear(mk(WEAPON, "Sword", 30, 4)));
+    CHECK(w.hero.gear[WEAPON].v == 30);
+    CHECK(w.hero.inv[0].kind == "Sword" && w.hero.inv[0].v == 12);
+
+    // 5. Full bag + Auto Equip + Sell when full: equips better Sword and sells old Sword
+    w.hero.swap_worst = false;
+    w.hero.sell_full = true;
+    int g0 = w.hero.gold;
+    int old_val = items::sell_value(w.hero.gear[WEAPON]);
+    CHECK(w.give_gear(mk(WEAPON, "Sword", 45, 5)));
+    CHECK(w.hero.gear[WEAPON].v == 45);
+    CHECK(w.hero.gold == g0 + old_val);
+}
+
+TEST(sell_junk_and_sell_all_protect_gemmed_pieces) {
+    World w = arena("Warrior", 10);
+    Gear gemmed{}; gemmed.slot = RING; gemmed.kind = "ring"; gemmed.v = 1; gemmed.tier = 0; gemmed.name = "GemRing"; gemmed.so = {"0_1"};
+    Gear quiver{}; quiver.slot = OFF; quiver.kind = "Quiver"; quiver.v = 10; quiver.tier = 2; quiver.name = "Quiver";
+    Gear plain{};  plain.slot = RING; plain.kind = "ring"; plain.v = 1; plain.tier = 0; plain.name = "JunkRing";
+    w.hero.gear[RING] = w.make_item(RING, 3, "ring");
+    w.hero.inv = {gemmed, quiver, plain};
+
+    CHECK(w.sell_junk() > 0);
+    // Gemmed piece is kept; unusable off-class Quiver & worse plain Ring are sold!
+    CHECK(w.hero.inv.size() == 1 && w.hero.inv[0].name == "GemRing");
+
+    w.hero.inv.push_back(plain);
+    w.sell_all_inv();
+    // Sell all keeps gemmed piece too!
+    CHECK(w.hero.inv.size() == 1 && w.hero.inv[0].name == "GemRing");
+}

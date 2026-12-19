@@ -209,3 +209,93 @@ TEST(heals_follow_wither_and_the_eternal_healing_bonuses) {
     w.heal_hero(40, true);
     CHECK(w.hero.hp == 300); // and +50% given, from the hero's own spell
 }
+
+TEST(boss_arenas_are_large_packed_and_bosses_use_multi_pattern_attacks) {
+    // 1. Boss arenas on xx5 and xx9 floors are spacious, open, and packed with arena guards + honor guards
+    for (int fl : {5, 9, 15, 25, 49}) {
+        World w;
+        w.init_game(1337, "Warrior", fl);
+        CHECK(w.rooms.size() >= 2);
+        const Rect& arena_r = w.rooms.back();
+        CHECK_MSG(arena_r.area() >= 100, "F%d boss arena too small (%dx%d)", fl, arena_r.w, arena_r.h);
+        auto in_rect = [&](const Rect& r, V2i p) { return p.x >= r.x && p.x < r.ex() && p.y >= r.y && p.y < r.ey(); };
+        // Hero spawn room is separate from the boss arena
+        CHECK(!in_rect(arena_r, w.spawn));
+        // Boss arena interior is completely clean and open (no stray pillars or pools from overlapped rooms)
+        int blocked = 0;
+        for (int y = arena_r.y; y < arena_r.ey(); y++)
+            for (int x = arena_r.x; x < arena_r.ex(); x++) {
+                char t = w.map.at(x, y);
+                if (t == tile::WALL || t == tile::POOL) blocked++;
+            }
+        CHECK_MSG(blocked == 0, "F%d boss arena has %d stray wall/pool tiles inside", fl, blocked);
+        // Boss arena has the boss plus multiple guards inside
+        int in_arena = 0, bosses_in = 0;
+        for (const Enemy& e : w.enemies) {
+            if (in_rect(arena_r, {(int)e.x, (int)e.y})) {
+                in_arena++;
+                if (e.boss) bosses_in++;
+            }
+        }
+        CHECK(bosses_in >= 1);
+        CHECK_MSG(in_arena >= 5, "F%d boss arena has only %d enemies", fl, in_arena);
+    }
+
+    // 2. Bosses rotate through all 3 special moves (signature, heavy AoE combo, reinforcements+zoning)
+    World w = arena();
+    Enemy b = boss(1, 12.5f, 5.5f); // Goblin Warlord (charge boss)
+    w.enemies.push_back(b);
+
+    // Move 0: Charge
+    w.enemies[0].sp_t = 0;
+    w.tick(Input{});
+    CHECK(w.enemies[0].tele_t > 0.0f);
+    w.enemies[0].tele_t = 0.0f; w.enemies[0].chg_t = 0.0f;
+
+    // Move 1: Warcry (shockwave ring + slam zone + adds)
+    w.shots.clear(); w.zones.clear();
+    w.enemies[0].sp_t = 0;
+    w.tick(Input{});
+    CHECK(w.shots.size() >= 8);
+    CHECK(!w.zones.empty());
+    CHECK(w.enemies.size() >= 3); // summoned vanguard adds!
+
+    // Move 2: Reinforcements + aimed barrage + AoE zones
+    w.shots.clear(); w.zones.clear();
+    size_t before_m2 = w.enemies.size();
+    w.enemies[0].sp_t = 0;
+    w.tick(Input{});
+    CHECK(w.enemies.size() > before_m2); // called more reinforcements
+    CHECK(w.shots.size() >= 5);          // aimed fan barrage
+    CHECK(!w.zones.empty());             // AoE zoning
+
+    // 3. Bosses also rotate through multiple AoE zone patterns (signature, barrage, fissure/cross, wave)
+    World wz = arena();
+    wz.party_join(2, "Lyra", "Mage");
+    wz.party[0].x = 18.5f; wz.party[0].y = 5.5f;
+    Enemy bz = boss(6, 11.5f, 5.5f); // Obsidian Colossus
+    wz.enemies.push_back(bz);
+
+    // Pattern 0: signature slam (1 big circle)
+    wz.enemies[0].zn_t = 0;
+    wz.tick(Input{});
+    CHECK(wz.zones.size() == 1 && wz.zones[0].rad == 2.5f);
+
+    // Pattern 1: multi-hero barrage (hits both host and party ally + extra blasts)
+    wz.zones.clear();
+    wz.enemies[0].zn_t = 0;
+    wz.tick(Input{});
+    CHECK(wz.zones.size() >= 4);
+
+    // Pattern 2: triple fissure / cross (many AoE circles radiating across arena)
+    wz.zones.clear();
+    wz.enemies[0].zn_t = 0;
+    wz.tick(Input{});
+    CHECK(wz.zones.size() >= 6);
+
+    // Pattern 3: expanding staggered wave rings
+    wz.zones.clear();
+    wz.enemies[0].zn_t = 0;
+    wz.tick(Input{});
+    CHECK(wz.zones.size() >= 10);
+}
