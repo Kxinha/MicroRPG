@@ -1,32 +1,32 @@
 {
-  "version": "7.4.0",
+  "version": "7.4.1",
   "date": "2026-12-19",
   "notes": [
-    "Death Wish and Lifeless Void finally raise the chance of Hell and the Void (+10% each), and their bosses' blows ignore armor, dodge and block",
-    "New Hellbound (Death Wish) and Voidbound (Lifeless Void) bosses, each with its own look",
-    "Binding a curse sigil shows the CURSE BOUND moment again, with a scare on screen and a sound",
-    "Faster text drawing, most visible on PCs without a video card"
+    "Multiplayer: every drop (gold, gear, gems, relics, potions, chests, scrolls, shrines and pylons) is now for everyone so nobody steals an ally's loot",
+    "Floor mutators and floor rules now appear as debuff icons at the top with hover tooltips instead of a wide text banner, and the PARTY counter badge was removed",
+    "Dash / Run can now be rebound to any keyboard key or mouse button (RMB, MMB, MB4, MB5) without shortcut conflicts",
+    "Host ping now always displays 0 ms; curse sigils now play real layered boss-spawn roars instead of synthesized sounds"
   ],
   "files": {
     "windows": {
-      "file": "MicroRPG-7.4.0-windows-x86_64.zip",
-      "sha256": "268fffd8538d588906b389b94b1e5b87ebb09b6071fc801a62067613bde27b2f",
-      "size": 8288962
+      "file": "MicroRPG-7.4.1-windows-x86_64.zip",
+      "sha256": "110c06332411527e39b017e6e594043b82fa4587e4dc956bd3c34801c0b9e780",
+      "size": 8351483
     },
     "windows32": {
-      "file": "MicroRPG-7.4.0-windows-x86_32.zip",
-      "sha256": "b52ae1a3bf53788631065a9bf6d5126c571f885c3e575c0a6644a879a789c9af",
-      "size": 8346610
+      "file": "MicroRPG-7.4.1-windows-x86_32.zip",
+      "sha256": "47a46985ef734f03853a536fdefabb08d8e494ff574827e0769268ae6aa7336b",
+      "size": 8411871
     },
     "linux": {
-      "file": "MicroRPG-7.4.0-linux-x86_64.zip",
-      "sha256": "122a56599a9c63087494a874b8dc5248e1370dd1f373392ba851cb6057fbfa8a",
-      "size": 5355490
+      "file": "MicroRPG-7.4.1-linux-x86_64.zip",
+      "sha256": "31949c54dbf17c1fba63f63affe74374e1f2a328cb575a30d3b1412fc5ca2aeb",
+      "size": 5386848
     },
     "linux32": {
-      "file": "MicroRPG-7.4.0-linux-x86_32.zip",
-      "sha256": "e0e00e5e71ad9fc317bc95825592c44c290d9a5755b9cf2710ce1e587bd5bbd4",
-      "size": 5457245
+      "file": "MicroRPG-7.4.1-linux-x86_32.zip",
+      "sha256": "fd6e2153aa25cd63dddcea887917f468c2fa148ccec4eb746f377a74bd242f5d",
+      "size": 5488737
     }
   }
 }
