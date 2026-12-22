@@ -44,8 +44,7 @@ print(json.dumps({"version": v, "date": date, "notes": notes, "files": files}, i
 PY
 mv update/manifest.json.tmp update/manifest.json
 git add update
-git commit -q -m "MicroRPG $VERSION update: $1" -m "Published as an in-game update (update/manifest.json), no release." \
-  -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+git commit -q -m "MicroRPG $VERSION update: $1" -m "Published as an in-game update (update/manifest.json), no release."
 
 echo "==> push main (and the v7 mirror read by copies up to 7.3.11) to GitHub and GitLab"
 git push -q origin main:main main:v7
