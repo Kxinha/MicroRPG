@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // The bodies and blows of the world. port: main.gd _draw (projectiles and slashes, the enemies in six
 // layers, totems and ground spells, players, the Reaper, floats), _draw_swing, _draw_hp, _shadow,
 // _monster_sprite and _draw_pets. Positions come in tiles, sizes in Godot pixels (Pen::k each).

@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // Ability ranks, Empowers and the taunt (port of world.gd ab_*, aug_*, taunt_area).
 #include "../src/core/world.h"
 #include "check.h"

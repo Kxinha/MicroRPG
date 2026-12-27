@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // Experience, levels, combo, kill rewards, relics, potions, life steal and knockback (numbers from world.gd).
 #include "../src/core/world.h"
 #include "check.h"

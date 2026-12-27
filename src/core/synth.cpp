@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // Sound effects made by the game itself. Every sound is built from sines, saws and noise, shaped by
 // envelopes and filters, then given a small room (a Schroeder reverb). Nothing here comes from another
 // game: the numbers below are the whole recipe. No Raylib here.

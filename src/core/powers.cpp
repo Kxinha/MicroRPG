@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // What the powers of Legendary+ gear do. port of world.gd gpow, dot_power, ignite and _weapon_power.
 // Armor powers (Leather, Helm, Shield, Buckler, Phoenix) are in damage_hero, Hood in eff_crit,
 // Talisman in potion_heal, Cloak in the hero speed (world.cpp / gear.cpp).

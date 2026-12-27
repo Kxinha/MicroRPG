@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // Bat Familiar pet (port of loot.gd): perch in sanctuary F10+, flies over walls to fetch loot,
 // and rescues Legendary+ gear left on the floor when taking the stairs. No Raylib here.
 #include "world.h"

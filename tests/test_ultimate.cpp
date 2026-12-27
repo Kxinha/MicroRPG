@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // Class passives and the ultimate (port of world.gd _class_passive, _charge_ult, cast_ult).
 #include "../src/core/world.h"
 #include "check.h"

@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // Dash, stamina, mana, Fury and the class skill (E).
 // port: stamina.gd (dash cost, running, regen), world.gd uses_fury, fury_full, _refill, _gain_fury,
 // skill_cost, skill_wait, dash_cd_full, _cast_class_skill, _class_skill, envenom.

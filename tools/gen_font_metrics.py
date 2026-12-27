@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Makes src/game/font_metrics.h from the two fonts in assets/fonts (needs fontTools).
 
 Godot shapes text with HarfBuzz: every letter moves by its exact advance plus the GPOS kerning

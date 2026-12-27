@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // Dash, stamina, mana, Fury and class skills (port of stamina.gd and world.gd _class_skill).
 #include "../src/core/world.h"
 #include "check.h"

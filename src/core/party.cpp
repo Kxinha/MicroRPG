@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // Multi-hero LAN party (up to 6 heroes in the same room), floor gifts, and party curse voting.
 // No Raylib here.
 #include "world.h"

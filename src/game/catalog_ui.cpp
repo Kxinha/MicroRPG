@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // port: catalog.gd draw, _floor_picker, _items, _detail, _guide, _void_page, draw_card: the item catalog
 // (key C) on Godot's canvas with the ui kit, and the card of a new or rare find over the action bar.
 #include "catalog_ui.h"

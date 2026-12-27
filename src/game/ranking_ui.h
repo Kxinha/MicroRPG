@@ -1,3 +1,6 @@
+/* Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+
 // Ranking screen (menu key R, --screen ranking). port: main.gd _draw_rank, ranking.gd.
 #pragma once
 #include <string>

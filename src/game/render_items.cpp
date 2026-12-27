@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // The things on the floor. port: main.gd _draw (items part), _draw_loot, _draw_market, _draw_market_scroll,
 // _draw_scroll, _draw_gambler, _draw_merc_post, _draw_pet_perch, _draw_pact_altar, _draw_sigil, _draw_wish,
 // _draw_ghost_merchant and hud_fx.gd glyph. Positions in tiles, sizes in Godot pixels (Pen::k each).

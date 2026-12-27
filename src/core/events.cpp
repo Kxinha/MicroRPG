@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // Floor events: Runes & Wardens (floor 25+), Portals (floor 40+), Mimics (floor 15+), Depth Milestones.
 // port: world.gd _place_runes, _tick_runes, _wake_rune, _light_rune, _place_portals, _tick_portal, _place_mimics, _wake_mimic, _milestone.
 #include "world.h"

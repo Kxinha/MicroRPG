@@ -1,3 +1,6 @@
+/* Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+
 // Updater helpers (port of updater.gd): semver comparison, manifest parsing, mirrors, and SHA-256.
 // Zero external dependencies, no Raylib here.
 #pragma once

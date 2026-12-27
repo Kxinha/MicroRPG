@@ -1,3 +1,6 @@
+/* Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+
 // The in-game HUD. port: hud.gd (globes, ability bar, dash and potion, stamina, XP, buffs, side
 // buttons, tips, the card) and main.gd _draw_hud / _draw_objective (floor box, log line).
 // Clicks are reported in Hud::click and applied by main.cpp on the next frame, like the bag.

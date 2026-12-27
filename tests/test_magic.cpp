@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // Magic schools (magic.gd): learning via attributes/scrolls, custom slots, staff extra spells, casting, save/load.
 #include "../src/core/save.h"
 #include "../src/core/world.h"

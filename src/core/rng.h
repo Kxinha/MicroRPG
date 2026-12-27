@@ -1,3 +1,6 @@
+/* Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+
 // Deterministic random numbers (PCG32). Same seed = same numbers on every PC and compiler.
 // Never use rand() or <random> distributions in the game logic: they differ between platforms.
 #pragma once

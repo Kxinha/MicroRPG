@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // Fog of war: what the hero sees now (visible) and what it has seen on this floor (explored).
 // port: world.gd refresh_visibility, update_visibility, _see_all, _see_from, _cast (recursive shadow
 // casting, every tile looked at about once), _find_lit, BRAZIER_RAD. The sanctuary is seen whole.

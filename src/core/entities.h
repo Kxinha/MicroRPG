@@ -1,3 +1,6 @@
+/* Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+
 // Pure data structs of the game world (Hero, Enemy, Item, Minion, Ground, Shot, Input, Reaper).
 // Split out of world.h to keep headers small and easy to navigate. No Raylib here.
 #pragma once

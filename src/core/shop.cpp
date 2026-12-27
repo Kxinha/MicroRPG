@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // The sanctuary shop and what a hero does with the bag.
 // port of world.gd spd_cap, spd_full, shop_cost, buy_upgrade, sell_inv_item, sell_junk,
 // equip_inv_item, sort_inv (no Eternal discounts, item locks or ascension yet).

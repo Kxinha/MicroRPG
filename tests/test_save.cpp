@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // Save and load (port of save_mgr.gd and world.gd to_dict / from_dict).
 #include "../src/core/bot.h"
 #include "../src/core/daily.h"

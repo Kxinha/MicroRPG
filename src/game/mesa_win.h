@@ -1,3 +1,6 @@
+/* Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+
 // Windows with no GPU driver (Microsoft Basic Display Adapter, virtual machines) has no OpenGL. Godot 6.8.0
 // carried ANGLE for that; MicroRPG 7 downloads Mesa's OpenGL (llvmpipe: every core of the processor, the
 // official mesa-dist-win 26.3.2 MSVC build) once into the data folder and loads it from there, so the

@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // The recorded music packs downloaded once (game_audio.gd _download/_downloaded) and SHA-256.
 #include <filesystem>
 #include <fstream>

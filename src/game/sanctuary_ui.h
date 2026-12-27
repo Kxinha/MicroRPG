@@ -1,3 +1,6 @@
+/* Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+
 // What the HUD says about the place: the sanctuary shop strip, the card of the stand the hero is next to,
 // and the door prompt. port: main.gd _draw_shop, the _icard of the _draw_* stands with _draw_icard, door_near.
 #pragma once

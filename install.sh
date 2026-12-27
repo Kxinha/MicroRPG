@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
 # MicroRPG installer for Linux, https://github.com/Kxinha/MicroRPG
 #
 #   curl -fsSL https://raw.githubusercontent.com/Kxinha/MicroRPG/main/install.sh | bash

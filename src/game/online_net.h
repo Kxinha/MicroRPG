@@ -1,3 +1,6 @@
+/* Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+
 // The HTTP of the online ranking (port: online.gd's HTTPRequest nodes), done in the background by the
 // system's curl (Windows 10 and 11 ship curl.exe; wget as a second choice on Linux), like the audio
 // download. One request at a time; the game asks OnlineRank (src/core/online.h) what to send.

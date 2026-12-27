@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // port: eternal.gd, the screen: a star map with the tree, the bar of the top (embers, Info, Reset, Back),
 // the card of the picked node at the bottom, the YOUR ETERNAL POWER summary and the Soul Ember card.
 #include "eternal_ui.h"

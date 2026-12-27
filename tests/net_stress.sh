@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
 # Multiplayer stress test: a host and 5 guests (6 heroes) played by bots, no window.
 #   tests/net_stress.sh                      on this PC over 127.0.0.1
 #   NET=slow tests/net_stress.sh             in a podman container whose loopback has a real-world link:

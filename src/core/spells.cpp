@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // Spells on keys 1 to 5, five per class, learned at levels 3, 6, 10, 16 and 24.
 // port: spells.gd (cast, _effect, helpers), world.gd _tick_ground, _tick_auras and the buff timers of Spells.tick.
 // Ranks and Empowers come from talents.cpp. Eternal, attributes and Multicast are at their base value.

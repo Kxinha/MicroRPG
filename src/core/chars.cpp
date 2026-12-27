@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // Player profile and multiplayer character roster (port of chars.gd). No Raylib here.
 #include "chars.h"
 #include "data.h"

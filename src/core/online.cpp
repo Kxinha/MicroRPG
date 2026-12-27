@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // port: online.gd, the online ranking client without its HTTP (see online.h). No Raylib here.
 #include "online.h"
 

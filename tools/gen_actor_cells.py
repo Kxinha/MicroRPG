@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Reads actors.gd of the Godot MicroRPG and writes src/game/actor_cells.h.
    tools/gen_actor_cells.py ~/Projects/micro-rpg/actors.gd
 The sprite sheet assets/actors.png comes from the same build (tools/build_actors.py there)."""

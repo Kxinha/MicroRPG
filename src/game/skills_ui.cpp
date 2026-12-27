@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // The screen of key T. port: skills.gd (draw, _abilities, _aug_chips, _talents, _book, key), drawn with
 // the ui kit on Godot's 800 x 560 canvas. Clicks work like main.gd _click: the last button drawn under
 // the mouse wins, so an Empower chip wins over its ability row.

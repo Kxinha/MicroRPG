@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // Class passives (always on) and the ultimate (F), filled by hits and kills.
 // port: world.gd _class_passive, _charge_ult, cast_ult, _ult_strike, PASSIVES, ULTS.
 // Ranks and Empowers come from talents.cpp. Single player: party heals and revives touch the hero only.

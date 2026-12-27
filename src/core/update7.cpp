@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // See update7.h. port: updater.gd (valid_manifest, _check_finished) and boot.gd (tries, bad pack).
 #include "update7.h"
 #include "json.h"

@@ -1,3 +1,6 @@
+/* Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+
 // Player profile and multiplayer character roster (port of chars.gd).
 // Kept in $XDG_DATA_HOME/microrpg7/characters.json. No Raylib here.
 #pragma once

@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
 # The in-game updater end to end (port of the Godot tests/update_e2e.sh): a local HTTP server plays
 # the v7 branch with a fake MicroRPG 9.9.0. The installed game finds it, downloads and installs it,
 # starts it from then on, and gives up on a version that never starts. No network, no window.

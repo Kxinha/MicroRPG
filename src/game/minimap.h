@@ -1,3 +1,6 @@
+/* Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+
 // The minimap (top right) and the big map (M). port: main.gd _map_px, _update_map_tex,
 // _draw_map_marks, _draw_minimap, _draw_big_map. One pixel per tile, repainted only when the sight
 // or the map changed.

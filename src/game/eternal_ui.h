@@ -1,3 +1,6 @@
+/* Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+
 // The Eternal Talents screen (menu key T) and the Soul Ember card. port: eternal.gd (open, input, key, draw,
 // _top, _bottom, _summary, draw_toast): a star map of the tree that pans and zooms.
 #pragma once

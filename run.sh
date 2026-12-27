@@ -8,6 +8,8 @@
 #   ./run.sh sim [args]   bot plays with no window, text log (--seed --floor --ticks --every --class --map)
 #   ./run.sh shot [args]  isolated screenshot (own Xvfb, never shows on the desktop) -> /tmp/mrpg7_shot.png
 #   ./run.sh check        build, tests and a short simulation: run this before every commit
+# Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+# SPDX-License-Identifier: GPL-3.0-or-later
 set -euo pipefail
 SRC="$(cd "$(dirname "$0")" && pwd)"
 BASE="${MRPG7_BUILD:-/mnt/Samsung980Pro/ArchLinux/DESENVOLVIMENTO/microrpg7}"

@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // See soft_twin.h. Its own file: windows.h and raylib.h cannot share one.
 #include "soft_twin.h"
 

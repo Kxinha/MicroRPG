@@ -1,3 +1,6 @@
+/* Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+
 // Online ranking client rules (port of online.gd): the outbox of best scores, when to send, what the
 // server's answer means and the boards it sends back. Only scores travel, the game stays on LAN.
 // No HTTP and no Raylib here: src/game/online_net.cpp runs the requests (with the system's curl) and

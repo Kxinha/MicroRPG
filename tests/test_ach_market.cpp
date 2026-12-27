@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // Achievements (achievements.gd), Gambler (gamble.gd), Mercenaries (mercs.gd), Catalog (catalog.gd).
 #include <cstdio>
 #include "../src/core/achievements.h"

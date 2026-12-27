@@ -1,3 +1,6 @@
+/* Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+
 // Achievements screen (menu key A) and unlock toast overlay. port: achievements.gd.
 #pragma once
 #include "../core/achievements.h"

@@ -1,3 +1,6 @@
+/* Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+
 // Floor rules icon row under the objective box (port: hud_fx.gd): curses, dark wishes, floor mutator,
 // pact, rare event, bounty contract, nemesis, hidden shrine, dark floor, Hell/Void and the Reaper.
 // Each rule is drawn as a framed debuff-like square with its vector glyph; hovering shows its explanation.

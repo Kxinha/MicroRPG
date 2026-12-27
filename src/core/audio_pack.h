@@ -1,3 +1,6 @@
+/* Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+
 // The recorded music and sound packs of the game (the same files as Godot 6.8.0), downloaded once
 // into the data folder. port: game_audio.gd PACK_N/PACK_SHA, AMB_N/AMB_SHA, _file and _downloaded.
 // No Raylib and no network here: src/game/pack_fetch.cpp runs the download.

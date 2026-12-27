@@ -1,3 +1,6 @@
+/* Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+
 // Daily Challenge (port of daily.gd): one shared UTC map per day, 30 floors, cruel scaling.
 #pragma once
 #include <cstdint>

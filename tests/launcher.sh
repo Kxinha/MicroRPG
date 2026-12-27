@@ -1,4 +1,7 @@
 #!/bin/sh
+# Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
 # Checks packaging/microrpg-launcher.sh with a stub game, no window:
 #   it finds the game in the package, zip and AppImage layouts, never runs itself
 #   (7.0.0 looped forever as /usr/bin/microrpg), passes the arguments on, and

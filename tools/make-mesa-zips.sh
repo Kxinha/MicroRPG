@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
 # The Mesa OpenGL that MicroRPG 7 downloads on Windows PCs with no GPU driver (src/game/mesa_win.cpp):
 # opengl32.dll + libgallium_wgl.dll (llvmpipe, every processor core) from the official mesa-dist-win
 # release-msvc build (static C runtime, nothing else to install), checked against the GitHub release digest.

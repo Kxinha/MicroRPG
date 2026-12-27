@@ -1,3 +1,6 @@
+/* Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+
 // The look of every screen. port: main.gd UI kit (_box, _grad, _frame, _panel, _btn, _btn_text, _key,
 // _bar, _inset, _rule, _diamond, _t, _to, _title, _menu_back) and the way Godot stretches the game:
 // every screen is laid out on an 800 x 560 canvas that grows with the window (canvas_items + expand),

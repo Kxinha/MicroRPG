@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // Arsenal (arms.gd), Dual Wield (dual.gd), and Monster Damage Types / Armor Resistances (foes.gd).
 #include "arms.h"
 #include "world.h"

@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // Local Ranking leaderboard (ranking.gd) & Online Outbox (online.gd). No Raylib here.
 #include "ranking.h"
 #include "json.h"

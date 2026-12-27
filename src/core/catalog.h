@@ -1,3 +1,6 @@
+/* Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+
 // Item Catalog (codex.json): tracks every gear kind+rarity ever found, plus Void entities/essences.
 // port: catalog.gd. No Raylib here.
 #pragma once

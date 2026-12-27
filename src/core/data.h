@@ -1,3 +1,6 @@
+/* Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+
 // Tables copied from the Godot world.gd (CLASSES, WEAPONS, ENEMY_DEFS, BIOMES, BOSS_KINDS).
 // Only data here, no logic. Keep the same numbers as Godot until a change is decided on purpose.
 #pragma once

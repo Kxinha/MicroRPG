@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // Class & character audit regression tests: party passives (Paladin Righteous Blow, Cleric Grace),
 // Shaman Static kill credit & Fetish totem duration, Lasting Empower scaling on stuns/dots,
 // Shadow Dance rank scaling, Club Ancestral Mend party heal, Bow Ricochet credit, Poleaxe vs Ai::Shield.

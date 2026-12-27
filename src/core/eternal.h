@@ -1,3 +1,6 @@
+/* Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+
 // Eternal Talents (port of eternal.gd): a permanent tree paid with Soul Embers, kept for every hero of
 // this PC, in every mode and every save. Soul Embers are rare on purpose: the whole tree costs 1506.
 // Stored in $XDG_DATA_HOME/microrpg7/eternal.json. World only reads the flat EternalBonuses.

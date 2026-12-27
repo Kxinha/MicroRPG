@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // Sound effects made by the game itself (synth.cpp): every scare exists, is loud enough, never clips,
 // is the same every time and ends quietly.
 #include <cmath>

@@ -1,3 +1,6 @@
+/* Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+
 // Downloads the missing audio packs once, in the background, with the system's curl (wget as a
 // second choice on Linux; Windows 10 and 11 ship curl.exe). The game has no HTTP code of its own.
 // port: game_audio.gd _download/_downloaded (GitHub first, GitLab second, retry after 60 s).

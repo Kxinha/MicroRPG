@@ -1,3 +1,6 @@
+/* Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+
 // Multiplayer screens (menu key 2, --screen multi): the lobby and "Join a game".
 // port: main.gd _draw_multi, _draw_join and their keys.
 #pragma once

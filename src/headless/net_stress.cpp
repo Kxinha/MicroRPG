@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // Multiplayer stress test with no window: one host or one guest per process, bots play, every second one
 // line of numbers. tests/net_stress.sh starts a host and 5 guests (6 heroes), on this PC or in podman
 // containers with a slow link (tc netem).

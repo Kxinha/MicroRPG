@@ -1,3 +1,6 @@
+/* Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+
 // Made by tools/gen_font_metrics.py from assets/fonts (fontTools). Do not edit.
 // Advance widths and GPOS kerning (font units) of the letters the game draws, so lines are spaced
 // like Godot's HarfBuzz text and not like raylib's whole pixel advances.

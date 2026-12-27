@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // The rules of a running floor: hero, combat, enemies, pickups, doors and stairs.
 // Ported from world.gd where marked "port"; parts marked "TEMP" are stand-ins until the real port.
 #include <algorithm>

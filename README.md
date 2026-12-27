@@ -90,7 +90,7 @@ Requires `cmake` (>= 3.24), `ninja` (optional), a C++20 compiler (`g++` or `clan
 
 ## License & Credits
 
-- **Code**: GPL-3.0-or-later (see [LICENSE](LICENSE)).
+- **Code**: [GPL-3.0-or-later](LICENSE). Copyright (C) 2026 Kxinha. If you share it, changed or not, the source code has to stay open under the same license and the credit to Kxinha with the link to this repository has to stay (section 7(b) of the GPL, at the end of [LICENSE](LICENSE)).
 - **Art**: Dungeon Crawl Stone Soup tiles (CC0).
 - **Fonts**: Source Sans 3 and Cinzel (SIL Open Font License, in `assets/fonts`).
 - **Music and sounds**: human composers and recorded sound packs (CC0 and CC-BY), the same packs as MicroRPG 6.8.0; every track and its author in [AUDIO_CREDITS.md](AUDIO_CREDITS.md).

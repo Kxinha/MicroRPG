@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // Online ranking client (online.gd): outbox, retries, what the server's answers mean, the boards.
 // The tests play the server: no network here (tests/online.sh runs the real worker.js).
 #include <cstdio>

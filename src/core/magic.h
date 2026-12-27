@@ -1,3 +1,6 @@
+/* Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+
 // Magic schools (port of magic.gd): 7 schools x 4 spells = 28 spells, scrolls, custom spell keys 1..5,
 // and Staff/Wand/Scepter 3 extra spells (keys 6..8, +20% power). No Raylib here.
 #pragma once

@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // See update_net.h. port: updater.gd check/_check_finished/install/_download/restart.
 #include "update_net.h"
 

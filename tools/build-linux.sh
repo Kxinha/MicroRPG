@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
 # Builds the Linux release binaries in an AlmaLinux 8 box (glibc 2.28, GCC 14), so they run
 # on every distro from 2018 on: Debian 10, Ubuntu 20.04, RHEL/Alma 8, openSUSE Leap 15 and newer.
 # A binary built on this Arch PC asked for glibc 2.43 and opened only on the newest distros.

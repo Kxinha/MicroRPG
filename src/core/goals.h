@@ -1,3 +1,6 @@
+/* Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+
 // Run Goals (port of goals.gd): 3 deterministic goals per run seed, paying Soul Embers.
 // Persisted in $XDG_DATA_HOME/microrpg7/goals.json. No Raylib here.
 #pragma once

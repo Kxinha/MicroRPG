@@ -1,3 +1,6 @@
+/* Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+
 // Attributes: 8 groups, 39 sub-skills (port of attrs.gd).
 // Points: 1 per level (Hero::tp). Ranks 1..4 cost 1, 5..8 cost 2, 9..10 cost 3 (max 10).
 #pragma once

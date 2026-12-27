@@ -1,4 +1,7 @@
 #!/bin/sh
+# Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
 # MicroRPG 7 Linux launcher (AppImage AppRun, /usr/bin/microrpg, MicroRPG.sh).
 # Runs on OpenGL 2.1+ GPUs. When the GPU driver gives no OpenGL 2.1 the game exits
 # with code 3 and this script starts it once more with Mesa's software OpenGL.

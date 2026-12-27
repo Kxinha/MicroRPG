@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // What the tile under the hero does: spike traps, liquid pools, braziers, shrines and arcane springs.
 // port: the tile part of world.gd _tick_players, _activate_shrine, liquid.
 // Secret vault shrines (cracked walls, floor 50+) come with the secrets.

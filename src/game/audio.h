@@ -1,3 +1,6 @@
+/* Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+
 // Music, ambience and sound effects. port: game_audio.gd.
 // Watches World and UI state without the core knowing anything about audio.
 // Reads the Godot OGG packs (audio-2.zip and ambience-2.zip) directly via ZipPack.

@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // Gear on the hero: rolling pieces, drops, equipping and what worn gear adds.
 // port of world.gd make_item, _roll_mod, _pick_slot, title_item, _try_gear_drop, _roll_gear_drop,
 // _give_gear, gear_plan, bag_room, _stow, gear_stat, gear_mod. Not yet: sockets, aspects, sets,

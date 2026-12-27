@@ -1,3 +1,6 @@
+/* Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+
 // The screens around the game: title menu, save slots, mode, class pick, help, pause, death, victory.
 // port: main.gd _draw_menu, _draw_slots, _draw_mode, _draw_class_select, _draw_help, _draw_pause,
 // _draw_dead, _draw_victory, drawn with the same kit (ui.h) and the same numbers as the Godot game.

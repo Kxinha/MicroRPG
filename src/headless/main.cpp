@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // MicroRPG without a window: the bot plays and every N ticks one line of text tells how it goes.
 //   microrpg_sim --seed 1337 --floor 1 --class Warrior --ticks 36000 --every 600
 // Exit code 0 = ran to the end (alive or dead), 2 = stuck: 3 minutes of game time with no kill and no new floor.

@@ -1,3 +1,6 @@
+/* Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+
 // Helpers shared by the world drawing files (render.cpp ground and items, render_actors.cpp bodies and
 // blows). Godot draws the world in 36 px tiles scaled by the zoom; here a Godot pixel is k = tile / 36.
 #pragma once

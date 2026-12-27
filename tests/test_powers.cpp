@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // Powers of Legendary+ gear (port of world.gd _weapon_power, _damage_player and friends).
 #include <vector>
 #include "../src/core/world.h"

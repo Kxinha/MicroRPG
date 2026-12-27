@@ -1,3 +1,6 @@
+/* Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+
 // The tile grid of a floor. One char per tile, same letters as the Godot version:
 // '#' wall, '.' floor, '+' closed door, '/' open door, '>' stairs, '=' liquid pool,
 // '^' spike trap, '&' shrine, '~' mana spring, 'b' unlit brazier, 'B' lit brazier, '*' fallen star (Void arenas).

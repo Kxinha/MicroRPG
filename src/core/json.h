@@ -1,3 +1,6 @@
+/* Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+
 // A small JSON value for the save files: null, bool, number, string, array, object.
 // Numbers are kept as double; floats are written with 9 digits so they read back to the same bits.
 // No exceptions: parse returns false on bad text.

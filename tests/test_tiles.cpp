@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // Spike traps, liquid pools, braziers, shrines and arcane springs (port of world.gd _tick_players tiles).
 #include "../src/core/world.h"
 #include "check.h"

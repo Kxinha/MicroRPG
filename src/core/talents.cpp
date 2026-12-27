@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // Ability ranks and Empowers: 0 is the class skill (E), 1 to 5 the spells, 6 the ultimate (F).
 // port: world.gd ab_up, ab_cost, ab_points, ab_known, ab_can, upgrade_ability, ab_name, ab_*_of,
 // AUG_AT, AUGS, augs_of, aug_n, aug_choices, aug_pending, aug_any, pick_aug, ab_m/a/t/w/c,

@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // Combat and rules: hits, armor, potions, doors, death, and the bot clearing early floors.
 #include "../src/core/bot.h"
 #include "../src/core/world.h"

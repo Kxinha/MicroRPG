@@ -1,3 +1,6 @@
+/* Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+
 // The moment a curse sigil or a dark wish is bound (port: hud_fx.gd watch, draw_world, draw_screen, _bleed,
 // plus the scares of 7.4: a sound made by synth.cpp, the screen shakes, Hell burns in from the bottom,
 // the Void swallows the edges). Only drawing and sound: the rules live in src/core/curses.cpp.

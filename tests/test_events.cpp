@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // Floor events: Runes & Wardens (F25+), Portals (F40+), Mimics (F15+), Depth Milestones.
 #include <cmath>
 #include "../src/core/save.h"

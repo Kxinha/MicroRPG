@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // Updater helpers (port of updater.gd) + pure C++ SHA-256. No Raylib here.
 #include "updater.h"
 #include "json.h"

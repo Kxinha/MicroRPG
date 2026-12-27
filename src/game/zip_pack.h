@@ -1,3 +1,6 @@
+/* Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+
 // Minimal ZIP reader: Stored (method 0) files, used for the Godot audio packs (audio-2.zip and
 // ambience-2.zip store OGG Vorbis files with 0% compression), and Deflate (method 8) files through
 // Raylib's DecompressData, used for the game updates (the release zips of tools/package.sh).

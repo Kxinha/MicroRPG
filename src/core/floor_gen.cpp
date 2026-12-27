@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // Floor generation, ported from world.gd gen_floor() and its helpers.
 // Not ported yet (see PROGRESS.md): Hell, Void, sanctuary market, mutators, runes, portals,
 // secret vaults, trial altar, pylons, pacts, bounties, nemesis, events, mimics, treasure goblin.

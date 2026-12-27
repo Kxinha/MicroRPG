@@ -1,3 +1,6 @@
+/* Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+
 // The in-game updates of MicroRPG 7 (port of updater.gd + boot.gd), the rules only: no Raylib, no network.
 // A new version is published by putting its zips and update/manifest.json on the v7 branch of both
 // forges (tools/publish-update.sh), never as a release. The game reads the manifest at the start, and while

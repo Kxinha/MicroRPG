@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // Spells on keys 1 to 5, spell ground and buffs (port of spells.gd and world.gd _tick_ground).
 #include "../src/core/world.h"
 #include "check.h"

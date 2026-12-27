@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
 # Build MicroRPG 7 distribution packages on the Samsung disk (VERSION defaults to CMakeLists.txt):
 #   MicroRPG-VERSION-x86_64.AppImage
 #   microrpg_VERSION-1_amd64.deb

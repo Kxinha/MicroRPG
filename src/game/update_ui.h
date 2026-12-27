@@ -1,3 +1,6 @@
+/* Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+
 // port: main.gd _draw_update, shown instead of the main menu while an update blocks play:
 // no run can start until it is installed. Keys U / Enter / Space update, Q / Esc quit.
 #pragma once

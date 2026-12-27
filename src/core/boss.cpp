@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // Bosses: enrage, specials, ground zones and the deep mechanics (Crush, Doom, Burden).
 // port: world.gd _boss_phase, _boss_mech, _boss_zones, _add_zone, _tick_zones, _tick_crush,
 // _tick_doom, _burst_soak, _true_damage, _soothe, _depth01.

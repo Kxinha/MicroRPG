@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // MicroRPG 7.0 with a window: title menu, save slots, class pick, the game, pause and death.
 //   microrpg                      the title menu
 //   microrpg --load N             straight into save slot N

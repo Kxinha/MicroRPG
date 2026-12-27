@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // Attributes (port of attrs.gd): costs, spending, Vitality, damage, speed, resists, regen, dash, spells, save.
 #include <cmath>
 #include "../src/core/save.h"

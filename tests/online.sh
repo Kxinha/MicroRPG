@@ -1,4 +1,7 @@
 #!/bin/sh
+# Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
 # The online ranking client against the real server code: the Godot repo's worker.js runs in podman
 # (node 22, node:sqlite in place of D1) and tests/online_check.cpp talks to it with curl.
 #   tests/online.sh [path of the Godot micro-rpg checkout]

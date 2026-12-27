@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // Local Ranking (ranking.gd), Online Outbox (online.gd), and Character Roster (chars.gd).
 #include <cstdio>
 #include "../src/core/chars.h"

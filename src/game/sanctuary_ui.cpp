@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // port: main.gd _draw_shop, _draw_icard (with the cards the _draw_* stands fill in) and the door prompt
 // of _draw_hud. Everything here is laid out on the 800 x 560 canvas, like the rest of the HUD.
 #include "sanctuary_ui.h"

@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // port: main.gd _draw_multi, _draw_join, _my_addresses, _copy_ip, _paste_ip and the MULTI and JOIN keys.
 // 7.0 talks over TCP (Godot used ENet over UDP), so the firewall line says TCP.
 #include "multi_ui.h"

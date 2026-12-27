@@ -1,3 +1,6 @@
+/* Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+
 // A tiny test framework: CHECK(cond) records a failure and keeps going, TEST(name) registers a test.
 #pragma once
 #include <cstdio>

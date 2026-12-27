@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // Plays the online ranking client against a real server (tests/online.sh starts the Godot worker.js in
 // podman): queues scores like the game does, sends them with curl, reads the boards back.
 //   microrpg_online_check URL [curl|wget]

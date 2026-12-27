@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // Monster behaviour and shots (port of world.gd _tick_enemies and the projectile loop).
 #include "../src/core/world.h"
 #include "check.h"

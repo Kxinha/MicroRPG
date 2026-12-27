@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // Elite affixes (port of elites.gd) and Run Modes (TRIAL / HARD / ENDLESS).
 #include <cmath>
 #include "../src/core/save.h"

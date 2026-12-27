@@ -1,3 +1,6 @@
+/* Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+
 // The inventory screen (I). port: bag.gd. The worn pieces around the hero with the stat sheet, the bag
 // as a 5 x 4 grid with pages, the lower box (G cycles Forge, Gems, Aspects, Sets), the detail of the
 // picked piece and the Drop gold box (N). Every action is a World call.

@@ -1,3 +1,6 @@
+/* Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+
 // Persistent game settings and rebindable controls.
 // port: main.gd (_load_settings / _save_settings) and controls.gd.
 // Stored as JSON in $XDG_DATA_HOME/microrpg7/settings.json (never touched during --shot).

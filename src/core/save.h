@@ -1,3 +1,6 @@
+/* Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+
 // Save files (save.cpp): JSON, one per slot, meta for the load screen.
 #pragma once
 #include <string>

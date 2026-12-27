@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // Save and load a run in the middle of a floor (port: save_mgr.gd + world.gd to_dict / from_dict).
 // One function per struct serves both ways (Io.rd = reading), so every field is written once.
 // What is only drawn (slashes, damage numbers) is not saved. Same save = same game from there on.

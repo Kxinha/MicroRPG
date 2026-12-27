@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // port of the Godot items.gd functions and small tables (the big ones are in items_data.cpp)
 #include "items.h"
 #include <cmath>

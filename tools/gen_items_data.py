@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Writes src/core/items_data.cpp (item names and powers) from the Godot items.gd.
    tools/gen_items_data.py ~/Projects/micro-rpg/items.gd"""
 import re, sys, os

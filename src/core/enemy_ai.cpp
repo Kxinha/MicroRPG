@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // What the monsters do, and the shots that fly. port of world.gd _tick_enemies, _move_enemy, _walk_dir,
 // _path_dir, _flow, _alert_pack, _hunting, _nearest_visible_player, _spawn_minion, _spawn_treasure_goblin
 // and the projectile loop of tick(). Bosses live in boss.cpp. Not yet: elite affix

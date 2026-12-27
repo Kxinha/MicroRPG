@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // The Godot repo's Cloudflare worker (server/worker.js) on plain node:http, with node:sqlite standing in
 // for D1 (the same stand-in as server/test_worker.mjs). Only for tests/online.sh.
 import http from "node:http";

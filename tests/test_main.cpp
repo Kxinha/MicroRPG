@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // Runs every TEST. Usage: microrpg_tests [part of a test name]
 #include <cstring>
 #include "check.h"

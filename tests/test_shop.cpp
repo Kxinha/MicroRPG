@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // Sanctuary shop and bag actions (port of world.gd shop_cost, buy_upgrade, sell_*, equip_inv_item, sort_inv).
 #include "../src/core/bot.h"
 #include "../src/core/world.h"

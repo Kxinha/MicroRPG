@@ -1,3 +1,6 @@
+/* Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+
 // port: boot.gd. Before the window opens, the installed executable looks in <data>/updates/state.json:
 // a newer version installed by the in-game updater starts instead (same arguments), and this process
 // ends with its exit code. Three starts in a row that never reach the menu mark that version bad and

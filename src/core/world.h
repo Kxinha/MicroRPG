@@ -1,3 +1,6 @@
+/* Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+
 // The game state of one run and the rules that move it. No Raylib here: this compiles and runs
 // without a window, so tests and the headless simulation use exactly the same code as the game.
 #pragma once

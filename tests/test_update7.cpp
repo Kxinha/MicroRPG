@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // In-game updates (updater.gd + boot.gd rules): the manifest, what the menu must do, which executable starts.
 #include <string>
 #include "../src/core/update7.h"

@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // Minions of the hero: Summoner skeletons, archers, golem and demon, Ranger wolves, the Shaman's Spirit Totem.
 // port: world.gd minion_body, _hurt_minion, _minion_in_reach, _demon_roar, _chase_demon, _tick_skeleton,
 // the totem part of _tick_totems, Spells._minion. School summons (magic.gd) and the ultimate's army come later.

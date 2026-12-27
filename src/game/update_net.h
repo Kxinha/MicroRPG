@@ -1,3 +1,6 @@
+/* Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+
 // The in-game updater (port: updater.gd): asks both forges for update/manifest.json of the v7 branch,
 // downloads this PC's zip with the system's curl (wget on Linux), checks its sha256, unpacks it into
 // <data>/updates/<version>/ and restarts. src/game/update_boot.cpp starts that version from then on.

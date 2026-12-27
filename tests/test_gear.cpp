@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // Gear: tables, odds, rolling pieces, drops, equipping, the bag and what worn gear adds (port of items.gd / world.gd).
 #include <cmath>
 #include "../src/core/world.h"

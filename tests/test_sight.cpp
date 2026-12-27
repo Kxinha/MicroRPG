@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // Fog of war and shadow cast sight (port of world.gd _see_all, _see_from, _cast).
 #include "../src/core/world.h"
 #include "check.h"

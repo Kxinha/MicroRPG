@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
 # Publish an in-game update of MicroRPG 7, with NO release: the four game zips and update/manifest.json
 # go on the main branch of GitHub and GitLab (and on v7, the branch copies up to 7.3.11 read), and every copy of 7.3.0 or newer finds them at its next
 # start (the menu then offers only Update and Quit). Releases are only for a new install base.

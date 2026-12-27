@@ -1,3 +1,6 @@
+/* Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+
 // Small math types. Rect follows Godot's Rect2i rules (center, grow, intersects) so the port stays faithful.
 #pragma once
 #include <algorithm>

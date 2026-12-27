@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // Bosses: enrage, specials, ground zones, Crush, Doom and Burden (port of world.gd _boss_phase and friends).
 #include "../src/core/world.h"
 #include "check.h"

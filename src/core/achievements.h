@@ -1,3 +1,6 @@
+/* Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+
 // Achievements of this PC (achievements.json) and Soul Ember rewards.
 // port: achievements.gd (all 48 achievements). No Raylib here.
 #pragma once

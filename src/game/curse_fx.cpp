@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
 // port: hud_fx.gd curse animations (watch, draw_world, draw_screen, _bleed) + the 7.4 scares.
 #include "curse_fx.h"
 
